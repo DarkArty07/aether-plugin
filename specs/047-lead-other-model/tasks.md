@@ -31,7 +31,7 @@ Every task follows these. The plan (`plan.md`) holds the design; this section ho
 - [ ] T006 [US5] Write the child that makes the request in `plugins/aether-ext/hooks/stream.mjs` → Task 6
 - [ ] T007 [US1] Write the hooks module and its `hooks.json` in `plugins/aether-ext/hooks/register.mjs` → Task 7
 - [ ] T008 [US10] Write the engine tests, in both plugin orders, in `plugins/aether-ext/hooks/register.test.ts` → Task 8
-- [ ] T009 [P] [US1] Write the guide page, decision A138 and the range pins in `docs/guide/aether-ext.md` → Task 9
+- [ ] T009 [US1] Write the guide page, decision A138 and the range pins in `docs/guide/aether-ext.md` → Task 9
 - [ ] T010 [US7] Write the guard test of the plugin's tree in `tests/aether-ext-plugin.test.js` → Task 10
 
 ### Task 1: Register the plugin in the marketplace
@@ -58,7 +58,7 @@ Every task follows these. The plan (`plan.md`) holds the design; this section ho
 
 (That text goes on one line.) It must not contain `Lead on Sonnet` (`tests/launcher.test.js` reads the whole file).
 
-`package.json` scripts:
+`package.json`: the `description` becomes `Aether Plugin for Claude Code: development scripts. The plugins are plugins/aether and plugins/aether-ext, and neither has dependencies.` and the scripts are:
 
 ```json
 "test:mod": "claude plugin test plugins/aether && claude plugin test plugins/aether-ext",
@@ -77,12 +77,20 @@ const EXT_DESCRIPTION =
   "The Lead's main thread answered by another model over the Anthropic messages protocol, with Remote Control, WebSearch and the rest of the account kept. Set it up with /aether-ext:setup, then start it with aeth-ext."
 
 test('the repository is a marketplace that lists the aether plugin and the aether-ext plugin', () => {
-  const market = json(ROOT, '.claude-plugin', 'marketplace.json')
-  assert.equal(market.name, 'aether-plugin')
-  assert.deepEqual(market.owner, { name: 'DarkArty07' })
-  assert.deepEqual(market.plugins.map((p) => p.name), ['aether', 'aether-ext'])
-  assert.equal(market.plugins[0].source, './plugins/aether')
-  assert.deepEqual(market.plugins[1], { name: 'aether-ext', source: './plugins/aether-ext', description: EXT_DESCRIPTION })
+  assert.deepEqual(json(ROOT, '.claude-plugin', 'marketplace.json'), {
+    name: 'aether-plugin',
+    owner: { name: 'DarkArty07' },
+    description: 'Aether Plugin: an opt-in Aether mode for Claude Code, built for RADAR: a Lead, a Writer, a Judge and a supervised swarm.',
+    plugins: [
+      {
+        name: 'aether',
+        source: './plugins/aether',
+        description:
+          "Aether mode: the Lead as the owner's right hand, starting on Sonnet and working along three paths (itself, delegate tasks on models it chooses, or the swarm), a Judge on Opus, and a parallel swarm that implements approved plans. Set it up with /aether:setup after installing, then start it with aeth, or with claude --agent aether:lead --effort xhigh.",
+      },
+      { name: 'aether-ext', source: './plugins/aether-ext', description: EXT_DESCRIPTION },
+    ],
+  })
 })
 
 test('the aether-ext manifest has a version, no dependencies and no options', () => {
@@ -98,7 +106,10 @@ test('the aether-ext manifest has a version, no dependencies and no options', ()
 })
 
 test('validate and test:mod cover both plugins and the marketplace', () => {
-  const scripts = json(ROOT, 'package.json').scripts
+  const pkg = json(ROOT, 'package.json')
+  assert.match(pkg.description, /plugins\/aether\b.*plugins\/aether-ext/)
+  assert.doesNotMatch(pkg.description, /plugin itself/)
+  const scripts = pkg.scripts
   assert.equal(scripts.validate, 'claude plugin validate plugins/aether --strict && claude plugin validate plugins/aether-ext --strict && claude plugin validate . --strict')
   assert.equal(scripts['test:mod'], 'claude plugin test plugins/aether && claude plugin test plugins/aether-ext')
   assert.equal(scripts.check, 'npm test --silent && npm run --silent test:mod && npm run --silent validate')
@@ -114,7 +125,8 @@ test('the types and tsconfig that Claude Code generates for aether-ext are ignor
 **Acceptance:**
 - `node --test tests/manifest.test.js` and `node --test tests/launcher.test.js` pass; no other file of `plugins/aether/` changed.
 - `npm run validate` passes if the `claude` CLI is available (the module `hooks.json` does not exist yet and is written by Task 7: the manifest alone must validate).
-- The `aether` entry of the marketplace and every other test that reads it are unchanged.
+- The marketplace `description` and the whole `aether` entry are still pinned, now by the deepEqual of the whole file with the second entry added; every other test that reads the marketplace is unchanged.
+- `package.json`'s `description` names both plugins.
 
 ### Task 2: The protocol module
 
@@ -816,7 +828,7 @@ test('the skill is for the owner only, runs the bin, lists the variables and the
 - Reads all of standard input as JSON `{ url, model, key?, maxTokens, system, messages, tools, pluginRoot, configDir }`. A payload that does not parse, or has no `url` or `model`, writes one `error` line and exits 1 (the error text does not echo the payload).
 - Builds `tools` as `selectTools(input.tools, input.messages)` mapped to `{ name, description, input_schema }`, where `input_schema` is `loadToolSchemas(input.pluginRoot, input.configDir).get(name)` or `{ type: 'object', additionalProperties: true }`.
 - Sends one request with `http.request` or `https.request` by the URL's protocol: method `POST`, the URL's path and query as given, headers `Content-Type: application/json`, `Content-Length`, `anthropic-version: 2023-06-01` and, only when `key` is a non-empty string, `x-api-key: <key>`. No other header that carries a credential, whatever is in the process environment. The body is `JSON.stringify({ model, max_tokens, stream: true, system, messages: sanitizeMessages(messages), tools })` and has no other key; `max_tokens` is `maxTokens` when it is a positive number, else 16384.
-- On a 200 response it feeds each chunk to `createSseDecoder`, prints each event as a line as it arrives, and on end calls `finish()`: a `{ error }` result becomes one `error` line (redacted); otherwise it prints `final` (the decoder already emitted `stop`). On a status other than 200 it reads the body and prints one `error` line whose message is `<host> answered <status>: <first 300 characters of the body>` with `contextExceeded: true` when `isContextExceeded(status, body)`; a refused or unreachable connection is `cannot connect to <host> (<code>)`; a connection that closes before the stream ends is `<host> cut the stream`. `<host>` is `new URL(url).host`. Every message goes through `redact(message, key)`, and none contains the path, the query or the key.
+- On a 200 response it feeds each chunk to `createSseDecoder`, prints each event as a line as it arrives, and on end calls `finish()`: a `{ error }` result becomes one `error` line (redacted); otherwise it prints `final` (the decoder already emitted `stop`). On a status other than 200 it reads the body and prints one `error` line whose message is `<host> answered <status>: <first 300 characters of the body>` with `contextExceeded: true` when `isContextExceeded(status, body)`; a refused or unreachable connection is `cannot connect to <host> (<code>)`; a connection that closes before the stream ends is `<host> cut the stream`. `<host>` is `new URL(url).host`. Every message goes through `redact(message, key)` and then through a second cut that replaces, in the text, the URL's pathname (unless it is `/`), its search string and the value part of the search (the search without its `?`) with `***`, so that a body that echoes the endpoint's path or query does not carry it into the message; the cut applies to the body excerpt as well as to every other message. None contains the path, the query or the key.
 - Any `{ error }` of the decoder (an `error` event of the stream, a stream with no stop reason, a tool call that does not parse, or a 200 that is not a Messages stream) is reported as `<host>: <the decoder's error>`, redacted.
 - It writes no file, creates no directory, and reads no environment variable for its configuration.
 
@@ -967,6 +979,7 @@ test('a 500 ends with an error that names the host and the status, and hides the
   s.server.close()
   assert.match(e.message, /500/)
   assert.ok(e.message.includes('***'))
+  assert.ok(e.message.startsWith(`${s.host} answered 500: boom: bad credential ***`), e.message)
   assert.notEqual(e.contextExceeded, true)
 })
 
@@ -1684,6 +1697,7 @@ test('the decision range reaches A138 in the index, and contributing.md says tes
 - Depends on: Task 5 — it scans the setup bin, library and skill
 - Depends on: Task 6 — it scans the child
 - Depends on: Task 7 — it reads `hooks.json` and the module
+- Depends on: Task 8 — it reads `hooks/register.test.ts`
 - Serves: R18, R19, R9, R21
 
 **Interfaces:**
