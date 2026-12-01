@@ -1,0 +1,6 @@
+{
+  "name": "bonsai-lead",
+  "version": "0.1.0",
+  "description": "Usa Bonsai 2 local (con AtomicChat) como modelo del Lead en Claude Code + Aether sin tocar ANTHROPIC_BASE_URL ni perder Remote Control, WebSearch o delegados en Anthropic.",
+  "license": "MIT"
+}

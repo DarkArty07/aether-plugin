@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Abre aether-lead con Bonsai 2 + AtomicChat como modelo del Lead (vía plugin turn.step),
+# sin modificar ANTHROPIC_BASE_URL ni el inicio de sesión de Anthropic.
+# Carga Bonsai 2 automáticamente en la GPU al abrir y lo descarga al cerrar la última sesión
+# (o tras inactividad), recargándolo solo si vuelve a llegar un mensaje.
+#
+#   aether-lead-bonsai [arty|solsoft] [opciones]   sin más, abre en arty y con Remote Control
+#   aether-lead-bonsai --remote-control <nombre>   le pone nombre a la sesión del teléfono
+#   aether-lead-bonsai --no-preload [opciones...]
+set -euo pipefail
+
+PLUGIN_DIR=${EREBUS_BONSAI_PLUGIN_DIR:-$HOME/.local/share/erebus-bonsai-lead}
+PORT=${BONSAI_PORT:-18080}
+PRELOAD=${BONSAI_PRELOAD:-1}
+INFO_ONLY=0
+
+export EREBUS_BONSAI_URL=${EREBUS_BONSAI_URL:-http://127.0.0.1:$PORT/v1/messages}
+export EREBUS_BONSAI_MODEL=${EREBUS_BONSAI_MODEL:-bonsai}
+export EREBUS_BONSAI_CTX=${EREBUS_BONSAI_CTX:-262144}
+export EREBUS_BONSAI_AUTO_COMPACT_PCT=${EREBUS_BONSAI_AUTO_COMPACT_PCT:-80}
+export EREBUS_BONSAI_AUTO_RELOAD=${EREBUS_BONSAI_AUTO_RELOAD:-1}
+
+if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
+  sed -n '2,9p' "$0" | sed 's/^# \?//'
+  echo ""
+  echo "Servidor local: bonsai-server {start|stop|status|logs}"
+  echo "Dentro de la sesión: /bonsai status | /bonsai off | /bonsai on"
+  exit 0
+fi
+
+who=()
+forwarded=()
+for arg in "$@"; do
+  if [ "$arg" = "--no-preload" ]; then
+    PRELOAD=0
+    continue
+  fi
+  if [ "$arg" = "--auto-start" ]; then
+    PRELOAD=1
+    continue
+  fi
+  case "$arg" in
+    # Solo muestran algo y salen: no vale la pena cargar el modelo en la GPU.
+    -v | --version | -h | --help) INFO_ONLY=1 ;;
+  esac
+  if [ ${#who[@]} -eq 0 ] && [ ${#forwarded[@]} -eq 0 ] && { [ "$arg" = "arty" ] || [ "$arg" = "solsoft" ]; }; then
+    who=("$arg")
+    continue
+  fi
+  forwarded+=("$arg")
+done
+
+# Por defecto: cuenta arty y Remote Control, para seguir la sesión desde el teléfono.
+[ ${#who[@]} -gt 0 ] || who=(arty)
+remote=(--remote-control)
+for arg in "${forwarded[@]}"; do
+  case "$arg" in
+    --remote-control | --remote-control=* | -p | --print | -v | --version) remote=() ;;
+  esac
+done
+
+if [ ! -f "$PLUGIN_DIR/.claude-plugin/plugin.json" ]; then
+  echo "aether-lead-bonsai: falta el plugin en $PLUGIN_DIR." >&2
+  exit 1
+fi
+
+AETHER_BIN=$(command -v aether-lead || true)
+if [ -z "$AETHER_BIN" ]; then
+  echo "aether-lead-bonsai: no encontré aether-lead en PATH." >&2
+  exit 1
+fi
+
+SERVER_BIN=${EREBUS_BONSAI_SERVER_BIN:-$(command -v bonsai-server || true)}
+if [ -n "$SERVER_BIN" ] && [ "$INFO_ONLY" = 0 ]; then
+  export EREBUS_BONSAI_SERVER_BIN="$SERVER_BIN"
+  # Como abajo hacemos exec hasta claude, el PID $$ sigue siendo el de la sesión viva.
+  "$SERVER_BIN" register-session "$$" || true
+  if [ "$PRELOAD" = "1" ]; then
+    BONSAI_PORT="$PORT" "$SERVER_BIN" start --async --quiet || true
+  fi
+fi
+
+# Nunca sobrescribir ANTHROPIC_BASE_URL: Claude Code sigue en primera parte contra Anthropic.
+unset ANTHROPIC_BASE_URL ANTHROPIC_API_BASE_URL CLAUDE_AGENT_API_BASE_URL
+
+# Remote Control va al final porque acepta un nombre opcional: así no se traga el siguiente argumento.
+exec "$AETHER_BIN" "${who[@]}" --plugin-dir "$PLUGIN_DIR" "${forwarded[@]}" "${remote[@]}"
