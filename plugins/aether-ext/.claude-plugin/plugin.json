@@ -1,0 +1,11 @@
+{
+  "name": "aether-ext",
+  "version": "0.1.0",
+  "description": "Answers the Lead's main thread with another model over the Anthropic messages protocol, keeping Remote Control, WebSearch and the rest of the account. Set it up with /aether-ext:setup, then start it with aeth-ext.",
+  "author": {
+    "name": "DarkArty07"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/DarkArty07/aether-plugin",
+  "homepage": "https://github.com/DarkArty07/aether-plugin"
+}

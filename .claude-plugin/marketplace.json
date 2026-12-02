@@ -9,6 +9,11 @@
       "name": "aether",
       "source": "./plugins/aether",
       "description": "Aether mode: the Lead as the owner's right hand, starting on Sonnet and working along three paths (itself, delegate tasks on models it chooses, or the swarm), a Judge on Opus, and a parallel swarm that implements approved plans. Set it up with /aether:setup after installing, then start it with aeth, or with claude --agent aether:lead --effort xhigh."
+    },
+    {
+      "name": "aether-ext",
+      "source": "./plugins/aether-ext",
+      "description": "The Lead's main thread answered by another model over the Anthropic messages protocol, with Remote Control, WebSearch and the rest of the account kept. Set it up with /aether-ext:setup, then start it with aeth-ext."
     }
   ]
 }
