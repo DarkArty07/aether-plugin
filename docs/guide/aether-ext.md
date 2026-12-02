@@ -1,0 +1,77 @@
+---
+title: aether-ext: the Lead on another model
+description: Run the Lead's main thread on another model over the Anthropic messages protocol, with Remote Control and WebSearch kept, through the second plugin aether-ext
+order: 20
+---
+
+# aether-ext: the Lead on another model
+
+aether-ext is a second plugin of the same marketplace. It lets the main thread of the Lead answer through a model that is not Claude, over the Anthropic Messages protocol (`/v1/messages`) of an endpoint you configure. It is opt-in: the plugin sleeps in every session except the ones that you open with its own command, `aeth-ext`.
+
+## What it changes and what it keeps
+
+- Only the main thread of the Lead goes to the other model. Delegate tasks, the agents of the workflows (Writer, Judge, Examiner, the swarm) and compaction stay on Claude, where they are today.
+- The session keeps the Anthropic services: Remote Control, WebSearch, WebFetch and the rest of what your account gives. The tools of the session are offered to the other model, and the session runs them.
+- `ANTHROPIC_BASE_URL` is never changed, and the login is never changed. No request to the endpoint carries an Anthropic credential.
+- The endpoint's key, if you set one, goes only in the `x-api-key` header to that endpoint. It is not written to a file, a log, a status line or an error text.
+- The Lead's steps through the other model report no usage to the `aether` mod, so no spend is recorded under a Claude model's name.
+
+## Install and set up
+
+Install the plugin from the marketplace, then run the setup:
+
+```
+/plugin install aether-ext --marketplace DarkArty07/aether-plugin
+/aether-ext:setup
+```
+
+The setup writes a small stub named `aeth-ext` into a folder of your PATH (by default `~/.local/bin`). It edits no shell startup file. To do it by hand, copy the launcher `plugins/aether-ext/launcher/aeth-ext` of the installed plugin to a folder of your PATH and make it executable.
+
+`aeth-ext` needs `aeth` or `aether-lead` on the PATH, because it starts the Aether launcher. If neither is there, install the `aether` plugin and run `/aether:setup`.
+
+## Variables
+
+Set them in your shell before you run `aeth-ext`:
+
+- `AETH_EXT_URL` (required): the Messages URL of the endpoint, which ends in `/v1/messages`.
+- `AETH_EXT_MODEL` (required): the model name the endpoint serves.
+- `AETH_EXT_KEY` (optional): the endpoint's key.
+- `AETH_EXT_CTX`: the model's context window in tokens. Default 200000.
+- `AETH_EXT_MAX_TOKENS`: the most tokens of one answer. Default 16384.
+- `AETH_EXT_COMPACT_PCT`: the percentage of `AETH_EXT_CTX` at which the session is compacted after a turn. Default 80.
+
+A value that is not a positive number falls back to its default.
+
+In bash and zsh:
+
+```
+export AETH_EXT_URL=https://host/v1/messages
+export AETH_EXT_MODEL=model-name
+```
+
+In fish:
+
+```
+set -Ux AETH_EXT_URL https://host/v1/messages
+set -Ux AETH_EXT_MODEL model-name
+```
+
+Then start the session:
+
+```
+aeth-ext
+```
+
+Every argument goes on to the Aether launcher, so `aeth-ext -p "<task>"` and `aeth-ext --resume` work as they do with `aeth`.
+
+## Turn it on, off or ask
+
+Inside the session, the command `/aeth-ext` takes one argument. `/aeth-ext on` turns the external model on, `/aeth-ext off` turns it off, and `/aeth-ext status` tells you which one is active. With `/aeth-ext off` the session answers as an ordinary Aether session does, and the `aether` mod acts as before.
+
+## Known limits
+
+1. While the external model answers the main thread, the main thread does not pass through the `aether` mod's `meteredStep`, `workflowStep` or `brakeStep`. So the warning that the Lead has no `Workflow` tool is not shown, and the usage meter and the brakes do not count those turns. With `/aeth-ext off` the mod acts as before.
+2. The descriptions of tools may reach the model cut at 300 characters.
+3. If the plugin is reloaded while the session is open, the mark is lost and the plugin sleeps until the session is reopened with `aeth-ext`.
+4. The spend of the external model is not in `aether-report`.
+5. An endpoint that hangs is stopped by you: interrupt the turn.

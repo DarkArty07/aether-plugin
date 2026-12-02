@@ -1,0 +1,51 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+
+const ROOT = path.join(__dirname, '..')
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+const PAGE = 'docs/guide/aether-ext.md'
+
+test('the guide page has a title, a description and an integer order, and the index links it', () => {
+  const text = read(PAGE)
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(text)
+  assert.ok(front, 'front matter')
+  assert.match(front[1], /^title: .+/m)
+  assert.match(front[1], /^description: .+/m)
+  assert.match(front[1], /^order: \d+$/m)
+  assert.match(read('docs/index.md'), /\]\(guide\/aether-ext\.md\)/)
+})
+
+test('the page explains the command, the variables with their defaults, /aeth-ext and the setup', () => {
+  const text = read(PAGE)
+  for (const name of ['aeth-ext', 'AETH_EXT_URL', 'AETH_EXT_MODEL', 'AETH_EXT_KEY', 'AETH_EXT_CTX', 'AETH_EXT_MAX_TOKENS', 'AETH_EXT_COMPACT_PCT', '/aeth-ext on', '/aeth-ext off', '/aeth-ext status', '/aether-ext:setup']) {
+    assert.ok(text.includes(name), name)
+  }
+  for (const value of ['200000', '16384', '80']) assert.ok(text.includes(value), value)
+  for (const kept of ['Remote Control', 'WebSearch', 'WebFetch', 'ANTHROPIC_BASE_URL']) assert.ok(text.includes(kept), kept)
+})
+
+test('the page declares the known limits, R9 included', () => {
+  const text = read(PAGE)
+  for (const limit of ['meteredStep', 'workflowStep', 'brakeStep', 'Workflow', '300 characters', 'aether-report']) assert.ok(text.includes(limit), limit)
+  assert.match(text, /\/aeth-ext off/)
+})
+
+test('decision A138 records the owner words, the second plugin, the protocol and the rule of rest', () => {
+  const row = read('docs/decisions.md').split('\n').find((l) => l.startsWith('| A138 |'))
+  assert.ok(row, 'A138 is recorded')
+  for (const words of ['Quiero uno extra. Uno que permita usar otro LLM para el lead en lugar de claude code', 'vamos con arntrpic', 'La A es buena']) assert.ok(row.includes(words), words)
+  for (const fact of ['aether-ext', 'AETH_EXT_SESSION', 'usage: null', 'ANTHROPIC_BASE_URL']) assert.ok(row.includes(fact), fact)
+  assert.ok(row.includes('spec 047'))
+  assert.doesNotMatch(row, /router/i)
+})
+
+test('the decision range reaches A138 in the index, and contributing.md says test:mod also runs aether-ext', () => {
+  assert.ok(read('docs/index.md').includes('A1–A138'))
+  const contributing = read('docs/contributing.md')
+  assert.ok(contributing.includes('`npm run test:mod` also runs `claude plugin test plugins/aether-ext`'))
+  assert.ok(contributing.includes('`npm run test:mod` runs `claude plugin test plugins/aether`: the mod, with the usage meter, ops and delegation, on the test engine with a simulated model.'))
+})
