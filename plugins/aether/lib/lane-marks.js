@@ -196,7 +196,7 @@ function liveMark(dataDir, harness, group, now = Date.now()) {
 }
 
 // The live marks, sorted. known(harness, group), when given, keeps only the marks of a group the lane table has: a file
-// of a group the table dropped (agy's old `gemini` key, since the table split it into `argon` and `flash`) is no mark for anyone.
+// of a group the table dropped (agy's old `gemini` key, since the table split it into `neon` and `hydrogen`) is no mark for anyone.
 function liveMarks(dataDir, now = Date.now(), known = null) {
   try {
     migrateRouterMarks(dataDir)
@@ -364,7 +364,81 @@ function markDry(dataDir, { harness, group, reading = null, reserve, now = Date.
   }, { waitMs: LOCK_WAIT_MS, staleMs: LOCK_STALE_MS })
 }
 
+// The billing mark of a harness (billing-refusal.js): one file per harness, `<harness>__billing.json`, in the same store.
+// It is harness-wide and has no expiry: it holds until `clearBilling` removes it, when the owner pays again. It has no
+// `until`, so the quota readers (parseMark, liveMarks) never read it as a quota mark. Written as
+// `{ harness, at, message, reason: "billing" }`, `at` an ISO time.
+const BILLING_REASON = 'billing'
+
+function billingMarkFile(dataDir, harness) {
+  return path.join(marksDir(dataDir), `${encodeURIComponent(String(harness))}__billing.json`)
+}
+
+function readBillingMark(dataDir, harness) {
+  let data
+  try {
+    data = JSON.parse(fs.readFileSync(billingMarkFile(dataDir, harness), 'utf8'))
+  } catch {
+    return null
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  if (data.reason !== BILLING_REASON || data.harness !== harness) return null
+  return data
+}
+
+// Every billing mark of the store, sorted by harness.
+function billingMarks(dataDir) {
+  let entries
+  try {
+    entries = fs.readdirSync(marksDir(dataDir))
+  } catch {
+    return []
+  }
+  const result = []
+  for (const entry of entries.sort()) {
+    if (entry.startsWith('.') || !entry.endsWith('__billing.json')) continue
+    const harness = decodeURIComponent(entry.slice(0, -'__billing.json'.length))
+    const mark = readBillingMark(dataDir, harness)
+    if (mark !== null) result.push(mark)
+  }
+  return result
+}
+
+// Writes the billing mark of a harness, unless it has one already: the first refusal's date and message are kept.
+// Returns the mark that holds.
+function markBilling(dataDir, { harness, message, now = Date.now() }) {
+  const file = billingMarkFile(dataDir, harness)
+  return withLock(file, () => {
+    const existing = readBillingMark(dataDir, harness)
+    if (existing !== null) return existing
+    const mark = { harness, at: new Date(now).toISOString(), message: String(message ?? ''), reason: BILLING_REASON }
+    writeAtomic(file, `${JSON.stringify(mark, null, 2)}\n`)
+    return mark
+  }, { waitMs: LOCK_WAIT_MS, staleMs: LOCK_STALE_MS })
+}
+
+// Removes the billing mark of a harness: the mark it removed, or null when it had none.
+function clearBilling(dataDir, harness) {
+  const file = billingMarkFile(dataDir, harness)
+  return withLock(file, () => {
+    const mark = readBillingMark(dataDir, harness)
+    if (mark === null) return null
+    try {
+      fs.unlinkSync(file)
+    } catch {
+      return null
+    }
+    return mark
+  }, { waitMs: LOCK_WAIT_MS, staleMs: LOCK_STALE_MS })
+}
+
 module.exports = {
+  BILLING_REASON,
+  billingMarkFile,
+  readBillingMark,
+  billingMarks,
+  markBilling,
+  clearBilling,
   DEFAULT_MARK_MINUTES,
   REFUSAL_REASON,
   marksDir,

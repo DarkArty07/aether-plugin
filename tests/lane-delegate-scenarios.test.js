@@ -238,8 +238,12 @@ test('E3: a pair that runs out of quota mid-way passes to the next pair, and wit
 })
 
 test('E4: an unreachable reference ends as no-candidate with the no-pair cause, logged under its id, with no external turn and no question', (t) => {
+  // The shipped pairs without Gemini 4 Neon: none of the rest reaches Opus max (59.1), so the reference is unreachable.
+  const table = pairs.loadPairs()
+  const pairsFile = path.join(tempDir(t, 'aether-pairs-'), 'pairs.json')
+  fs.writeFileSync(pairsFile, JSON.stringify({ fetchedAt: table.fetchedAt, pairs: table.pairs.filter((pair) => pair.model !== 'gemini-4-neon') }))
   const repo = makeRepo(t)
-  const env = agyEnv(t, { command: roleFake(t) })
+  const env = { ...agyEnv(t, { command: roleFake(t) }), AETHER_PAIRS_CONFIG: pairsFile }
   const brief = writeBrief(repo, briefLines())
   const headBefore = repo.git('rev-parse', 'HEAD')
   const r = runDelegate(repo, env, { brief, model: 'opus', effort: 'max' })

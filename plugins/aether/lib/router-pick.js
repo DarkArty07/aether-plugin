@@ -7,6 +7,7 @@
 const { isObject } = require('./common.js')
 const { pickData } = require('./pick-data.js')
 const { choose } = require('./superdelegation.js')
+const laneMarks = require('./lane-marks.js')
 const { lifeMs, staleHarnesses, MUSE_WAIT_MS } = require('./router-quota.js')
 const { waitForReading } = require('./router-renewal.js')
 const { DELEGATE_HARNESS_NAMES } = require('./harness-names.js')
@@ -30,9 +31,10 @@ function incomplete(config, name, reading) {
 }
 
 // What a harness could serve whatever its reading says: every group open but the ones a live mark holds.
-function openViews(config, names, marks, now) {
+function openViews(config, names, marks, now, billingOf = () => null) {
   return Object.fromEntries(names.map((name) => [name, {
     installed: true,
+    ...(billingOf(name) ? { billing: billingOf(name) } : {}),
     groups: Object.fromEntries(Object.keys(config.harnesses[name].groups ?? {}).map((key) => [
       key,
       marks.some((mark) => mark.harness === name && mark.group === key && mark.until > now) ? { mark: true } : {},
@@ -65,7 +67,9 @@ async function pairStep(d, settings, { reference }) {
     // no live mark. A stale harness outside this set is neither renewed nor waited for (issue 025): one whose every
     // pair is held by a mark, or below the points asked, cannot have its pick changed by a reading, so the decision
     // starts no quota call for it and does not sit out the quota deadline.
-    const serving = new Set(choose({ pairs, reference, exclude, harnesses: openViews(config, live, marks, d.now()) })
+    // A harness whose billing mark holds (lane-marks.js) is not served by any pair, so a reading cannot change its pick.
+    const billingOf = (name) => (d.dataDir === undefined ? null : laneMarks.readBillingMark(d.dataDir, name))
+    const serving = new Set(choose({ pairs, reference, exclude, harnesses: openViews(config, live, marks, d.now(), billingOf) })
       .candidates.filter((entry) => entry.outcome !== 'passed').map((entry) => entry.harness))
     const waiting = stale.filter((name) => serving.has(name))
     const renewals = {}
@@ -96,7 +100,7 @@ async function pairStep(d, settings, { reference }) {
     const views = {}
     for (const name of listed) {
       if (!live.includes(name)) views[name] = { installed: false, groups: {} }
-      else if (!expired.has(name)) views[name] = viewOf(config, name, readings[name] ?? null, { marks, now, lift: d.lift })
+      else if (!expired.has(name)) views[name] = { ...viewOf(config, name, readings[name] ?? null, { marks, now, lift: d.lift }), ...(billingOf(name) ? { billing: billingOf(name) } : {}) }
     }
     const decision = choose({ pairs, reference, exclude, harnesses: views, role: 'reviewer', lanes: config })
     const quota = decision.candidates.map((entry) => ({

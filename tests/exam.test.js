@@ -224,11 +224,16 @@ test('store defaults to the new folder, falling back to the legacy folder', (t) 
 
 // ---- The Examiner seat ----
 
-// Gemini's window resets first. Argon (50.4) is below the Examiner's floor (Opus high 51.8, at least 50.8),
-// and the shipped table gives the examiner role only to Argon, so a plain round is the native agent. A round
-// that must run grants judge and examiner to claude-opus-5-5, and the rule picks agy/claude-opus-5-5@high.
+// Gemini's window resets first, so the Examiner's pair is Gemini 4 Neon at medium (54.9, the cheapest that reaches
+// the floor of Opus high, 50.8), the one the shipped table gives the examiner role. With Gemini's window dry the
+// shipped table has no external Examiner, and the round is the native agent. A round that must run on Opus grants
+// judge and examiner to claude-opus-5-5, and the rule picks agy/claude-opus-5-5@high.
 const geminiFirst = () => ({
   'Gemini Models': [0.9, 0.9, null, new Date(Date.now() + 2 * 86400000).toISOString()],
+  'Claude and GPT models': [0.9, 0.9, null, new Date(Date.now() + 3 * 86400000).toISOString()],
+})
+const geminiDry = () => ({
+  'Gemini Models': [0.01, 0.01, null, new Date(Date.now() + 2 * 86400000).toISOString()],
   'Claude and GPT models': [0.9, 0.9, null, new Date(Date.now() + 3 * 86400000).toISOString()],
 })
 const grantOpusSeats = (cfg) => {
@@ -246,7 +251,7 @@ function seat(cwd, args, env, input) {
 
 test('an external Examiner writes the exam under .aether/exam/, and Aether stores it outside the repository', (t) => {
   const repo = repoWithSpec(t)
-  const env = laneEnv(t, { quota: geminiFirst(), mutate: grantOpusSeats })
+  const env = laneEnv(t, { quota: geminiDry(), mutate: grantOpusSeats })
   const answer = { tests: [README_TEST, { ...README_TEST, id: 'c1-file', criterion: 'C1', command: 'node .aether/exam/c1.js', files: ['c1.js'] }], notes: 'C3 needs a GPU.' }
   const input = `Write the exam of ${FEATURE}.\nFAKE-AGY: write .aether/exam/c1.js process.exit(1)\nFAKE-AGY: answer ${JSON.stringify(answer)}\n`
   const r = seat(repo.dir, ['examiner', '--session', 's1', '--author', 'sonnet', '--feature', FEATURE], env, input)
@@ -267,11 +272,11 @@ test('an external Examiner writes the exam under .aether/exam/, and Aether store
 test('an Examiner that writes outside .aether/exam/, or names a file it did not write, gives the round back', (t) => {
   const repo = repoWithSpec(t)
   const answer = { tests: [{ ...README_TEST, files: ['missing.js'] }], notes: '' }
-  const outside = seat(repo.dir, ['examiner', '--session', 's1', '--feature', FEATURE], laneEnv(t, { quota: geminiFirst(), mutate: grantOpusSeats }), `FAKE-AGY: write tests/x.test.js x\nFAKE-AGY: answer ${JSON.stringify({ tests: [README_TEST], notes: '' })}\n`)
+  const outside = seat(repo.dir, ['examiner', '--session', 's1', '--feature', FEATURE], laneEnv(t, { quota: geminiDry(), mutate: grantOpusSeats }), `FAKE-AGY: write tests/x.test.js x\nFAKE-AGY: answer ${JSON.stringify({ tests: [README_TEST], notes: '' })}\n`)
   assert.equal(outside.status, 4)
   assert.equal(outside.json.failed, 'violation')
   assert.deepEqual(outside.json.files, ['tests/x.test.js'])
-  const missing = seat(repo.dir, ['examiner', '--session', 's1', '--feature', FEATURE], laneEnv(t, { quota: geminiFirst(), mutate: grantOpusSeats }), `FAKE-AGY: answer ${JSON.stringify(answer)}\n`)
+  const missing = seat(repo.dir, ['examiner', '--session', 's1', '--feature', FEATURE], laneEnv(t, { quota: geminiDry(), mutate: grantOpusSeats }), `FAKE-AGY: answer ${JSON.stringify(answer)}\n`)
   assert.equal(missing.status, 4)
   assert.equal(missing.json.detail, 'the exam cannot be stored: test c2-readme names missing.js, which is not in the exam')
   assert.equal(missing.json.native.agent, 'aether:examiner')
@@ -280,7 +285,7 @@ test('an Examiner that writes outside .aether/exam/, or names a file it did not 
 
 test('an Examiner on the shipped agy table finds no external pair at Opus high, so nothing is written or stored', (t) => {
   const repo = repoWithSpec(t)
-  const env = laneEnv(t, { quota: geminiFirst() })
+  const env = laneEnv(t, { quota: geminiDry() })
   const answer = { tests: [README_TEST, { ...README_TEST, id: 'c1-file', criterion: 'C1', command: 'node .aether/exam/c1.js', files: ['c1.js'] }], notes: 'C3 needs a GPU.' }
   const input = `Write the exam of ${FEATURE}.\nFAKE-AGY: write .aether/exam/c1.js process.exit(1)\nFAKE-AGY: answer ${JSON.stringify(answer)}\n`
   const r = seat(repo.dir, ['examiner', '--session', 's1', '--author', 'sonnet', '--feature', FEATURE], env, input)

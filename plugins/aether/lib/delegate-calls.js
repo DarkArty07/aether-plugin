@@ -20,6 +20,7 @@ const { createAdapter } = require('./harness/index.js')
 const { WORKDIR_RULE } = require('./lane-calls.js')
 const { KILL_GRACE_SECONDS, cliSeconds } = require('./delegate-limits.js')
 const { refusalIn } = require('./quota-refusal.js')
+const { billingIn } = require('./billing-refusal.js')
 const { DELEGATE_HARNESS_NAMES } = require('./harness-names.js')
 
 // The harnesses a delegate may run on (R19): cursor is not among them.
@@ -360,8 +361,11 @@ async function runDelegate({ cwd, id, harness, rung, task, config, dataDir, adap
       // An explicit refusal is the quota's verdict even when both readings still show balance (agy's /usage does not
       // report its individual limits, and Muse's subscription 429 carries no allowance), so the router can tell it
       // from a failure and try the next candidate.
+      // A billing refusal (billing-refusal.js) ends the call as `quota`, so the chain moves on at once, and leaves the
+      // harness's billing mark (delegate-chain.js), whatever the quota reads.
+      const billing = billingIn(parsed.reason, parsed.error, readTextOrEmpty(stderrFile), readTextOrEmpty(stdoutFile))
       const quotaGone = (quotaRead && !lanes.usable(quotaAfter, config.reserve)) || String(parsed.reason).startsWith('quota: ') || refusalIn(parsed.reason) !== null
-      result = { status: quotaGone ? 'quota' : 'failed', detail: parsed.reason }
+      result = billing ? { status: 'quota', detail: parsed.reason, billing } : { status: quotaGone ? 'quota' : 'failed', detail: parsed.reason }
     } else if (typeof parsed.structured?.answer !== 'string') {
       result = { status: 'failed', detail: 'invalid answer: answer is not a string' }
     } else {
@@ -385,6 +389,7 @@ async function runDelegate({ cwd, id, harness, rung, task, config, dataDir, adap
     timedOut: limit.killed,
     ...(stopReason !== null ? { stopReason } : {}),
     ...(result.status === 'violation' ? { changed: result.changed } : {}),
+    ...(result.billing ? { billing: result.billing } : {}),
     ...(snapshot === null ? {} : { tree: top, uncommitted: snapshot.uncommitted, envHeldBack: snapshot.envHeldBack }),
   })
 }

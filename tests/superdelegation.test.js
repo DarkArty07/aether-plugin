@@ -10,9 +10,9 @@ const DAY = 24 * 3600 * 1000
 const at = (days) => new Date(Date.UTC(2026, 9, 20) + days * DAY).toISOString()
 const open = (days) => ({ usable: true, unknown: false, mark: null, resetsAt: days === null ? null : at(days) })
 const dry = { usable: false, unknown: false, mark: null, resetsAt: at(1) }
-// agy's Argon and Hydrogen read the one «Gemini Models» window, so `gemini` sets both keys; `argon` or `hydrogen` sets one.
-const world = ({ gemini = open(2), argon = gemini, hydrogen = gemini, claude = open(3), grok = open(1) } = {}) => ({
-  agy: { installed: true, groups: { argon, hydrogen, claude } },
+// agy's Neon and Hydrogen read the one «Gemini Models» window, so `gemini` sets both keys; `neon` or `hydrogen` sets one.
+const world = ({ gemini = open(2), neon = gemini, hydrogen = gemini, claude = open(3), grok = open(1) } = {}) => ({
+  agy: { installed: true, groups: { neon, hydrogen, claude } },
   grok: { installed: true, groups: { grok } },
 })
 const ask = (model, effort, more = {}) => choose({ pairs, reference: { model, effort }, harnesses: world(), ...more })
@@ -57,31 +57,32 @@ test('E2: a Haiku high call takes the cheapest pair of the quota that renews fir
   assert.deepEqual([d.candidates[0].outcome, d.candidates[0].rank], ['picked', 1])
   assert.match(d.reason, /grok\/grok-4\.7@low/)
   assert.equal(d.native.id, 'claude/haiku@high')
-  // With grok dry, the next quota to renew is gemini, and its cheapest pair that reaches 28.9 is Hydrogen medium (41.2 at US$ 0.798; Hydrogen low, 26.9, is below).
+  // With grok dry, the next quota to renew is gemini, and its cheapest pair that reaches 29 is Hydrogen medium (41.1 at US$ 0.798; Hydrogen low, 26.9, is below).
   const next = ask('haiku', 'high', { harnesses: world({ grok: dry }) })
   assert.equal(pickedId(next), 'agy/gemini-4-hydrogen@medium')
   assert.equal(why(next, 'grok/grok-4.7@low'), 'dry')
 })
 
-test('issue 038: a refusal of Argon leaves Hydrogen usable in the choice, and a refusal of Hydrogen leaves Argon, with the pairs of the shipped table', () => {
+test('issue 038: a refusal of Neon leaves Hydrogen usable in the choice, and a refusal of Hydrogen leaves Neon, with the pairs of the shipped table', () => {
   const held = { usable: false, unknown: false, mark: { reason: 'quota refusal' }, resetsAt: at(2) }
   const alone = { grok: dry, claude: dry }
   const states = (decision, name) => decision.candidates.filter((c) => c.id.startsWith(`agy/${name}`)).map((c) => c.outcome === 'picked' ? 'picked' : c.why)
 
-  // Only the Gemini window is healthy. Argon is held: Hydrogen medium, the cheapest pair that reaches Haiku high, takes the call.
-  const argonHeld = ask('haiku', 'high', { harnesses: world({ ...alone, argon: held }) })
-  assert.equal(pickedId(argonHeld), 'agy/gemini-4-hydrogen@medium')
-  assert.deepEqual(states(argonHeld, 'gemini-4-argon'), ['dry'])
-  assert.ok(!states(argonHeld, 'gemini-4-hydrogen').includes('dry'))
+  // Only the Gemini window is healthy. Neon is held: Hydrogen medium, the cheapest pair that reaches Haiku high, takes the call.
+  const neonHeld = ask('haiku', 'high', { harnesses: world({ ...alone, neon: held }) })
+  assert.equal(pickedId(neonHeld), 'agy/gemini-4-hydrogen@medium')
+  const neonStates = states(neonHeld, 'gemini-4-neon')
+  assert.ok(neonStates.length > 0 && neonStates.every((why) => why === 'dry'), JSON.stringify(neonStates))
+  assert.ok(!states(neonHeld, 'gemini-4-hydrogen').includes('dry'))
 
-  // Hydrogen is held: no Hydrogen pair is a candidate, and Argon takes the Sonnet xhigh call that Hydrogen high (50.8) would have taken.
+  // Hydrogen is held: no Hydrogen pair is a candidate, and Neon takes the Sonnet xhigh call that Hydrogen high (51.0) would have taken: its cheapest pair that reaches 48.9 is Neon medium.
   const hydrogenHeld = ask('sonnet', 'xhigh', { harnesses: world({ ...alone, hydrogen: held }) })
-  assert.equal(pickedId(hydrogenHeld), 'agy/gemini-4-argon@high')
+  assert.equal(pickedId(hydrogenHeld), 'agy/gemini-4-neon@medium')
   assert.ok(states(hydrogenHeld, 'gemini-4-hydrogen').every((why) => why === 'dry'))
-  assert.equal(pickedId(ask('haiku', 'high', { harnesses: world({ ...alone, hydrogen: held }) })), 'agy/gemini-4-argon@high', 'Hydrogen medium is out, so the cheapest that reaches Haiku high is Argon')
+  assert.equal(pickedId(ask('haiku', 'high', { harnesses: world({ ...alone, hydrogen: held }) })), 'agy/gemini-4-neon@low', 'Hydrogen medium is out, so the cheapest that reaches Haiku high is Neon low')
 
   // Both held: the window is out for both, and with the rest dry nothing leaves Claude.
-  assert.equal(ask('haiku', 'high', { harnesses: world({ ...alone, argon: held, hydrogen: held }) }).picked, null)
+  assert.equal(ask('haiku', 'high', { harnesses: world({ ...alone, neon: held, hydrogen: held }) }).picked, null)
 })
 
 test('E3: with only Grok healthy, a Sonnet xhigh call runs native and nothing is asked of the owner', () => {
@@ -94,13 +95,13 @@ test('E3: with only Grok healthy, a Sonnet xhigh call runs native and nothing is
 })
 
 test('E4 and C6: the quota that renews first takes the call, at the cheapest pair of that quota, even when the other has a cheaper pair', () => {
-  // Sonnet xhigh asks 49.9 (floor 48.9). In the gemini quota Hydrogen high (50.8, US$ 1.873) is cheaper than Argon high (50.4, US$ 4.973).
+  // Sonnet xhigh asks 49.9 (floor 48.9). In the gemini quota Hydrogen high (51.0, US$ 1.873) is cheaper than Neon medium (54.9, US$ 1.905).
   assert.equal(pickedId(ask('sonnet', 'xhigh')), 'agy/gemini-4-hydrogen@high')
-  // Opus medium is 48.2, below that floor, so the cheapest pair of the Claude quota is Opus high (US$ 3.465), which wins although Hydrogen high costs 1.873.
+  // Opus medium is 48.3, below that floor, so the cheapest pair of the Claude quota is Opus high (US$ 3.465), which wins although Hydrogen high costs 1.873.
   assert.equal(pickedId(ask('sonnet', 'xhigh', { harnesses: world({ claude: open(1) }) })), 'agy/claude-opus-5-5@high')
-  // gemini renews first with Hydrogen held: Argon (4.973) wins although Opus high of the other quota costs 3.465.
+  // gemini renews first with Hydrogen held: Neon medium (1.905) wins although Opus high of the other quota costs 3.465.
   const held = { usable: false, unknown: false, mark: { reason: 'quota refusal' }, resetsAt: at(2) }
-  assert.equal(pickedId(ask('sonnet', 'xhigh', { harnesses: world({ gemini: open(0), hydrogen: held, claude: open(1) }) })), 'agy/gemini-4-argon@high')
+  assert.equal(pickedId(ask('sonnet', 'xhigh', { harnesses: world({ gemini: open(0), hydrogen: held, claude: open(1) }) })), 'agy/gemini-4-neon@medium')
 })
 
 test('C6: Grok, which reaches only 35, never receives a Sonnet xhigh or an Opus call, even when its quota renews first', () => {
@@ -184,9 +185,11 @@ test('C8: no pair is ever picked below the points asked minus 1, and a Sonnet xh
   }
   const xhigh = ask('sonnet', 'xhigh')
   assert.ok(xhigh.picked.intelligence >= 48.9)
-  assert.equal(ask('opus', 'max').picked, null)
-  // Sonnet max asks 54.5 (floor 53.5): Hydrogen xhigh (53.9) reaches it, so it takes the call.
-  assert.equal(pickedId(ask('sonnet', 'max')), 'agy/gemini-4-hydrogen@xhigh')
+  // With Gemini open, Neon high (59.8) reaches Opus max's 58.1 floor; with Gemini dry no pair does, so the call is native.
+  assert.equal(pickedId(ask('opus', 'max')), 'agy/gemini-4-neon@high')
+  assert.equal(ask('opus', 'max', { harnesses: world({ gemini: dry }) }).picked, null)
+  // Sonnet max asks 54.7 (floor 53.7): Neon medium (54.9) reaches it at US$ 1.905, cheaper than Hydrogen xhigh, so it takes the call.
+  assert.equal(pickedId(ask('sonnet', 'max')), 'agy/gemini-4-neon@medium')
 })
 
 test('C11: with every eligible quota dry the call runs native, in its reference pair; with one dry and one healthy it goes to the healthy', () => {
@@ -197,7 +200,7 @@ test('C11: with every eligible quota dry the call runs native, in its reference 
   assert.equal(pickedId(ask('sonnet', 'xhigh', { harnesses: world({ gemini: dry }) })), 'agy/claude-opus-5-5@high')
   // a live mark holds a quota as a dry reading does
   const marked = ask('sonnet', 'xhigh', { harnesses: world({ gemini: { usable: true, unknown: false, mark: { until: at(1) }, resetsAt: at(0) } }) })
-  assert.equal(why(marked, 'agy/gemini-4-argon@high'), 'dry')
+  assert.equal(why(marked, 'agy/gemini-4-neon@high'), 'dry')
 })
 
 test('C16: Muse as the only healthy harness takes a call up to Opus high by the owner decision, and nothing above it', () => {
@@ -258,9 +261,10 @@ test('the same cost within a quota goes to the pair with more points, then to th
 })
 
 test('a retry excludes the pair that failed, and a harness that is off or not installed is never a candidate', () => {
-  // Hydrogen high took the Sonnet xhigh call; with it excluded, the gemini quota still renews first and its next pair is Hydrogen xhigh (US$ 3.16, cheaper than Argon high).
+  // Hydrogen high took the Sonnet xhigh call; with it excluded, the gemini quota still renews first and its next pair is
+  // Neon medium (US$ 1.905, cheaper than Hydrogen xhigh at US$ 3.16).
   const d = ask('sonnet', 'xhigh', { exclude: ['agy/gemini-4-hydrogen@high'] })
-  assert.equal(pickedId(d), 'agy/gemini-4-hydrogen@xhigh')
+  assert.equal(pickedId(d), 'agy/gemini-4-neon@medium')
   assert.equal(why(d, 'agy/gemini-4-hydrogen@high'), 'excluded')
   const off = choose({ pairs, reference: { model: 'haiku', effort: 'high' }, harnesses: { agy: world().agy } })
   assert.equal(why(off, 'grok/grok-4.7@low'), 'harness-off')

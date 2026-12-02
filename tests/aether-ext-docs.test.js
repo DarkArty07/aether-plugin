@@ -43,8 +43,8 @@ test('decision A138 records the owner words, the second plugin, the protocol and
   assert.doesNotMatch(row, /router/i)
 })
 
-test('the decision range reaches A138 in the index, and contributing.md says test:mod also runs aether-ext', () => {
-  assert.ok(read('docs/index.md').includes('A1–A138'))
+test('the decision range reaches A139 in the index, and contributing.md says test:mod also runs aether-ext', () => {
+  assert.ok(read('docs/index.md').includes('A1–A139'))
   const contributing = read('docs/contributing.md')
   assert.ok(contributing.includes('`npm run test:mod` also runs `claude plugin test plugins/aether-ext`'))
   assert.ok(contributing.includes('`npm run test:mod` runs `claude plugin test plugins/aether`: the mod, with the usage meter, ops and delegation, on the test engine with a simulated model.'))

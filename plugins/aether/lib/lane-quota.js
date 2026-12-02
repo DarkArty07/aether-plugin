@@ -14,6 +14,7 @@ const lanes = require('./lanes.js')
 const order = require('./lane-order.js')
 const { pickData, groupView, localTime } = require('./pick-data.js')
 const readings = require('./lane-readings.js')
+const laneMarks = require('./lane-marks.js')
 const run = require('./run.js')
 const { createAdapter } = require('./harness/index.js')
 const { STALE_MS, TIMEOUT_MS, refreshGrokQuota } = require('./harness/grok-quota.js')
@@ -60,6 +61,9 @@ function lifeMsOf(settings) {
 function harnessView(name, settings, { reserve, now, dataDir = run.dataDir(), fresh = true, latest = null, onRead = null, refreshed, refreshMethod }) {
   const found = lanes.commandPath(settings.command)
   const base = { command: settings.command, path: found, installed: found !== null }
+  // The billing mark of the harness (billing-refusal.js): read by superdelegation.js as `unpaid` for every pair of it.
+  const billing = laneMarks.readBillingMark(dataDir, name)
+  if (billing !== null) base.billing = billing
   if (refreshed !== undefined) Object.assign(base, { refreshed, refreshMethod: refreshMethod ?? null })
   if (!base.installed) return { ...base, version: null, groups: {} }
   let adapter
@@ -254,6 +258,7 @@ function formatReport(report, { refreshable = Object.keys(REFRESHERS) } = {}) {
       continue
     }
     lines.push(`${name} (${[h.version, h.path].filter(Boolean).join(', ')})`)
+    if (h.billing) lines.push(`  sin pago desde ${h.billing.at.slice(0, 10)} («${h.billing.message}»): no se usa hasta que corras aether-lane billing-clear ${name}`)
     if (h.refreshed !== undefined) lines.push(refreshLine(h, name))
     if (h.error) lines.push(`  error: ${h.error}`)
     for (const [key, g] of Object.entries(h.groups)) {

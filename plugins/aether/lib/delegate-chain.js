@@ -17,6 +17,7 @@ const lanes = require('./lanes.js')
 const { retryCliSeconds } = require('./delegate-limits.js')
 const { appendEntry, readEntries, fileKey } = require('./delegate-log.js')
 const { markRefusal, readAllMarks, refusalOf } = require('./router-marks.js')
+const { markBilling } = require('./lane-marks.js')
 const { markSlow, slowPairIds } = require('./router-slow.js')
 
 // Three tries in all: a decision lists at most six candidates, and a run of refusals at ten seconds each stays around
@@ -134,10 +135,17 @@ async function runChain({ cwd, id, session = null, external, config, dataDir }, 
     let slowUntil = null
     if (!ok) {
       // A mark that cannot be written costs the next decision its memory, not this delegate its outcome.
-      try {
-        const mark = markRefusal(dataDir, { harness, group: rung.group, text: result.detail, now: now() })
-        marked = mark ? mark.until : null
-      } catch {}
+      // A billing refusal leaves the harness's billing mark (no expiry, lane-marks.js), not a group's mark.
+      if (result.billing) {
+        try {
+          markBilling(dataDir, { harness, message: result.billing.message, now: now() })
+        } catch {}
+      } else {
+        try {
+          const mark = markRefusal(dataDir, { harness, group: rung.group, text: result.detail, now: now() })
+          marked = mark ? mark.until : null
+        } catch {}
+      }
       if (result.status === 'quota') refusedGroups.add(`${harness}/${rung.group}`)
       if (result.timedOut === true) {
         try {

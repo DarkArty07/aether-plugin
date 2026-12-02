@@ -16,6 +16,7 @@ const run = require('./run.js')
 const lanes = require('./lanes.js')
 const marks = require('./lane-marks.js')
 const { refusalIn } = require('./quota-refusal.js')
+const { billingIn } = require('./billing-refusal.js')
 const order = require('./lane-order.js')
 const quota = require('./lane-quota.js')
 const readings = require('./lane-readings.js')
@@ -445,7 +446,7 @@ function isModelOrArgumentError(parsed) {
 
 // The status, result and detail of a finished call, from the checks and agy's output, in that order.
 // quotaRead says whether /usage could be read after the call: only a reading can find the group dry.
-function judge(cwd, info, before, parsed, { quotaAfter, quotaRead }, reserve, stderr) {
+function judge(cwd, info, before, parsed, { quotaAfter, quotaRead }, reserve, stderr, stdout = '') {
   const { runId, role, task } = info
   const integration = work.checkIntegration(cwd, runId, before)
   if (!integration.ok) return { status: 'blocked', detail: integration.detail }
@@ -456,6 +457,10 @@ function judge(cwd, info, before, parsed, { quotaAfter, quotaRead }, reserve, st
   if (!parsed.clean) {
     // An explicit refusal in words (agy's individual quota, Muse's subscription 429; quota-refusal.js) needs no
     // reading: no reading reports agy's limit, and Muse's 429 carries no allowance of its own.
+    // A billing refusal (billing-refusal.js) is no quota: it ends the call as a quota-like failure that moves on, and
+    // leaves the harness-wide billing mark, not a group's mark.
+    const billing = billingIn(parsed.reason, parsed.error, stderr, stdout)
+    if (billing) return { status: 'quota', detail: parsed.reason, billing }
     const refusal = refusalIn(parsed.reason, parsed.error, stderr)
     if (refusal) return { status: 'quota', detail: parsed.reason, refusal }
     // The failure reason is checked before the reading (issue 015).
@@ -583,7 +588,7 @@ async function runCall(cwd, runId, call, { graceSeconds = KILL_GRACE_SECONDS } =
       // An unreadable /usage is an infrastructure failure, not a verdict on the quota.
       quotaAfter = null
     }
-    outcome = judge(cwd, info, before, parsed, { quotaAfter, quotaRead }, config.reserve, stderr)
+    outcome = judge(cwd, info, before, parsed, { quotaAfter, quotaRead }, config.reserve, stderr, stdout)
   } catch (err) {
     outcome = { status: 'failed', detail: `runner: ${err.message}` }
   } finally {
@@ -610,7 +615,15 @@ async function runCall(cwd, runId, call, { graceSeconds = KILL_GRACE_SECONDS } =
   }
   // A call that ended for quota holds its group, from its final reading: until the reset when that reading shows the
   // group under the reserve, for the default length otherwise. The summary below is taken after the mark.
-  if (outcome.status === 'quota') holdDry(dataDir, { harness, group, reading: quotaAfter, config, now: time, refusal: outcome.refusal ?? null })
+  // A billing refusal holds no group (the harness is marked as a whole, below), so the group is not dry when the owner pays.
+  if (outcome.status === 'quota' && !outcome.billing) holdDry(dataDir, { harness, group, reading: quotaAfter, config, now: time, refusal: outcome.refusal ?? null })
+  if (outcome.billing) {
+    try {
+      marks.markBilling(dataDir, { harness, message: outcome.billing.message, now: time })
+    } catch {
+      // The next start or call that is refused again writes it.
+    }
+  }
   // A call killed at its time cap says its pair ran out of time, not that its quota is dry: the pair is left out of the
   // swarm's picks for an hour (lib/router-slow.js), as the router leaves out a delegate's pair. Written before result.json,
   // so the workflow that reads the result finds the mark.

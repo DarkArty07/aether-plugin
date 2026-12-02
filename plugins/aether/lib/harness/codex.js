@@ -50,6 +50,18 @@ function readCodex(stdout) {
   }
 }
 
+// The message of a failure codex states in its JSON events on stdout: an `error` event's message, or a `turn.failed`
+// event's error message. stderr keeps only the first line (codex-cli 0.166.0 prints «Reading additional input from
+// stdin...» there), so this is the cause of a failed call (2026-12-01: a model the ChatGPT account does not reach).
+function failureOf(stdout) {
+  for (const line of String(stdout ?? '').split('\n')) {
+    const event = parseJson(line.trim())
+    if (event?.type === 'error' && typeof event.message === 'string' && event.message !== '') return event.message
+    if (event?.type === 'turn.failed' && typeof event.error?.message === 'string' && event.error.message !== '') return event.error.message
+  }
+  return null
+}
+
 function createCodex({ command = 'codex', groups = {}, exec = defaultExec, env = process.env } = {}) {
   return {
     name: 'codex',
@@ -98,8 +110,13 @@ function createCodex({ command = 'codex', groups = {}, exec = defaultExec, env =
       ]
     },
 
+    // A failed call's error is the message codex states on stdout, not only stderr's first line (failureOf). It goes in
+    // `error`, which the lane and delegate paths read for billing (lib/billing-refusal.js) and the model-or-argument
+    // wordings; the reason stays what parseRun gives, so the adapter imports nothing outside its family.
     parse(raw, { required = [] } = {}) {
-      return parseRun(raw, readCodex, required, { quotaByText: false })
+      const parsed = parseRun(raw, readCodex, required, { quotaByText: false })
+      const message = parsed.clean ? null : failureOf(raw?.stdout)
+      return message === null ? parsed : { ...parsed, error: message }
     },
 
     // Each call reports its own usage, not a running total, so the current usage is the turn's.

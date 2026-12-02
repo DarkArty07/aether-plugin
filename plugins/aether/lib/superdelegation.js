@@ -61,6 +61,9 @@ function firstBar(pair, { harnesses, exclude, authors, floor, authorRule, role, 
   if (!Object.hasOwn(harnesses, pair.harness)) return 'harness-off'
   const view = harnesses[pair.harness]
   if (!view || view.installed !== true) return 'not-installed'
+  // A harness whose owner stopped paying for it (its billing mark, lane-marks.js markBilling) keeps every pair out, before
+  // the quota is read: no pair of it is chosen until the mark is cleared.
+  if (view.billing) return 'unpaid'
   if (exclude.includes(pair.id)) return 'excluded'
   if (role !== undefined && !allowsRole(pair, role, lanes)) return 'role'
   if (authorRule !== 'reserve' && authors.includes(pair.family)) return 'author'

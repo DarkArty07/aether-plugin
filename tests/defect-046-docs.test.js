@@ -1,7 +1,7 @@
 'use strict'
 
 // Task docs-046-topics (spec 046, R-decisions/docs): A137 amends A136, the
-// search topics come from skill-scout, and the range moves to A1–A138.
+// search topics come from skill-scout, and the range moves to A1–A139.
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -28,8 +28,8 @@ test('A137 amends A136 with both owner quotes and names skill-scout', () => {
   assert.ok(a.includes('Decided 2026-11-18; spec 046; issue #314'), 'the last column reads Decided 2026-11-18; spec 046; issue #314')
 })
 
-test('the decision range is A1–A138 in the index', () => {
-  assert.ok(read('docs/index.md').includes('A1–A138'), 'docs/index.md names A1–A138')
+test('the decision range is A1–A139 in the index', () => {
+  assert.ok(read('docs/index.md').includes('A1–A139'), 'docs/index.md names A1–A139')
 })
 
 test('the designing skill, the skills skill and both guides name skill-scout', () => {

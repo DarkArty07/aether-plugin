@@ -136,11 +136,33 @@ function pluginVersion(root) {
 
 // The line Claude Code shows the person (the hook's top-level systemMessage) when a Lead session starts: Spanish when
 // the first non-empty of LC_ALL, LC_MESSAGES and LANG starts with es, English otherwise.
+// The rule is model-watch.js spanishLocale, the one the new-models notice uses.
+function isSpanish(env) {
+  return require('./model-watch.js').spanishLocale(env)
+}
+
+// The billing notice: one line for each harness the harnesses option still enables whose owner stopped
+// paying for it (its billing mark, lane-marks.js). Empty when none, or when the marks cannot be read.
+function billingNotice(env) {
+  const { enabledHarnesses } = require('./lanes.js')
+  const { dataDir } = require('./run.js')
+  const { billingMarks } = require('./lane-marks.js')
+  const names = enabledHarnesses({ AETHER_LANE_HARNESSES: env.CLAUDE_PLUGIN_OPTION_HARNESSES ?? env.AETHER_LANE_HARNESSES })
+  const spanish = isSpanish(env)
+  return billingMarks(dataDir(env))
+    .filter((mark) => names.includes(mark.harness))
+    .map((mark) => {
+      const date = String(mark.at).slice(0, 10)
+      const message = String(mark.message)
+      if (spanish) return `Aether: ${mark.harness} sin pago desde ${date} («${message}»). No se usa hasta que corras aether-lane billing-clear ${mark.harness} o lo quites de la opción harnesses.`
+      return `Aether: ${mark.harness} unpaid since ${date} ("${message}"). It is not used until you run aether-lane billing-clear ${mark.harness} or remove it from the harnesses option.`
+    })
+}
+
 function welcome(root, env) {
-  const locale = ['LC_ALL', 'LC_MESSAGES', 'LANG'].map((name) => env[name]).find((value) => typeof value === 'string' && value !== '') || ''
   const version = pluginVersion(root)
   const name = version ? `Aether ${version}` : 'Aether'
-  if (/^es/i.test(locale)) return `${name} · Lead listo · dime lo que quieres, o escribe /aether:help para ver qué puedo hacer`
+  if (isSpanish(env)) return `${name} · Lead listo · dime lo que quieres, o escribe /aether:help para ver qué puedo hacer`
   return `${name} · Lead ready · tell me what you want, or type /aether:help to see what I can do`
 }
 
@@ -374,6 +396,18 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
         }
       }
     } catch {}
+    // The pending models and the unpaid harnesses repeat on resume too (spec 048 B2 and C4), in the context only: the
+    // person sees nothing on resume. Each is read on its own, so one that fails does not hide the other.
+    let resumeLines = []
+    try {
+      const { dataDir } = require('./run.js')
+      resumeLines.push(require('./model-watch.js').noticeFor(dataDir(env), env) || '')
+    } catch { /* A notice must never stop startup. */ }
+    try {
+      resumeLines = resumeLines.concat(billingNotice(env))
+    } catch { /* A notice must never stop startup. */ }
+    resumeLines = resumeLines.filter((line) => typeof line === 'string' && line !== '')
+    if (resumeLines.length > 0) stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: resumeLines.join('\n') } })}\n`)
     return
   }
 
@@ -570,16 +604,20 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     const { dataDir } = require('./run.js')
     calibrationNote = require('./observe-notice.js').proposalsNote(dataDir(env))
   } catch { /* A note must never stop startup. */ }
-  // The new and retired models of the last daily reading (spec 043 R3): one line of the notes command, never of a part.
-  // A broken or missing reading adds nothing. Like every note here, it must never stop startup.
+  // The pending models of the last daily reading (spec 043 R3, spec 048 B2): one line of the notes command, never of a part.
+  // It repeats at every start while a model is pending (not in the table, not dismissed). A broken or missing reading adds
+  // nothing. Like every note here, it must never stop startup.
   let modelLine = ''
-  let modelDir = null
   try {
     const { dataDir } = require('./run.js')
-    const modelWatch = require('./model-watch.js')
-    modelDir = dataDir(env)
-    modelLine = modelWatch.noticeLine(modelWatch.readResult(modelDir)) || ''
-  } catch { modelLine = ''; modelDir = null }
+    modelLine = require('./model-watch.js').noticeFor(dataDir(env), env) || ''
+  } catch { modelLine = '' }
+  // The harnesses whose owner stopped paying: one line each, at every start, until the mark is cleared.
+  // A note must never stop startup.
+  let billingLines = []
+  try {
+    billingLines = billingNotice(env)
+  } catch { billingLines = [] }
   // The open run's note stays the last thing of the context (tests/session-start-autonomy.test.js): the continuity notice
   // goes before it.
   const runNote = autonomyNote(cwd, input.session_id)
@@ -592,7 +630,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   // The continuity notice that goes to the Lead's context (none for a project's first session), and the whole context.
   const contextOf = (lines) => {
     const contextNotice = firstSession ? '' : lines.join('\n')
-    const additionalContext = [baseContext, contextNotice, tidyLines.join('\n'), idleLines.join('\n'), topicLines.join('\n'), calibrationNote, modelLine, runNote]
+    const additionalContext = [baseContext, contextNotice, tidyLines.join('\n'), idleLines.join('\n'), topicLines.join('\n'), calibrationNote, modelLine, billingLines.join('\n'), runNote]
       .filter(Boolean)
       .join('\n\n')
     return { contextNotice, additionalContext }
@@ -603,7 +641,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     if (welcomeLine !== null) {
       // The new-models line goes to the person too: the context alone never reaches them. On clear and compact it
       // stays in the context only, and the trim below drops it there first.
-      const sysLines = [welcomeLine, ...lines, modelLine, ...issueNotices.map((n) => noticeLine(n))].filter((s) => typeof s === 'string' && s !== '')
+      const sysLines = [welcomeLine, ...lines, modelLine, ...billingLines, ...issueNotices.map((n) => noticeLine(n))].filter((s) => typeof s === 'string' && s !== '')
       output.systemMessage = sysLines.join('\n')
     } else if (source === 'clear' && contextNotice) {
       output.systemMessage = contextNotice
@@ -657,14 +695,6 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   }
   const payload = buildPayload(noticeLines, issueNotices)
   stdout.write(payload)
-  // The difference counts as shown only when the payload kept its line and the person could see it: a line the trim
-  // dropped stays pending for the next start, and on clear and compact, where it stays in the context only, it is
-  // never marked. Only the notes command reaches here; the part commands return before contextOf.
-  if (modelLine !== '' && modelDir !== null && (source === 'startup' || source === 'resume')) {
-    try {
-      require('./model-watch.js').markNoticed(modelDir)
-    } catch { /* A notice must never stop startup. */ }
-  }
 }
 
 module.exports = {
