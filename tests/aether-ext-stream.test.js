@@ -45,7 +45,7 @@ const payload = (port, extra = {}) => ({
   maxTokens: 777,
   system: 'SYS',
   messages: [{ role: 'user', content: 'hi' }],
-  tools: [{ name: 'WebSearch', description: 'search', mcp: false }, { name: 'WebFetch', description: 'fetch', mcp: false }, { name: 'mcp__a__b', description: 'x', mcp: true }],
+  tools: [{ name: 'WebSearch', description: 'search', mcp: false }, { name: 'WebFetch', description: 'fetch', mcp: false }, { name: 'mcp__a__b', description: 'x', mcp: true }, { name: 'ToolSearch', description: 'load', mcp: false }],
   pluginRoot: '',
   configDir: '',
   ...extra,
@@ -89,7 +89,7 @@ test('the request is a POST of a Messages call with the key in x-api-key and not
   assert.equal(body.max_tokens, 777)
   assert.equal(body.system, 'SYS')
   assert.deepEqual(body.messages, [{ role: 'user', content: 'hi' }])
-  assert.deepEqual(body.tools.map((t) => t.name), ['WebSearch', 'WebFetch'])
+  assert.deepEqual(body.tools.map((t) => t.name), ['WebSearch', 'WebFetch', 'ToolSearch'])
   for (const t of body.tools) assert.deepEqual(Object.keys(t).sort(), ['description', 'input_schema', 'name'])
   assert.deepEqual(body.tools[0].input_schema, { type: 'object', additionalProperties: true })
 })

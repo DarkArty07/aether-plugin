@@ -32,10 +32,19 @@ const fakeAether = (tier: 'prepend' | 'append') => ({
   },
 })
 
-function stubs(on, { env = ENV as Record<string, string>, input = 1000 } = {}) {
+// `refuse(name)` true makes that read of $.env.get fail. The engine takes one env.get hook per test, so with refuse
+// the variables are answered here instead of by mock.env.
+function stubs(on, { env = ENV as Record<string, string>, input = 1000, refuse = null as null | ((name: string) => boolean) } = {}) {
   const counts = { claudeSteps: 0, spawns: 0, compacts: 0, statuses: 0 }
   const writes: string[] = []
-  mock.env(on, env)
+  if (refuse) {
+    on('env.get', ($, e) => {
+      if (refuse(e.name)) throw new Error('environment refused')
+      return { value: env[e.name] }
+    })
+  } else {
+    mock.env(on, env)
+  }
   on('session.id', () => ({ value: 's1' }))
   on('fs.write', ($, e) => {
     writes.push(e.path)
@@ -140,4 +149,30 @@ test('a turn below the percentage does not compact', async ($, on) => {
   await step($)
   await $.turn.complete({ turnId: 't', answer: 'ok', durationMs: 5, isAborted: false, usage: null })
   expect(counts.compacts).toBe(0)
+})
+
+test('a dormant session whose step hook fails passes the step through to Claude: aether-ext answers for no step it does not own', async ($, on) => {
+  // The mark is read first: a refused read fails the hook before it calls next.
+  const { counts } = stubs(on, { env: { AETH_EXT_URL: ENV.AETH_EXT_URL, AETH_EXT_MODEL: ENV.AETH_EXT_MODEL, HOME: '/home/u' }, refuse: (name) => name === 'AETH_EXT_SESSION' })
+  const { result } = await step($)
+  expect(result.answer).toBe('from claude')
+  expect(counts.spawns).toBe(0)
+  expect(counts.claudeSteps).toBe(1)
+})
+
+test('after one rejected $.env.get, the next event decides again, and the session is the external one', async ($, on) => {
+  let refusals = 1
+  const { counts } = stubs(on, {
+    refuse: (name) => {
+      if (name !== 'AETH_EXT_SESSION' || refusals === 0) return false
+      refusals--
+      return true
+    },
+  })
+  const first = await step($)
+  expect(first.result.answer).toBe('from claude')
+  const second = await step($)
+  expect(second.result.answer).toBe('from ext')
+  expect(counts.spawns).toBe(1)
+  expect(counts.claudeSteps).toBe(1)
 })

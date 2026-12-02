@@ -12,7 +12,8 @@ const PLUGIN_ROOT = path.join(ROOT, 'plugins', 'aether-ext')
 const MOD = pathToFileURL(path.join(PLUGIN_ROOT, 'hooks', 'register.mjs')).href
 const KEY = 'sk-ext-secret-123'
 const MESSAGES = [{ role: 'user', content: 'list the files' }]
-const TOOLS = [{ name: 'Bash', description: 'short', mcp: false }, { name: 'WebSearch', description: 'search', mcp: false }, { name: 'mcp__a__b', description: 'x', mcp: true }]
+// ToolSearch is in the list, so the MCP tool stays deferred (without it every MCP tool is offered, see protocol).
+const TOOLS = [{ name: 'Bash', description: 'short', mcp: false }, { name: 'WebSearch', description: 'search', mcp: false }, { name: 'mcp__a__b', description: 'x', mcp: true }, { name: 'ToolSearch', description: 'load', mcp: false }]
 const STEP = { turnId: 't1', index: 0, model: 'claude-sonnet-5-5', effort: 'xhigh' }
 
 const sse = (events) => events.map(([t, d]) => `event: ${t}\ndata: ${JSON.stringify({ type: t, ...d })}\n\n`).join('')
@@ -166,7 +167,7 @@ test('R11, R12, R10: a main step goes to the endpoint and comes back as text, a 
   assert.equal(body.model, 'ext-model')
   assert.equal(body.system, 'SYS A\n\nSYS B')
   assert.deepEqual(body.messages, MESSAGES)
-  assert.deepEqual(body.tools.map((t) => t.name), ['Bash', 'WebSearch'])
+  assert.deepEqual(body.tools.map((t) => t.name), ['Bash', 'WebSearch', 'ToolSearch'])
   assert.equal(body.tools[0].description, 'FULL Bash description')
   assert.equal(body.max_tokens, 16384)
   assert.equal(s.seen[0].headers['x-api-key'], KEY)
@@ -230,7 +231,8 @@ test('R14: a stream cut inside a tool call delivers no tool call', async () => {
 test('R14: a failure of the hook itself closes the step with a visible text and does not go on to Claude', async () => {
   const s = await serve(answer())
   const m = await mount(active(s), { spawn: () => { throw new Error('spawn exploded') } })
-  const caught = await drain(m.catches['turn.step'](m.$, STEP, Object.assign(stepNext(), { called: false, error: new Error('spawn exploded') })))
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  const caught = await drain(m.catches['turn.step'](m.$, STEP, Object.assign(stepNext(), { called: false, error: { kind: 'throw', message: 'spawn exploded' } })))
   s.server.close()
   assert.ok(caught.chunks[0].text.includes('spawn exploded'))
   assert.match(caught.chunks[0].text, /not sent to Anthropic/)
@@ -240,6 +242,30 @@ test('R14: a failure of the hook itself closes the step with a visible text and 
   passed.called = true
   const again = await drain(m.catches['turn.step'](m.$, STEP, passed))
   assert.deepEqual(again.result, { passed: true })
+})
+
+test('R8: a subagent step whose hook fails before next passes through next and makes no request', async () => {
+  const s = await serve(answer())
+  const m = await mount(active(s))
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  const next = Object.assign(stepNext(), { called: false, error: { kind: 'throw', message: 'boom' } })
+  const passed = await drain(m.catches['turn.step'](m.$, { ...STEP, agentId: 'agent-1' }, next))
+  s.server.close()
+  assert.equal(next.called, 1)
+  assert.deepEqual(passed.result, { passed: true })
+  assert.equal(s.seen.length, 0)
+})
+
+test('R14: a re-entry asked of the handler passes the step through next: it is no failure of the hook', async () => {
+  const s = await serve(answer())
+  const m = await mount(active(s))
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  const next = Object.assign(stepNext(), { called: false, error: { kind: 're-entry' } })
+  const passed = await drain(m.catches['turn.step'](m.$, STEP, next))
+  s.server.close()
+  assert.equal(next.called, 1)
+  assert.deepEqual(passed.result, { passed: true })
+  assert.equal(s.seen.length, 0)
 })
 
 test('R16: a turn that ends above the percentage of the window compacts once, though the step result says usage null', async () => {

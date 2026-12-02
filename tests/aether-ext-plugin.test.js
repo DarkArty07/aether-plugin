@@ -22,7 +22,13 @@ function files(dir = PLUGIN, out = []) {
 }
 const ALL = files()
 const rel = (f) => path.relative(ROOT, f).split(path.sep).join('/')
-const SOURCES = ALL.filter((f) => /\.(mjs|js|ts)$/.test(f))
+// A Node file: by extension, or a script whose first line is the Node shebang (the bin has none).
+const isNodeScript = (f) => /^#!\/usr\/bin\/env node\s*$/.test(fs.readFileSync(f, 'utf8').split('\n', 1)[0])
+const SOURCES = ALL.filter((f) => /\.(mjs|js|ts)$/.test(f) || isNodeScript(f))
+
+test('the scan covers every Node file of the plugin, the bin without an extension included', () => {
+  assert.ok(SOURCES.map(rel).includes('plugins/aether-ext/bin/aeth-ext-setup'))
+})
 
 test('C7, R19: hooks.json loads the module and the module hooks turn.step', () => {
   assert.deepEqual(JSON.parse(read(PLUGIN, 'hooks', 'hooks.json')), { modules: ['./register.mjs'] })
