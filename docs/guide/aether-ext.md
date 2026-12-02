@@ -13,7 +13,7 @@ aether-ext is a second plugin of the same marketplace. It lets the main thread o
 - Only the main thread of the Lead goes to the other model. Delegate tasks, the agents of the workflows (Writer, Judge, Examiner, the swarm) and compaction stay on Claude, where they are today.
 - The session keeps the Anthropic services: Remote Control, WebSearch, WebFetch and the rest of what your account gives. The tools of the session are offered to the other model, and the session runs them.
 - `ANTHROPIC_BASE_URL` is never changed, and the login is never changed. No request to the endpoint carries an Anthropic credential.
-- The endpoint's key, if you set one, goes only in the `x-api-key` header to that endpoint. It is not written to a file, a log, a status line or an error text.
+- The endpoint's key, if you set one, goes only in the `x-api-key` header to that endpoint on Messages requests, and the model list request sends both `x-api-key` and `authorization: Bearer`. It is not written to a file, a log, a status line or an error text.
 - The Lead's steps through the other model report no usage to the `aether` mod, so no spend is recorded under a Claude model's name.
 
 ## Install and set up
@@ -64,9 +64,17 @@ aeth-ext
 
 Every argument goes on to the Aether launcher, so `aeth-ext -p "<task>"` and `aeth-ext --resume` work as they do with `aeth`.
 
-## Turn it on, off or ask
+## Turn it on, off, pick a model or ask
 
-Inside the session, the command `/aeth-ext` takes one argument. `/aeth-ext on` turns the external model on, `/aeth-ext off` turns it off, and `/aeth-ext status` tells you which one is active. With `/aeth-ext off` the session answers as an ordinary Aether session does, and the `aether` mod acts as before.
+Inside the session, the command `/aeth-ext` takes these forms:
+
+- `/aeth-ext models [text]`: reads the endpoint's model list (`/models`, derived from `AETH_EXT_URL`) and opens a picker with the matching ids (case-insensitive). Picking one switches the external model for the rest of the session, turns it on and updates the context window from the list's `context_length` (default 200000; the starting model keeps `AETH_EXT_CTX`). In a `-p` run or a surface that refuses panes, it prints the list as text instead.
+- `/aeth-ext model <id>`: switches directly to `<id>` (verified against the list when available, or unchecked when the list cannot be read).
+- `/aeth-ext on` turns the external model on (returning to the last external model chosen in the session).
+- `/aeth-ext off` turns it off so the session answers as an ordinary Aether session does, and the `aether` mod acts as before.
+- `/aeth-ext status` tells you which model is active and its context window.
+
+Choosing a model with Claude Code's `/model` command or picker turns the external model off so your Claude account answers (including when you re-pick the Claude model already active; closing `/model` with Esc changes nothing). Claude Code's `/model` menu is not touched. Use `/aeth-ext models` or `/aeth-ext on` to return to the external model. The choice lives in the session's memory only.
 
 ## Known limits
 

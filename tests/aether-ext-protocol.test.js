@@ -211,3 +211,43 @@ test('redact hides every occurrence of the secret and leaves a text with no secr
   assert.equal(redact('keep', undefined), 'keep')
   assert.equal(redact(42, 'x'), '42')
 })
+
+test('modelsUrlFrom builds the models URL from a Messages URL without changing origin', async () => {
+  const { modelsUrlFrom } = await load()
+  assert.equal(modelsUrlFrom('http://127.0.0.1:8080/v1/messages')?.href, 'http://127.0.0.1:8080/v1/models')
+  assert.equal(modelsUrlFrom('https://ext.test/v1/messages///?a=1#frag')?.href, 'https://ext.test/v1/models?a=1')
+  const dbl = modelsUrlFrom('http://127.0.0.1:8080//other.test/v1/messages')
+  assert.equal(dbl?.origin, 'http://127.0.0.1:8080')
+  assert.equal(dbl?.pathname, '//other.test/v1/models')
+  assert.equal(modelsUrlFrom('https://ext.test/v1/chat/completions'), null)
+  assert.equal(modelsUrlFrom('https://ext.test/messages-v2'), null)
+  assert.equal(modelsUrlFrom('ftp://ext.test/v1/messages'), null)
+  assert.equal(modelsUrlFrom('not-a-url'), null)
+})
+
+test('sanitizeModels filters ids, deduplicates, caps at 1000 and validates context_length', async () => {
+  const { sanitizeModels } = await load()
+  assert.deepEqual(sanitizeModels(null), { ok: false, reason: 'invalid_shape' })
+  assert.deepEqual(sanitizeModels({ data: 'no' }), { ok: false, reason: 'invalid_shape' })
+  assert.deepEqual(sanitizeModels({ data: [{ id: 'has space' }, { id: '' }, { id: 'a'.repeat(201) }, { id: 'bad\x07id' }] }), { ok: false, reason: 'no_usable_id' })
+
+  const many = Array.from({ length: 1050 }, (_, i) => ({ id: `m-${i}`, context_length: i === 0 ? 32768 : i === 1 ? -5 : i === 2 ? 1.5 : i === 3 ? Number.MAX_SAFE_INTEGER + 1 : undefined }))
+  many.unshift({ id: 'm-0', context_length: 65536 })
+  const res = sanitizeModels({ data: many })
+  assert.equal(res.ok, true)
+  assert.equal(res.models.length, 1000)
+  assert.deepEqual(res.models[0], { id: 'm-0', context_length: 65536 })
+  assert.deepEqual(res.models[1], { id: 'm-1' })
+  assert.deepEqual(res.models[2], { id: 'm-2' })
+  assert.deepEqual(res.models[3], { id: 'm-3' })
+  assert.equal(res.models.filter((m) => m.id === 'm-0').length, 1)
+  assert.equal(sanitizeModels({ data: [{ id: 'a'.repeat(200) }] }).models[0].id.length, 200)
+})
+
+test('clampModelsLimits enforces the 10s and 2MB upper bounds', async () => {
+  const { clampModelsLimits } = await load()
+  assert.deepEqual(clampModelsLimits(), { timeoutMs: 10000, maxBytes: 2 * 1024 * 1024 })
+  assert.deepEqual(clampModelsLimits(500, 1024), { timeoutMs: 500, maxBytes: 1024 })
+  assert.deepEqual(clampModelsLimits(99999, 99999999), { timeoutMs: 10000, maxBytes: 2 * 1024 * 1024 })
+  assert.deepEqual(clampModelsLimits(-1, 'x'), { timeoutMs: 10000, maxBytes: 2 * 1024 * 1024 })
+})

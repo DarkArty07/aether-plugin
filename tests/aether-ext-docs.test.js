@@ -21,7 +21,7 @@ test('the guide page has a title, a description and an integer order, and the in
 
 test('the page explains the command, the variables with their defaults, /aeth-ext and the setup', () => {
   const text = read(PAGE)
-  for (const name of ['aeth-ext', 'AETH_EXT_URL', 'AETH_EXT_MODEL', 'AETH_EXT_KEY', 'AETH_EXT_CTX', 'AETH_EXT_MAX_TOKENS', 'AETH_EXT_COMPACT_PCT', '/aeth-ext on', '/aeth-ext off', '/aeth-ext status', '/aether-ext:setup']) {
+  for (const name of ['aeth-ext', 'AETH_EXT_URL', 'AETH_EXT_MODEL', 'AETH_EXT_KEY', 'AETH_EXT_CTX', 'AETH_EXT_MAX_TOKENS', 'AETH_EXT_COMPACT_PCT', '/aeth-ext on', '/aeth-ext off', '/aeth-ext status', '/aeth-ext models', '/aeth-ext model', 'authorization: Bearer', '/model', '/aether-ext:setup']) {
     assert.ok(text.includes(name), name)
   }
   for (const value of ['200000', '16384', '80']) assert.ok(text.includes(value), value)
@@ -43,8 +43,11 @@ test('decision A138 records the owner words, the second plugin, the protocol and
   assert.doesNotMatch(row, /router/i)
 })
 
-test('the decision range reaches A139 in the index, and contributing.md says test:mod also runs aether-ext', () => {
-  assert.ok(read('docs/index.md').includes('A1–A139'))
+test('the decision range reaches A140 in the index, decision A140 quotes the owner words, and contributing.md says test:mod also runs aether-ext', () => {
+  assert.ok(read('docs/index.md').includes('A1–A140'))
+  const row = read('docs/decisions.md').split('\n').find((l) => l.startsWith('| A140 |'))
+  assert.ok(row, 'A140 is recorded')
+  for (const words of ['cambiar los modelos dntro de una conversacion', 'que el selectore de meodleos sea el comando']) assert.ok(row.includes(words), words)
   const contributing = read('docs/contributing.md')
   assert.ok(contributing.includes('`npm run test:mod` also runs `claude plugin test plugins/aether-ext`'))
   assert.ok(contributing.includes('`npm run test:mod` runs `claude plugin test plugins/aether`: the mod, with the usage meter, ops and delegation, on the test engine with a simulated model.'))

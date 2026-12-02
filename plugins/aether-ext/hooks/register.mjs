@@ -9,6 +9,11 @@ const DEFAULT_MAX_TOKENS = 16384
 const DEFAULT_COMPACT_PCT = 80
 const OFF_TEXT = "Off: the session's Anthropic model answers."
 const CONTEXT_SUFFIX = ' The conversation is too long for this model: it will be compacted when the turn ends. Send your message again.'
+const PICKER_PANE_ID = 'aeth-ext-models'
+const PICKER_SELECT_KEY = 'aeth-ext-model-select'
+const ARGUMENT_HINT = 'on|off|status|models [text]|model <id>'
+const USAGE_TEXT = `Usage: /aeth-ext ${ARGUMENT_HINT}`
+const MODEL_CMD_PREFIX = '<local-command-stdout>Set model to '
 
 function positiveNumber(raw, fallback) {
   const n = Number(raw)
@@ -100,8 +105,24 @@ async function decide($) {
   return { url, model, key, ctx, maxTokens, compactPct }
 }
 
+function currentModel(state, cfg) {
+  return state.chosen ? state.chosen.model : cfg.model
+}
+
+function currentCtx(state, cfg) {
+  return state.chosen ? state.chosen.ctx : cfg.ctx
+}
+
 function statusText(state, cfg) {
-  return `${cfg.model} · ${formatK(state.lastTokens)}/${formatK(cfg.ctx)}`
+  return `${currentModel(state, cfg)} · ${formatK(state.lastTokens)}/${formatK(currentCtx(state, cfg))}`
+}
+
+function activeText(state, cfg) {
+  return `External model ${currentModel(state, cfg)} active (${hostOf(cfg.url)}, ${formatK(currentCtx(state, cfg))} ctx).`
+}
+
+function offStatusText(state, cfg) {
+  return `${OFF_TEXT} (Last external: ${currentModel(state, cfg)}, ${formatK(currentCtx(state, cfg))} ctx.)`
 }
 
 function setStatus($, text) {
@@ -112,15 +133,73 @@ function setStatus($, text) {
   }
 }
 
+function logMessage($, text) {
+  try {
+    $.ui.log(text)
+  } catch {
+    // Some surfaces have no log.
+  }
+}
+
+function turnOffFromClaude(state, $) {
+  if (!state.enabled) return
+  state.enabled = false
+  setStatus($, undefined)
+  logMessage($, 'External model off (Claude model chosen). Use /aeth-ext models or /aeth-ext on to go back.')
+}
+
+function appendText(message) {
+  if (!message || typeof message !== 'object') return ''
+  const c = message.content
+  if (typeof c === 'string') return c
+  if (!Array.isArray(c)) return ''
+  return c.map((b) => (b && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('')
+}
+
+function applySwitch(state, $, cfg, id, listCtx) {
+  const ctx = id === cfg.model ? cfg.ctx : positiveNumber(listCtx, DEFAULT_CTX)
+  state.chosen = { model: id, ctx }
+  state.enabled = true
+  setStatus($, statusText(state, cfg))
+  const threshold = Math.floor((ctx * cfg.compactPct) / 100)
+  if (state.lastTokens > 0 && state.lastTokens >= threshold) {
+    return ` Conversation is already at ${formatK(state.lastTokens)}/${formatK(ctx)} tokens; consider running /compact.`
+  }
+  return ''
+}
+
+async function fetchModelList($, cfg) {
+  const payload = { url: cfg.url }
+  if (cfg.key) payload.key = cfg.key
+  const child = $.process.spawn({
+    argv: ['node', `${$.plugin.root}/hooks/models.mjs`],
+    input: JSON.stringify(payload),
+  })
+  let models = null
+  let error = null
+  for await (const msg of ndjson(child)) {
+    if (msg.kind === 'error') error = msg.message || 'unknown error'
+    else if (msg.kind === 'models' && Array.isArray(msg.models)) models = msg.models
+  }
+  if (error || !models) return { ok: false, message: error || 'no response' }
+  return { ok: true, models }
+}
+
+function formatModelListText(models, host) {
+  const ids = models.map((m) => (m.context_length ? `${m.id} (${formatK(m.context_length)})` : m.id)).join(', ')
+  return `Models on ${host}: ${ids}. Use /aeth-ext model <id> to switch.`
+}
+
 function recordUsage(state, $, cfg, usage) {
   if (!usage || typeof usage !== 'object') return
+  const ctx = currentCtx(state, cfg)
   state.lastTokens =
     (Number(usage.input_tokens) || 0) +
     (Number(usage.cache_read_input_tokens) || 0) +
     (Number(usage.cache_creation_input_tokens) || 0) +
     (Number(usage.output_tokens) || 0)
   setStatus($, statusText(state, cfg))
-  if (state.lastTokens >= Math.floor((cfg.ctx * cfg.compactPct) / 100)) state.needsCompact = true
+  if (state.lastTokens >= Math.floor((ctx * cfg.compactPct) / 100)) state.needsCompact = true
 }
 
 async function payloadFor(state, $, cfg, e) {
@@ -136,7 +215,7 @@ async function payloadFor(state, $, cfg, e) {
   const configDir = (await $.env.get('CLAUDE_CONFIG_DIR')) || (home ? `${home}/.claude` : '')
   const payload = {
     url: cfg.url,
-    model: cfg.model,
+    model: currentModel(state, cfg),
     maxTokens: cfg.maxTokens,
     system: joinSections(composed),
     messages,
@@ -155,6 +234,8 @@ export function register(on) {
     // True once decide found this session to be ours (a configuration, not null).
     active: false,
     enabled: true,
+    chosen: null,
+    picker: null,
     needsCompact: false,
     lastTokens: 0,
     stepMaxIndex: -1,
@@ -169,8 +250,8 @@ export function register(on) {
     try {
       await $.command.register({
         name: 'aeth-ext',
-        description: 'Turn the external model of the Lead on or off, or ask which is active (on, off, status).',
-        argumentHint: 'on|off|status',
+        description: 'Control the external Lead model (on, off, status, models [text], model <id>).',
+        argumentHint: ARGUMENT_HINT,
       })
     } catch {
       // Some sessions have no command surface.
@@ -181,22 +262,138 @@ export function register(on) {
 
   on('command.run', { command: 'aeth-ext' }, async ($, e, next) => {
     const cfg = await config(state, $)
-    // Not our session: the command passes on, as every other event does (R6).
+    // Not our session: the command passes on, as every other event does (R11).
     if (!cfg) return next(e)
-    const arg = String(e.args ?? '').trim()
-    const activeText = `External model ${cfg.model} active (${hostOf(cfg.url)}).`
-    if (arg === 'on') {
+    const raw = String(e.args ?? '').trim()
+    if (raw === 'on') {
       state.enabled = true
       setStatus($, statusText(state, cfg))
-      return { text: activeText }
+      return { text: activeText(state, cfg) }
     }
-    if (arg === 'off') {
+    if (raw === 'off') {
       state.enabled = false
       setStatus($, undefined)
       return { text: OFF_TEXT }
     }
-    if (arg === 'status') return { text: state.enabled ? activeText : OFF_TEXT }
-    return { text: 'Usage: /aeth-ext on|off|status' }
+    if (raw === 'status') return { text: state.enabled ? activeText(state, cfg) : offStatusText(state, cfg) }
+
+    if (raw === 'models' || raw.startsWith('models ')) {
+      const filter = raw.slice('models'.length).trim()
+      const listRes = await fetchModelList($, cfg)
+      if (!listRes.ok) {
+        return { text: `Model list of ${hostOf(cfg.url)} is not available (${listRes.message}). Use /aeth-ext model <id> to switch without it.` }
+      }
+      const filtered = filter
+        ? listRes.models.filter((m) => m.id.toLowerCase().includes(filter.toLowerCase()))
+        : listRes.models
+      if (filtered.length === 0) {
+        return { text: `No model on ${hostOf(cfg.url)} matches "${filter}".` }
+      }
+      const wanted = currentModel(state, cfg)
+      const selected = filtered.some((m) => m.id === wanted) ? wanted : undefined
+      state.picker = { models: filtered, selected, cfg }
+      let opened = null
+      try {
+        opened = await $.ui.open({ id: PICKER_PANE_ID, title: 'External models', focus: true, closeOnEscape: true, holdToasts: true })
+      } catch {
+        opened = null
+      }
+      if (!opened || !opened.isPlaced) {
+        state.picker = null
+        if (opened && opened.isPlaced === false) {
+          try {
+            await $.ui.close({ id: PICKER_PANE_ID })
+          } catch {
+            // Ignore close errors when pane could not be placed.
+          }
+        }
+        return { text: formatModelListText(filtered, hostOf(cfg.url)) }
+      }
+      return { text: `Choose an external model in the picker (${filtered.length} available).` }
+    }
+
+    if (raw === 'model' || raw.startsWith('model ')) {
+      const id = raw.slice('model'.length).trim()
+      if (!id) return { text: USAGE_TEXT }
+      const listRes = await fetchModelList($, cfg)
+      if (!listRes.ok) {
+        const warn = applySwitch(state, $, cfg, id, undefined)
+        return { text: `External model switched to ${id} (${formatK(currentCtx(state, cfg))} ctx; list unavailable, id not checked).${warn}` }
+      }
+      const found = listRes.models.find((m) => m.id === id)
+      if (!found) {
+        const hints = listRes.models.filter((m) => m.id.toLowerCase().includes(id.toLowerCase())).slice(0, 5).map((m) => m.id)
+        return {
+          text: hints.length > 0
+            ? `Model "${id}" is not in ${hostOf(cfg.url)}'s list. Matching: ${hints.join(', ')}.`
+            : `Model "${id}" is not in ${hostOf(cfg.url)}'s list.`,
+        }
+      }
+      const warn = applySwitch(state, $, cfg, found.id, found.context_length)
+      return { text: `External model switched to ${found.id} (${formatK(currentCtx(state, cfg))} ctx).${warn}` }
+    }
+
+    return { text: USAGE_TEXT }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PICKER_PANE_ID }, async ($, e, next) => {
+    const cfg = await config(state, $)
+    if (!cfg || !state.picker) return next(e)
+    const { Box, Text, Select } = $.ui.resolve(e)
+    if (typeof Select !== 'function') return next(e)
+    const picker = state.picker
+    const options = picker.models.map((m) => ({
+      value: m.id,
+      label: m.context_length ? `${m.id} (${formatK(m.context_length)})` : m.id,
+    }))
+    const selectEl = Select({
+      key: PICKER_SELECT_KEY,
+      label: 'External model',
+      options,
+      value: picker.selected,
+      autoFocus: true,
+      onSelect: async (value) => {
+        const entry = picker.models.find((m) => m.id === value)
+        const warn = applySwitch(state, $, picker.cfg, value, entry ? entry.context_length : undefined)
+        state.picker = null
+        try {
+          await $.ui.close({ id: PICKER_PANE_ID })
+        } catch {
+          // Pane may already be closing.
+        }
+        logMessage($, `External model switched to ${value} (${formatK(currentCtx(state, picker.cfg))} ctx).${warn}`)
+      },
+    })
+    if (typeof Box === 'function' && typeof Text === 'function') {
+      return Box({ flexDirection: 'column', gap: 1, children: [Text({ children: `Endpoint: ${hostOf(cfg.url)}` }), selectEl] })
+    }
+    return selectEl
+  })
+
+  on('ui.close', { id: PICKER_PANE_ID }, async ($, e, next) => {
+    const res = await next(e)
+    if (state.active) state.picker = null
+    return res
+  })
+
+  on('classic.PostModelSwitch', async ($, e, next) => {
+    const res = await next(e)
+    const cfg = await config(state, $)
+    if (!cfg || !state.enabled) return res
+    if (e && (e.source === 'command' || e.source === 'picker' || e.source === 'sdk')) {
+      turnOffFromClaude(state, $)
+    }
+    return res
+  })
+
+  on('session.append', { door: 'command' }, async ($, e, next) => {
+    const res = await next(e)
+    const cfg = await config(state, $)
+    if (!cfg || !state.enabled || !e || e.door !== 'command' || e.agentId !== undefined) return res
+    if (appendText(e.message).startsWith(MODEL_CMD_PREFIX)) {
+      turnOffFromClaude(state, $)
+    }
+    return res
   })
 
   on('tool.describe', async ($, e, next) => {
@@ -281,7 +478,7 @@ export function register(on) {
     if (!cfg || !state.enabled || e.agentId !== undefined || !state.needsCompact) return res
     state.needsCompact = false
     try {
-      $.ui.log(`External model ${cfg.model} reached ${formatK(state.lastTokens)}/${formatK(cfg.ctx)} tokens; compacting the conversation...`)
+      $.ui.log(`External model ${currentModel(state, cfg)} reached ${formatK(state.lastTokens)}/${formatK(currentCtx(state, cfg))} tokens; compacting the conversation...`)
       await $.session.compact()
       state.lastTokens = 0
       setStatus($, statusText(state, cfg))
