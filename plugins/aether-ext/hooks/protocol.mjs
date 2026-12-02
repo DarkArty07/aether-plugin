@@ -215,3 +215,59 @@ export function redact(text, secret) {
   if (typeof secret !== 'string' || secret.length === 0) return String(text)
   return String(text).split(secret).join('***')
 }
+
+const MODELS_DEFAULT_TIMEOUT_MS = 10000
+const MODELS_DEFAULT_MAX_BYTES = 2 * 1024 * 1024
+const MODEL_ID_RE = /^[\x21-\x7e]{1,200}$/
+const MODELS_MAX_COUNT = 1000
+
+// Derives the /models URL from a Messages URL without changing its origin (never via relative resolution).
+export function modelsUrlFrom(rawUrl) {
+  if (typeof rawUrl !== 'string' || rawUrl.trim() === '') return null
+  let orig
+  try {
+    orig = new URL(rawUrl)
+  } catch {
+    return null
+  }
+  if (orig.protocol !== 'http:' && orig.protocol !== 'https:') return null
+  const trimmedPath = orig.pathname.replace(/\/+$/, '')
+  if (!trimmedPath.endsWith('/messages')) return null
+  const copy = new URL(orig.href)
+  copy.pathname = trimmedPath.slice(0, -'/messages'.length) + '/models'
+  copy.hash = ''
+  if (copy.origin !== orig.origin) return null
+  return copy
+}
+
+export function clampModelsLimits(timeoutMs, maxBytes) {
+  const clamp = (val, limit) => (typeof val === 'number' && Number.isFinite(val) && val >= 1 ? Math.min(limit, Math.floor(val)) : limit)
+  return {
+    timeoutMs: clamp(timeoutMs, MODELS_DEFAULT_TIMEOUT_MS),
+    maxBytes: clamp(maxBytes, MODELS_DEFAULT_MAX_BYTES),
+  }
+}
+
+// Sanitizes an untrusted model list response: printable non-space ids <= 200 chars, unique, <= 1000, positive safe integer context_length.
+export function sanitizeModels(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.data)) {
+    return { ok: false, reason: 'invalid_shape' }
+  }
+  const seen = new Set()
+  const models = []
+  for (const item of raw.data) {
+    if (!item || typeof item !== 'object') continue
+    const id = item.id
+    if (typeof id !== 'string' || !MODEL_ID_RE.test(id)) continue
+    if (seen.has(id)) continue
+    seen.add(id)
+    const entry = { id }
+    if (typeof item.context_length === 'number' && Number.isSafeInteger(item.context_length) && item.context_length > 0) {
+      entry.context_length = item.context_length
+    }
+    models.push(entry)
+    if (models.length >= MODELS_MAX_COUNT) break
+  }
+  if (models.length === 0) return { ok: false, reason: 'no_usable_id' }
+  return { ok: true, models }
+}

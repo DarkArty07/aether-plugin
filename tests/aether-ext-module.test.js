@@ -42,7 +42,7 @@ const answer = (usage = { input_tokens: 1000 }) => (req, res) => {
   res.end(streamOf(usage))
 }
 
-// What the child prints, as the engine's process.spawn gives it: the real stream.mjs, run for real.
+// What the child prints, as the engine's process.spawn gives it: the real stream.mjs or models.mjs, run for real.
 function realSpawn({ argv, env, input }) {
   const child = cp.spawn(process.execPath, argv.slice(1), { env: { PATH: process.env.PATH, ...(env || {}) } })
   child.stdin.end(input)
@@ -57,19 +57,30 @@ async function mount(envInit, { spawn = realSpawn } = {}) {
   const catches = {}
   const on = (name, a, b) => {
     const fn = typeof a === 'function' ? a : b
-    handlers[typeof a === 'function' ? name : `${name}:${a.command}`] = fn
+    handlers[typeof a === 'function' ? name : `${name}:${JSON.stringify(a)}`] = fn
+    if (typeof a === 'object' && a && a.command) handlers[`${name}:${a.command}`] = fn
     return { catch(c) { catches[name] = c; return this } }
   }
   register(on)
   const env = new Map(Object.entries(envInit))
-  const calls = { envGets: 0, envSets: [], status: [], logs: [], commands: [], compacts: 0, writes: 0, runs: 0, spawns: [] }
+  const calls = { envGets: 0, envSets: [], status: [], logs: [], commands: [], compacts: 0, writes: 0, runs: 0, spawns: [], opens: [], closes: [] }
   const $ = {
     plugin: { root: PLUGIN_ROOT },
     env: {
       get: async (n) => { calls.envGets++; return env.get(n) },
       set: async (n, v) => { calls.envSets.push(n); if (v === undefined) env.delete(n); else env.set(n, v) },
     },
-    ui: { status: (t) => calls.status.push(t), log: (t) => calls.logs.push(t) },
+    ui: {
+      status: (t) => calls.status.push(t),
+      log: (t) => calls.logs.push(t),
+      open: async (p) => { calls.opens.push(p); return { isPlaced: true } },
+      close: async (p) => { calls.closes.push(p) },
+      resolve: () => ({
+        Box: (props) => ({ type: 'Box', props }),
+        Text: (props) => ({ type: 'Text', props }),
+        Select: (props) => ({ type: 'Select', props }),
+      }),
+    },
     command: { register: async (c) => { calls.commands.push(c) } },
     session: { messages: async () => MESSAGES, compact: async () => { calls.compacts++ } },
     prompt: { compose: async () => ({ sections: [{ text: 'SYS A' }, { text: '' }, { text: 'SYS B' }] }) },
@@ -338,7 +349,7 @@ test('R15: /aeth-ext registers on session start, names the model in the status, 
   const m = await mount(active(s))
   await m.handlers['session.start'](m.$, {}, plainNext())
   assert.equal(m.calls.commands[0].name, 'aeth-ext')
-  assert.equal(m.calls.commands[0].argumentHint, 'on|off|status')
+  assert.equal(m.calls.commands[0].argumentHint, 'on|off|status|models [text]|model <id>')
   assert.ok(String(m.calls.status[m.calls.status.length - 1]).startsWith('ext-model'))
   const run = (args) => m.handlers['command.run:aeth-ext'](m.$, { args })
   assert.match((await run('status')).text, /External model ext-model active/)
@@ -350,7 +361,7 @@ test('R15: /aeth-ext registers on session start, names the model in the status, 
   assert.match((await run('status')).text, /^Off/)
   assert.match((await run('on')).text, /External model ext-model active/)
   assert.ok(String(m.calls.status[m.calls.status.length - 1]).startsWith('ext-model'))
-  assert.match((await run('bogus')).text, /Usage: \/aeth-ext on\|off\|status/)
+  assert.equal((await run('bogus')).text, 'Usage: /aeth-ext on|off|status|models [text]|model <id>')
   const on = await step(m)
   s.server.close()
   assert.equal(on.next.called, 0)
@@ -367,4 +378,125 @@ test('R15: a session without a screen, where the command and the status are refu
   const { chunks } = await step(m)
   s.server.close()
   assert.equal(chunks[chunks.length - 1].kind, 'stop')
+})
+
+test('R1-R4, R7, R13: /aeth-ext models opens picker, filters, falls back on headless/unplaced, and /aeth-ext model switches directly', async () => {
+  const models = [{ id: 'ext-model', context_length: 64000 }, { id: 'alpha-1', context_length: 32000 }, { id: 'beta-2' }]
+  const s = await serve((req, res) => {
+    if (req.url === '/v1/models') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ data: models }))
+      return
+    }
+    answer({ input_tokens: 30000 })(req, res)
+  })
+  const m = await mount(active(s, { AETH_EXT_CTX: '100000' }))
+  const run = (args) => m.handlers['command.run:aeth-ext'](m.$, { args })
+
+  // R1: models opens picker, preselects starting model, picking alpha-1 switches model and ctx
+  const res1 = await run('models')
+  assert.ok(!res1.text.startsWith('Set model to '))
+  assert.equal(m.calls.opens.length, 1)
+  const renderKey = Object.keys(m.handlers).find((k) => k.startsWith('ui.render:'))
+  assert.ok(renderKey, 'ui.render handler registered')
+  const tree = await m.handlers[renderKey](m.$, { component: 'Pane', requestId: 'aeth-ext-models', surface: 'terminal' }, plainNext())
+  const select = tree.type === 'Select' ? tree : tree.props.children.find((c) => c.type === 'Select')
+  assert.equal(select.props.value, 'ext-model')
+  await select.props.onSelect('alpha-1')
+  assert.equal(m.calls.closes.length, 1)
+  assert.match((await run('status')).text, /alpha-1.*32k/)
+
+  // R2: filter with no match says so and opens no picker
+  const noMatch = await run('models zzz')
+  assert.match(noMatch.text, /no model|no match/i)
+  assert.equal(m.calls.opens.length, 1)
+
+  // R2: filter matching beta-2 preselects nothing when current is alpha-1
+  await run('models beta')
+  assert.equal(m.calls.opens.length, 2)
+  const tree2 = await m.handlers[renderKey](m.$, { component: 'Pane', requestId: 'aeth-ext-models', surface: 'terminal' }, plainNext())
+  const select2 = tree2.type === 'Select' ? tree2 : tree2.props.children.find((c) => c.type === 'Select')
+  assert.equal(select2.props.value, undefined)
+  assert.equal(select2.props.options.length, 1)
+
+  // R4: unplaced pane returns list as text
+  m.$.ui.open = async () => ({ isPlaced: false, reason: 'narrow' })
+  const textList = await run('models')
+  assert.match(textList.text, /alpha-1/)
+  assert.match(textList.text, /\/aeth-ext model <id>/)
+
+  // R3: unknown id is refused with suggestions, known id switches, starting model keeps AETH_EXT_CTX
+  const refused = await run('model alpha')
+  assert.match(refused.text, /alpha-1/)
+  assert.match((await run('status')).text, /alpha-1/)
+
+  // R7: step records 30000 tokens; switching to alpha-1 (32000 ctx -> 25600 threshold) warns and suggests /compact without compacting
+  await step(m)
+  assert.equal(m.calls.compacts, 0)
+  const warnSwitch = await run('model alpha-1')
+  assert.match(warnSwitch.text, /\/compact/)
+  assert.equal(m.calls.compacts, 0)
+
+  // Starting model keeps AETH_EXT_CTX (100000), not list's 64000
+  await run('model ext-model')
+  assert.match((await run('status')).text, /ext-model.*100k/)
+
+  s.server.close()
+})
+
+test('R3, R13: unreachable model list changes nothing on /aeth-ext models, and /aeth-ext model <id> switches unchecked', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(404)
+    res.end('not found')
+  })
+  const m = await mount(active(s))
+  const run = (args) => m.handlers['command.run:aeth-ext'](m.$, { args })
+  const errRes = await run('models')
+  assert.match(errRes.text, /not available/)
+  assert.match(errRes.text, /\/aeth-ext model <id>/)
+  assert.equal(m.calls.opens.length, 0)
+  assert.match((await run('status')).text, /ext-model/)
+
+  const unchecked = await run('model custom-id')
+  s.server.close()
+  assert.match(unchecked.text, /custom-id/)
+  assert.match(unchecked.text, /not checked/i)
+  assert.match((await run('status')).text, /custom-id/)
+})
+
+test('R5: PostModelSwitch and session.append turn external model off, Kept model as does not, and double signal logs once', async () => {
+  const s = await serve(answer())
+  const m = await mount(active(s))
+  const run = (args) => m.handlers['command.run:aeth-ext'](m.$, { args })
+  const postSwitch = m.handlers['classic.PostModelSwitch']
+  const appendKey = Object.keys(m.handlers).find((k) => k.startsWith('session.append:'))
+  assert.ok(postSwitch, 'classic.PostModelSwitch registered')
+  assert.ok(appendKey, 'session.append registered')
+  const append = m.handlers[appendKey]
+
+  // auto / resume do not turn off
+  await postSwitch(m.$, { source: 'auto', from_model: 'a', to_model: 'b' }, plainNext())
+  assert.match((await run('status')).text, /External model/)
+  await postSwitch(m.$, { source: 'resume', from_model: 'a', to_model: 'b' }, plainNext())
+  assert.match((await run('status')).text, /External model/)
+
+  // Kept model as does not turn off
+  await append(m.$, { door: 'command', message: { type: 'user', content: [{ type: 'text', text: '<local-command-stdout>Kept model as claude-sonnet-5-5</local-command-stdout>' }] } }, plainNext())
+  assert.match((await run('status')).text, /External model/)
+
+  // Both signals for one choice log once and clear status
+  await postSwitch(m.$, { source: 'picker', from_model: 'a', to_model: 'b' }, plainNext())
+  await append(m.$, { door: 'command', message: { type: 'user', content: [{ type: 'text', text: '<local-command-stdout>Set model to claude-sonnet-5-5</local-command-stdout>' }] } }, plainNext())
+  assert.match((await run('status')).text, /^Off/)
+  assert.equal(m.calls.status[m.calls.status.length - 1], undefined)
+  assert.equal(m.calls.logs.length, 1)
+  assert.match(m.calls.logs[0], /\/aeth-ext models/)
+  assert.match(m.calls.logs[0], /\/aeth-ext on/)
+
+  // /aeth-ext on restores, then re-pick (session.append only) turns off again
+  await run('on')
+  await append(m.$, { door: 'command', message: { type: 'user', content: [{ type: 'text', text: '<local-command-stdout>Set model to claude-sonnet-5-5</local-command-stdout>' }] } }, plainNext())
+  s.server.close()
+  assert.match((await run('status')).text, /^Off/)
+  assert.equal(m.calls.logs.length, 2)
 })

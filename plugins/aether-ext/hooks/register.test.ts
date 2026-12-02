@@ -34,7 +34,7 @@ const fakeAether = (tier: 'prepend' | 'append') => ({
 
 // `refuse(name)` true makes that read of $.env.get fail. The engine takes one env.get hook per test, so with refuse
 // the variables are answered here instead of by mock.env.
-function stubs(on, { env = ENV as Record<string, string>, input = 1000, refuse = null as null | ((name: string) => boolean) } = {}) {
+function stubs(on, { env = ENV as Record<string, string>, input = 1000, refuse = null as null | ((name: string) => boolean), models = [{ id: 'ext-model' }, { id: 'other-model', context_length: 64000 }], seenModels = null as null | string[], hookPostSwitch = true } = {}) {
   const counts = { claudeSteps: 0, spawns: 0, compacts: 0, statuses: 0 }
   const writes: string[] = []
   if (refuse) {
@@ -53,8 +53,13 @@ function stubs(on, { env = ENV as Record<string, string>, input = 1000, refuse =
   on('prompt.compose', () => ({ sections: [{ id: 'sys', text: 'SYS', scope: 'session' }] }))
   on('session.messages', () => ({ value: [{ role: 'user', content: 'hi' }] }))
   on('tool.list', () => ({ value: [{ name: 'Bash', description: 'run', mcp: false }] }))
-  on('process.spawn', async function* () {
+  on('process.spawn', async function* ($, e) {
+    if (e.argv[1].endsWith('/models.mjs')) {
+      yield { stream: 'stdout', text: JSON.stringify({ kind: 'models', models }) + '\n' }
+      return { value: { code: 0, signal: null } }
+    }
     counts.spawns++
+    if (seenModels) seenModels.push(JSON.parse(e.input).model)
     yield { stream: 'stdout', text: childOutput(input) }
     return { value: { code: 0, signal: null } }
   })
@@ -66,6 +71,7 @@ function stubs(on, { env = ENV as Record<string, string>, input = 1000, refuse =
     counts.compacts++
     return { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }
   })
+  if (hookPostSwitch) on('classic.PostModelSwitch', () => ({}))
   on('turn.complete', () => ({ text: 'ok' }))
   // The step that reaches Claude: the engine's bottom.
   on('turn.step', async function* ($, e) {
@@ -175,4 +181,90 @@ test('after one rejected $.env.get, the next event decides again, and the sessio
   expect(second.result.answer).toBe('from ext')
   expect(counts.spawns).toBe(1)
   expect(counts.claudeSteps).toBe(1)
+})
+
+test('R1: /aeth-ext models opens a picker pane, preselects the current model, and picking switches the next step', async ($, on) => {
+  const seenModels: string[] = []
+  let openCalls = 0
+  let closeCalls = 0
+  stubs(on, { seenModels })
+  on('ui.open', () => {
+    openCalls++
+    return { value: { isPlaced: true } }
+  })
+  on('ui.close', () => {
+    closeCalls++
+    return { value: undefined }
+  })
+  await $.command.run({ command: 'aeth-ext', args: 'models' })
+  expect(openCalls).toBe(1)
+  const mounted = await $.ui.mount({ plugin: 'aether-ext', surface: 'terminal', component: 'Pane', requestId: 'aeth-ext-models', props: { title: 'External models', isFocused: true, bodyColumns: 80, placement: 'inline', scroll: { offset: 0, bodyRows: 10 }, columns: 80, rows: 10 } as any })
+  await mounted.select({ key: 'aeth-ext-model-select', value: 'other-model' })
+  expect(closeCalls).toBe(1)
+  await step($)
+  expect(seenModels).toEqual(['other-model'])
+})
+
+test('R4: when the surface refuses the pane, /aeth-ext models answers the list as text', async ($, on) => {
+  stubs(on, { models: [{ id: 'ext-model' }, { id: 'm2' }] })
+  on('ui.open', () => ({ value: { isPlaced: false, reason: 'narrow' } }))
+  on('ui.close', () => ({ value: undefined }))
+  const out = await $.command.run({ command: 'aeth-ext', args: 'models' })
+  expect(JSON.stringify(out)).toContain('m2')
+  expect(JSON.stringify(out)).toContain('/aeth-ext model <id>')
+})
+
+test('R5: PostModelSwitch and session.append turn external model off, Kept model as does not', async ($, on) => {
+  const { counts } = stubs(on)
+  await $.session.append({
+    door: 'command',
+    origin: { kind: 'person' },
+    uuid: 'u0',
+    message: { type: 'user', content: [{ type: 'text', text: '<local-command-stdout>Kept model as claude-sonnet-5-5</local-command-stdout>' }] },
+  } as any)
+  expect((await step($)).result.answer).toBe('from ext')
+
+  await $.classic.PostModelSwitch({
+    session_id: 's1',
+    transcript_path: '/t',
+    cwd: '/w',
+    hook_event_name: 'PostModelSwitch',
+    from_model: 'claude-sonnet-5-5',
+    to_model: 'claude-opus-4-5',
+    requested_model: 'opus',
+    source: 'picker',
+    context_tokens: 0,
+    prompt_cache_warm: false,
+    cache_ttl: '5m',
+    estimated_cache_write_usd: 0,
+  } as any)
+  expect((await step($)).result.answer).toBe('from claude')
+
+  await $.command.run({ command: 'aeth-ext', args: 'on' })
+  await $.session.append({
+    door: 'command',
+    origin: { kind: 'person' },
+    uuid: 'u1',
+    message: { type: 'user', content: [{ type: 'text', text: '<local-command-stdout>Set model to claude-opus-4-5</local-command-stdout>' }] },
+  } as any)
+  expect((await step($)).result.answer).toBe('from claude')
+  expect(counts.claudeSteps).toBe(2)
+})
+
+test('R11: a dormant session passes PostModelSwitch and session.append through', async ($, on) => {
+  let postPassed = 0
+  let appendPassed = 0
+  stubs(on, { env: { AETH_EXT_URL: ENV.AETH_EXT_URL, AETH_EXT_MODEL: ENV.AETH_EXT_MODEL, HOME: '/home/u' }, hookPostSwitch: false })
+  on('classic.PostModelSwitch', () => {
+    postPassed++
+    return {}
+  })
+  on('session.append', ($, e, next) => {
+    appendPassed++
+    return next(e)
+  })
+  await $.classic.PostModelSwitch({ session_id: 's1', transcript_path: '/t', cwd: '/w', hook_event_name: 'PostModelSwitch', from_model: 'a', to_model: 'b', requested_model: null, source: 'picker', context_tokens: 0, prompt_cache_warm: false, cache_ttl: '5m', estimated_cache_write_usd: 0 } as any)
+  await $.session.append({ door: 'command', origin: { kind: 'person' }, uuid: 'u2', message: { type: 'user', content: [{ type: 'text', text: '<local-command-stdout>Set model to b</local-command-stdout>' }] } } as any)
+  expect(postPassed).toBe(1)
+  expect(appendPassed).toBe(1)
 })
