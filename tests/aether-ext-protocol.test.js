@@ -251,3 +251,52 @@ test('clampModelsLimits enforces the 10s and 2MB upper bounds', async () => {
   assert.deepEqual(clampModelsLimits(99999, 99999999), { timeoutMs: 10000, maxBytes: 2 * 1024 * 1024 })
   assert.deepEqual(clampModelsLimits(-1, 'x'), { timeoutMs: 10000, maxBytes: 2 * 1024 * 1024 })
 })
+
+test('paginatePickerModels and pickerInitialPage keep every page within 64 options', async () => {
+  const { paginatePickerModels, pickerInitialPage, PICKER_MAX_OPTIONS, PICKER_PREV_VALUE, PICKER_NEXT_VALUE } = await load()
+  assert.equal(PICKER_MAX_OPTIONS, 64)
+  assert.ok(/\s/.test(PICKER_PREV_VALUE) && /\s/.test(PICKER_NEXT_VALUE), 'nav values contain whitespace so no kept id can collide')
+
+  const make = (n) => Array.from({ length: n }, (_, i) => ({ id: `m-${i}` }))
+
+  // 64 or fewer: single page, no navigation entries
+  const at64 = paginatePickerModels(make(64), 0)
+  assert.equal(at64.totalPages, 1)
+  assert.equal(at64.page, 0)
+  assert.equal(at64.items.length, 64)
+  assert.equal(at64.hasPrev, false)
+  assert.equal(at64.hasNext, false)
+  assert.equal(pickerInitialPage(make(64), 'm-63'), 0)
+
+  // 65: two pages, page 0 holds 0..61, page 1 holds 62..64
+  const m65 = make(65)
+  const p0 = paginatePickerModels(m65, 0)
+  const p1 = paginatePickerModels(m65, 1)
+  assert.equal(p0.totalPages, 2)
+  assert.equal(p0.hasPrev, false)
+  assert.equal(p0.hasNext, true)
+  assert.ok(p0.items.length + 1 <= 64)
+  assert.equal(p1.hasPrev, true)
+  assert.equal(p1.hasNext, false)
+  assert.equal(p0.items.length + p1.items.length, 65)
+  assert.equal(pickerInitialPage(m65, 'm-61'), 0)
+  assert.equal(pickerInitialPage(m65, 'm-62'), 1)
+  assert.equal(pickerInitialPage(m65, 'missing'), 0)
+
+  // 1000: every model reachable, every page <= 64 options including nav entries, out-of-range page clamped
+  const m1000 = make(1000)
+  const first = paginatePickerModels(m1000, -3)
+  assert.equal(first.page, 0)
+  const last = paginatePickerModels(m1000, 999)
+  assert.equal(last.page, first.totalPages - 1)
+  const seen = []
+  for (let p = 0; p < first.totalPages; p++) {
+    const slice = paginatePickerModels(m1000, p)
+    const navCount = (slice.hasPrev ? 1 : 0) + (slice.hasNext ? 1 : 0)
+    assert.ok(slice.items.length + navCount <= 64, `page ${p} exceeded 64 options`)
+    seen.push(...slice.items.map((x) => x.id))
+  }
+  assert.equal(seen.length, 1000)
+  assert.equal(seen[0], 'm-0')
+  assert.equal(seen[999], 'm-999')
+})
