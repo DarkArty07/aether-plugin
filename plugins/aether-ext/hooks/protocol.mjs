@@ -271,3 +271,33 @@ export function sanitizeModels(raw) {
   if (models.length === 0) return { ok: false, reason: 'no_usable_id' }
   return { ok: true, models }
 }
+
+export const PICKER_MAX_OPTIONS = 64
+export const PICKER_PAGE_SIZE = 62
+export const PICKER_PREV_VALUE = 'nav prev'
+export const PICKER_NEXT_VALUE = 'nav next'
+
+// Returns the 0-based page index that holds `selectedId`, or 0 when absent or unpaged.
+export function pickerInitialPage(models, selectedId) {
+  if (!Array.isArray(models) || models.length <= PICKER_MAX_OPTIONS || !selectedId) return 0
+  const idx = models.findIndex((m) => m.id === selectedId)
+  return idx >= 0 ? Math.floor(idx / PICKER_PAGE_SIZE) : 0
+}
+
+// Slices `models` into a page whose Select options (including navigation entries) never exceed 64.
+export function paginatePickerModels(models, page = 0) {
+  const list = Array.isArray(models) ? models : []
+  if (list.length <= PICKER_MAX_OPTIONS) {
+    return { items: list, page: 0, totalPages: 1, hasPrev: false, hasNext: false }
+  }
+  const totalPages = Math.ceil(list.length / PICKER_PAGE_SIZE)
+  const clamped = Math.max(0, Math.min(totalPages - 1, Math.floor(Number(page) || 0)))
+  const start = clamped * PICKER_PAGE_SIZE
+  return {
+    items: list.slice(start, start + PICKER_PAGE_SIZE),
+    page: clamped,
+    totalPages,
+    hasPrev: clamped > 0,
+    hasNext: clamped < totalPages - 1,
+  }
+}

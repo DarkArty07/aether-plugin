@@ -4,6 +4,8 @@
 // so every function that takes $ is declared here, and the state they read and write lives in one
 // object that register() creates and passes to them. A test can build several instances.
 
+import { PICKER_NEXT_VALUE, PICKER_PREV_VALUE, paginatePickerModels, pickerInitialPage } from './protocol.mjs'
+
 const DEFAULT_CTX = 200000
 const DEFAULT_MAX_TOKENS = 16384
 const DEFAULT_COMPACT_PCT = 80
@@ -138,6 +140,14 @@ function logMessage($, text) {
     $.ui.log(text)
   } catch {
     // Some surfaces have no log.
+  }
+}
+
+function invalidatePicker($) {
+  try {
+    $.ui.invalidate('ui.render')
+  } catch {
+    // Pane may already be closed.
   }
 }
 
@@ -291,7 +301,7 @@ export function register(on) {
       }
       const wanted = currentModel(state, cfg)
       const selected = filtered.some((m) => m.id === wanted) ? wanted : undefined
-      state.picker = { models: filtered, selected, cfg }
+      state.picker = { models: filtered, selected, page: pickerInitialPage(filtered, selected), cfg }
       let opened = null
       try {
         opened = await $.ui.open({ id: PICKER_PANE_ID, title: 'External models', focus: true, closeOnEscape: true, holdToasts: true })
@@ -342,17 +352,31 @@ export function register(on) {
     const { Box, Text, Select } = $.ui.resolve(e)
     if (typeof Select !== 'function') return next(e)
     const picker = state.picker
-    const options = picker.models.map((m) => ({
-      value: m.id,
-      label: m.context_length ? `${m.id} (${formatK(m.context_length)})` : m.id,
-    }))
+    const pageData = paginatePickerModels(picker.models, picker.page)
+    const options = []
+    if (pageData.hasPrev) options.push({ value: PICKER_PREV_VALUE, label: `Previous page (${pageData.page} of ${pageData.totalPages})` })
+    for (const m of pageData.items) {
+      options.push({
+        value: m.id,
+        label: m.context_length ? `${m.id} (${formatK(m.context_length)})` : m.id,
+      })
+    }
+    if (pageData.hasNext) options.push({ value: PICKER_NEXT_VALUE, label: `Next page (${pageData.page + 2} of ${pageData.totalPages})` })
+    const selectedOnPage = pageData.items.some((m) => m.id === picker.selected) ? picker.selected : undefined
+    const pageSuffix = pageData.totalPages > 1 ? ` (page ${pageData.page + 1} of ${pageData.totalPages})` : ''
     const selectEl = Select({
       key: PICKER_SELECT_KEY,
-      label: 'External model',
+      label: `External model${pageSuffix}`,
       options,
-      value: picker.selected,
+      value: selectedOnPage,
       autoFocus: true,
       onSelect: async (value) => {
+        if (value === PICKER_PREV_VALUE || value === PICKER_NEXT_VALUE) {
+          const delta = value === PICKER_PREV_VALUE ? -1 : 1
+          if (state.picker) state.picker.page = Math.max(0, Math.min(pageData.totalPages - 1, pageData.page + delta))
+          invalidatePicker($)
+          return
+        }
         const entry = picker.models.find((m) => m.id === value)
         const warn = applySwitch(state, $, picker.cfg, value, entry ? entry.context_length : undefined)
         state.picker = null
@@ -365,7 +389,7 @@ export function register(on) {
       },
     })
     if (typeof Box === 'function' && typeof Text === 'function') {
-      return Box({ flexDirection: 'column', gap: 1, children: [Text({ children: `Endpoint: ${hostOf(cfg.url)}` }), selectEl] })
+      return Box({ flexDirection: 'column', gap: 1, children: [Text({ children: `Endpoint: ${hostOf(cfg.url)}${pageSuffix}` }), selectEl] })
     }
     return selectEl
   })

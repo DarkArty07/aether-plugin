@@ -268,3 +268,44 @@ test('R11: a dormant session passes PostModelSwitch and session.append through',
   expect(postPassed).toBe(1)
   expect(appendPassed).toBe(1)
 })
+
+for (const count of [70, 200]) {
+  test(`R1: /aeth-ext models with ${count} models paginates within 64 options, walks pages, and picks from the last page`, async ($, on) => {
+    const models = [{ id: 'ext-model' }, ...Array.from({ length: count - 1 }, (_, i) => ({ id: `m-${i + 1}` }))]
+    const seenModels: string[] = []
+    let closeCalls = 0
+    stubs(on, { models, seenModels })
+    on('ui.open', () => ({ value: { isPlaced: true } }))
+    on('ui.close', () => {
+      closeCalls++
+      return { value: undefined }
+    })
+
+    await $.command.run({ command: 'aeth-ext', args: 'models' })
+    const mounted = await $.ui.mount({
+      plugin: 'aether-ext',
+      surface: 'terminal',
+      component: 'Pane',
+      requestId: 'aeth-ext-models',
+      props: { title: 'External models', isFocused: true, bodyColumns: 80, placement: 'inline', scroll: { offset: 0, bodyRows: 10 }, columns: 80, rows: 10 } as any,
+    })
+
+    const expectedPages = Math.ceil(count / 62)
+    for (let page = 0; page < expectedPages - 1; page++) {
+      const select = await mounted.find({ type: 'Select', key: 'aeth-ext-model-select' })
+      expect(select).toBeDefined()
+      expect(select!.props.options.length).toBeLessThanOrEqual(64)
+      await mounted.select({ key: 'aeth-ext-model-select', value: 'nav next' })
+      expect(closeCalls).toBe(0)
+    }
+
+    const lastSelect = await mounted.find({ type: 'Select', key: 'aeth-ext-model-select' })
+    expect(lastSelect).toBeDefined()
+    expect(lastSelect!.props.options.length).toBeLessThanOrEqual(64)
+    const lastModel = `m-${count - 1}`
+    await mounted.select({ key: 'aeth-ext-model-select', value: lastModel })
+    expect(closeCalls).toBe(1)
+    await step($)
+    expect(seenModels).toEqual([lastModel])
+  })
+}

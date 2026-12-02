@@ -63,7 +63,7 @@ async function mount(envInit, { spawn = realSpawn } = {}) {
   }
   register(on)
   const env = new Map(Object.entries(envInit))
-  const calls = { envGets: 0, envSets: [], status: [], logs: [], commands: [], compacts: 0, writes: 0, runs: 0, spawns: [], opens: [], closes: [] }
+  const calls = { envGets: 0, envSets: [], status: [], logs: [], commands: [], compacts: 0, writes: 0, runs: 0, spawns: [], opens: [], closes: [], invalidations: [] }
   const $ = {
     plugin: { root: PLUGIN_ROOT },
     env: {
@@ -75,6 +75,7 @@ async function mount(envInit, { spawn = realSpawn } = {}) {
       log: (t) => calls.logs.push(t),
       open: async (p) => { calls.opens.push(p); return { isPlaced: true } },
       close: async (p) => { calls.closes.push(p) },
+      invalidate: (ev) => { calls.invalidations.push(ev) },
       resolve: () => ({
         Box: (props) => ({ type: 'Box', props }),
         Text: (props) => ({ type: 'Text', props }),
@@ -499,4 +500,68 @@ test('R5: PostModelSwitch and session.append turn external model off, Kept model
   s.server.close()
   assert.match((await run('status')).text, /^Off/)
   assert.equal(m.calls.logs.length, 2)
+})
+
+test('R1, R2: picker paginates lists over 64 models, opens on preselected page, and navigates without switching', async () => {
+  const models = Array.from({ length: 150 }, (_, i) => ({ id: i < 70 ? `filt-${i}` : `m-${i}` }))
+  const s = await serve((req, res) => {
+    if (req.url === '/v1/models') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ data: models }))
+      return
+    }
+    answer({ input_tokens: 100 })(req, res)
+  })
+  const m = await mount(active(s, { AETH_EXT_MODEL: 'm-130' }))
+  const run = (args) => m.handlers['command.run:aeth-ext'](m.$, { args })
+  const renderKey = Object.keys(m.handlers).find((k) => k.startsWith('ui.render:'))
+  const render = () => m.handlers[renderKey](m.$, { component: 'Pane', requestId: 'aeth-ext-models', surface: 'terminal' }, plainNext())
+  const findSelect = (tree) => (tree.type === 'Select' ? tree : tree.props.children.find((c) => c.type === 'Select'))
+
+  // Opens on page 3 of 3 (index 130 is on 0-based page 2) with m-130 preselected
+  await run('models')
+  let sel = findSelect(await render())
+  assert.ok(sel.props.options.length <= 64)
+  assert.equal(sel.props.value, 'm-130')
+  assert.match(sel.props.label, /3 of 3/)
+  assert.ok(sel.props.options.some((o) => o.value === 'nav prev'))
+  assert.ok(!sel.props.options.some((o) => o.value === 'nav next'))
+
+  // Navigating back keeps pane open, does not switch model, and invalidates ui.render
+  await sel.props.onSelect('nav prev')
+  assert.equal(m.calls.closes.length, 0)
+  assert.deepEqual(m.calls.invalidations, ['ui.render'])
+  assert.match((await run('status')).text, /m-130/)
+
+  sel = findSelect(await render())
+  assert.ok(sel.props.options.length <= 64)
+  assert.equal(sel.props.value, undefined)
+  assert.match(sel.props.label, /2 of 3/)
+  assert.ok(sel.props.options.some((o) => o.value === 'nav prev'))
+  assert.ok(sel.props.options.some((o) => o.value === 'nav next'))
+
+  await sel.props.onSelect('nav prev')
+  sel = findSelect(await render())
+  assert.ok(sel.props.options.length <= 64)
+  assert.match(sel.props.label, /1 of 3/)
+  assert.ok(!sel.props.options.some((o) => o.value === 'nav prev'))
+  assert.ok(sel.props.options.some((o) => o.value === 'nav next'))
+
+  // Picking a model on page 1 switches and closes
+  await sel.props.onSelect('filt-0')
+  assert.equal(m.calls.closes.length, 1)
+  assert.match((await run('status')).text, /filt-0/)
+
+  // Filtered list of 70 also paginates
+  await run('models filt-')
+  sel = findSelect(await render())
+  assert.ok(sel.props.options.length <= 64)
+  assert.match(sel.props.label, /1 of 2/)
+  assert.ok(sel.props.options.some((o) => o.value === 'nav next'))
+  await sel.props.onSelect('nav next')
+  sel = findSelect(await render())
+  assert.ok(sel.props.options.length <= 64)
+  assert.match(sel.props.label, /2 of 2/)
+
+  s.server.close()
 })

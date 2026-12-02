@@ -68,7 +68,7 @@ Every argument goes on to the Aether launcher, so `aeth-ext -p "<task>"` and `ae
 
 Inside the session, the command `/aeth-ext` takes these forms:
 
-- `/aeth-ext models [text]`: reads the endpoint's model list (`/models`, derived from `AETH_EXT_URL`) and opens a picker with the matching ids (case-insensitive). Picking one switches the external model for the rest of the session, turns it on and updates the context window from the list's `context_length` (default 200000; the starting model keeps `AETH_EXT_CTX`). In a `-p` run or a surface that refuses panes, it prints the list as text instead.
+- `/aeth-ext models [text]`: reads the endpoint's model list (`/models`, derived from `AETH_EXT_URL`) and opens a picker with the matching ids (case-insensitive). Lists of more than 64 models are shown in pages, opening on the page of the last external model chosen. Picking one switches the external model for the rest of the session, turns it on and updates the context window from the list's `context_length` (default 200000; the starting model keeps `AETH_EXT_CTX`). In a `-p` run or a surface that refuses panes, it prints the list as text instead.
 - `/aeth-ext model <id>`: switches directly to `<id>` (verified against the list when available, or unchecked when the list cannot be read).
 - `/aeth-ext on` turns the external model on (returning to the last external model chosen in the session).
 - `/aeth-ext off` turns it off so the session answers as an ordinary Aether session does, and the `aether` mod acts as before.
