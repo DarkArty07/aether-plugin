@@ -1,0 +1,205 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const http = require('node:http')
+const os = require('node:os')
+const path = require('node:path')
+const { spawn } = require('node:child_process')
+
+const STREAM = path.join(__dirname, '..', 'plugins', 'aether-ext', 'hooks', 'stream.mjs')
+const KEY = 'sk-ext-secret-123'
+
+const sse = (events) => events.map(([t, d]) => `event: ${t}\ndata: ${JSON.stringify({ type: t, ...d })}\n\n`).join('')
+const OK = sse([
+  ['message_start', { message: { usage: { input_tokens: 50, cache_read_input_tokens: 10 } } }],
+  ['content_block_start', { index: 0, content_block: { type: 'text' } }],
+  ['content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'Hi' } }],
+  ['content_block_start', { index: 1, content_block: { type: 'tool_use', id: 'toolu_9', name: 'Bash' } }],
+  ['content_block_delta', { index: 1, delta: { type: 'input_json_delta', partial_json: '{"command":"ls"}' } }],
+  ['message_delta', { delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 4 } }],
+  ['message_stop', {}],
+])
+
+function serve(handler) {
+  const seen = []
+  const server = http.createServer((req, res) => {
+    const chunks = []
+    req.on('data', (c) => chunks.push(c))
+    req.on('end', () => {
+      seen.push({ method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') })
+      handler(req, res)
+    })
+  })
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, seen, port: server.address().port, host: `127.0.0.1:${server.address().port}` })))
+}
+const ok = (req, res) => {
+  res.writeHead(200, { 'content-type': 'text/event-stream' })
+  res.end(OK)
+}
+const payload = (port, extra = {}) => ({
+  url: `http://127.0.0.1:${port}/v1/messages?q=secretquery`,
+  model: 'ext-model',
+  key: KEY,
+  maxTokens: 777,
+  system: 'SYS',
+  messages: [{ role: 'user', content: 'hi' }],
+  tools: [{ name: 'WebSearch', description: 'search', mcp: false }, { name: 'WebFetch', description: 'fetch', mcp: false }, { name: 'mcp__a__b', description: 'x', mcp: true }],
+  pluginRoot: '',
+  configDir: '',
+  ...extra,
+})
+function run(input, env = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-stream-'))
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [STREAM], { cwd: home, env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, ...env } })
+    let out = ''
+    child.stdout.on('data', (c) => (out += c))
+    child.stdin.end(typeof input === 'string' ? input : JSON.stringify(input))
+    child.on('close', (code) => resolve({ code, home, lines: out.split('\n').filter(Boolean).map((l) => JSON.parse(l)) }))
+  })
+}
+function failed(r, host) {
+  const errors = r.lines.filter((l) => l.kind === 'error')
+  assert.equal(errors.length, 1, JSON.stringify(r.lines))
+  assert.equal(r.code, 1)
+  assert.ok(errors[0].message.includes(host), errors[0].message)
+  for (const leak of [KEY, '/v1/messages', 'secretquery']) assert.ok(!errors[0].message.includes(leak), `${leak} in ${errors[0].message}`)
+  assert.equal(r.lines.some((l) => l.kind === 'final' || l.kind === 'stop'), false)
+  return errors[0]
+}
+
+test('the request is a POST of a Messages call with the key in x-api-key and nothing else', async () => {
+  const s = await serve(ok)
+  const r = await run(payload(s.port))
+  s.server.close()
+  assert.equal(r.code, 0)
+  const req = s.seen[0]
+  assert.equal(req.method, 'POST')
+  assert.equal(req.url, '/v1/messages?q=secretquery')
+  assert.equal(req.headers['content-type'], 'application/json')
+  assert.equal(req.headers['anthropic-version'], '2023-06-01')
+  assert.equal(req.headers['x-api-key'], KEY)
+  assert.equal(req.headers.authorization, undefined)
+  const body = JSON.parse(req.body)
+  assert.deepEqual(Object.keys(body).sort(), ['max_tokens', 'messages', 'model', 'stream', 'system', 'tools'])
+  assert.equal(body.stream, true)
+  assert.equal(body.model, 'ext-model')
+  assert.equal(body.max_tokens, 777)
+  assert.equal(body.system, 'SYS')
+  assert.deepEqual(body.messages, [{ role: 'user', content: 'hi' }])
+  assert.deepEqual(body.tools.map((t) => t.name), ['WebSearch', 'WebFetch'])
+  for (const t of body.tools) assert.deepEqual(Object.keys(t).sort(), ['description', 'input_schema', 'name'])
+  assert.deepEqual(body.tools[0].input_schema, { type: 'object', additionalProperties: true })
+})
+
+test('max_tokens falls back to 16384, and a key left out sends no credential header at all', async () => {
+  const s = await serve(ok)
+  await run(payload(s.port, { key: undefined, maxTokens: 'x' }))
+  s.server.close()
+  assert.equal(JSON.parse(s.seen[0].body).max_tokens, 16384)
+  assert.equal(s.seen[0].headers['x-api-key'], undefined)
+  assert.equal(s.seen[0].headers.authorization, undefined)
+})
+
+test('no Anthropic credential of the environment reaches the request, in a header or in the body', async () => {
+  const s = await serve(ok)
+  await run(payload(s.port, { key: undefined }), { ANTHROPIC_API_KEY: 'sk-ant-AAA', ANTHROPIC_AUTH_TOKEN: 'tok-BBB', CLAUDE_CODE_OAUTH_TOKEN: 'oauth-CCC' })
+  s.server.close()
+  const everything = JSON.stringify(s.seen[0].headers) + s.seen[0].body
+  for (const secret of ['sk-ant-AAA', 'tok-BBB', 'oauth-CCC']) assert.ok(!everything.includes(secret), secret)
+})
+
+test('a good stream prints text, tool, input, stop and final, in that order, and exits 0', async () => {
+  const s = await serve(ok)
+  const r = await run(payload(s.port))
+  s.server.close()
+  assert.deepEqual(r.lines.map((l) => l.kind), ['text', 'tool', 'input', 'stop', 'final'])
+  assert.deepEqual(r.lines[1], { kind: 'tool', index: 1, id: 'toolu_9', name: 'Bash' })
+  const final = r.lines[4]
+  assert.equal(final.answer, 'Hi')
+  assert.deepEqual(final.toolUses, [{ name: 'Bash', input: { command: 'ls' } }])
+  assert.equal(final.stopReason, 'tool_use')
+  assert.deepEqual(final.usage, { input_tokens: 50, output_tokens: 4, cache_read_input_tokens: 10, cache_creation_input_tokens: 0 })
+})
+
+test('an endpoint that does not connect ends the step with an error that names the host', async () => {
+  const s = await serve(ok)
+  const port = s.port
+  await new Promise((resolve) => s.server.close(resolve))
+  failed(await run(payload(port)), `127.0.0.1:${port}`)
+})
+
+test('a 500 ends with an error that names the host and the status, and hides the key the body echoed', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(500, { 'content-type': 'text/plain' })
+    res.end(`boom: bad credential ${KEY} at /v1/messages`)
+  })
+  const e = failed(await run(payload(s.port)), s.host)
+  s.server.close()
+  assert.match(e.message, /500/)
+  assert.ok(e.message.includes('***'))
+  assert.ok(e.message.startsWith(`${s.host} answered 500: boom: bad credential ***`), e.message)
+  assert.notEqual(e.contextExceeded, true)
+})
+
+test('a 400 that says the context does not fit is marked contextExceeded', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(400, { 'content-type': 'application/json' })
+    res.end('{"error":{"message":"request exceeds the available context size"}}')
+  })
+  const e = failed(await run(payload(s.port)), s.host)
+  s.server.close()
+  assert.equal(e.contextExceeded, true)
+})
+
+test('a stream cut in the middle of a tool call ends with an error and no final', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write(sse([
+      ['message_start', { message: { usage: { input_tokens: 5 } } }],
+      ['content_block_start', { index: 0, content_block: { type: 'tool_use', id: 't', name: 'Bash' } }],
+      ['content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: '{"command":"r' } }],
+    ]))
+    setTimeout(() => res.destroy(), 30)
+  })
+  failed(await run(payload(s.port)), s.host)
+  s.server.close()
+})
+
+test('a 200 that is not a Messages stream is an error', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('hello, I am a web page')
+  })
+  failed(await run(payload(s.port)), s.host)
+  s.server.close()
+})
+
+test('an error event of the stream is reported with the key hidden', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end(sse([['error', { error: { type: 'overloaded_error', message: `overloaded for ${KEY}` } }]]))
+  })
+  const e = failed(await run(payload(s.port)), s.host)
+  s.server.close()
+  assert.ok(e.message.includes('overloaded'))
+})
+
+test('a payload that is not JSON ends with one error line and does not echo it', async () => {
+  const r = await run('this is { not json ' + KEY)
+  assert.equal(r.code, 1)
+  assert.equal(r.lines.length, 1)
+  assert.equal(r.lines[0].kind, 'error')
+  assert.ok(!r.lines[0].message.includes(KEY))
+})
+
+test('the child writes no file anywhere, on success or on failure', async () => {
+  const s = await serve(ok)
+  const good = await run(payload(s.port))
+  s.server.close()
+  assert.deepEqual(fs.readdirSync(good.home), [])
+  const down = await run(payload(s.port))
+  assert.deepEqual(fs.readdirSync(down.home), [])
+})
