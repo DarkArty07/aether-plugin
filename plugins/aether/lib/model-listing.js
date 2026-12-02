@@ -15,6 +15,11 @@ const DEFAULT_CONFIG_PATH = path.join(__dirname, '..', 'config', 'model-watch.js
 const DEFAULT_LANES_PATH = path.join(__dirname, '..', 'config', 'lanes.json')
 const EFFORT_SUFFIX = /-(minimal|low|medium|high|xhigh|max|ultra)$/
 
+// The base model of an id: the id without its effort suffix (gemini-4-neon-high -> gemini-4-neon; an id without one is its own base).
+function baseOf(id) {
+  return String(id).replace(EFFORT_SUFFIX, '')
+}
+
 function idsFromList(list) {
   if (!Array.isArray(list)) return []
   const out = []
@@ -211,4 +216,4 @@ async function listModels(harnessName, options = {}) {
   return { status: 'no-capture', reason: `invalid capture config for ${harnessName}` }
 }
 
-module.exports = { compare, listModels }
+module.exports = { compare, listModels, baseOf }

@@ -15,6 +15,7 @@ const { spawn, spawnSync } = require('node:child_process')
 const { isObject, readJsonOrNull, writeAtomic } = require('./common.js')
 const { PLUGIN_ROOT, observeDir, loadObserveConfig, autoIssueOn } = require('./observe.js')
 const { redact } = require('./observe-redact.js')
+const { baseOf } = require('./model-listing.js')
 
 const MANIFEST = path.join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json')
 const BIN = path.join(PLUGIN_ROOT, 'bin', 'aether-observe')
@@ -294,4 +295,118 @@ function fileAll({ dataDir, env, now, manifest, repo }) {
   return result
 }
 
-module.exports = { launch, fileIssues, repoOf, draftOf, markerOf }
+// The issues of the new models (spec 048 B4): one per base model that is new and pending, never per effort, on the plugin's own
+// repository. It uses the same gh, lock, ledger (keyed model:<harness>:<base>) and marker as fileIssues. A model with an issue
+// already (open or closed, in this ledger or found by its marker) gets no second one; a gh that fails leaves nothing filed and
+// is not an error of the reading. Only the development installation files them: the gate is checked here too.
+function fileModelIssues({ dataDir, env = process.env, now = Date.now(), manifest = MANIFEST, pending = [], readings = {} } = {}) {
+  const none = { created: 0, found: 0, skipped: 0 }
+  if (!autoIssueOn(env)) return { ...none, error: 'autoissue-off' }
+  const repo = repoOf(manifest)
+  if (repo === null) return { ...none, error: 'repository-invalid' }
+  const models = modelGroupsOf(pending)
+  if (models.length === 0) return none
+  const lock = lockFile(dataDir)
+  if (!takeLock(lock)) return { ...none, busy: true }
+  try {
+    return fileModelAll({ dataDir, env, now, manifest, repo, models, readings })
+  } finally {
+    fs.rmSync(lock, { force: true })
+  }
+}
+
+// One group per new base model of the pending list: { key, harness, base, ids } with the ids in the order they came.
+function modelGroupsOf(pending) {
+  const groups = new Map()
+  for (const item of Array.isArray(pending) ? pending : []) {
+    if (!isObject(item) || item.kind !== 'new' || typeof item.harness !== 'string' || typeof item.id !== 'string') continue
+    const base = baseOf(item.id)
+    const key = `model:${item.harness}:${base}`
+    if (!groups.has(key)) groups.set(key, { key, harness: item.harness, base, ids: [] })
+    groups.get(key).ids.push(item.id)
+  }
+  return [...groups.values()]
+}
+
+function modelBodyOf({ harness, base, ids, version, now, plugin, key }) {
+  const date = new Date(now).toISOString().slice(0, 10)
+  const dismiss = `aether-observe models-dismiss ${harness} ${base}`
+  const body = [
+    `Modelo nuevo en ${harness}, detectado por la lectura diaria de modelos (aether-observe models-read).`,
+    '',
+    `- Harness: ${harness}`,
+    `- Versión del harness: ${version || 'no leída'}`,
+    `- Fecha: ${date}`,
+    `- Ids listados de ${base}: ${ids.join(', ')}`,
+    '',
+    `Para descartarlo sin tocar la tabla: \`${dismiss} --reason "<motivo>"\``,
+    '',
+    'Para usarlo: leer sus páginas de Artificial Analysis y seguir la sección «Un modelo nuevo de un harness que ya está» de la skill new-harness.',
+    '',
+    `Abierto por aether-observe (autoissue, modo desarrollo) · plugin ${plugin} · ${new Date(now).toISOString()}`,
+    markerOf(key),
+  ]
+  return `${body.join('\n')}\n`
+}
+
+function fileModelAll({ dataDir, env, now, manifest, repo, models, readings }) {
+  const result = { created: 0, found: 0, skipped: 0 }
+  const ledger = readJsonOrNull(ledgerFile(dataDir))
+  const filed = isObject(ledger) ? ledger : {}
+  const todo = models.filter((model) => {
+    if (Object.prototype.hasOwnProperty.call(filed, model.key)) {
+      result.skipped += 1
+      return false
+    }
+    return true
+  })
+  if (todo.length === 0) return result
+
+  const { maxPerSession, maxOpen } = loadObserveConfig().autoIssue
+  const plugin = versionOf(manifest)
+  const deadline = Date.now() + RUN_MS
+  const listed = gh(['issue', 'list', '--repo', repo, '--label', LABEL, '--state', 'all', '--limit', '200', '--json', 'number,state,url,body'], { env, deadline })
+  const issues = listed.ok ? parseList(listed.stdout) : null
+  if (!issues) return { ...result, error: 'gh-unavailable' }
+
+  let open = issues.filter((issue) => issue.state === 'OPEN').length
+  let labelReady = false
+  for (const model of todo) {
+    if (Date.now() >= deadline) {
+      result.skipped += 1
+      continue
+    }
+    const existing = issues.find((issue) => issue.body.includes(markerOf(model.key)))
+    if (existing) {
+      filed[model.key] = { number: existing.number, url: existing.url, time: now, via: 'found' }
+      writeAtomic(ledgerFile(dataDir), `${JSON.stringify(filed, null, 2)}\n`)
+      result.found += 1
+      continue
+    }
+    if (result.created >= maxPerSession || open >= maxOpen) {
+      result.skipped += 1
+      continue
+    }
+    if (!labelReady) {
+      gh(['label', 'create', LABEL, '--repo', repo, '--description', 'Opened by aether-observe (autoissue)'], { env, deadline })
+      labelReady = true
+    }
+    const version = readings && isObject(readings[model.harness]) && typeof readings[model.harness].version === 'string' ? readings[model.harness].version : ''
+    const title = `Modelo nuevo en ${model.harness}: ${model.base}`
+    const body = modelBodyOf({ harness: model.harness, base: model.base, ids: model.ids, version, now, plugin, key: model.key })
+    const created = gh(['issue', 'create', '--repo', repo, '--title', title, '--body-file', '-', '--label', LABEL], { env, deadline, input: body })
+    const url = created.ok ? created.stdout.trim().split('\n').pop().trim() : ''
+    const match = /\/issues\/(\d+)$/.exec(url)
+    const issueNumber = match ? Number(match[1]) : NaN
+    if (!Number.isSafeInteger(issueNumber) || issueNumber <= 0 || url !== `https://github.com/${repo}/issues/${issueNumber}`) {
+      return { ...result, error: 'gh-create-failed' }
+    }
+    filed[model.key] = { number: issueNumber, url, time: now, via: 'created' }
+    writeAtomic(ledgerFile(dataDir), `${JSON.stringify(filed, null, 2)}\n`)
+    result.created += 1
+    open += 1
+  }
+  return result
+}
+
+module.exports = { launch, fileIssues, fileModelIssues, repoOf, draftOf, markerOf }

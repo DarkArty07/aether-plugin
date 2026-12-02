@@ -8,7 +8,7 @@ const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { tempDir, PLUGIN } = require('./helpers.js')
 
-const { runWatch, launch, readResult, noticeLine, markNoticed } = require(path.join(PLUGIN, 'lib', 'model-watch.js'))
+const { runWatch, launch, readResult, noticeLine, dismissModel, readDismissed } = require(path.join(PLUGIN, 'lib', 'model-watch.js'))
 
 const sha1 = (file) => crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex')
 
@@ -158,55 +158,56 @@ test('launch respects isLead, stamp, and swallows spawn errors', (t) => {
   })
 })
 
-test('noticeLine formatting, 400 char cap, markNoticed, and re-appearing new id', async (t) => {
-  const dir = tempDir(t)
-  assert.equal(noticeLine(null), null)
-  assert.equal(noticeLine({ at: 1, harnesses: { grok: { status: 'ok', new: [], retired: [], noticed: false } } }), null)
+// A fixture table: the shipped one changes with every model, so the notice tests never read it.
+const NOTICE_TABLE = { harnesses: { grok: { models: ['c'] }, agy: { models: ['a1'] } } }
 
-  const one = {
+test('noticeLine names the pending models, groups the efforts, keeps the 400 char cap and ends with the dismiss command', async (t) => {
+  assert.equal(noticeLine(null, { table: NOTICE_TABLE }), null)
+  assert.equal(noticeLine({ at: 1, harnesses: { grok: { status: 'ok', new: [], retired: [] } } }, { table: NOTICE_TABLE }), null)
+
+  const one = { at: 1, harnesses: { grok: { status: 'ok', new: ['a', 'b'], retired: ['c'] } } }
+  assert.equal(
+    noticeLine(one, { table: NOTICE_TABLE }),
+    'Aether: new models in grok: a, b; retired models in grok: c. Dismiss: aether-observe models-dismiss grok a.',
+  )
+  assert.equal(
+    noticeLine(one, { table: NOTICE_TABLE, env: { LANG: 'es_ES.UTF-8' } }),
+    'Aether: modelos nuevos en grok: a, b; modelos retirados en grok: c. Descartar: aether-observe models-dismiss grok a.',
+  )
+
+  const efforts = {
     at: 1,
     harnesses: {
-      grok: { status: 'ok', new: ['a', 'b'], retired: ['c'], noticed: false },
+      agy: { status: 'ok', new: ['gemini-4-neon-xhigh', 'gemini-4-neon-low', 'gemini-4-neon-high', 'gemini-4-neon-medium'], retired: [], listed: ['a1', 'gemini-4-neon-xhigh', 'gemini-4-neon-low', 'gemini-4-neon-high', 'gemini-4-neon-medium'] },
     },
   }
-  assert.equal(noticeLine(one), 'Aether: new models in grok: a, b; retired: c.')
+  assert.equal(
+    noticeLine(efforts, { table: NOTICE_TABLE }),
+    'Aether: new models in agy: gemini-4-neon (low, medium, high, xhigh). Dismiss: aether-observe models-dismiss agy gemini-4-neon.',
+  )
 
   const hugeIds = Array.from({ length: 60 }, (_, i) => `very-long-model-name-${String(i).padStart(3, '0')}`)
-  const hugeLine = noticeLine({
-    at: 1,
-    harnesses: {
-      grok: { status: 'ok', new: hugeIds, retired: [], noticed: false },
-    },
-  })
+  const hugeLine = noticeLine({ at: 1, harnesses: { grok: { status: 'ok', new: hugeIds, retired: [] } } }, { table: NOTICE_TABLE })
   assert.ok(hugeLine.length <= 400, `length was ${hugeLine.length}`)
-  assert.match(hugeLine, /and \d+ more$/)
+  assert.match(hugeLine, /and \d+ more\. Dismiss: aether-observe models-dismiss grok very-long-model-name-000\.$/)
+})
 
+test('a pending model repeats on every reading until the table gains it or it is dismissed', async (t) => {
+  const dir = tempDir(t)
   const day1 = new Date(2026, 10, 16, 10, 0, 0).getTime()
-  await runWatch({
-    dataDir: dir,
-    mainRoot: dir,
-    harnesses: ['grok'],
-    now: day1,
-    table: TABLE,
-    config: CONFIG,
-    listModels: async () => ({ status: 'ok', ids: ['g1', 'g2'] }),
-  })
-  assert.equal(noticeLine(readResult(dir)), 'Aether: new models in grok: g2.')
+  const day2 = new Date(2026, 10, 17, 10, 0, 0).getTime()
+  const table = { harnesses: { grok: { models: ['g1'] } } }
+  const listModels = async () => ({ status: 'ok', ids: ['g1', 'g2'] })
+  await runWatch({ dataDir: dir, mainRoot: dir, harnesses: ['grok'], now: day1, table, config: CONFIG, listModels })
+  assert.equal(noticeLine(readResult(dir), { table, dismissed: readDismissed(dir) }), 'Aether: new models in grok: g2. Dismiss: aether-observe models-dismiss grok g2.')
 
-  markNoticed(dir)
-  assert.equal(noticeLine(readResult(dir)), null)
+  // The next day's reading still lists g2 and the table still does not know it: the notice is still pending.
+  await runWatch({ dataDir: dir, mainRoot: dir, harnesses: ['grok'], now: day2, table, config: CONFIG, listModels })
+  assert.match(noticeLine(readResult(dir), { table, dismissed: readDismissed(dir) }), /new models in grok: g2/)
 
-  await runWatch({
-    dataDir: dir,
-    mainRoot: dir,
-    harnesses: ['grok'],
-    now: day1,
-    force: true,
-    table: TABLE,
-    config: CONFIG,
-    listModels: async () => ({ status: 'ok', ids: ['g1', 'g2', 'g3'] }),
-  })
-  assert.equal(noticeLine(readResult(dir)), 'Aether: new models in grok: g2, g3.')
+  // The table gains g2 (the reading does not change): nothing is pending any more.
+  const gained = { harnesses: { grok: { models: ['g1', 'g2'] } } }
+  assert.equal(noticeLine(readResult(dir), { table: gained, dismissed: readDismissed(dir) }), null)
 })
 
 test('R8: runWatch, noticeLine, and markNoticed never modify pairs.json, prices.json, or harness-models.json', async (t) => {
@@ -226,7 +227,6 @@ test('R8: runWatch, noticeLine, and markNoticed never modify pairs.json, prices.
     listModels: async () => ({ status: 'ok', ids: ['grok-4.7', 'grok-new'] }),
   })
   noticeLine(readResult(dir))
-  markNoticed(dir)
 
   const after = files.map(sha1)
   assert.deepEqual(after, before)
@@ -273,7 +273,7 @@ test('R15: a failed, timed-out or missing muse leaves the other harnesses ok and
     assert.equal(res.harnesses.grok.status, 'ok', JSON.stringify(museRes))
     assert.equal(res.harnesses.agy.status, 'ok', JSON.stringify(museRes))
     assert.deepEqual(res.harnesses.grok.new, ['g2'], JSON.stringify(museRes))
-    assert.ok(noticeLine(res).includes('new models in grok: g2'), JSON.stringify(museRes))
+    assert.ok(noticeLine(res, { table: TABLE }).includes('new models in grok: g2'), JSON.stringify(museRes))
   }
 })
 
@@ -316,7 +316,7 @@ test('R16: a muse difference names the new and the retired ids', async (t) => {
   assert.equal(res.harnesses.muse.status, 'ok')
   assert.deepEqual(res.harnesses.muse.new, ['muse-ember-1.0'])
   assert.deepEqual(res.harnesses.muse.retired, ['muse-spark-1.2'])
-  const line = noticeLine(res)
+  const line = noticeLine(res, { table })
   assert.ok(line.includes('muse-ember-1.0') && line.includes('muse-spark-1.2'), line)
 })
 

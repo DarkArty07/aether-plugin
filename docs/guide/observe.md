@@ -55,7 +55,20 @@ A Lead startup says in its notes how many calibration proposals the last reading
 
 ## New and retired models
 
-At most once a day, when a Lead session closes, Aether lists the models each active harness offers and compares them with the lane table: a model the table has in none of its parts is new, and one the table has but the harness no longer lists is retired. The reading calls no model and spends no quota; a harness that fails or does not answer in time is skipped with its reason noted, and neither the close nor the next startup waits for it. A second reading the same day calls no harness. The next startup names the new models and the retired ones not yet reported in one line, and `/aether:doctor` shows the whole comparison — the new and retired models per harness, when each was read, and why one could not be read — without writing anything.
+At most once a day, when a Lead session closes, Aether lists the models each active harness offers and compares them with the lane table: a model the table has in none of its parts is new, and one the table has but the harness no longer lists is retired. The reading calls no model and spends no quota; a harness that fails or does not answer in time is skipped with its reason noted, and neither the close nor the next startup waits for it. A second reading the same day calls no harness. `/aether:doctor` shows the whole comparison — the new and retired models per harness, when each was read, and why one could not be read — without writing anything.
+
+**The notice repeats.** A model stays pending while the last reading lists it as new or retired, the lane table does not know it yet, and you have not dismissed it. Every Lead session start then names it again, on the screen and in the context (on resume, clear and compact, in the context only), in one line that ends with the command to dismiss it:
+
+```
+Aether: new models in agy: gemini-4-neon (low, medium, high, xhigh). Dismiss: aether-observe models-dismiss agy gemini-4-neon.
+```
+
+It stops when the table gains the model (add it to `config/models/harness-models.json`) or when you dismiss it:
+
+- `aether-observe models-dismiss <harness> <model> [--reason <text>]` adds the model to `<data dir>/model-watch/dismissed.json` and says what it dismissed. `<model>` is an id with its effort (`gemini-4-neon-high`) or the base model (`gemini-4-neon`), and the base model covers every effort of it.
+- `aether-observe models-dismiss --list` prints the dismissed models.
+
+**One issue per new model.** In the development installation with the `autoissue` option on, the same daily reading opens one GitHub issue per new base model (not one per effort) on the plugin's repository. The title is `Modelo nuevo en <harness>: <model>`; the body has the harness, its version when the reading has it (otherwise «no leída»), the date, the listed ids of that model and the dismiss command; the label is `aether-observe`. A model that already has an issue, open or closed, gets no second one, even from another machine. Retired and dismissed models open none, and a `gh` that fails never stops the reading. The standard installation opens no issue.
 
 The limits are in the capture: Codex is read from the cache file its CLI writes, so the reading is as fresh as the last Codex run; Muse is read over `muse serve` (`model/list`) with no model call and no quota, last in the round, like the other harnesses.
 
