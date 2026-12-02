@@ -57,12 +57,13 @@ test('the classifier recognizes the billing wordings and leaves the quota and th
   assert.equal(quotaRefusal(MUSE_402), null, 'a billing 402 is not a quota refusal')
 })
 
-test('the Codex adapter carries the message of its stdout into the reason of a failed call', () => {
+test('the Codex adapter carries the message of its stdout into the error of a failed call', () => {
   const codex = createCodex({ command: 'codex' })
   const parsed = codex.parse({ stdout: CODEX_STDOUT, stderr: CODEX_STDERR, exitCode: 1 }, { required: [] })
   assert.equal(parsed.clean, false)
-  assert.equal(parsed.reason, `exit 1: ${CODEX_MESSAGE}`)
-  assert.match(billingIn(parsed.reason).message, /model is not supported when using Codex with a ChatGPT account/)
+  assert.equal(parsed.reason, 'exit 1: Reading additional input from stdin...', 'the reason stays what parseRun gives')
+  assert.equal(parsed.error, CODEX_MESSAGE, 'the message of the turn.failed event is the error')
+  assert.deepEqual(billingIn(parsed.reason, parsed.error), { message: CODEX_MESSAGE })
   const plain = codex.parse({ stdout: '', stderr: 'boom\n', exitCode: 2 }, { required: [] })
   assert.equal(plain.reason, 'exit 2: boom', 'a failure with no message on stdout keeps stderr\'s first line')
 })

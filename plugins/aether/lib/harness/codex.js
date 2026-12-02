@@ -9,7 +9,6 @@ const { commandInstalled } = require('../lane-process.js')
 const { strictSchema } = require('../lane-schemas.js')
 const { readCodexQuota } = require('./codex-quota.js')
 const { defaultExec, parseJson, parseRun, readVersion, stringsIn, usageOf } = require('./structured.js')
-const { billingRefusal } = require('../billing-refusal.js')
 
 // Features of codex that reach outside the unit's worktree and that a lane must not have: the owner's hooks, the apps (the
 // connectors of his ChatGPT account, which a reviewer tried to open in the real call of 2026-10-30), the browser and the
@@ -111,14 +110,13 @@ function createCodex({ command = 'codex', groups = {}, exec = defaultExec, env =
       ]
     },
 
-    // A billing refusal's reason carries the message codex states on stdout, not only stderr's first line (failureOf).
-    // Other failures keep parseRun's reason as it was: only the billing wording is read from the message here.
+    // A failed call's error is the message codex states on stdout, not only stderr's first line (failureOf). It goes in
+    // `error`, which the lane and delegate paths read for billing (lib/billing-refusal.js) and the model-or-argument
+    // wordings; the reason stays what parseRun gives, so the adapter imports nothing outside its family.
     parse(raw, { required = [] } = {}) {
       const parsed = parseRun(raw, readCodex, required, { quotaByText: false })
       const message = parsed.clean ? null : failureOf(raw?.stdout)
-      if (message === null || billingRefusal(message) === null) return parsed
-      const reason = Number.isInteger(raw?.exitCode) && raw.exitCode !== 0 ? `exit ${raw.exitCode}: ${message}` : `${parsed.reason}; ${message}`
-      return { ...parsed, reason }
+      return message === null ? parsed : { ...parsed, error: message }
     },
 
     // Each call reports its own usage, not a running total, so the current usage is the turn's.
