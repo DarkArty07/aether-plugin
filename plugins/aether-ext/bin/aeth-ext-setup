@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+'use strict'
+
+// Installs the aeth-ext stub. It parses the options and calls lib/setup.mjs, which does the work.
+// Usage: aeth-ext-setup [--dir <dir>] [--check]
+
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+
+const USAGE = 'usage: aeth-ext-setup [--dir <dir>] [--check]'
+const EXIT_USAGE = 2
+
+function usageError(message) {
+  process.stderr.write(`aeth-ext-setup: ${message}\n${USAGE}\n`)
+  process.exitCode = EXIT_USAGE
+  return null
+}
+
+// The options, or null after a usage error has been printed.
+function parseOptions(argv) {
+  const options = { dir: undefined, check: false }
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === '--check') {
+      options.check = true
+    } else if (arg === '--dir') {
+      const value = argv[i + 1]
+      if (value === undefined || value.startsWith('--')) return usageError('--dir needs a directory')
+      options.dir = value
+      i++
+    } else {
+      return usageError(`unknown option ${arg}`)
+    }
+  }
+  return options
+}
+
+async function main() {
+  const options = parseOptions(process.argv.slice(2))
+  if (!options) return
+  const libraryPath = path.join(__dirname, '..', 'lib', 'setup.mjs')
+  const { setup, SetupError } = await import(pathToFileURL(libraryPath).href)
+  try {
+    const result = setup({ dir: options.dir, check: options.check, env: process.env })
+    process.stdout.write(`${JSON.stringify(result)}\n`)
+  } catch (err) {
+    if (!(err instanceof SetupError)) throw err
+    process.stderr.write(`aeth-ext-setup: ${err.message}\n`)
+    process.exitCode = err.exitCode
+  }
+}
+
+main()
