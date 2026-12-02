@@ -1,17 +1,22 @@
 'use strict'
 
-// Daily check of the models each active harness offers, with a single-line notice on SessionStart.
+// Daily check of the models each active harness offers, and the notice of the models still pending (spec 043, spec 048 B).
+// A model is pending while the last reading lists it as new or retired, the table does not know it yet and the owner has not
+// dismissed it: the notice then repeats at every Lead session start until the table gains the model or `aether-observe
+// models-dismiss` drops it. The readings are kept in model-watch/result.json, the dismissals in model-watch/dismissed.json.
 // Family: model.
 
 const childProcess = require('node:child_process')
 const path = require('node:path')
 const { readJsonOrNull, writeAtomic } = require('./common.js')
-const { compare, listModels: defaultListModels } = require('./model-listing.js')
+const { compare, baseOf, listModels: defaultListModels } = require('./model-listing.js')
 
 const DEFAULT_CONFIG_PATH = path.join(__dirname, '..', 'config', 'model-watch.json')
 const DEFAULT_TABLE_PATH = path.join(__dirname, '..', 'config', 'models', 'harness-models.json')
 const BIN = path.join(__dirname, '..', 'bin', 'aether-observe')
 const MAX_NOTICE_CHARS = 400
+// The efforts of one model in the order a person reads them; an unknown effort goes last.
+const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
 
 function watchDir(dataDir) {
   return path.join(dataDir, 'model-watch')
@@ -25,12 +30,23 @@ function stampFile(dataDir) {
   return path.join(watchDir(dataDir), 'stamp.json')
 }
 
+function dismissedFile(dataDir) {
+  return path.join(watchDir(dataDir), 'dismissed.json')
+}
+
 function readConfig() {
   return readJsonOrNull(DEFAULT_CONFIG_PATH) || { perHarnessSeconds: 10, totalSeconds: 30, captureVia: {} }
 }
 
 function readTable() {
   return readJsonOrNull(DEFAULT_TABLE_PATH) || { harnesses: {} }
+}
+
+// The notice's language follows the welcome line (session-start.js): Spanish when the first non-empty of LC_ALL, LC_MESSAGES
+// and LANG starts with es.
+function spanishLocale(env = process.env) {
+  const locale = ['LC_ALL', 'LC_MESSAGES', 'LANG'].map((name) => env[name]).find((value) => typeof value === 'string' && value !== '') || ''
+  return /^es/i.test(locale)
 }
 
 function sameCalendarDay(a, b) {
@@ -57,6 +73,29 @@ function readResult(dataDir) {
   return data && typeof data === 'object' && data.harnesses && typeof data.harnesses === 'object' ? data : null
 }
 
+// The dismissed models: [{ harness, model, time, reason }]. A missing or broken file dismisses nothing.
+function readDismissed(dataDir) {
+  if (!dataDir) return []
+  const data = readJsonOrNull(dismissedFile(dataDir))
+  if (!Array.isArray(data)) return []
+  return data.filter((e) => e && typeof e === 'object' && typeof e.harness === 'string' && typeof e.model === 'string')
+}
+
+// Adds a dismissal (atomic write). A model dismissed again keeps only its newest entry. The model is an id with its effort or
+// the base model, which covers every effort of it.
+function dismissModel(dataDir, { harness, model, reason = '', now = Date.now() } = {}) {
+  const kept = readDismissed(dataDir).filter((e) => !(e.harness === harness && e.model === model))
+  const entry = { harness, model, time: new Date(now).toISOString(), reason: typeof reason === 'string' ? reason : '' }
+  kept.push(entry)
+  writeAtomic(dismissedFile(dataDir), `${JSON.stringify(kept, null, 2)}\n`)
+  return entry
+}
+
+function isDismissed(dismissed, harness, id) {
+  const base = baseOf(id)
+  return dismissed.some((e) => e.harness === harness && (e.model === id || e.model === base))
+}
+
 function watchableHarnesses(harnesses, config) {
   const captureVia = (config && config.captureVia) || {}
   const allowed = new Set(Object.keys(captureVia))
@@ -70,14 +109,6 @@ function watchableHarnesses(harnesses, config) {
     }
   }
   return out
-}
-
-function sameDifferences(diff, prev) {
-  if (!prev || !prev.noticed) return false
-  if (diff.new.length === 0 && diff.retired.length === 0) return false
-  const prevNew = new Set(Array.isArray(prev.new) ? prev.new : [])
-  const prevRetired = new Set(Array.isArray(prev.retired) ? prev.retired : [])
-  return diff.new.every((id) => prevNew.has(id)) && diff.retired.every((id) => prevRetired.has(id))
 }
 
 async function runWatch({
@@ -96,7 +127,6 @@ async function runWatch({
     return readResult(dataDir) || { at: readStampAt(dataDir) || now, harnesses: {} }
   }
 
-  const prevResult = readResult(dataDir)
   // Muse is read over `muse serve` and may hang: it never consumes
   // totalSeconds before another harness, so it moves to the end (stable
   // for the others).
@@ -116,7 +146,6 @@ async function runWatch({
         readAt: now,
         new: [],
         retired: [],
-        noticed: false,
       }
       continue
     }
@@ -130,18 +159,21 @@ async function runWatch({
     }
 
     if (res && res.status === 'ok') {
-      const diff = compare(name, res.ids, table)
-      const prev = prevResult && prevResult.harnesses ? prevResult.harnesses[name] : null
-      harnessesOut[name] = {
+      const listed = Array.isArray(res.ids) ? res.ids.filter((id) => typeof id === 'string') : []
+      const diff = compare(name, listed, table)
+      const entry = {
         status: 'ok',
         readAt: now,
         new: diff.new,
         retired: diff.retired,
-        noticed: sameDifferences(diff, prev),
+        // The whole listing is kept, so a later notice checks the same listing against the table without listing again.
+        listed,
       }
+      if (typeof res.version === 'string' && res.version.trim()) entry.version = res.version.trim()
+      harnessesOut[name] = entry
     } else {
       const status = (res && res.status) || 'failed'
-      const entry = { status, readAt: now, new: [], retired: [], noticed: false }
+      const entry = { status, readAt: now, new: [], retired: [] }
       if (res && res.reason) entry.reason = res.reason
       harnessesOut[name] = entry
     }
@@ -188,54 +220,119 @@ function launch({
   }
 }
 
-function truncateNotice(body) {
-  const parts = body.split(', ')
-  for (let keep = parts.length - 1; keep >= 1; keep -= 1) {
-    const dropped = parts.length - keep
-    const candidate = `${parts.slice(0, keep).join(', ')} and ${dropped} more`
-    if (candidate.length <= MAX_NOTICE_CHARS) return candidate
+// The new and the retired ids of one harness, checked again against the table now: a new id is pending while the table does
+// not know it, a retired id while the table still lists it. A reading with its listing is checked with compare; one without
+// it (an older file) keeps its own ids and only drops those the table has settled since.
+function recheck(harnessName, entry, table) {
+  if (Array.isArray(entry.listed)) {
+    const diff = compare(harnessName, entry.listed, table)
+    return { newIds: diff.new, retiredIds: diff.retired }
   }
-  const suffix = ' and 1 more'
-  return `${body.slice(0, MAX_NOTICE_CHARS - suffix.length)}${suffix}`
+  const news = Array.isArray(entry.new) ? entry.new : []
+  const retired = Array.isArray(entry.retired) ? entry.retired : []
+  const stillNew = new Set(compare(harnessName, news, table).new)
+  const stillRetired = new Set(compare(harnessName, [], table).retired)
+  return {
+    newIds: news.filter((id) => stillNew.has(id)),
+    retiredIds: retired.filter((id) => stillRetired.has(id)),
+  }
 }
 
-function noticeLine(result) {
-  if (!result || typeof result !== 'object' || !result.harnesses || typeof result.harnesses !== 'object') {
-    return null
-  }
-  const chunks = []
+// The pending models of a reading: [{ harness, kind: 'new' | 'retired', id }], in the reading's order, without the dismissed ones.
+function pendingModels(result, { table = readTable(), dismissed = [] } = {}) {
+  const out = []
+  if (!result || typeof result !== 'object' || !result.harnesses || typeof result.harnesses !== 'object') return out
   for (const [name, entry] of Object.entries(result.harnesses)) {
-    if (!entry || entry.noticed) continue
-    const added = Array.isArray(entry.new) ? entry.new : []
-    const retired = Array.isArray(entry.retired) ? entry.retired : []
-    if (added.length === 0 && retired.length === 0) continue
-    if (added.length > 0 && retired.length > 0) {
-      chunks.push(`new models in ${name}: ${added.join(', ')}; retired: ${retired.join(', ')}`)
-    } else if (added.length > 0) {
-      chunks.push(`new models in ${name}: ${added.join(', ')}`)
-    } else {
-      chunks.push(`retired models in ${name}: ${retired.join(', ')}`)
+    if (!entry || typeof entry !== 'object') continue
+    const { newIds, retiredIds } = recheck(name, entry, table)
+    for (const id of newIds) if (!isDismissed(dismissed, name, id)) out.push({ harness: name, kind: 'new', id })
+    for (const id of retiredIds) if (!isDismissed(dismissed, name, id)) out.push({ harness: name, kind: 'retired', id })
+  }
+  return out
+}
+
+// The pending models grouped by base model, in order of first appearance: one group per (kind, harness, base).
+function groupsOf(pending) {
+  const groups = []
+  const index = new Map()
+  for (const p of pending) {
+    const base = baseOf(p.id)
+    const key = `${p.kind}\u0000${p.harness}\u0000${base}`
+    let group = index.get(key)
+    if (!group) {
+      group = { kind: p.kind, harness: p.harness, base, ids: [] }
+      index.set(key, group)
+      groups.push(group)
     }
+    group.ids.push(p.id)
   }
-  if (chunks.length === 0) return null
-  const body = `Aether: ${chunks.join('; ')}`
-  const full = `${body}.`
-  if (full.length <= MAX_NOTICE_CHARS) return full
-  return truncateNotice(body)
+  for (const group of groups) {
+    const efforts = group.ids
+      .filter((id) => id !== group.base)
+      .map((id) => id.slice(group.base.length + 1))
+    const rank = (effort) => (EFFORT_ORDER.indexOf(effort) === -1 ? EFFORT_ORDER.length : EFFORT_ORDER.indexOf(effort))
+    group.efforts = [...efforts].sort((a, b) => rank(a) - rank(b))
+    group.label = group.efforts.length > 0 ? `${group.base} (${group.efforts.join(', ')})` : group.base
+  }
+  return groups
 }
 
-function markNoticed(dataDir) {
-  const result = readResult(dataDir)
-  if (!result) return false
-  for (const entry of Object.values(result.harnesses)) {
-    if (entry && typeof entry === 'object') entry.noticed = true
+// One line for the groups: the first k of them, grouped by kind and harness, and the dismiss command of the first one. The
+// longest k that keeps the line within MAX_NOTICE_CHARS wins; the rest is counted as "and N more".
+function composeLine(groups, spanish) {
+  const first = groups[0]
+  const tail = spanish
+    ? `Descartar: aether-observe models-dismiss ${first.harness} ${first.base}.`
+    : `Dismiss: aether-observe models-dismiss ${first.harness} ${first.base}.`
+  const render = (shown) => {
+    const chunks = new Map()
+    for (const group of groups.slice(0, shown)) {
+      const key = `${group.kind}\u0000${group.harness}`
+      if (!chunks.has(key)) chunks.set(key, { kind: group.kind, harness: group.harness, labels: [] })
+      chunks.get(key).labels.push(group.label)
+    }
+    const parts = [...chunks.values()].map((c) => {
+      if (spanish) {
+        const word = c.kind === 'new' ? 'modelos nuevos' : 'modelos retirados'
+        return `${word} en ${c.harness}: ${c.labels.join(', ')}`
+      }
+      const word = c.kind === 'new' ? 'new models' : 'retired models'
+      return `${word} in ${c.harness}: ${c.labels.join(', ')}`
+    })
+    const dropped = groups.length - shown
+    let body = parts.join('; ')
+    if (dropped > 0) body += spanish ? ` y ${dropped} más` : ` and ${dropped} more`
+    return `Aether: ${body}. ${tail}`
   }
-  try {
-    writeAtomic(resultFile(dataDir), `${JSON.stringify(result, null, 2)}\n`)
-    return true
-  } catch {
-    return false
+  for (let shown = groups.length; shown >= 1; shown -= 1) {
+    const line = render(shown)
+    if (line.length <= MAX_NOTICE_CHARS) return line
   }
+  return render(1).slice(0, MAX_NOTICE_CHARS)
 }
 
-module.exports = { runWatch, launch, readResult, noticeLine, markNoticed }
+// The notice line for a reading: the pending models of it, or null when none is pending. The table and the dismissals default to
+// the shipped table and no dismissal; the session start passes the data dir's dismissals (noticeFor).
+function noticeLine(result, { table = readTable(), dismissed = [], env = process.env } = {}) {
+  const groups = groupsOf(pendingModels(result, { table, dismissed }))
+  if (groups.length === 0) return null
+  return composeLine(groups, spanishLocale(env))
+}
+
+// The notice line of the last reading in a data dir, with its dismissals (what session-start shows).
+function noticeFor(dataDir, env = process.env) {
+  return noticeLine(readResult(dataDir), { dismissed: readDismissed(dataDir), env })
+}
+
+module.exports = {
+  runWatch,
+  launch,
+  readResult,
+  readDismissed,
+  dismissModel,
+  pendingModels,
+  noticeLine,
+  noticeFor,
+  readTable,
+  spanishLocale,
+}

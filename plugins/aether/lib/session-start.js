@@ -374,6 +374,12 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
         }
       }
     } catch {}
+    // The pending models repeat on resume too (spec 048 B2), in the context only: the person sees nothing on resume.
+    try {
+      const { dataDir } = require('./run.js')
+      const pendingLine = require('./model-watch.js').noticeFor(dataDir(env), env)
+      if (pendingLine) stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: pendingLine } })}\n`)
+    } catch { /* A notice must never stop startup. */ }
     return
   }
 
@@ -570,16 +576,14 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     const { dataDir } = require('./run.js')
     calibrationNote = require('./observe-notice.js').proposalsNote(dataDir(env))
   } catch { /* A note must never stop startup. */ }
-  // The new and retired models of the last daily reading (spec 043 R3): one line of the notes command, never of a part.
-  // A broken or missing reading adds nothing. Like every note here, it must never stop startup.
+  // The pending models of the last daily reading (spec 043 R3, spec 048 B2): one line of the notes command, never of a part.
+  // It repeats at every start while a model is pending (not in the table, not dismissed). A broken or missing reading adds
+  // nothing. Like every note here, it must never stop startup.
   let modelLine = ''
-  let modelDir = null
   try {
     const { dataDir } = require('./run.js')
-    const modelWatch = require('./model-watch.js')
-    modelDir = dataDir(env)
-    modelLine = modelWatch.noticeLine(modelWatch.readResult(modelDir)) || ''
-  } catch { modelLine = ''; modelDir = null }
+    modelLine = require('./model-watch.js').noticeFor(dataDir(env), env) || ''
+  } catch { modelLine = '' }
   // The open run's note stays the last thing of the context (tests/session-start-autonomy.test.js): the continuity notice
   // goes before it.
   const runNote = autonomyNote(cwd, input.session_id)
@@ -657,14 +661,6 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   }
   const payload = buildPayload(noticeLines, issueNotices)
   stdout.write(payload)
-  // The difference counts as shown only when the payload kept its line and the person could see it: a line the trim
-  // dropped stays pending for the next start, and on clear and compact, where it stays in the context only, it is
-  // never marked. Only the notes command reaches here; the part commands return before contextOf.
-  if (modelLine !== '' && modelDir !== null && (source === 'startup' || source === 'resume')) {
-    try {
-      require('./model-watch.js').markNoticed(modelDir)
-    } catch { /* A notice must never stop startup. */ }
-  }
 }
 
 module.exports = {
