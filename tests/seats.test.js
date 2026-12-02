@@ -16,7 +16,17 @@ const seats = require('../plugins/aether/lib/seats.js')
 const { loadPairs } = require('../plugins/aether/lib/pairs.js')
 
 const { chooseSeat, NATIVE, seatCommand } = seats
-const { pairs } = loadPairs()
+// The seat rules below need an external Judge pair of agy under Opus high's floor, which Gemini 4 Argon was until
+// 2026-12-01 (50.4 against 50.8). Argon is kept here as fixture data, with the table of before: the shipped table
+// gives Gemini 4 Neon the seats (tests/neon-placement.test.js), so these tests read the Argon fixture instead.
+const ARGON_FLOOR_INTELLIGENCE = 50.4
+const ARGON_ROW = { id: 'agy/gemini-4-argon@high', slug: 'gemini-4-argon', harness: 'agy', model: 'gemini-4-argon', family: 'gemini-4-argon', effort: 'high', group: 'argon', intelligence: ARGON_FLOOR_INTELLIGENCE, costPerTaskUsd: 4.973, outputTokensPerSecond: 81, timeToFirstTokenS: 29.4, checked: '2026-11-14' }
+const argonPairs = (intelligence = ARGON_FLOOR_INTELLIGENCE) => loadPairs().pairs.filter((pair) => pair.model !== 'gemini-4-neon').concat([{ ...ARGON_ROW, intelligence }])
+const argonModels = (models) => {
+  const { 'gemini-4-neon': _neon, ...rest } = models
+  return { ...rest, 'gemini-4-argon': { group: 'argon', roles: ['judge', 'writer', 'examiner'], aa: { slug: 'gemini-4-argon-high', intelligence: ARGON_FLOOR_INTELLIGENCE, terminalBench: 0.571, checked: '2026-11-14' } } }
+}
+const pairs = argonPairs()
 const FEATURE = 'specs/001-demo'
 const DAY = 86400000
 const open = (days) => ({ usable: true, unknown: false, mark: null, resetsAt: new Date(Date.UTC(2026, 9, 20) + days * DAY).toISOString() })
@@ -24,12 +34,18 @@ const dry = { usable: false, unknown: false, mark: null, resetsAt: '2026-10-21T0
 // Argon and Hydrogen read the one «Gemini Models» window, so `g` is the view of both keys.
 const world = (g = open(2), c = open(3)) => ({ agy: { installed: true, groups: { argon: g, hydrogen: g, claude: c } } })
 const shippedConfig = lanes.loadConfig(lanes.CONFIG_FILE)
-const config = { harnesses: { agy: { command: 'agy', waitSeconds: 540, timeouts: { implementer: 1, supervisor: 1, reviewer: 1, judge: 1200, writer: 2700, examiner: 1800 }, groups: {}, models: shippedConfig.harnesses.agy.models } } }
-const choose = (seat, more = {}) => chooseSeat({ config, pairs, seat, harnesses: world(), ...more })
+const config = { harnesses: { agy: { command: 'agy', waitSeconds: 540, timeouts: { implementer: 1, supervisor: 1, reviewer: 1, judge: 1200, writer: 2700, examiner: 1800 }, groups: {}, models: argonModels(shippedConfig.harnesses.agy.models) } } }
+// The Argon fixture is not in the listing that the shipped table has, so the fixture offers every pair it names.
+const choose = (seat, more = {}) => chooseSeat({ config, pairs, seat, harnesses: world(), offered: () => true, ...more })
 // What the fake agy's /usage reports so that Gemini's weekly window resets before the Claude and GPT one: Argon takes
 // the Judge, as it does when the quota that renews first is Gemini's.
 const geminiFirst = () => ({
   'Gemini Models': [0.9, 0.9, null, new Date(Date.now() + 2 * DAY).toISOString()],
+  'Claude and GPT models': [0.9, 0.9, null, new Date(Date.now() + 3 * DAY).toISOString()],
+})
+// Gemini's window is dry, so no agy pair takes a seat and the native agent does.
+const geminiDry = () => ({
+  'Gemini Models': [0.01, 0.01, null, new Date(Date.now() + 2 * DAY).toISOString()],
   'Claude and GPT models': [0.9, 0.9, null, new Date(Date.now() + 3 * DAY).toISOString()],
 })
 
@@ -201,9 +217,10 @@ test('issue 016: a pair that the captured listing does not offer is not chosen, 
   assert.ok(none.tried.some((e) => e.id === argon.id && e.why === 'not-offered'))
   // The native pairs are the reference and the fallback: offered never takes them away.
   assert.equal(none.decision.native.model, 'opus')
-  // The shipped listing: Argon at the level of its pair is offered, an unknown model is not,
-  // and a harness with no listing captured cannot refuse a model.
-  assert.equal(seats.offeredByListing('agy', 'gemini-4-argon', 'high'), true)
+  // The shipped listing (agy 1.5.21): Neon at the level of its pair is offered, Argon is not (agy refuses it),
+  // an unknown model is not, and a harness with no listing captured cannot refuse a model.
+  assert.equal(seats.offeredByListing('agy', 'gemini-4-neon', 'high'), true)
+  assert.equal(seats.offeredByListing('agy', 'gemini-4-argon', 'high'), false)
   assert.equal(seats.offeredByListing('agy', 'gemini-9-neon', 'high'), false)
   assert.equal(seats.offeredByListing('agy', 'gemini-4-argon', 'high', { harnesses: {} }), true)
   assert.equal(seats.offeredByListing('agy', 'gemini-4-argon', 'high', null), true)
@@ -256,42 +273,25 @@ function seatLog(env) {
   return lanes.readLog(env.AETHER_DATA_DIR)
 }
 
-// Shipped Argon high is 50.4. The Judge asks Opus high, 51.8, and a pair reaches that at 50.8.
-// The external Judge rounds need a judge-role pair at that floor. This is the shipped table with
-// agy/gemini-4-argon@high set to 51.7. lib/pairs.js and the seat command both read AETHER_PAIRS_CONFIG.
-// The native hand-back tests leave it unset, so they keep the shipped table.
-const ARGON_INTELLIGENCE = 51.7
-
-function argonReachesPairs(t) {
-  const table = loadPairs()
-  const next = table.pairs.map((pair) => (pair.id === 'agy/gemini-4-argon@high' ? { ...pair, intelligence: ARGON_INTELLIGENCE } : pair))
-  const file = path.join(tempDir(t, 'aether-pairs-'), 'pairs.json')
-  fs.writeFileSync(file, JSON.stringify({ fetchedAt: table.fetchedAt, pairs: next }))
-  return file
-}
-
-function judgeEnv(t, opts = {}) {
-  return { ...laneEnv(t, opts), AETHER_PAIRS_CONFIG: argonReachesPairs(t) }
-}
 
 test('an external Judge reviews the commit in a disposable worktree, and its answer comes back in the native format', (t) => {
   const repo = seatRepo(t)
-  const env = judgeEnv(t, { quota: geminiFirst() })
+  const env = laneEnv(t, { quota: geminiFirst() })
   const before = repo.git('rev-parse', 'HEAD')
   const r = seat(repo.dir, ['judge', '--session', 's1', '--author', 'sonnet', '--feature', FEATURE], env, `Review ${FEATURE}/spec.md.\nFAKE-AGY: answer ${JSON.stringify(JUDGE_ANSWER)}\n`)
   assert.equal(r.status, 0, r.stdout + r.stderr)
   assert.equal(r.json.seat, 'judge')
   assert.equal(r.json.harness, 'agy')
-  assert.equal(r.json.model, 'gemini-4-argon')
+  assert.equal(r.json.model, 'gemini-4-neon')
   assert.deepEqual(r.json.result, JUDGE_ANSWER)
   assert.ok(
-    r.json.answer.startsWith('## Verdict\nrevise\n## Findings\n1. [major] [missing] Task 3 is too large — `Owns: src/**` — split it by module\n## Open questions\n- Is the API public?\n- Lane: agy gemini-4-argon-high, seat '),
+    r.json.answer.startsWith('## Verdict\nrevise\n## Findings\n1. [major] [missing] Task 3 is too large — `Owns: src/**` — split it by module\n## Open questions\n- Is the API public?\n- Lane: agy gemini-4-neon-medium, seat '),
     r.json.answer,
   )
   assert.match(r.json.lane, /\$\d+\.\d{2} at list price; Gemini Models used 0\.0 % of the 5 h window and 0\.0 % of the weekly one$/)
 
   const [turn] = agyTurns(env)
-  assert.equal(argAfter(turn.argv, '--model'), 'gemini-4-argon-high')
+  assert.equal(argAfter(turn.argv, '--model'), 'gemini-4-neon-medium')
   assert.ok(turn.cwd.startsWith(path.join(repo.dir, '.aether', 'work', 'seats', 'judge-')), turn.cwd)
   assert.equal(turn.head, before)
   assert.equal(turn.marker, `seat/${r.json.id}`)
@@ -315,15 +315,15 @@ test('an external Judge reviews the commit in a disposable worktree, and its ans
   assert.equal(entry.status, 'ok')
   assert.equal('choice' in entry, false, 'there is no seats choice any more')
   assert.deepEqual([entry.reference.id, entry.reference.model, entry.reference.effort], ['claude/opus@high', 'opus', 'high'])
-  assert.match(entry.reason, /^agy\/gemini-4-argon@high: 51\.7 points for 51\.8 asked/)
-  assert.equal(entry.effort, 'high')
-  assert.equal(entry.model, 'gemini-4-argon-high')
+  assert.match(entry.reason, /^agy\/gemini-4-neon@medium: 54\.9 points for 51\.8 asked/)
+  assert.equal(entry.effort, 'medium')
+  assert.equal(entry.model, 'gemini-4-neon-medium')
   assert.equal(entry.session, 's1')
 })
 
 test('a Judge that changes a file is undone and kept in a ref, and the native Judge takes the round', (t) => {
   const repo = seatRepo(t)
-  const env = judgeEnv(t)
+  const env = laneEnv(t)
   const input = `FAKE-AGY: write ${FEATURE}/spec.md rewritten\nFAKE-AGY: answer ${JSON.stringify(JUDGE_ANSWER)}\n`
   const r = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE], env, input)
   assert.equal(r.status, 4, r.stdout + r.stderr)
@@ -347,7 +347,7 @@ test('a Judge whose answer breaks its schema, or that fails, gives the round to 
     ['FAKE-AGY: timeout', /^stderr: \[agy\] print timeout/],
   ]
   for (const [directive, detail] of cases) {
-    const env = judgeEnv(t)
+    const env = laneEnv(t)
     const r = seat(repo.dir, ['judge', '--session', 's1'], env, `${directive}\n`)
     assert.equal(r.status, 4, directive)
     assert.equal(r.json.failed, 'failed', directive)
@@ -359,7 +359,7 @@ test('a Judge whose answer breaks its schema, or that fails, gives the round to 
 
 test('the Judge asks Opus high (51.8) and, with no pair at that floor, hands the round to the native Judge before any harness runs', (t) => {
   const repo = seatRepo(t)
-  const env = laneEnv(t, { quota: geminiFirst() })
+  const env = laneEnv(t, { quota: geminiDry() })
   const before = repo.git('rev-parse', 'HEAD')
   const r = seat(repo.dir, ['judge', '--session', 's1', '--author', 'sonnet', '--feature', FEATURE], env, `Review ${FEATURE}/spec.md.\nFAKE-AGY: answer ${JSON.stringify(JUDGE_ANSWER)}\n`)
   assert.equal(r.status, 3, r.stdout + r.stderr)
@@ -370,7 +370,7 @@ test('the Judge asks Opus high (51.8) and, with no pair at that floor, hands the
   assert.equal(r.json.decision.requested, 51.8)
   assert.deepEqual([r.json.decision.reference.id, r.json.decision.reference.model, r.json.decision.reference.effort], ['claude/opus@high', 'opus', 'high'])
   assert.equal(r.json.decision.picked, null)
-  assert.deepEqual(r.json.tried.find((entry) => entry.id === 'agy/gemini-4-argon@high'), { id: 'agy/gemini-4-argon@high', outcome: 'passed', why: 'below' })
+  assert.deepEqual(r.json.tried.find((entry) => entry.id === 'agy/gemini-4-neon@high'), { id: 'agy/gemini-4-neon@high', outcome: 'passed', why: 'dry' })
   assert.deepEqual(agyTurns(env), [])
   assert.equal(git(repo.dir, 'worktree', 'list').split('\n').length, 1)
   assert.equal(repo.git('rev-parse', 'HEAD'), before)
@@ -384,9 +384,9 @@ test('the Judge asks Opus high (51.8) and, with no pair at that floor, hands the
   assert.equal(seatLog(env).some((e) => e.kind === 'call'), false)
 })
 
-test('a Judge whose only seat pair is below Opus high never opens a worktree, so a write in the message does not touch the checkout', (t) => {
+test('a Judge with no external pair never opens a worktree, so a write in the message does not touch the checkout', (t) => {
   const repo = seatRepo(t)
-  const env = laneEnv(t)
+  const env = laneEnv(t, { quota: geminiDry() })
   const input = `FAKE-AGY: write ${FEATURE}/spec.md rewritten\nFAKE-AGY: answer ${JSON.stringify(JUDGE_ANSWER)}\n`
   const r = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE], env, input)
   assert.equal(r.status, 3, r.stdout + r.stderr)
@@ -399,7 +399,7 @@ test('a Judge whose only seat pair is below Opus high never opens a worktree, so
   assert.equal(seatLog(env).some((e) => e.kind === 'call'), false)
 })
 
-test('a Judge whose answer would break its schema, or that would fail, never runs: Argon is below Opus high (51.8)', (t) => {
+test('a Judge whose answer would break its schema, or that would fail, never runs when no external pair can take it', (t) => {
   const repo = seatRepo(t)
   const cases = [
     `FAKE-AGY: answer ${JSON.stringify({ ...JUDGE_ANSWER, verdict: 'maybe' })}`,
@@ -408,7 +408,7 @@ test('a Judge whose answer would break its schema, or that would fail, never run
     'FAKE-AGY: timeout',
   ]
   for (const directive of cases) {
-    const env = laneEnv(t)
+    const env = laneEnv(t, { quota: geminiDry() })
     const r = seat(repo.dir, ['judge', '--session', 's1'], env, `${directive}\n`)
     assert.equal(r.status, 3, directive)
     assert.equal(r.json.unavailable, 'no-external', directive)
@@ -440,7 +440,7 @@ test('nothing runs, and the native agent takes the seat, when the external one c
   const quota = laneEnv(t, { quota: { 'Gemini Models': [0.02, 0.9], 'Claude and GPT models': [0.02, 0.9] } })
   const dried = seat(repo.dir, ['judge', '--session', 's1'], quota, input)
   assert.equal(dried.status, 3)
-  assert.deepEqual(dried.json.tried.find((entry) => entry.id === 'agy/gemini-4-argon@high'), { id: 'agy/gemini-4-argon@high', outcome: 'passed', why: 'dry' })
+  assert.deepEqual(dried.json.tried.find((entry) => entry.id === 'agy/gemini-4-neon@high'), { id: 'agy/gemini-4-neon@high', outcome: 'passed', why: 'dry' })
   assert.deepEqual(agyTurns(quota), [])
 
   fs.appendFileSync(path.join(repo.dir, FEATURE, 'spec.md'), 'more\n')
@@ -453,10 +453,10 @@ test('nothing runs, and the native agent takes the seat, when the external one c
 test('a Judge whose author is the one external model that reaches the points goes to another pair, and to the native agent when none is left', (t) => {
   const repo = seatRepo(t)
   const input = `FAKE-AGY: answer ${JSON.stringify(JUDGE_ANSWER)}\n`
-  const env = judgeEnv(t, { quota: geminiFirst() })
-  const other = seat(repo.dir, ['judge', '--session', 's1', '--author', 'gemini-4-argon'], env, input)
+  const env = laneEnv(t, { quota: geminiFirst() })
+  const other = seat(repo.dir, ['judge', '--session', 's1', '--author', 'gemini-4-neon'], env, input)
   assert.equal(other.status, 0, other.stdout)
-  assert.equal(other.json.model, 'gemini-4-argon', 'Argon wrote it, and under reserve the only external pair takes it with the note')
+  assert.equal(other.json.model, 'gemini-4-neon', 'Neon wrote it, and under reserve the only external pair takes it with the note')
   assert.equal(other.json.note, SAME_FAMILY)
   const both = laneEnv(t, { quota: geminiFirst() })
   const native = seat(repo.dir, ['judge', '--session', 's1', '--author', 'opus'], { ...both, AETHER_LANE_HARNESSES: 'codex' }, input)
@@ -465,14 +465,14 @@ test('a Judge whose author is the one external model that reaches the points goe
   assert.deepEqual(agyTurns(both), [])
 })
 
-test('a Judge whose author is Argon, which is below Opus high (51.8), goes to the native agent, and so does a Judge whose author is the native model', (t) => {
+test('a Judge whose author is Neon, with the Gemini window dry, goes to the native agent, and so does a Judge whose author is the native model', (t) => {
   const repo = seatRepo(t)
   const input = `FAKE-AGY: answer ${JSON.stringify(JUDGE_ANSWER)}\n`
-  const env = laneEnv(t, { quota: geminiFirst() })
-  const other = seat(repo.dir, ['judge', '--session', 's1', '--author', 'gemini-4-argon'], env, input)
+  const env = laneEnv(t, { quota: geminiDry() })
+  const other = seat(repo.dir, ['judge', '--session', 's1', '--author', 'gemini-4-neon'], env, input)
   assert.equal(other.status, 3, other.stdout + other.stderr)
   assert.equal(other.json.unavailable, 'no-external')
-  assert.equal(other.json.native.model, 'opus', 'Argon wrote it and is also below Opus high, so the native Judge is not that author')
+  assert.equal(other.json.native.model, 'opus', 'the native Judge is not the author model')
   assert.equal(other.json.note, undefined)
   assert.deepEqual(agyTurns(env), [])
   const both = laneEnv(t, { quota: geminiFirst() })
@@ -526,15 +526,15 @@ test('the seat command refuses what it cannot run', (t) => {
     assert.equal(r.status, 1, args.join(' '))
     assert.match(r.json.error, pattern)
   }
-  // Shipped Argon is below Opus high, so the Judge is handed back before the message is read.
-  const judgeHandBack = seat(repo.dir, ['judge', '--session', 's1'], env, '  \n')
+  // With the Gemini window dry there is no external Judge, so the Judge is handed back before the message is read.
+  const judgeHandBack = seat(repo.dir, ['judge', '--session', 's1'], laneEnv(t, { quota: geminiDry() }), '  \n')
   assert.equal(judgeHandBack.status, 3)
   assert.equal(judgeHandBack.json.unavailable, 'no-external')
-  // With a judge-role pair at the floor, the round starts and an empty message is refused.
-  const empty = seat(repo.dir, ['judge', '--session', 's1'], judgeEnv(t), '  \n')
+  // With a judge-role pair at the floor (Neon), the round starts and an empty message is refused.
+  const empty = seat(repo.dir, ['judge', '--session', 's1'], laneEnv(t), '  \n')
   assert.equal(empty.status, 1)
   assert.match(empty.json.error, /the message is empty/)
-  // The Writer still takes Argon on the shipped table, so an empty message is refused there too.
+  // The Writer takes Neon on the shipped table, so an empty message is refused there too.
   const writerEmpty = seat(repo.dir, ['writer', '--session', 's1', '--feature', FEATURE], env, '  \n')
   assert.equal(writerEmpty.status, 1)
   assert.match(writerEmpty.json.error, /the message is empty/)
@@ -542,7 +542,7 @@ test('the seat command refuses what it cannot run', (t) => {
 
 test("aether-report --seats counts each seat's rounds, who answered, and why the native agent took the others", (t) => {
   const repo = seatRepo(t)
-  const env = judgeEnv(t, { quota: geminiFirst() })
+  const env = laneEnv(t, { quota: geminiFirst() })
   const off = { ...env, AETHER_SUPERDELEGATION: 'off' }
   const ok = `FAKE-AGY: answer ${JSON.stringify(JUDGE_ANSWER)}\n`
   assert.equal(seat(repo.dir, ['judge', '--session', 's1'], env, ok).status, 0)
@@ -568,11 +568,11 @@ test("aether-report --seats counts each seat's rounds, who answered, and why the
     native: 2,
     off: 0,
     reasons: { 'external failed': 1, 'superdelegation-off': 1 },
-    models: { 'agy gemini-4-argon-high': { rounds: 2, ok: 1 } },
+    models: { 'agy gemini-4-neon-medium': { rounds: 2, ok: 1 } },
   })
   assert.deepEqual(decisions.map((d) => [d.status, d.reference.id]), [['ok', 'claude/opus@high'], ['failed', 'claude/opus@high'], ['native', 'claude/opus@high']])
   assert.equal(decisions[2].reason, 'superdelegation-off')
-  assert.match(decisions[0].reason, /^agy\/gemini-4-argon@high: 51\.7 points for 51\.8 asked/)
+  assert.match(decisions[0].reason, /^agy\/gemini-4-neon@medium: 54\.9 points for 51\.8 asked/)
   assert.deepEqual([report.bySeat.examiner.rounds, report.bySeat.examiner.native, report.bySeat.examiner.off], [1, 1, 0])
   assert.equal(report.lanes.calls, 2)
   assert.equal(report.lanes.byRole.judge.calls, 2)
@@ -581,7 +581,7 @@ test("aether-report --seats counts each seat's rounds, who answered, and why the
 
 test('aether-report --seats counts a Judge handed back before any harness runs, when no pair reaches Opus high (51.8)', (t) => {
   const repo = seatRepo(t)
-  const env = laneEnv(t, { quota: geminiFirst() })
+  const env = laneEnv(t, { quota: geminiDry() })
   const off = { ...env, AETHER_SUPERDELEGATION: 'off' }
   const ok = `FAKE-AGY: answer ${JSON.stringify(JUDGE_ANSWER)}\n`
   assert.equal(seat(repo.dir, ['judge', '--session', 's1'], env, ok).status, 3)
@@ -665,13 +665,13 @@ test("an external Writer writes the plan and the tasks, and Aether checks and co
   assert.equal(r.status, 0, r.stdout + r.stderr)
   const head = repo.git('rev-parse', 'HEAD')
   assert.notEqual(head, before)
-  assert.equal(repo.git('log', '-1', '--format=%s'), 'docs(specs): plan and tasks of 001-demo, by agy/gemini-4-argon')
+  assert.equal(repo.git('log', '-1', '--format=%s'), 'docs(specs): plan and tasks of 001-demo, by agy/gemini-4-neon')
   assert.equal(repo.git('show', '--name-only', '--format=', 'HEAD'), `${FEATURE}/plan.md\n${FEATURE}/tasks.md`)
   assert.equal(fs.readFileSync(path.join(repo.dir, FEATURE, 'tasks.md'), 'utf8'), fs.readFileSync(files.tasks, 'utf8'))
   assert.equal(repo.git('status', '--porcelain'), '')
   assert.equal(r.json.result.commit, head, 'the commit is the one in the Lead checkout, not the worktree')
   assert.ok(r.json.answer.startsWith(`## Plan and tasks\n- Plan: ${FEATURE}/plan.md\n- Tasks: ${FEATURE}/tasks.md\n- Commit: ${head}\n- aether-plan check: {"ok":true`), r.json.answer)
-  assert.ok(r.json.answer.includes('## Assumptions\n- Node 22\n## Open questions\n- none\n- Lane: agy gemini-4-argon-high'))
+  assert.ok(r.json.answer.includes('## Assumptions\n- Node 22\n## Open questions\n- none\n- Lane: agy gemini-4-neon-low'))
 
   const prompt = argAfter(agyTurns(env)[0].argv, '-p')
   assert.ok(prompt.includes('You are the Aether Writer, run by the agy CLI rather than Claude Code.'))
@@ -817,7 +817,7 @@ test('C2: with superdelegation off the seat command hands the round to the nativ
 
 test('E7: when the external round of a Judge fails, the native Judge handed back is not the author model', (t) => {
   const repo = seatRepo(t)
-  const env = judgeEnv(t)
+  const env = laneEnv(t)
   const r = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE, '--author', 'opus'], env, 'FAKE-AGY: exit-error\n')
   assert.equal(r.status, 4, r.stdout + r.stderr)
   assert.equal(r.json.failed, 'failed')
@@ -831,7 +831,7 @@ test('E7: when the external round of a Judge fails, the native Judge handed back
 
 test('E7: when no external pair reaches Opus high (51.8), the native Judge handed back is not the author model', (t) => {
   const repo = seatRepo(t)
-  const env = laneEnv(t)
+  const env = laneEnv(t, { quota: geminiDry() })
   const r = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE, '--author', 'opus'], env, 'FAKE-AGY: exit-error\n')
   assert.equal(r.status, 3, r.stdout + r.stderr)
   assert.equal(r.json.unavailable, 'no-external')
@@ -886,7 +886,7 @@ test('a round handed back or failed names the project skills of the checkout (R8
   const handed = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE, '--author', 'sonnet'], { ...laneEnv(t), AETHER_SUPERDELEGATION: 'off' }, 'Review.\n')
   assert.equal(handed.status, 3, handed.stdout + handed.stderr)
   assert.deepEqual(handed.json.projectSkills, expected)
-  const failed = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE, '--author', 'sonnet'], judgeEnv(t), 'FAKE-AGY: exit-error\n')
+  const failed = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE, '--author', 'sonnet'], laneEnv(t), 'FAKE-AGY: exit-error\n')
   assert.equal(failed.status, 4, failed.stdout + failed.stderr)
   assert.deepEqual(failed.json.projectSkills, expected)
 })
@@ -894,7 +894,7 @@ test('a round handed back or failed names the project skills of the checkout (R8
 test('an external seat lists project skills from the checkout rather than its disposable worktree', (t) => {
   const repo = seatRepo(t)
   writeProjectSkill(repo.dir)
-  const env = judgeEnv(t)
+  const env = laneEnv(t)
   const r = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE, '--author', 'sonnet'], env, 'Review the plan.\nFAKE-AGY: exit-error\n')
   assert.equal(r.status, 4, r.stdout + r.stderr)
   const [turn] = agyTurns(env)
@@ -927,7 +927,7 @@ test('seatPrompt caps the Project skills block and states how many skills were o
 
 test('seat selection reuses its quota reading before starting the harness', (t) => {
   const repo = seatRepo(t)
-  const env = judgeEnv(t)
+  const env = laneEnv(t)
   const r = seat(repo.dir, ['judge', '--session', 'single-read', '--feature', FEATURE, '--author', 'sonnet'], env, 'Review the plan.\nFAKE-AGY: exit-error\n')
   assert.equal(r.status, 4, r.stdout + r.stderr)
   const calls = require('./lane-fixtures.js').agyCalls(env)

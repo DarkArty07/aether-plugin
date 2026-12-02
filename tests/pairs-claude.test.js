@@ -44,7 +44,7 @@ test('the Claude rows carry intelligence and cost per task, and a date when the 
 test('rows with a page may carry refreshed figures and one date; estimated rows keep estimateOf and estimateDistance (R9)', () => {
   const pairs = loadPairs().pairs
   const others = pairs.filter((pair) => pair.harness !== 'claude')
-  assert.equal(others.length, 36)
+  assert.equal(others.length, 39)
   const byId = (id) => others.find((pair) => pair.id === id)
   assert.equal(byId('agy/claude-opus-5-5@high').slug, 'claude-opus-5-5-high')
   assert.equal(byId('muse/muse-wonder-full-1.0@high').slug, 'claude-opus-5-5-high')

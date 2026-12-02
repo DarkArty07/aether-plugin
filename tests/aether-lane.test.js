@@ -234,11 +234,11 @@ test("status reads each group's windows, marks a group under the reserve unusabl
   const r = fx.lane(args, 'status', [], env)
   assert.equal(r.status, 0, r.stdout + r.stderr)
   const agy = r.json.harnesses.agy
-  assert.deepEqual([agy.enabled, agy.path, agy.installed, agy.version, agy.groups.argon.usable, agy.groups.hydrogen.usable, agy.groups.claude.usable], [true, fx.FAKE_AGY, true, '1.3.2', false, false, true])
+  assert.deepEqual([agy.enabled, agy.path, agy.installed, agy.version, agy.groups.neon.usable, agy.groups.hydrogen.usable, agy.groups.claude.usable], [true, fx.FAKE_AGY, true, '1.3.2', false, false, true])
   assert.deepEqual([agy.groups.claude.windows['5h'].remaining, agy.groups.claude.windows['5h'].resetsAt], [0.9, '2026-10-09T05:53:31.000Z'])
   const readings = lanes.readLog(env.AETHER_DATA_DIR).filter((e) => e.kind === 'reading')
   assert.equal(readings.length, 1)
-  assert.deepEqual([readings[0].run, readings[0].version, readings[0].harness, Object.keys(readings[0].groups).sort()], [args.runId, '1.3.2', 'agy', ['argon', 'claude', 'hydrogen']])
+  assert.deepEqual([readings[0].run, readings[0].version, readings[0].harness, Object.keys(readings[0].groups).sort()], [args.runId, '1.3.2', 'agy', ['claude', 'hydrogen', 'neon']])
   const missing = fx.lane(args, 'status', [], fx.laneEnv(t, { command: '/nowhere/agy' }))
   assert.deepEqual(missing.json.harnesses, {
     agy: { enabled: true, command: '/nowhere/agy', path: null, installed: false, version: null, groups: {} },
@@ -798,7 +798,7 @@ test("quota, with no run, gives each group's windows, reset, hours left, priorit
   assert.deepEqual([group.source.log, group.source.ageMinutes, group.source.stale, group.source.usedPercent, group.source.usedPercentAbsent], [logFile, 5, false, 30, false])
   // agy's groups come from its /usage, read now; a weekly window under the reserve makes its group unusable.
   const agy = r.json.harnesses.agy
-  assert.deepEqual([agy.groups.argon.usable, agy.groups.hydrogen.usable, agy.groups.claude.usable], [false, false, true])
+  assert.deepEqual([agy.groups.neon.usable, agy.groups.hydrogen.usable, agy.groups.claude.usable], [false, false, true])
   assert.deepEqual(agy.groups.claude.windows['5h'].remaining, 0.5)
   assert.deepEqual([agy.groups.claude.source.command, agy.groups.claude.source.ageMinutes, agy.groups.claude.source.stale], [fx.FAKE_AGY, 0, false])
   // With no harness named, it lists the installed harnesses of the table.
@@ -822,7 +822,7 @@ test('quota prints the same for people, and marks a grok reading older than 30 m
   assert.match(text, /\n {4}weekly: 100% left, resets \d{4}-\d\d-\d\d \d\d:\d\d UTC \(\d{4}-[^)]+ UTC[+-]\d+[^)]*\), in (49\.9|50) h, priority 0\.02(00\d+)?\n/)
   assert.ok(text.includes(`source: grok's log ${logFile}, line of `), text)
   assert.ok(text.includes('(pid 531322, grok 1.0.41), 45 min old (stale: --refresh takes a new one); the line has no creditUsagePercent, read as 0% used'), text)
-  assert.match(text, /\n {2}argon, "Gemini Models": usable, priority [\d.]+\n {4}weekly: 90% left, /)
+  assert.match(text, /\n {2}neon, "Gemini Models": usable, priority [\d.]+\n {4}weekly: 90% left, /)
   assert.match(text, /\n  hydrogen, "Gemini Models": usable, priority [\d.]+\n {4}weekly: 90% left, /)
   assert.ok(text.includes(`source: ${fx.FAKE_AGY}, read now`), text)
 

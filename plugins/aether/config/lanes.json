@@ -15,8 +15,8 @@
         "examiner": 1800
       },
       "groups": {
-        "argon": "Gemini Models",
         "hydrogen": "Gemini Models",
+        "neon": "Gemini Models",
         "claude": "Claude and GPT models"
       },
       "models": {
@@ -27,10 +27,28 @@
           ],
           "aa": {
             "slug": "gemini-4-hydrogen-high",
-            "intelligence": 50.8,
+            "intelligence": 51,
             "terminalBench": 0.54,
-            "checked": "2026-11-14"
+            "checked": "2026-12-01"
           }
+        },
+        "gemini-4-neon": {
+          "group": "neon",
+          "roles": [
+            "implementer",
+            "supervisor",
+            "reviewer",
+            "judge",
+            "writer",
+            "examiner"
+          ],
+          "aa": {
+            "slug": "gemini-4-neon-high",
+            "intelligence": 59.8,
+            "terminalBench": 0.616,
+            "checked": "2026-12-01"
+          },
+          "note": "Gemini 4 Neon, listed by agy since 2026-11-19 (agy 1.5.21 on 2026-12-01 lists gemini-4-neon-low, -medium, -high and -xhigh). It replaces the earlier Gemini 4 model of this table, which agy 1.5.21 no longer accepts (its high id: «is not recognized as a known model», 2026-12-01). The owner, 2026-12-01, left out the two earlier Gemini 4 models and asked for Neon in the design seats. The figures are the high row of Artificial Analysis of 2026-12-01; the table of pairs (config/pairs.json) holds the other efforts. Roles: the implementer, the supervisor and the reviewer, and the design seats judge, writer and examiner, as the owner asked («haz la comptaibildiad con neon»)."
         },
         "claude-sonnet-5-5": {
           "group": "claude",
@@ -57,15 +75,6 @@
             "terminalBench": 0.57,
             "checked": "2026-10-30"
           }
-        },
-        "gemini-4-argon": {
-          "group": "argon",
-          "roles": [
-            "judge",
-            "writer",
-            "examiner"
-          ],
-          "note": "Gemini 4 Argon, generally available 2026-10-13. agy 1.3.6 lists it as gemini-4-argon-low, -medium and -high, and a round of each seat ran on it on 2026-10-15. Not measured against the native agent yet (docs/evaluations/seats)."
         }
       }
     },

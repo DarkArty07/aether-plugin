@@ -14,28 +14,30 @@
       ]
     },
     "agy": {
-      "capturedAt": "2026-11-13",
-      "listedBy": "agy models (agy 1.5.8)",
+      "capturedAt": "2026-12-01",
+      "listedBy": "agy models (agy 1.5.21)",
       "effortVia": "id",
       "models": [
-        "gemini-4-argon-medium",
-        "gemini-4-argon-high",
-        "gemini-4-argon-low",
+        "gemini-4-neon-high",
+        "gemini-4-neon-xhigh",
+        "gemini-4-neon-medium",
+        "gemini-4-neon-low",
+        "gemini-4-carbon-medium",
+        "gemini-4-carbon-high",
+        "gemini-4-carbon-low",
         "gemini-4-hydrogen-high",
         "gemini-4-hydrogen-xhigh",
         "gemini-4-hydrogen-medium",
         "gemini-4-hydrogen-low",
-        "gemini-pro-orchestrator-g1-pro",
-        "gemini-3.8-flash-high",
-        "gemini-3.8-flash-medium",
-        "gemini-3.8-flash-low",
+        "gemini-pro-orchestrator-neon",
+        "gemini-pro-orchestrator",
+        "gemini-pro-orchestrator-argon",
         "claude-opus-5-5-low",
         "claude-opus-5-5-medium",
         "claude-opus-5-5-high",
         "claude-sonnet-5-5-low",
         "claude-sonnet-5-5-medium",
-        "claude-sonnet-5-5-high",
-        "gpt-oss-120b-medium"
+        "claude-sonnet-5-5-high"
       ],
       "superseded": {
         "gemini-3.8-flash": {
@@ -43,12 +45,34 @@
           "on": "2026-11-13",
           "reason": "The owner, 2026-11-13: «hydrogen esta pensnaod para reemplazar a 3.8 flash». Gemini 4 Hydrogen replaces Gemini 3.8 Flash.",
           "figures": "Photo of 2026-11-14: Flash high intelligence 30.8, cost per task US$ 7.766, code 19.7 %; Hydrogen medium intelligence 41.2, US$ 0.798, code 29.29 %; Hydrogen high intelligence 50.8, US$ 1.873, code 54.04 %."
+        },
+        "gemini-4-argon": {
+          "by": "gemini-4-neon",
+          "on": "2026-12-01",
+          "reason": "agy 1.5.21 rejects gemini-4-argon-high since 2026-12-01 («is not recognized as a known model»), and the owner, 2026-12-01: «dejamos fuera a carbon y argon». Neon is listed in its place and dominates Argon: Neon high 59.8 at US$ 3.743 against Argon high 50.5 at US$ 7.062 (Artificial Analysis, 2026-12-01).",
+          "figures": "Artificial Analysis, read 2026-12-01: Argon high intelligence 50.5, cost per task US$ 7.062; Neon high 59.8, US$ 3.743; Neon xhigh 61.5, US$ 6.445."
         }
       },
       "outOfScope": {
         "gpt-oss-120b": {
           "on": "2026-11-13",
           "reason": "listed by agy, released 2025-08-05, before the index's 2026-01-01 cut; no Artificial Analysis page is read for it"
+        },
+        "gemini-4-carbon": {
+          "on": "2026-12-01",
+          "reason": "Out of choice by the owner, 2026-12-01: «dejamos fuera a carbon y argon». Gemini 4 Neon dominates each Carbon row by the figures of Artificial Analysis of 2026-12-01: Neon xhigh 61.5 at US$ 6.445 against Carbon high 60.1 at US$ 7.756; Neon high 59.8 at US$ 3.743 against Carbon medium 58.4 at US$ 6.586; Neon medium 54.9 at US$ 1.905 against Carbon low 54.2 at US$ 7.187."
+        },
+        "gemini-pro-orchestrator-neon": {
+          "on": "2026-12-01",
+          "reason": "Combines a planner and an executor and has no Artificial Analysis page, so it has no figures to compare (listed by agy 1.5.21)."
+        },
+        "gemini-pro-orchestrator": {
+          "on": "2026-12-01",
+          "reason": "Combines a planner and an executor and has no Artificial Analysis page, so it has no figures to compare (listed by agy 1.5.21)."
+        },
+        "gemini-pro-orchestrator-argon": {
+          "on": "2026-12-01",
+          "reason": "Combines a planner and an executor and has no Artificial Analysis page, so it has no figures to compare (listed by agy 1.5.21)."
         }
       }
     },

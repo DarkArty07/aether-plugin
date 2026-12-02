@@ -225,14 +225,14 @@ function sameMessageTurns(t, scripts, message = 'Write the spec.\n') {
   return { repo, rounds, turns: turnsOf(witness), first: rounds[0], second: rounds[1] ?? null, third: rounds[2] ?? null }
 }
 
-function seatOf(t, seatName, input) {
+function seatOf(t, seatName, input, alsoExclude = []) {
   const repo = seatRepo(t)
   const { command, witness } = witnessingCommand(t)
   const env = laneEnv(t, { command, quota: geminiFirst() })
   const base = [seatName, '--session', 's1', '--feature', FEATURE]
   const first = seat(repo.dir, base, env, input)
   assert.equal(first.status, 4, first.stdout + first.stderr)
-  const second = seat(repo.dir, [...base, '--exclude', first.json.decision.picked.id], env, input)
+  const second = seat(repo.dir, [...base, '--exclude', [first.json.decision.picked.id, ...alsoExclude].join(',')], env, input)
   return { repo, first, second, turns: turnsOf(witness) }
 }
 
@@ -388,10 +388,10 @@ test('a Writer that then succeeds does not leave the partial for the round after
 })
 
 test('a failed Judge round carries nothing (issue 68)', (t) => {
-  // This file grants the judge and examiner roles to agy Opus. Opus high is 51.7, which meets the floor.
-  // Argon is 50.4, below it, so Opus is the only external pair. The try after it has nowhere to carry a partial.
-  const judge = seatOf(t, 'judge', lines('Review.', `FAKE-AGY: write ${SPEC} REWRITTEN`, 'FAKE-AGY: exit-error boom'))
-  assert.equal(judge.first.json.decision.picked.id, 'agy/claude-opus-5-5@high')
+  // This file grants the judge role to agy Opus, at the Opus high floor with Neon medium, high and xhigh. The first try
+  // takes Neon medium; the try after it excludes those and Opus, so it has nowhere to carry a partial.
+  const judge = seatOf(t, 'judge', lines('Review.', `FAKE-AGY: write ${SPEC} REWRITTEN`, 'FAKE-AGY: exit-error boom'), ['agy/gemini-4-neon@high', 'agy/gemini-4-neon@xhigh', 'agy/claude-opus-5-5@high'])
+  assert.equal(judge.first.json.decision.picked.id, 'agy/gemini-4-neon@medium')
   assert.equal(judge.first.json.partial, undefined)
   assert.equal(judge.first.json.continued, undefined)
   assert.equal(judge.first.json.timedOut, undefined)
@@ -533,7 +533,7 @@ test('a stale partial from an earlier round is not loaded when the next round is
   assert.equal(fs.existsSync(path.join(dir, 'continued.json')), false, 'killed before the signal handler: continued.json is written after it is installed')
   assert.equal(fs.existsSync(path.join(dir, 'partial.json')), false, 'the handler did not save a partial')
   const stopped = runBin(LANE_BIN, ['seat-stop', id], repo.dir, env)
-  assert.equal(stopped.json.pair, 'agy/gemini-4-argon@high', JSON.stringify(stopped.json))
+  assert.equal(stopped.json.pair, 'agy/gemini-4-neon@low', JSON.stringify(stopped.json))
   assert.equal(Object.hasOwn(stopped.json, 'partial'), false)
   releaseRepo(repo, id)
 

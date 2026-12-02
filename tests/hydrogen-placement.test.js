@@ -16,7 +16,7 @@ const OPEN = { usable: true, unknown: false, mark: null, resetsAt: '2026-11-20T0
 const DRY = { usable: false, unknown: false, mark: null, resetsAt: '2026-11-20T00:00:00Z' }
 // The world the design fixes: only agy installed and on, the Hydrogen group open, every other harness off. The group of agy's Claude
 // models is dry (agy reports 4.4 % free, not usable) unless the test opens it.
-const world = ({ claude = DRY } = {}) => ({ agy: { installed: true, groups: { argon: OPEN, hydrogen: OPEN, claude } } })
+const world = ({ claude = DRY } = {}) => ({ agy: { installed: true, groups: { hydrogen: OPEN, claude } } })
 const ask = (model, effort, harnesses = world()) => choose({ pairs, reference: { model, effort }, harnesses, role: 'implementer', lanes: config })
 const pickedId = (decision) => (decision.picked ? decision.picked.id : null)
 const why = (decision, id) => decision.candidates.find((c) => c.id === id).why
@@ -26,7 +26,8 @@ test('with only agy, its Claude group dry and Hydrogen open, an implementer call
   assert.equal(pickedId(ask('haiku', 'xhigh')), 'agy/gemini-4-hydrogen@medium')
   assert.equal(pickedId(ask('sonnet', 'high')), 'agy/gemini-4-hydrogen@medium')
   assert.equal(pickedId(ask('opus', 'high')), 'agy/gemini-4-hydrogen@high')
-  assert.equal(pickedId(ask('opus', 'xhigh')), null)
+  // Opus xhigh asks 57.5 (floor 56.5): Neon high (59.8) shares the open Gemini window and is the cheapest pair that reaches it.
+  assert.equal(pickedId(ask('opus', 'xhigh')), 'agy/gemini-4-neon@high')
 })
 
 test('no implementer call is refused for a code figure: no candidate carries the outcome below-code', () => {
@@ -55,7 +56,7 @@ test('with the Claude group of agy open, an agy Claude pair takes the call where
 test('Flash is gone from the pairs and the lane table, and its group is called hydrogen', () => {
   assert.equal(pairs.some((pair) => /gemini-3\.8-flash|gemini-3-8-flash/.test(`${pair.id} ${pair.slug} ${pair.model} ${pair.family}`)), false)
   const agy = config.harnesses.agy
-  assert.deepEqual(Object.keys(agy.groups).sort(), ['argon', 'claude', 'hydrogen'])
+  assert.deepEqual(Object.keys(agy.groups).sort(), ['claude', 'hydrogen', 'neon'])
   assert.equal(agy.groups.hydrogen, 'Gemini Models')
   assert.equal(Object.hasOwn(agy.models, 'gemini-3.8-flash'), false)
   assert.deepEqual([agy.models['gemini-4-hydrogen'].group, agy.models['gemini-4-hydrogen'].roles], ['hydrogen', ['implementer']])

@@ -77,17 +77,18 @@ test('the shipped table names each lane model with its group and roles', () => {
   assert.equal(Object.hasOwn(agy, 'maxParallelMeasured'), false)
   assert.equal(agy.waitSeconds, 540)
   assert.deepEqual(agy.timeouts, { implementer: 2700, supervisor: 900, reviewer: 1200, judge: 1200, writer: 2700, examiner: 1800 })
-  assert.deepEqual(agy.groups, { argon: 'Gemini Models', hydrogen: 'Gemini Models', claude: 'Claude and GPT models' })
+  assert.deepEqual(agy.groups, { hydrogen: 'Gemini Models', neon: 'Gemini Models', claude: 'Claude and GPT models' })
   assert.deepEqual(
     Object.entries(agy.models).map(([id, m]) => [id, m.group, m.roles]),
     [
       ['gemini-4-hydrogen', 'hydrogen', ['implementer']],
+      ['gemini-4-neon', 'neon', ['implementer', 'supervisor', 'reviewer', 'judge', 'writer', 'examiner']],
       ['claude-sonnet-5-5', 'claude', ['implementer', 'supervisor']],
       ['claude-opus-5-5', 'claude', ['implementer', 'reviewer']],
-      ['gemini-4-argon', 'argon', ['judge', 'writer', 'examiner']],
     ],
   )
-  assert.deepEqual(agy.models['gemini-4-hydrogen'].aa, { slug: 'gemini-4-hydrogen-high', intelligence: 50.8, terminalBench: 0.54, checked: '2026-11-14' })
+  assert.deepEqual(agy.models['gemini-4-hydrogen'].aa, { slug: 'gemini-4-hydrogen-high', intelligence: 51, terminalBench: 0.54, checked: '2026-12-01' })
+  assert.deepEqual(agy.models['gemini-4-neon'].aa, { slug: 'gemini-4-neon-high', intelligence: 59.8, terminalBench: 0.616, checked: '2026-12-01' })
 })
 
 test('configPath follows AETHER_LANES_CONFIG, and a missing table means no lanes', (t) => {
@@ -150,10 +151,10 @@ test('enabledHarnesses reads AETHER_LANE_HARNESSES: known names, trimmed, lowerc
 })
 
 test('loadConfig refuses two harnesses that use one group key, and accepts distinct keys', (t) => {
-  const shared = writeConfig(t, (c) => (c.harnesses.codex = codexHarness('argon')))
+  const shared = writeConfig(t, (c) => (c.harnesses.codex = codexHarness('neon')))
   assert.throws(
     () => lanes.loadConfig(shared),
-    (err) => err.message.startsWith(`lanes config ${shared}: `) && err.message.includes('group argon is used by harnesses agy and codex: group keys are unique across the table'),
+    (err) => err.message.startsWith(`lanes config ${shared}: `) && err.message.includes('group neon is used by harnesses agy and codex: group keys are unique across the table'),
   )
   const distinct = writeConfig(t, (c) => (c.harnesses.codex = codexHarness()))
   assert.deepEqual(Object.keys(lanes.loadConfig(distinct).harnesses), ['agy', 'codex', 'grok', 'cursor', 'muse'])

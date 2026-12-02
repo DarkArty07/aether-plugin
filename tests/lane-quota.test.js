@@ -82,12 +82,12 @@ test('a reading that carries its own source keeps it, stale after the harness li
 
 test('the report shows a live dry mark on its group, and the text says until when and why', async (t) => {
   const dataDir = useTable(t)
-  fakeHarness(t, 'agy', { argon: both(0.02, 0.02), hydrogen: both(0.02, 0.02), claude: both(0.5, 0.5, '2026-10-16T04:41:07Z') })
+  fakeHarness(t, 'agy', { neon: both(0.02, 0.02), hydrogen: both(0.02, 0.02), claude: both(0.5, 0.5, '2026-10-16T04:41:07Z') })
   marks.markDry(dataDir, { harness: 'agy', group: 'hydrogen', reserve: RESERVE, now: NOW - 10 * MIN })
   const r = await report()
-  const { argon, hydrogen, claude } = r.harnesses.agy.groups
+  const { neon, hydrogen, claude } = r.harnesses.agy.groups
   assert.deepEqual([hydrogen.usable, hydrogen.mark.until, hydrogen.mark.confirmed, claude.usable, claude.mark], [false, NOW + 50 * MIN, false, true, null])
-  assert.deepEqual([argon.usable, argon.mark], [false, null], 'Argon is under the reserve on its own reading, with no mark of its own')
+  assert.deepEqual([neon.usable, neon.mark], [false, null], 'Neon is under the reserve on its own reading, with no mark of its own')
   const text = quota.formatReport(r)
   assert.ok(text.includes('  hydrogen, "Gemini Models": not usable, dry mark until 2026-10-14 06:58 UTC, 60 minutes after a call ended for quota\n'), text)
   assert.ok(text.includes('  claude, "Claude and GPT models": usable, priority '), text)
@@ -95,7 +95,7 @@ test('the report shows a live dry mark on its group, and the text says until whe
 
 test('a mark file with an end that is not a time does not stop the report: the mark is ignored', async (t) => {
   const dataDir = useTable(t)
-  fakeHarness(t, 'agy', { argon: both(1, 1), hydrogen: both(1, 1), claude: both(0.5, 0.5, '2026-10-16T04:41:07Z') })
+  fakeHarness(t, 'agy', { neon: both(1, 1), hydrogen: both(1, 1), claude: both(0.5, 0.5, '2026-10-16T04:41:07Z') })
   fs.mkdirSync(marks.marksDir(dataDir), { recursive: true })
   fs.writeFileSync(marks.markFile(dataDir, 'agy', 'hydrogen'), JSON.stringify({ harness: 'agy', group: 'hydrogen', at: NOW, until: 1e300, confirmed: false }))
   fs.writeFileSync(marks.markFile(dataDir, 'agy', 'claude'), JSON.stringify({ harness: 'agy', group: 'claude', at: NOW, until: 8.64e15, confirmed: true }))
@@ -106,7 +106,7 @@ test('a mark file with an end that is not a time does not stop the report: the m
 
 test('quota reads a harness whose reading launches a process each time, and the kept reading serves a status for its life', async (t) => {
   const dataDir = useTable(t)
-  const agy = fakeHarness(t, 'agy', { argon: both(1, 1), hydrogen: both(1, 1), claude: both(1, 1) }, { cost: 'process' })
+  const agy = fakeHarness(t, 'agy', { neon: both(1, 1), hydrogen: both(1, 1), claude: both(1, 1) }, { cost: 'process' })
   const settings = lanes.loadConfig(lanes.configPath()).harnesses.agy
   await report()
   await report({ now: () => NOW + MIN })
@@ -125,7 +125,7 @@ test('a reading that fails leaves each group of the harness unknown, with the er
   const r = await report()
   const h = r.harnesses.agy
   assert.equal(h.error, 'agy /usage failed: exit 1')
-  assert.deepEqual(Object.keys(h.groups), ['argon', 'hydrogen', 'claude'])
+  assert.deepEqual(Object.keys(h.groups), ['hydrogen', 'neon', 'claude'])
   for (const group of Object.values(h.groups)) assert.deepEqual([group.unknown, group.usable, group.priority, group.source, group.error], [true, true, null, null, 'agy /usage failed: exit 1'])
   const text = quota.formatReport(r)
   assert.ok(text.includes('  error: agy /usage failed: exit 1\n'), text)

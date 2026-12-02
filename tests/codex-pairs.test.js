@@ -9,9 +9,9 @@ const { loadPairs } = require('../plugins/aether/lib/pairs.js')
 const { pairs } = loadPairs()
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const AA = {
-  'gpt-6.2-sol': { base: 'gpt-6-2-sol', points: [40.6, 52.7, 54.9, 55.7, 57.3] },
-  'gpt-6.1-terra': { base: 'gpt-6-1-terra', points: [29.4, 38.2, 42.4, 45.3, 51.3] },
-  'gpt-6-luna': { base: 'gpt-6-luna', points: [9.7, 18.5, 21.4, 23.5, 27.9] },
+  'gpt-6.2-sol': { base: 'gpt-6-2-sol', points: [40.6, 52.4, 54.8, 55.6, 57.3] },
+  'gpt-6.1-terra': { base: 'gpt-6-1-terra', points: [29.4, 38.1, 42.5, 45.3, 51.4] },
+  'gpt-6-luna': { base: 'gpt-6-luna', points: [9.7, 18.5, 21.5, 23.5, 27.9] },
 }
 // The cost per index task that AA's model pages gave on 2026-11-17 (spec 022, redone by the 2026-11-17 reading):
 // all fifteen pairs are measured, none is an estimate any more.
@@ -21,7 +21,7 @@ const MEASURED = {
   'gpt-6-luna': [0.005, 0.042, 0.073, 0.104, 0.152],
 }
 
-test('the table has the fifteen pairs of Sol, Terra and Luna with the figures of the photo of the model pages, read on 2026-11-17 (R12)', () => {
+test('the table has the fifteen pairs of Sol, Terra and Luna with the figures of the photo of the model pages, read on 2026-12-01 (R12)', () => {
   assert.equal(pairs.filter((pair) => pair.harness === 'codex').length, 15)
   for (const [model, { base, points }] of Object.entries(AA)) {
     EFFORTS.forEach((effort, i) => {
@@ -30,7 +30,7 @@ test('the table has the fifteen pairs of Sol, Terra and Luna with the figures of
       assert.deepEqual([row.harness, row.group, row.family, row.model, row.effort], ['codex', 'codex', model, model, effort])
       assert.equal(row.slug, effort === 'max' ? base : `${base}-${effort}`)
       assert.equal(row.intelligence, points[i])
-      assert.equal(row.checked, '2026-11-17')
+      assert.equal(row.checked, '2026-12-01')
       assert.equal(row.costEstimate, undefined, 'a measured cost carries no estimate mark')
       assert.equal(typeof row.costPerTaskUsd, 'number')
     })
@@ -48,7 +48,7 @@ test('the cost of each Codex pair is the one AA measured, and none is marked as 
 const open = { usable: true, unknown: false, mark: null, resetsAt: '2026-11-17T00:00:00.000Z' }
 const view = (group) => ({ installed: true, groups: { [group]: open } })
 const CODEX_ONLY = { codex: view('codex') }
-const ALL = { agy: { installed: true, groups: { argon: open, hydrogen: open, claude: open } }, grok: view('grok'), muse: view('muse'), codex: view('codex') }
+const ALL = { agy: { installed: true, groups: { neon: open, hydrogen: open, claude: open } }, grok: view('grok'), muse: view('muse'), codex: view('codex') }
 const picked = (model, effort, harnesses) => choose({ pairs, reference: { model, effort }, harnesses }).picked?.id ?? null
 
 // On the scale AA published on 2026-10-29, re-read on 2026-11-17 with GPT-6.2 Sol in place of GPT-6.1 Sol. The steps
@@ -101,6 +101,8 @@ const D2 = [
 test('R4 of spec 023, redone on 2026-11-17 (A133): for each of the 15 asks of Haiku, Sonnet and Opus the rule gives the pair of plan D2, with Codex alone and with the four harnesses open', () => {
   for (const [model, effort, expected] of D2) {
     assert.equal(picked(model, effort, CODEX_ONLY), expected, `${model} ${effort} with Codex alone`)
-    assert.equal(picked(model, effort, ALL), expected, `${model} ${effort} with the four harnesses open`)
+    // No Codex pair reaches Opus max's 58.1 (Sol max is 57.3), so with agy's Neon group open Gemini 4 Neon at high (59.8, US$ 3.743) takes it.
+    const open4 = model === 'opus' && effort === 'max' ? 'agy/gemini-4-neon@high' : expected
+    assert.equal(picked(model, effort, ALL), open4, `${model} ${effort} with the four harnesses open`)
   }
 })

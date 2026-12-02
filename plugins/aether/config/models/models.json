@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-11-17",
+  "generatedAt": "2026-12-01",
   "source": "plugins/aether/config/models/aa-pages.json, from the model pages https://artificialanalysis.ai/models/<slug>",
   "harnesses": ["claude","agy","codex","grok","muse"],
-  "listedOn": {"claude":"2026-10-14","agy":"2026-11-13","codex":"2026-11-17","grok":"2026-10-13","muse":"2026-10-27"},
+  "listedOn": {"claude":"2026-10-14","agy":"2026-12-01","codex":"2026-11-17","grok":"2026-10-13","muse":"2026-10-27"},
   "rules": {
     "newest": "Only the newest generation of each line is used (Sonnet 5.5, not Sonnet 5): an older one is declared superseded in harness-models.json, with its reason and date.",
     "offered": "Only a model the CLI of a chosen harness lists is in, whatever Artificial Analysis lists; a model only the lane table names is not offered.",
@@ -20,11 +20,11 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":18.6,"terminalBench":0.126,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":213.5,"ttftSeconds":5.61},
-        {"effort":"medium","intelligence":24.6,"terminalBench":0.152,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":225,"ttftSeconds":10.19},
-        {"effort":"high","intelligence":29.9,"terminalBench":0.217,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":226.9,"ttftSeconds":19.69},
-        {"effort":"xhigh","intelligence":34.6,"terminalBench":0.293,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":235.9,"ttftSeconds":44.47},
-        {"effort":"max","intelligence":36.5,"terminalBench":0.328,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":255.4,"ttftSeconds":190.13}
+        {"effort":"low","intelligence":18.6,"terminalBench":0.126,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":205.1,"ttftSeconds":6.1},
+        {"effort":"medium","intelligence":24.6,"terminalBench":0.152,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":210.6,"ttftSeconds":10.17},
+        {"effort":"high","intelligence":30,"terminalBench":0.217,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":215.7,"ttftSeconds":19.66},
+        {"effort":"xhigh","intelligence":34.6,"terminalBench":0.293,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":225.4,"ttftSeconds":46.4},
+        {"effort":"max","intelligence":36.5,"terminalBench":0.328,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":245.6,"ttftSeconds":204.95}
       ],
       "lane": null,
       "profile": {
@@ -65,11 +65,11 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":34.8,"terminalBench":0.313,"priceInput":4,"priceOutput":20,"tokensPerSecond":105.4,"ttftSeconds":4.88},
-        {"effort":"medium","intelligence":48.2,"terminalBench":0.525,"priceInput":4,"priceOutput":20,"tokensPerSecond":106.7,"ttftSeconds":11.53},
-        {"effort":"high","intelligence":51.8,"terminalBench":0.566,"priceInput":4,"priceOutput":20,"tokensPerSecond":107.9,"ttftSeconds":19.81},
-        {"effort":"xhigh","intelligence":57.4,"terminalBench":0.596,"priceInput":4,"priceOutput":20,"tokensPerSecond":110.3,"ttftSeconds":63.37},
-        {"effort":"max","intelligence":59.1,"terminalBench":0.596,"priceInput":4,"priceOutput":20,"tokensPerSecond":117.8,"ttftSeconds":355.12}
+        {"effort":"low","intelligence":34.8,"terminalBench":0.313,"priceInput":4,"priceOutput":20,"tokensPerSecond":103.6,"ttftSeconds":5.16},
+        {"effort":"medium","intelligence":48.3,"terminalBench":0.525,"priceInput":4,"priceOutput":20,"tokensPerSecond":101.2,"ttftSeconds":14.76},
+        {"effort":"high","intelligence":51.8,"terminalBench":0.566,"priceInput":4,"priceOutput":20,"tokensPerSecond":103.7,"ttftSeconds":24.54},
+        {"effort":"xhigh","intelligence":57.5,"terminalBench":0.596,"priceInput":4,"priceOutput":20,"tokensPerSecond":107,"ttftSeconds":74.99},
+        {"effort":"max","intelligence":59.1,"terminalBench":0.596,"priceInput":4,"priceOutput":20,"tokensPerSecond":114.6,"ttftSeconds":359.47}
       ],
       "lane": null,
       "profile": {
@@ -96,11 +96,11 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":25.6,"terminalBench":0.207,"priceInput":2,"priceOutput":10,"tokensPerSecond":135.5,"ttftSeconds":2.52},
-        {"effort":"medium","intelligence":30.8,"terminalBench":0.298,"priceInput":2,"priceOutput":10,"tokensPerSecond":136.7,"ttftSeconds":5.2},
-        {"effort":"high","intelligence":41.5,"terminalBench":0.439,"priceInput":2,"priceOutput":10,"tokensPerSecond":143.7,"ttftSeconds":9.56},
-        {"effort":"xhigh","intelligence":49.9,"terminalBench":0.571,"priceInput":2,"priceOutput":10,"tokensPerSecond":143.3,"ttftSeconds":28.12},
-        {"effort":"max","intelligence":54.5,"terminalBench":0.636,"priceInput":2,"priceOutput":10,"tokensPerSecond":147.1,"ttftSeconds":290.29}
+        {"effort":"low","intelligence":25.6,"terminalBench":0.207,"priceInput":2,"priceOutput":10,"tokensPerSecond":131.9,"ttftSeconds":3.59},
+        {"effort":"medium","intelligence":30.9,"terminalBench":0.298,"priceInput":2,"priceOutput":10,"tokensPerSecond":136,"ttftSeconds":4.9},
+        {"effort":"high","intelligence":41.5,"terminalBench":0.439,"priceInput":2,"priceOutput":10,"tokensPerSecond":132.3,"ttftSeconds":10.97},
+        {"effort":"xhigh","intelligence":49.9,"terminalBench":0.571,"priceInput":2,"priceOutput":10,"tokensPerSecond":141.8,"ttftSeconds":28.92},
+        {"effort":"max","intelligence":54.7,"terminalBench":0.636,"priceInput":2,"priceOutput":10,"tokensPerSecond":150.5,"ttftSeconds":265.39}
       ],
       "lane": null,
       "profile": {
@@ -127,9 +127,9 @@
       "efforts": ["low","medium","high"],
       "ids": {"low":"claude-opus-5-5-low","medium":"claude-opus-5-5-medium","high":"claude-opus-5-5-high"},
       "scores": [
-        {"effort":"low","intelligence":34.8,"terminalBench":0.313,"priceInput":4,"priceOutput":20,"tokensPerSecond":105.4,"ttftSeconds":4.88},
-        {"effort":"medium","intelligence":48.2,"terminalBench":0.525,"priceInput":4,"priceOutput":20,"tokensPerSecond":106.7,"ttftSeconds":11.53},
-        {"effort":"high","intelligence":51.8,"terminalBench":0.566,"priceInput":4,"priceOutput":20,"tokensPerSecond":107.9,"ttftSeconds":19.81}
+        {"effort":"low","intelligence":34.8,"terminalBench":0.313,"priceInput":4,"priceOutput":20,"tokensPerSecond":103.6,"ttftSeconds":5.16},
+        {"effort":"medium","intelligence":48.3,"terminalBench":0.525,"priceInput":4,"priceOutput":20,"tokensPerSecond":101.2,"ttftSeconds":14.76},
+        {"effort":"high","intelligence":51.8,"terminalBench":0.566,"priceInput":4,"priceOutput":20,"tokensPerSecond":103.7,"ttftSeconds":24.54}
       ],
       "lane": {"roles":["implementer","reviewer"]},
       "profile": {
@@ -156,9 +156,9 @@
       "efforts": ["low","medium","high"],
       "ids": {"low":"claude-sonnet-5-5-low","medium":"claude-sonnet-5-5-medium","high":"claude-sonnet-5-5-high"},
       "scores": [
-        {"effort":"low","intelligence":25.6,"terminalBench":0.207,"priceInput":2,"priceOutput":10,"tokensPerSecond":135.5,"ttftSeconds":2.52},
-        {"effort":"medium","intelligence":30.8,"terminalBench":0.298,"priceInput":2,"priceOutput":10,"tokensPerSecond":136.7,"ttftSeconds":5.2},
-        {"effort":"high","intelligence":41.5,"terminalBench":0.439,"priceInput":2,"priceOutput":10,"tokensPerSecond":143.7,"ttftSeconds":9.56}
+        {"effort":"low","intelligence":25.6,"terminalBench":0.207,"priceInput":2,"priceOutput":10,"tokensPerSecond":131.9,"ttftSeconds":3.59},
+        {"effort":"medium","intelligence":30.9,"terminalBench":0.298,"priceInput":2,"priceOutput":10,"tokensPerSecond":136,"ttftSeconds":4.9},
+        {"effort":"high","intelligence":41.5,"terminalBench":0.439,"priceInput":2,"priceOutput":10,"tokensPerSecond":132.3,"ttftSeconds":10.97}
       ],
       "lane": {"roles":["implementer","supervisor"]},
       "profile": {
@@ -176,44 +176,6 @@
     },
     {
       "harness": "agy",
-      "model": "gemini-4-argon",
-      "family": "gemini-4-argon",
-      "name": "Gemini 4 Argon",
-      "maker": "Google",
-      "released": "2026-09-30",
-      "effortVia": "id",
-      "efforts": ["low","medium","high"],
-      "ids": {"low":"gemini-4-argon-low","medium":"gemini-4-argon-medium","high":"gemini-4-argon-high"},
-      "scores": [{"effort":"high","intelligence":50.4,"terminalBench":0.571,"priceInput":2,"priceOutput":10,"tokensPerSecond":65.4,"ttftSeconds":43.26}],
-      "lane": {"roles":["judge","writer","examiner"]},
-      "profile": {
-        "purpose": "A flagship reasoning model, with a unified 1M context window and long decodes up to 1M tokens.",
-        "contextTokens": 1000000,
-        "maxOutputTokens": 1000000,
-        "defaultEffort": null,
-        "price": {
-          "input": 2,
-          "output": 10,
-          "note": "per million tokens through 2026-11-30 (cached input 0.1), and double from 2026-12-01 (cached input 0.2), by Google's pricing page, with one rate for every prompt size; OpenRouter and Artificial Analysis list 2 and 10 on 2026-10-15"
-        },
-        "knowledgeCutoff": null,
-        "availability": "Stable in the Gemini API (id gemini-4-argon). Rolled out on 2026-10-13 to Google AI Pro and Ultra in the Gemini app. `agy models` 1.3.6 lists it as gemini-4-argon-low, -medium and -high on the owner's machine from 2026-10-15, and the Judge, Examiner and Writer seats each ran a round on it that day.",
-        "caveats": [
-          "agy takes it at low, medium and high; it has no xhigh, so the pair rule asks it only for the efforts it takes.",
-          "Not measured against the native Judge yet (R16 of spec 001): the seeded-defects harness found 6 of 6 defects in one round per fixture, which shows that it works, not that it matches Opus.",
-          "Inputs, outputs and cutoff are not on the pages read."
-        ],
-        "sources": [
-          "https://ai.google.dev/gemini-api/docs/models",
-          "https://ai.google.dev/gemini-api/docs/pricing",
-          "https://openrouter.ai/api/v1/models/google/gemini-4-argon/endpoints",
-          "https://www.androidpolice.com/gemini-4-argon-available-pro-ultra-subscribers/"
-        ],
-        "checked": "2026-10-15"
-      }
-    },
-    {
-      "harness": "agy",
       "model": "gemini-4-hydrogen",
       "family": "gemini-4-hydrogen",
       "name": "Gemini 4 Hydrogen",
@@ -223,10 +185,10 @@
       "efforts": ["low","medium","high","xhigh"],
       "ids": {"low":"gemini-4-hydrogen-low","medium":"gemini-4-hydrogen-medium","high":"gemini-4-hydrogen-high","xhigh":"gemini-4-hydrogen-xhigh"},
       "scores": [
-        {"effort":"low","intelligence":26.9,"terminalBench":0.066,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":168.5,"ttftSeconds":5.67},
-        {"effort":"medium","intelligence":41.2,"terminalBench":0.293,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":173.5,"ttftSeconds":11.33},
-        {"effort":"high","intelligence":50.8,"terminalBench":0.54,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":170,"ttftSeconds":16.95},
-        {"effort":"xhigh","intelligence":53.9,"terminalBench":0.535,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":175.4,"ttftSeconds":47.2}
+        {"effort":"low","intelligence":26.9,"terminalBench":0.066,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":152.4,"ttftSeconds":7.83},
+        {"effort":"medium","intelligence":41.1,"terminalBench":0.293,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":160.9,"ttftSeconds":12.41},
+        {"effort":"high","intelligence":51,"terminalBench":0.54,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":164,"ttftSeconds":17.55},
+        {"effort":"xhigh","intelligence":54.1,"terminalBench":0.535,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":168.1,"ttftSeconds":45.95}
       ],
       "lane": {"roles":["implementer"]},
       "profile": {
@@ -247,6 +209,43 @@
       }
     },
     {
+      "harness": "agy",
+      "model": "gemini-4-neon",
+      "family": "gemini-4-neon",
+      "name": "Gemini 4 Neon",
+      "maker": "Google",
+      "effortVia": "id",
+      "efforts": ["low","medium","high","xhigh"],
+      "ids": {"low":"gemini-4-neon-low","medium":"gemini-4-neon-medium","high":"gemini-4-neon-high","xhigh":"gemini-4-neon-xhigh"},
+      "scores": [
+        {"effort":"low","intelligence":44.1,"terminalBench":0.328,"priceInput":3,"priceOutput":15,"tokensPerSecond":94.6,"ttftSeconds":15.75},
+        {"effort":"medium","intelligence":54.9,"terminalBench":0.545,"priceInput":3,"priceOutput":15,"tokensPerSecond":96.6,"ttftSeconds":24.74},
+        {"effort":"high","intelligence":59.8,"terminalBench":0.616,"priceInput":3,"priceOutput":15,"tokensPerSecond":95.9,"ttftSeconds":29.85},
+        {"effort":"xhigh","intelligence":61.5,"terminalBench":0.636,"priceInput":3,"priceOutput":15,"tokensPerSecond":101.4,"ttftSeconds":66.68}
+      ],
+      "lane": {"roles":["implementer","supervisor","reviewer","judge","writer","examiner"]},
+      "profile": {
+        "purpose": "Offered by agy 1.5.21 at low, medium, high and xhigh, in the Gemini Models group; the owner's intent is that it takes the seats Gemini 4 Argon held, after Argon was dropped.",
+        "contextTokens": null,
+        "maxOutputTokens": null,
+        "defaultEffort": null,
+        "price": {
+          "input": 3,
+          "output": 15,
+          "cacheRead": 0.15,
+          "note": "per million tokens, from the Artificial Analysis model pages read on 2026-12-01 (priceInput 3, priceOutput 15, cacheReadPrice 0.15); the cache write price is not on the pages and is set at the input price, as for Hydrogen"
+        },
+        "knowledgeCutoff": null,
+        "availability": "Listed by agy since 2026-11-19 (agy 1.5.21 on 2026-12-01 lists gemini-4-neon-low, -medium, -high and -xhigh). The Gemini API page was not read, so its availability there is not confirmed.",
+        "caveats": [
+          "The maker's page was not read: contextTokens, maxOutputTokens, knowledgeCutoff and defaultEffort are null, not guessed.",
+          "Measured by Artificial Analysis on 2026-12-01 only: its figures are in config/models/aa-pages.json and config/pairs.json."
+        ],
+        "sources": ["plugins/aether/config/models/aa-pages.json","specs/048-model-watch-neon/evidence/aa-reading-2026-12-01.txt"],
+        "checked": "2026-12-01"
+      }
+    },
+    {
       "harness": "codex",
       "model": "gpt-6-luna",
       "family": "gpt-6-luna",
@@ -256,11 +255,11 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":9.7,"terminalBench":0,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":88.4,"ttftSeconds":2.48},
-        {"effort":"medium","intelligence":18.5,"terminalBench":0.025,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":95.4,"ttftSeconds":5.27},
-        {"effort":"high","intelligence":21.4,"terminalBench":0.045,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":94.4,"ttftSeconds":9.44},
-        {"effort":"xhigh","intelligence":23.5,"terminalBench":0.081,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":99.9,"ttftSeconds":15.71},
-        {"effort":"max","intelligence":27.9,"terminalBench":0.126,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":103.7,"ttftSeconds":64.04}
+        {"effort":"low","intelligence":9.7,"terminalBench":0,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":104.8,"ttftSeconds":2.39},
+        {"effort":"medium","intelligence":18.5,"terminalBench":0.025,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":118.4,"ttftSeconds":4.7},
+        {"effort":"high","intelligence":21.5,"terminalBench":0.045,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":119.7,"ttftSeconds":9.37},
+        {"effort":"xhigh","intelligence":23.5,"terminalBench":0.081,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":124.5,"ttftSeconds":15.54},
+        {"effort":"max","intelligence":27.9,"terminalBench":0.126,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":138.5,"ttftSeconds":58.38}
       ],
       "lane": {"roles":["implementer"]},
       "profile": {
@@ -286,11 +285,11 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":29.4,"terminalBench":0.152,"priceInput":1,"priceOutput":5,"tokensPerSecond":61.5,"ttftSeconds":2.99},
-        {"effort":"medium","intelligence":38.2,"terminalBench":0.323,"priceInput":1,"priceOutput":5,"tokensPerSecond":64.5,"ttftSeconds":4.58},
-        {"effort":"high","intelligence":42.4,"terminalBench":0.419,"priceInput":1,"priceOutput":5,"tokensPerSecond":66.4,"ttftSeconds":10.08},
-        {"effort":"xhigh","intelligence":45.3,"terminalBench":0.465,"priceInput":1,"priceOutput":5,"tokensPerSecond":66.8,"ttftSeconds":28.38},
-        {"effort":"max","intelligence":51.3,"terminalBench":0.556,"priceInput":1,"priceOutput":5,"tokensPerSecond":70.3,"ttftSeconds":144.41}
+        {"effort":"low","intelligence":29.4,"terminalBench":0.152,"priceInput":1,"priceOutput":5,"tokensPerSecond":56.6,"ttftSeconds":3.06},
+        {"effort":"medium","intelligence":38.1,"terminalBench":0.323,"priceInput":1,"priceOutput":5,"tokensPerSecond":60.2,"ttftSeconds":5.36},
+        {"effort":"high","intelligence":42.5,"terminalBench":0.419,"priceInput":1,"priceOutput":5,"tokensPerSecond":61,"ttftSeconds":12.44},
+        {"effort":"xhigh","intelligence":45.3,"terminalBench":0.465,"priceInput":1,"priceOutput":5,"tokensPerSecond":63.2,"ttftSeconds":37.87},
+        {"effort":"max","intelligence":51.4,"terminalBench":0.556,"priceInput":1,"priceOutput":5,"tokensPerSecond":63.7,"ttftSeconds":194.63}
       ],
       "lane": {"roles":["implementer","supervisor"]},
       "profile": {
@@ -315,11 +314,11 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":40.6,"terminalBench":0.379,"priceInput":2,"priceOutput":10,"tokensPerSecond":72,"ttftSeconds":1.77},
-        {"effort":"medium","intelligence":52.7,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":74.5,"ttftSeconds":2.81},
-        {"effort":"high","intelligence":54.9,"terminalBench":0.586,"priceInput":2,"priceOutput":10,"tokensPerSecond":79.3,"ttftSeconds":7.9},
-        {"effort":"xhigh","intelligence":55.7,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":80.2,"ttftSeconds":22.98},
-        {"effort":"max","intelligence":57.3,"terminalBench":0.601,"priceInput":2,"priceOutput":10,"tokensPerSecond":85.2,"ttftSeconds":61.56}
+        {"effort":"low","intelligence":40.6,"terminalBench":0.379,"priceInput":2,"priceOutput":10,"tokensPerSecond":57.9,"ttftSeconds":2.22},
+        {"effort":"medium","intelligence":52.4,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":60.8,"ttftSeconds":3.58},
+        {"effort":"high","intelligence":54.8,"terminalBench":0.586,"priceInput":2,"priceOutput":10,"tokensPerSecond":58.8,"ttftSeconds":15.65},
+        {"effort":"xhigh","intelligence":55.6,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":61.9,"ttftSeconds":47.55},
+        {"effort":"max","intelligence":57.3,"terminalBench":0.601,"priceInput":2,"priceOutput":10,"tokensPerSecond":63,"ttftSeconds":107.43}
       ],
       "lane": {"roles":["implementer","supervisor","reviewer"]},
       "profile": {
@@ -345,9 +344,9 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh"],
       "scores": [
-        {"effort":"low","intelligence":31.1,"terminalBench":0.162,"priceInput":2,"priceOutput":6,"tokensPerSecond":67,"ttftSeconds":10.03},
-        {"effort":"high","intelligence":35.2,"terminalBench":0.247,"priceInput":2,"priceOutput":6,"tokensPerSecond":65.7,"ttftSeconds":40.26},
-        {"effort":"xhigh","intelligence":35.5,"terminalBench":0.258,"priceInput":2,"priceOutput":6,"tokensPerSecond":65.6,"ttftSeconds":62.5}
+        {"effort":"low","intelligence":31.1,"terminalBench":0.162,"priceInput":2,"priceOutput":6,"tokensPerSecond":75.3,"ttftSeconds":8.44},
+        {"effort":"high","intelligence":35.2,"terminalBench":0.247,"priceInput":2,"priceOutput":6,"tokensPerSecond":80,"ttftSeconds":29.57},
+        {"effort":"xhigh","intelligence":35.4,"terminalBench":0.258,"priceInput":2,"priceOutput":6,"tokensPerSecond":78.3,"ttftSeconds":48.91}
       ],
       "lane": {"roles":["implementer"]},
       "profile": {
@@ -376,7 +375,7 @@
       "released": "2026-09-02",
       "effortVia": "flag",
       "efforts": ["minimal","low","medium","high","xhigh","max"],
-      "scores": [{"effort":"max","intelligence":36.6,"terminalBench":0.333,"priceInput":1.25,"priceOutput":4.25,"tokensPerSecond":125.9,"ttftSeconds":29.24}],
+      "scores": [{"effort":"max","intelligence":36.6,"terminalBench":0.333,"priceInput":1.25,"priceOutput":4.25,"tokensPerSecond":114.3,"ttftSeconds":42.71}],
       "lane": {"roles":["implementer","reviewer"]},
       "profile": {
         "purpose": "\"Latest version\", \"Recommended for new work\", for \"high-volume or cost-sensitive work\".",
@@ -402,7 +401,7 @@
       "maker": "Meta",
       "effortVia": "flag",
       "efforts": ["minimal","low","medium","high","xhigh","max"],
-      "scores": [{"effort":"max","intelligence":43.6,"terminalBench":0.52,"priceInput":4,"priceOutput":20,"tokensPerSecond":111.8,"ttftSeconds":24.97}],
+      "scores": [{"effort":"max","intelligence":43.7,"terminalBench":0.52,"priceInput":4,"priceOutput":20,"tokensPerSecond":80.6,"ttftSeconds":31.78}],
       "lane": {"roles":["implementer","reviewer"]},
       "profile": {
         "purpose": "Preview; for \"complex multi-file changes\" and long-horizon agentic work.",
@@ -690,31 +689,6 @@
   "notOffered": [],
   "withoutFigures": [
     {
-      "harness": "agy",
-      "model": "gemini-pro-orchestrator-g1-pro",
-      "family": "gemini-pro-orchestrator-g1-pro",
-      "name": "gemini-pro-orchestrator-g1-pro",
-      "maker": "Google",
-      "effortVia": "id",
-      "efforts": ["default"],
-      "ids": {"default":"gemini-pro-orchestrator-g1-pro"},
-      "scores": [],
-      "lane": null,
-      "profile": {
-        "purpose": "Listed by agy 1.5.8 as gemini-pro-orchestrator-g1-pro; Aether has not read any page for it and does not use it.",
-        "contextTokens": null,
-        "maxOutputTokens": null,
-        "defaultEffort": null,
-        "price": null,
-        "knowledgeCutoff": null,
-        "availability": "Listed by agy 1.5.8 on 2026-11-13; no page read.",
-        "caveats": ["Aether read no page for this model and does not use it; the fields not read are null."],
-        "sources": ["specs/038-aa-pages-hydrogen/evidence/README.md"],
-        "checked": "2026-11-13"
-      },
-      "note": "offered, with no Artificial Analysis entry, so no figures; not a lane: the lane table does not list it"
-    },
-    {
       "harness": "grok",
       "model": "grok-4.7-build-fast",
       "family": "grok-4-7-build-fast",
@@ -785,6 +759,14 @@
       "figures": "Photo of 2026-11-14: Flash high intelligence 30.8, cost per task US$ 7.766, code 19.7 %; Hydrogen medium intelligence 41.2, US$ 0.798, code 29.29 %; Hydrogen high intelligence 50.8, US$ 1.873, code 54.04 %."
     },
     {
+      "harness": "agy",
+      "id": "gemini-4-argon",
+      "supersededBy": "gemini-4-neon",
+      "on": "2026-12-01",
+      "reason": "agy 1.5.21 rejects gemini-4-argon-high since 2026-12-01 («is not recognized as a known model»), and the owner, 2026-12-01: «dejamos fuera a carbon y argon». Neon is listed in its place and dominates Argon: Neon high 59.8 at US$ 3.743 against Argon high 50.5 at US$ 7.062 (Artificial Analysis, 2026-12-01).",
+      "figures": "Artificial Analysis, read 2026-12-01: Argon high intelligence 50.5, cost per task US$ 7.062; Neon high 59.8, US$ 3.743; Neon xhigh 61.5, US$ 6.445."
+    },
+    {
       "harness": "grok",
       "id": "grok-4.5",
       "supersededBy": "grok-4.7",
@@ -807,6 +789,30 @@
     }
   ],
   "outOfScope": [
+    {
+      "harness": "agy",
+      "model": "gemini-4-carbon",
+      "reason": "Out of choice by the owner, 2026-12-01: «dejamos fuera a carbon y argon». Gemini 4 Neon dominates each Carbon row by the figures of Artificial Analysis of 2026-12-01: Neon xhigh 61.5 at US$ 6.445 against Carbon high 60.1 at US$ 7.756; Neon high 59.8 at US$ 3.743 against Carbon medium 58.4 at US$ 6.586; Neon medium 54.9 at US$ 1.905 against Carbon low 54.2 at US$ 7.187.",
+      "on": "2026-12-01"
+    },
+    {
+      "harness": "agy",
+      "model": "gemini-pro-orchestrator",
+      "reason": "Combines a planner and an executor and has no Artificial Analysis page, so it has no figures to compare (listed by agy 1.5.21).",
+      "on": "2026-12-01"
+    },
+    {
+      "harness": "agy",
+      "model": "gemini-pro-orchestrator-argon",
+      "reason": "Combines a planner and an executor and has no Artificial Analysis page, so it has no figures to compare (listed by agy 1.5.21).",
+      "on": "2026-12-01"
+    },
+    {
+      "harness": "agy",
+      "model": "gemini-pro-orchestrator-neon",
+      "reason": "Combines a planner and an executor and has no Artificial Analysis page, so it has no figures to compare (listed by agy 1.5.21).",
+      "on": "2026-12-01"
+    },
     {
       "harness": "agy",
       "model": "gpt-oss-120b",

@@ -39,7 +39,7 @@ test('pick gives the pair of the quota that renews first, asks the points of the
   assert.deepEqual([entry.run, entry.call, entry.role, entry.requested, entry.picked.id], [args.runId, CALL, 'implementer', 49.9, 'agy/claude-opus-5-5@high'])
   assert.equal(typeof entry.reason, 'string')
   assert.ok(Array.isArray(entry.candidates) && entry.candidates.every((c) => c.id && c.outcome))
-  // Argon does not list implementer, and Opus medium (48.2) is below the floor of 48.9. Gemini renewing first, Hydrogen high (50.8) reaches the floor and takes the call.
+  // Opus medium (48.2) is below the floor of 48.9. Gemini renewing first, Hydrogen high (50.8) reaches the floor and takes the call.
   assert.equal(pick(args, agyEnv(t, { quota: geminiFirst }), SONNET_XHIGH).json.picked.id, 'agy/gemini-4-hydrogen@high')
 })
 
@@ -47,22 +47,21 @@ test('R5: a pair whose model lacks the role in its roles list is not picked, for
   const { args } = fx.laneRun(t)
   const env = agyEnv(t, { quota: geminiFirst })
   const whyOf = (r) => Object.fromEntries(r.json.candidates.map((c) => [c.id, c.why]))
-  // gemini-4-argon lists judge, writer and examiner only: no swarm call goes to it, though its window renews first.
-  const implementer = pick(args, env, SONNET_XHIGH)
-  assert.equal(implementer.status, 0, implementer.stdout + implementer.stderr)
-  assert.notEqual(implementer.json.picked.model, 'gemini-4-argon')
-  assert.equal(whyOf(implementer)['agy/gemini-4-argon@high'], 'role')
   // gemini-4-hydrogen lists implementer only: a supervisor or a reviewer call never goes to it.
+  // claude-sonnet-5-5 lists implementer and supervisor, so a reviewer call never goes to it either.
   for (const role of ['supervisor', 'reviewer']) {
     const r = pick(args, env, ['--role', role, '--model', 'sonnet', '--effort', 'xhigh'], `task-1-1-${role}`)
     assert.equal(r.status, 0, r.stdout + r.stderr)
     assert.notEqual(r.json.picked && r.json.picked.model, 'gemini-4-hydrogen', role)
     assert.equal(whyOf(r)['agy/gemini-4-hydrogen@medium'], 'role', role)
-    assert.equal(whyOf(r)['agy/gemini-4-argon@high'], 'role', role)
+    if (role === 'reviewer') {
+      assert.equal(whyOf(r)['agy/claude-sonnet-5-5@high'], 'role', role)
+      assert.notEqual(r.json.picked && r.json.picked.model, 'claude-sonnet-5-5', role)
+    }
   }
 })
 
-test('issue 038: a refusal of Argon leaves the Hydrogen pairs to the swarm, and a refusal of Hydrogen leaves Argon, though both read the one Gemini window', (t) => {
+test('issue 038: a refusal of Neon leaves the Hydrogen pairs to the swarm, and a refusal of Hydrogen leaves Neon, though both read the one Gemini window', (t) => {
   const { args } = fx.laneRun(t)
   const HAIKU_HIGH = ['--role', 'implementer', '--model', 'haiku', '--effort', 'high']
   const refused = (env, group) => marks.markDry(env.AETHER_DATA_DIR, { harness: 'agy', group, reserve: 0.05, now: Date.now() - 5 * 60 * 1000, refusal: { resetMs: 135 * HOUR } })
@@ -70,20 +69,19 @@ test('issue 038: a refusal of Argon leaves the Hydrogen pairs to the swarm, and 
 
   assert.equal(pick(args, agyEnv(t, { quota: geminiFirst }), HAIKU_HIGH).json.picked.id, 'agy/gemini-4-hydrogen@medium', 'with no mark, Hydrogen is the cheapest pair of the Gemini window')
 
-  const argon = agyEnv(t, { quota: geminiFirst })
-  refused(argon, 'argon')
-  const hydrogen = pick(args, argon, HAIKU_HIGH)
+  const neon = agyEnv(t, { quota: geminiFirst })
+  refused(neon, 'neon')
+  const hydrogen = pick(args, neon, HAIKU_HIGH)
   assert.equal(hydrogen.status, 0, hydrogen.stdout + hydrogen.stderr)
   assert.equal(hydrogen.json.picked.id, 'agy/gemini-4-hydrogen@medium')
-  assert.equal(states(hydrogen)['agy/gemini-4-argon@high'], 'role')
+  assert.equal(states(hydrogen)['agy/gemini-4-neon@high'], 'dry')
   assert.ok(Object.entries(states(hydrogen)).filter(([id]) => id.includes('hydrogen')).every(([, why]) => why !== 'dry'))
 
   const other = agyEnv(t, { quota: geminiFirst })
   refused(other, 'hydrogen')
   const kept = pick(args, other, HAIKU_HIGH)
-  assert.equal(kept.json.picked.id, 'agy/claude-sonnet-5-5@medium')
+  assert.equal(kept.json.picked.id, 'agy/gemini-4-neon@low')
   assert.ok(Object.entries(states(kept)).filter(([id]) => id.includes('hydrogen')).every(([, why]) => why === 'dry'))
-  assert.equal(states(kept)['agy/gemini-4-argon@high'], 'role')
 })
 
 test('pick with every quota dry gives no pair and the native pair of the reference, and logs it', (t) => {
@@ -99,7 +97,7 @@ test('pick with every quota dry gives no pair and the native pair of the referen
 test('pick excludes the pairs it is told, and a review never lands on the author model', (t) => {
   const { args } = fx.laneRun(t)
   const env = agyEnv(t, { quota: claudeFirst })
-  const next = pick(args, env, [...SONNET_XHIGH, '--exclude', 'agy/claude-opus-5-5@medium,agy/gemini-4-argon@high'])
+  const next = pick(args, env, [...SONNET_XHIGH, '--exclude', 'agy/claude-opus-5-5@medium,agy/gemini-4-neon@high'])
   assert.equal(next.json.picked.id, 'agy/claude-opus-5-5@high')
   const review = agyEnv(t, { quota: bothDry })
   const judge = pick(args, review, ['--role', 'supervisor', '--model', 'opus', '--effort', 'high', '--author', 'claude-opus-5-5'], 'task-1-1-supervise')
