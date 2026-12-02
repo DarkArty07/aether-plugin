@@ -58,6 +58,12 @@ exec "\${newest#* }" "$@"
 const homeOf = (env) => env.HOME || os.homedir()
 const configDirOf = (env) => env.CLAUDE_CONFIG_DIR || path.join(homeOf(env), '.claude')
 
+// A `--dir` that starts with ~ is in HOME: a shell expands it, but a quoted one (or fish's) reaches here as it is.
+function expandHome(dir, home) {
+  if (dir === '~') return home
+  return dir.startsWith('~/') ? path.join(home, dir.slice(2)) : dir
+}
+
 function statOrNull(file, follow = true) {
   try {
     return follow ? fs.statSync(file) : fs.lstatSync(file)
@@ -235,7 +241,7 @@ export function setup({ dir, check = false, env = process.env } = {}) {
   if (dir !== undefined && (typeof dir !== 'string' || dir === '')) {
     throw new SetupError('--dir needs a directory', EXIT_USAGE)
   }
-  const target = path.resolve(dir === undefined ? path.join(home, '.local', 'bin') : dir)
+  const target = path.resolve(dir === undefined ? path.join(home, '.local', 'bin') : expandHome(dir, home))
   const stat = statOrNull(target)
   if (stat && !stat.isDirectory()) throw new SetupError(`--dir ${target} is not a directory`, EXIT_USAGE)
 

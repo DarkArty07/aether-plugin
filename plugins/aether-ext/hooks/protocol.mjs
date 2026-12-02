@@ -44,10 +44,13 @@ export function loadedToolNames(messages) {
   return names
 }
 
-// As Claude Code does: MCP tools stay behind ToolSearch until the model loads them.
+// As Claude Code does: MCP tools stay behind ToolSearch until the model loads them. A session without ToolSearch
+// offers its MCP tools directly, as a normal session does.
 export function selectTools(tools, messages) {
+  const list = Array.isArray(tools) ? tools : []
+  if (!list.some((t) => t.name === 'ToolSearch')) return list
   const loaded = loadedToolNames(messages)
-  return (Array.isArray(tools) ? tools : []).filter((t) => !t.mcp || loaded.has(t.name))
+  return list.filter((t) => !t.mcp || loaded.has(t.name))
 }
 
 export function sanitizeMessages(messages) {

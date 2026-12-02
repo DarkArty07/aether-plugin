@@ -59,9 +59,21 @@ async function* ndjson(pieces) {
   if (last) yield last
 }
 
-// Decided once, by the first event of any kind. A dormant session memoizes null.
+// Decided once, by the first event of any kind. A dormant session memoizes null. A refused read clears the memo, so the
+// next event decides again; state.active says the session was found to be ours.
 function config(state, $) {
-  if (!state.configPromise) state.configPromise = decide($)
+  if (!state.configPromise) {
+    state.configPromise = decide($).then(
+      (cfg) => {
+        if (cfg) state.active = true
+        return cfg
+      },
+      (err) => {
+        state.configPromise = null
+        throw err
+      },
+    )
+  }
   return state.configPromise
 }
 
@@ -140,6 +152,8 @@ export function register(on) {
   // Every mutable value of the module. Only register() creates it.
   const state = {
     configPromise: null,
+    // True once decide found this session to be ours (a configuration, not null).
+    active: false,
     enabled: true,
     needsCompact: false,
     lastTokens: 0,
@@ -246,9 +260,12 @@ export function register(on) {
       usage: null,
     }
   })
-    // A failing hook must not hand the step to Anthropic: close it here with a visible text.
+    // A failing hook must not hand a step of ours to Anthropic: close it here with a visible text. Any other step goes on
+    // to next: one the hook had already passed on, a dormant session's, a subagent's, and a re-entry the engine asks of us.
     .catch(async function* ($, e, next) {
-      if (next.called) return yield* next(e)
+      if (next.called || !state.active || !state.enabled || e.agentId !== undefined || next.error?.kind === 're-entry') {
+        return yield* next(e)
+      }
       const err = next.error
       const why = err && err.message ? String(err.message) : 'unknown error'
       const answer = `aether-ext failed (${why}). This step was not sent to Anthropic. Try again, or use /aeth-ext off.`

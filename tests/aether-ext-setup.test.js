@@ -121,6 +121,23 @@ test('the default folder is ~/.local/bin', () => {
   assert.equal(r.json.path, path.join(h, '.local', 'bin', 'aeth-ext'))
 })
 
+test('--dir with a leading ~ is expanded to HOME, quoted or not, and ~ alone is HOME: no folder named ~ appears under the cwd', () => {
+  const h = home()
+  const run = (dir) => {
+    const r = spawnSync(process.execPath, [BIN, '--dir', dir], {
+      cwd: h,
+      env: { PATH: '/usr/bin:/bin', HOME: h, CLAUDE_CONFIG_DIR: path.join(h, 'config') },
+      encoding: 'utf8',
+    })
+    assert.equal(r.status, 0, r.stderr)
+    return JSON.parse(r.stdout)
+  }
+  assert.equal(run('~/x').dir, path.join(h, 'x'))
+  assert.equal(fs.existsSync(path.join(h, 'x', 'aeth-ext')), true)
+  assert.equal(run('~').dir, h)
+  assert.equal(fs.existsSync(path.join(h, '~')), false)
+})
+
 test('the stub runs the newest installed launcher by version, with every argument, and ignores a folder that is not a release', () => {
   const h = home()
   cached(h, '0.9.0', 'echo "v0.9.0 $@"')

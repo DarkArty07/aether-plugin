@@ -106,12 +106,19 @@ test('finish() returns an error, and emits no stop, for a stream that is not who
 
 test('selectTools offers MCP tools only after ToolSearch loaded them', async () => {
   const { selectTools, loadedToolNames } = await load()
-  const tools = [{ name: 'WebSearch', mcp: false }, { name: 'WebFetch' }, { name: 'mcp__a__one', mcp: true }, { name: 'mcp__a__two', mcp: true }]
-  assert.deepEqual(selectTools(tools, []).map((t) => t.name), ['WebSearch', 'WebFetch'])
+  // The deferred case needs ToolSearch in the list: without it every MCP tool is offered (the test below).
+  const tools = [{ name: 'WebSearch', mcp: false }, { name: 'WebFetch' }, { name: 'mcp__a__one', mcp: true }, { name: 'mcp__a__two', mcp: true }, { name: 'ToolSearch', mcp: false }]
+  assert.deepEqual(selectTools(tools, []).map((t) => t.name), ['WebSearch', 'WebFetch', 'ToolSearch'])
   const loaded = [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'x', content: [{ type: 'tool_reference', tool_name: 'mcp__a__two' }] }] }]
   assert.deepEqual([...loadedToolNames(loaded)], ['mcp__a__two'])
-  assert.deepEqual(selectTools(tools, loaded).map((t) => t.name), ['WebSearch', 'WebFetch', 'mcp__a__two'])
+  assert.deepEqual(selectTools(tools, loaded).map((t) => t.name), ['WebSearch', 'WebFetch', 'mcp__a__two', 'ToolSearch'])
   assert.deepEqual(selectTools(undefined, undefined), [])
+})
+
+test('selectTools keeps every MCP tool when the session has no ToolSearch: its tools are offered directly, as in a normal session', async () => {
+  const { selectTools } = await load()
+  const tools = [{ name: 'WebSearch', mcp: false }, { name: 'mcp__a__one', mcp: true }, { name: 'mcp__a__two', mcp: true }]
+  assert.deepEqual(selectTools(tools, []).map((t) => t.name), ['WebSearch', 'mcp__a__one', 'mcp__a__two'])
 })
 
 test('sanitizeMessages keeps text, tool_use and tool_result, drops thinking and replaces media', async () => {
