@@ -1,0 +1,36 @@
+#!/bin/sh
+# Starts Aether mode with another model answering the Lead's main thread. It needs an endpoint that
+# speaks the Anthropic Messages API (/v1/messages) and the name of its model:
+#   AETH_EXT_URL=https://host/v1/messages AETH_EXT_MODEL=model-name aeth-ext
+# Optional: AETH_EXT_KEY (sent only in x-api-key to that endpoint), AETH_EXT_CTX (context size, default
+# 200000), AETH_EXT_MAX_TOKENS (default 16384) and AETH_EXT_COMPACT_PCT (default 80). A value that is not
+# a positive number falls back to its default. Every argument goes on to the Aether launcher (aeth, or
+# aether-lead when aeth is not installed), so the flags are the same, for example:
+#   aeth-ext -p "<task>"
+#   aeth-ext --resume
+# The launcher sets only AETH_EXT_SESSION=1 and AETHER_IRREVERSIBLE (enforce, unless the shell already
+# set it). It does not touch ANTHROPIC_BASE_URL or the account login, so the session keeps the
+# Anthropic services (Remote Control, WebSearch, WebFetch and the rest).
+# To try a development tree instead of the installed plugin, pass its plugin directory as an argument:
+#   aeth-ext --plugin-dir <worktree>/plugins/aether-ext
+# It runs the same from bash, zsh and fish, because the shell executes this sh script.
+if [ -z "${AETH_EXT_URL:-}" ]; then
+  echo "aeth-ext: AETH_EXT_URL is not set. Set it to the endpoint's Messages URL, for example https://host/v1/messages." >&2
+  exit 2
+fi
+if [ -z "${AETH_EXT_MODEL:-}" ]; then
+  echo "aeth-ext: AETH_EXT_MODEL is not set. Set it to the model name the endpoint expects." >&2
+  exit 2
+fi
+if LAUNCHER=$(command -v aeth); then
+  :
+elif LAUNCHER=$(command -v aether-lead); then
+  :
+else
+  echo "aeth-ext: neither aeth nor aether-lead is on the PATH. Install the aether plugin and run /aether:setup." >&2
+  exit 1
+fi
+export AETH_EXT_SESSION=1
+AETHER_IRREVERSIBLE="${AETHER_IRREVERSIBLE:-enforce}"
+export AETHER_IRREVERSIBLE
+exec "$LAUNCHER" "$@"
