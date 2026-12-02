@@ -1,0 +1,208 @@
+// Messages API protocol for the external Lead: request sanitizing, tool selection,
+// the server-sent events decoder and the error checks. No network and no file access here.
+
+const MEDIA_IMAGE = '[Image omitted: this model does not receive images. Ask for a description in text or delegate reading it to an agent that can see it.]'
+const MEDIA_DOCUMENT = '[Document omitted: this model does not receive attached files. Ask for the content as text or delegate reading it.]'
+
+function mediaPlaceholder(type) {
+  return type === 'document' ? MEDIA_DOCUMENT : MEDIA_IMAGE
+}
+
+// tool_result accepts text or blocks; the endpoint only understands text.
+function toolResultContent(content) {
+  if (!Array.isArray(content)) return typeof content === 'string' ? content : String(content ?? '')
+  const out = []
+  for (const c of content) {
+    if (!c || typeof c !== 'object') continue
+    if (c.type === 'text') out.push({ type: 'text', text: String(c.text ?? '') })
+    else if (c.type === 'tool_reference') out.push({ type: 'text', text: `Tool loaded: ${c.tool_name}` })
+    else if (c.type === 'image' || c.type === 'document') out.push({ type: 'text', text: mediaPlaceholder(c.type) })
+    else out.push({ type: 'text', text: `[Block ${c.type} omitted]` })
+  }
+  return out.length > 0 ? out : ''
+}
+
+// The local server answers 400 (exceed_context_size_error) when a request does not fit its window;
+// the same text can arrive as an error event inside a response.
+export function isContextExceeded(status, text) {
+  return status !== 503 && /exceed_context_size|exceeds? the available context|context (size|length|window) (exceeded|is too)/i.test(String(text || ''))
+}
+
+// MCP tools that ToolSearch already loaded in this conversation.
+export function loadedToolNames(messages) {
+  const names = new Set()
+  if (!Array.isArray(messages)) return names
+  for (const m of messages) {
+    if (!Array.isArray(m && m.content)) continue
+    for (const b of m.content) {
+      if (!b || b.type !== 'tool_result' || !Array.isArray(b.content)) continue
+      for (const c of b.content) {
+        if (c && c.type === 'tool_reference' && typeof c.tool_name === 'string') names.add(c.tool_name)
+      }
+    }
+  }
+  return names
+}
+
+// As Claude Code does: MCP tools stay behind ToolSearch until the model loads them.
+export function selectTools(tools, messages) {
+  const loaded = loadedToolNames(messages)
+  return (Array.isArray(tools) ? tools : []).filter((t) => !t.mcp || loaded.has(t.name))
+}
+
+export function sanitizeMessages(messages) {
+  if (!Array.isArray(messages)) return []
+  return messages.map((m) => {
+    if (!Array.isArray(m.content)) return { role: m.role, content: m.content }
+    const blocks = []
+    for (const b of m.content) {
+      if (!b || typeof b !== 'object') continue
+      if (b.type === 'text') {
+        blocks.push({ type: 'text', text: String(b.text ?? '') })
+      } else if (b.type === 'tool_use') {
+        blocks.push({ type: 'tool_use', id: b.id, name: b.name, input: b.input ?? {} })
+      } else if (b.type === 'tool_result') {
+        const tr = { type: 'tool_result', tool_use_id: b.tool_use_id, content: toolResultContent(b.content) }
+        if (b.is_error) tr.is_error = true
+        blocks.push(tr)
+      } else if (b.type === 'image' || b.type === 'document') {
+        blocks.push({ type: 'text', text: mediaPlaceholder(b.type) })
+      }
+    }
+    return { role: m.role, content: blocks.length > 0 ? blocks : [{ type: 'text', text: '' }] }
+  })
+}
+
+// Decodes a Messages stream. onEmit receives text, tool, input and (from finish, on success) stop
+// events. finish() returns the whole answer, or { error } when the stream is not whole.
+export function createSseDecoder(onEmit) {
+  let buf = ''
+  let eventType = null
+  let dataLines = []
+  const blocks = new Map()
+  let stopReason = null
+  let finished = false
+  let streamError = null
+  let recognized = false
+  // Unique ids even when the server sends none: the endpoint requires distinct ids.
+  const idPrefix = `toolu_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  const usage = {
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 0,
+  }
+
+  function handleEvent(evName, dataStr) {
+    if (!dataStr || dataStr === '[DONE]') return
+    let ev
+    try {
+      ev = JSON.parse(dataStr)
+    } catch {
+      return
+    }
+    const t = ev.type || evName
+    if (t === 'error') {
+      recognized = true
+      streamError = (ev.error && ev.error.message) || ev.message || 'error without detail'
+      return
+    }
+    if (t === 'message_start' && ev.message && ev.message.usage) {
+      recognized = true
+      const u = ev.message.usage
+      usage.input_tokens = u.input_tokens || 0
+      usage.cache_read_input_tokens = u.cache_read_input_tokens || 0
+      usage.cache_creation_input_tokens = u.cache_creation_input_tokens || 0
+    } else if (t === 'content_block_start') {
+      recognized = true
+      const idx = ev.index ?? 0
+      const cb = ev.content_block || {}
+      if (cb.type === 'tool_use') {
+        const id = cb.id || `${idPrefix}_${idx}`
+        const name = cb.name || ''
+        blocks.set(idx, { type: 'tool_use', id, name, json: '' })
+        onEmit({ kind: 'tool', index: idx, id, name })
+      } else {
+        blocks.set(idx, { type: cb.type || 'text', text: '' })
+      }
+    } else if (t === 'content_block_delta') {
+      recognized = true
+      const idx = ev.index ?? 0
+      const d = ev.delta || {}
+      const b = blocks.get(idx)
+      if (d.type === 'text_delta' && typeof d.text === 'string' && d.text.length > 0) {
+        if (b) b.text += d.text
+        onEmit({ kind: 'text', index: idx, text: d.text })
+      } else if (d.type === 'input_json_delta' && typeof d.partial_json === 'string' && d.partial_json.length > 0) {
+        if (b) b.json += d.partial_json
+        onEmit({ kind: 'input', index: idx, json: d.partial_json })
+      }
+    } else if (t === 'message_delta') {
+      recognized = true
+      if (ev.delta && ev.delta.stop_reason) stopReason = ev.delta.stop_reason
+      if (ev.usage && typeof ev.usage.output_tokens === 'number') {
+        usage.output_tokens = ev.usage.output_tokens
+      }
+    } else if (t === 'message_stop') {
+      recognized = true
+    }
+  }
+
+  function feed(chunk) {
+    buf += chunk
+    let nl
+    while ((nl = buf.indexOf('\n')) !== -1) {
+      const line = buf.slice(0, nl).replace(/\r$/, '')
+      buf = buf.slice(nl + 1)
+      if (line === '') {
+        if (dataLines.length > 0) {
+          handleEvent(eventType, dataLines.join('\n'))
+          eventType = null
+          dataLines = []
+        }
+      } else if (line.startsWith('event:')) {
+        eventType = line.slice(6).trim()
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart())
+      }
+    }
+  }
+
+  function finish() {
+    if (finished) return null
+    finished = true
+    // A last line that arrives without its newline still counts.
+    if (buf.length > 0) feed('\n')
+    if (dataLines.length > 0) {
+      handleEvent(eventType, dataLines.join('\n'))
+      eventType = null
+      dataLines = []
+    }
+    if (streamError !== null) return { error: streamError }
+    if (!recognized) return { error: 'the endpoint did not answer with a Messages stream' }
+    if (stopReason === null) return { error: 'the stream ended before its message_delta with a stop_reason' }
+    const ordered = [...blocks.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v)
+    const answer = ordered.filter((b) => b.type === 'text').map((b) => b.text).join('')
+    const toolUses = []
+    for (const b of ordered.filter((x) => x.type === 'tool_use')) {
+      let input
+      try {
+        input = b.json ? JSON.parse(b.json) : {}
+      } catch {
+        return { error: `the input of tool call ${b.name || '(unnamed)'} is not valid JSON` }
+      }
+      toolUses.push({ name: b.name, input })
+    }
+    if (toolUses.length > 0 && stopReason === 'end_turn') stopReason = 'tool_use'
+    onEmit({ kind: 'stop', stopReason, usage })
+    return { answer, toolUses, stopReason, usage }
+  }
+
+  return { feed, finish }
+}
+
+// Removes the secret from a text; an empty or non-string secret changes nothing.
+export function redact(text, secret) {
+  if (typeof secret !== 'string' || secret.length === 0) return String(text)
+  return String(text).split(secret).join('***')
+}
