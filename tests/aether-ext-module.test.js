@@ -1,0 +1,342 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const cp = require('node:child_process')
+const http = require('node:http')
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+
+const ROOT = path.join(__dirname, '..')
+const PLUGIN_ROOT = path.join(ROOT, 'plugins', 'aether-ext')
+const MOD = pathToFileURL(path.join(PLUGIN_ROOT, 'hooks', 'register.mjs')).href
+const KEY = 'sk-ext-secret-123'
+const MESSAGES = [{ role: 'user', content: 'list the files' }]
+const TOOLS = [{ name: 'Bash', description: 'short', mcp: false }, { name: 'WebSearch', description: 'search', mcp: false }, { name: 'mcp__a__b', description: 'x', mcp: true }]
+const STEP = { turnId: 't1', index: 0, model: 'claude-sonnet-5-5', effort: 'xhigh' }
+
+const sse = (events) => events.map(([t, d]) => `event: ${t}\ndata: ${JSON.stringify({ type: t, ...d })}\n\n`).join('')
+const streamOf = (usage) => sse([
+  ['message_start', { message: { usage } }],
+  ['content_block_start', { index: 0, content_block: { type: 'text' } }],
+  ['content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'Hello' } }],
+  ['content_block_start', { index: 1, content_block: { type: 'tool_use', id: 'toolu_1', name: 'Bash' } }],
+  ['content_block_delta', { index: 1, delta: { type: 'input_json_delta', partial_json: '{"command":"ls"}' } }],
+  ['message_delta', { delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 10 } }],
+])
+function serve(handler) {
+  const seen = []
+  const server = http.createServer((req, res) => {
+    const chunks = []
+    req.on('data', (c) => chunks.push(c))
+    req.on('end', () => {
+      seen.push({ url: req.url, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') })
+      handler(req, res)
+    })
+  })
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, seen, port: server.address().port, host: `127.0.0.1:${server.address().port}` })))
+}
+const answer = (usage = { input_tokens: 1000 }) => (req, res) => {
+  res.writeHead(200, { 'content-type': 'text/event-stream' })
+  res.end(streamOf(usage))
+}
+
+// What the child prints, as the engine's process.spawn gives it: the real stream.mjs, run for real.
+function realSpawn({ argv, env, input }) {
+  const child = cp.spawn(process.execPath, argv.slice(1), { env: { PATH: process.env.PATH, ...(env || {}) } })
+  child.stdin.end(input)
+  return (async function* () {
+    for await (const chunk of child.stdout) yield { stream: 'stdout', text: chunk.toString('utf8') }
+  })()
+}
+
+async function mount(envInit, { spawn = realSpawn } = {}) {
+  const { register } = await import(MOD)
+  const handlers = {}
+  const catches = {}
+  const on = (name, a, b) => {
+    const fn = typeof a === 'function' ? a : b
+    handlers[typeof a === 'function' ? name : `${name}:${a.command}`] = fn
+    return { catch(c) { catches[name] = c; return this } }
+  }
+  register(on)
+  const env = new Map(Object.entries(envInit))
+  const calls = { envGets: 0, envSets: [], status: [], logs: [], commands: [], compacts: 0, writes: 0, runs: 0, spawns: [] }
+  const $ = {
+    plugin: { root: PLUGIN_ROOT },
+    env: {
+      get: async (n) => { calls.envGets++; return env.get(n) },
+      set: async (n, v) => { calls.envSets.push(n); if (v === undefined) env.delete(n); else env.set(n, v) },
+    },
+    ui: { status: (t) => calls.status.push(t), log: (t) => calls.logs.push(t) },
+    command: { register: async (c) => { calls.commands.push(c) } },
+    session: { messages: async () => MESSAGES, compact: async () => { calls.compacts++ } },
+    prompt: { compose: async () => ({ sections: [{ text: 'SYS A' }, { text: '' }, { text: 'SYS B' }] }) },
+    tool: { list: async () => TOOLS },
+    fs: { write: async () => { calls.writes++ } },
+    process: { run: async () => { calls.runs++ }, spawn: (init) => { calls.spawns.push(init); return spawn(init) } },
+  }
+  return { $, handlers, catches, calls, env }
+}
+const plainNext = () => { const next = async () => { next.called++; return { passed: true } }; next.called = 0; return next }
+const stepNext = () => { const next = async function* () { next.called++; return { passed: true } }; next.called = 0; return next }
+async function drain(gen) {
+  const chunks = []
+  let s = await gen.next()
+  while (!s.done) { chunks.push(s.value); s = await gen.next() }
+  return { chunks, result: s.value }
+}
+const step = (m, e = STEP, next = stepNext()) => drain(m.handlers['turn.step'](m.$, e, next)).then((r) => ({ ...r, next }))
+const active = (s, extra = {}) => ({ AETH_EXT_SESSION: '1', AETH_EXT_URL: `http://${s.host}/v1/messages`, AETH_EXT_MODEL: 'ext-model', AETH_EXT_KEY: KEY, HOME: '/home/u', ...extra })
+
+test('R6: without the mark, or without a URL or a model, nothing answers, registers, writes or spawns', async () => {
+  const cases = [
+    { AETH_EXT_URL: 'http://x/v1/messages', AETH_EXT_MODEL: 'm' },
+    { AETH_EXT_SESSION: '0', AETH_EXT_URL: 'http://x/v1/messages', AETH_EXT_MODEL: 'm' },
+    { AETH_EXT_SESSION: '1', AETH_EXT_MODEL: 'm' },
+    { AETH_EXT_SESSION: '1', AETH_EXT_URL: 'http://x/v1/messages', AETH_EXT_MODEL: '' },
+  ]
+  for (const envInit of cases) {
+    const m = await mount(envInit)
+    const start = plainNext()
+    await m.handlers['session.start'](m.$, {}, start)
+    const { chunks, next } = await step(m)
+    const complete = plainNext()
+    await m.handlers['turn.complete'](m.$, { turnId: 't1' }, complete)
+    assert.equal(start.called, 1)
+    assert.equal(next.called, 1)
+    assert.equal(complete.called, 1)
+    assert.deepEqual(chunks, [])
+    assert.deepEqual([m.calls.commands, m.calls.status, m.calls.spawns, m.calls.envSets], [[], [], [], []])
+    assert.equal(m.calls.writes + m.calls.runs + m.calls.compacts, 0)
+    assert.match((await m.handlers['command.run:aeth-ext'](m.$, { args: 'on' })).text, /not active/)
+  }
+})
+
+test('R6: the answer "not mine" is memoized: the environment is read once', async () => {
+  const m = await mount({ AETH_EXT_URL: 'http://x/v1/messages', AETH_EXT_MODEL: 'm' })
+  await step(m)
+  const reads = m.calls.envGets
+  assert.ok(reads > 0)
+  m.env.set('AETH_EXT_SESSION', '1')
+  await step(m)
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  assert.equal(m.calls.envGets, reads)
+  assert.deepEqual(m.calls.spawns, [])
+})
+
+test('R7: an active session removes the mark and the key from the environment, and a module that starts afterwards is dormant', async () => {
+  const s = await serve(answer())
+  const m = await mount(active(s))
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  assert.deepEqual([...m.calls.envSets].sort(), ['AETH_EXT_KEY', 'AETH_EXT_SESSION'])
+  assert.equal(m.env.has('AETH_EXT_SESSION'), false)
+  assert.equal(m.env.has('AETH_EXT_KEY'), false)
+  const child = await mount(Object.fromEntries(m.env))
+  const { chunks, next } = await step(child)
+  s.server.close()
+  assert.equal(next.called, 1)
+  assert.deepEqual(chunks, [])
+  assert.deepEqual(child.calls.spawns, [])
+  assert.equal(s.seen.length, 0)
+})
+
+test('R8: a step with an agentId passes through next and makes no request', async () => {
+  const s = await serve(answer())
+  const m = await mount(active(s))
+  const { next, chunks } = await step(m, { ...STEP, agentId: 'agent-1' })
+  s.server.close()
+  assert.equal(next.called, 1)
+  assert.deepEqual(chunks, [])
+  assert.equal(m.calls.spawns.length, 0)
+  assert.equal(s.seen.length, 0)
+})
+
+test('R11, R12, R10: a main step goes to the endpoint and comes back as text, a tool call and a stop, with no next', async () => {
+  const s = await serve(answer({ input_tokens: 1000 }))
+  const m = await mount(active(s))
+  await m.handlers['tool.describe'](m.$, { tool: 'Bash' }, async () => ({ description: 'FULL Bash description' }))
+  const { chunks, result, next } = await step(m)
+  s.server.close()
+  assert.equal(next.called, 0)
+  assert.deepEqual(chunks.map((c) => c.kind), ['text', 'tool', 'input', 'stop'])
+  assert.deepEqual(chunks[3], { kind: 'stop', stopReason: 'tool_use', usage: null })
+  assert.deepEqual(result, { turnId: 't1', index: 0, answer: 'Hello', toolUses: [{ name: 'Bash', input: { command: 'ls' } }], stopReason: 'tool_use', usage: null })
+  const body = JSON.parse(s.seen[0].body)
+  assert.equal(body.model, 'ext-model')
+  assert.equal(body.system, 'SYS A\n\nSYS B')
+  assert.deepEqual(body.messages, MESSAGES)
+  assert.deepEqual(body.tools.map((t) => t.name), ['Bash', 'WebSearch'])
+  assert.equal(body.tools[0].description, 'FULL Bash description')
+  assert.equal(body.max_tokens, 16384)
+  assert.equal(s.seen[0].headers['x-api-key'], KEY)
+})
+
+test('R13: the key goes to the child only through its standard input, and appears nowhere the owner or Anthropic can read', async () => {
+  const s = await serve(answer())
+  const m = await mount(active(s))
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  const { chunks } = await step(m)
+  await m.handlers['command.run:aeth-ext'](m.$, { args: 'status' })
+  s.server.close()
+  const init = m.calls.spawns[0]
+  assert.ok(!JSON.stringify(init.argv).includes(KEY))
+  assert.ok(!JSON.stringify(init.env || {}).includes(KEY))
+  assert.ok(init.input.includes(KEY))
+  const visible = JSON.stringify([m.calls.status, m.calls.logs, chunks])
+  assert.ok(!visible.includes(KEY))
+  assert.equal(m.calls.writes, 0)
+  assert.equal(m.calls.runs, 0)
+})
+
+test('R14: an endpoint that does not connect ends the step with a visible text that names the host, and no tool call is delivered', async () => {
+  const s = await serve(answer())
+  const env = active(s)
+  await new Promise((resolve) => s.server.close(resolve))
+  const m = await mount(env)
+  const { chunks, result, next } = await step(m)
+  assert.equal(next.called, 0)
+  assert.deepEqual(chunks.map((c) => c.kind), ['text', 'stop'])
+  assert.ok(chunks[0].text.includes(s.host))
+  assert.ok(!chunks[0].text.includes(KEY))
+  assert.ok(!chunks[0].text.includes('/v1/messages'))
+  assert.deepEqual(chunks[1], { kind: 'stop', stopReason: 'end_turn', usage: null })
+  assert.deepEqual(result.toolUses, [])
+  assert.equal(result.usage, null)
+})
+
+test('R14: a stream cut inside a tool call delivers no tool call', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write(sse([
+      ['message_start', { message: { usage: { input_tokens: 5 } } }],
+      ['content_block_start', { index: 0, content_block: { type: 'text' } }],
+      ['content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'Part' } }],
+      ['content_block_start', { index: 1, content_block: { type: 'tool_use', id: 't', name: 'Bash' } }],
+      ['content_block_delta', { index: 1, delta: { type: 'input_json_delta', partial_json: '{"command":"r' } }],
+    ]))
+    setTimeout(() => res.destroy(), 30)
+  })
+  const m = await mount(active(s))
+  const { chunks, result } = await step(m)
+  s.server.close()
+  assert.equal(chunks.some((c) => c.kind === 'tool' || c.kind === 'input'), false)
+  assert.equal(chunks[chunks.length - 1].kind, 'stop')
+  assert.equal(chunks[chunks.length - 1].stopReason, 'end_turn')
+  assert.ok(chunks.map((c) => c.text || '').join('').includes(s.host))
+  assert.deepEqual(result.toolUses, [])
+})
+
+test('R14: a failure of the hook itself closes the step with a visible text and does not go on to Claude', async () => {
+  const s = await serve(answer())
+  const m = await mount(active(s), { spawn: () => { throw new Error('spawn exploded') } })
+  const caught = await drain(m.catches['turn.step'](m.$, STEP, Object.assign(stepNext(), { called: false, error: new Error('spawn exploded') })))
+  s.server.close()
+  assert.ok(caught.chunks[0].text.includes('spawn exploded'))
+  assert.match(caught.chunks[0].text, /not sent to Anthropic/)
+  assert.deepEqual(caught.chunks[caught.chunks.length - 1], { kind: 'stop', stopReason: 'end_turn', usage: null })
+  assert.deepEqual(caught.result.toolUses, [])
+  const passed = stepNext()
+  passed.called = true
+  const again = await drain(m.catches['turn.step'](m.$, STEP, passed))
+  assert.deepEqual(again.result, { passed: true })
+})
+
+test('R16: a turn that ends above the percentage of the window compacts once, though the step result says usage null', async () => {
+  const s = await serve(answer({ input_tokens: 170000 }))
+  const m = await mount(active(s))
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  const { result } = await step(m)
+  assert.equal(result.usage, null)
+  assert.ok(m.calls.status[m.calls.status.length - 1].includes('170k/200k'), m.calls.status.join('|'))
+  const complete = plainNext()
+  await m.handlers['turn.complete'](m.$, { turnId: 't1' }, complete)
+  s.server.close()
+  assert.equal(complete.called, 1)
+  assert.equal(m.calls.compacts, 1)
+  assert.ok(!String(m.calls.status[m.calls.status.length - 1]).includes('170k'))
+  await m.handlers['turn.complete'](m.$, { turnId: 't2' }, plainNext())
+  assert.equal(m.calls.compacts, 1)
+})
+
+test('R16: a turn below the percentage does not compact, and a subagent turn never does', async () => {
+  const s = await serve(answer({ input_tokens: 1000 }))
+  const m = await mount(active(s))
+  await step(m)
+  await m.handlers['turn.complete'](m.$, { turnId: 't1' }, plainNext())
+  s.server.close()
+  assert.equal(m.calls.compacts, 0)
+  const big = await serve(answer({ input_tokens: 190000 }))
+  const n = await mount(active(big))
+  await step(n)
+  await n.handlers['turn.complete'](n.$, { turnId: 't1', agentId: 'agent-1' }, plainNext())
+  assert.equal(n.calls.compacts, 0)
+  await n.handlers['turn.complete'](n.$, { turnId: 't2' }, plainNext())
+  big.server.close()
+  assert.equal(n.calls.compacts, 1)
+})
+
+test('R16: the window and the percentage come from the environment, and a bad value falls back', async () => {
+  const s = await serve(answer({ input_tokens: 600 }))
+  const m = await mount(active(s, { AETH_EXT_CTX: '1000', AETH_EXT_COMPACT_PCT: '50' }))
+  await step(m)
+  await m.handlers['turn.complete'](m.$, { turnId: 't1' }, plainNext())
+  assert.equal(m.calls.compacts, 1)
+  const bad = await mount(active(s, { AETH_EXT_CTX: 'abc', AETH_EXT_COMPACT_PCT: '-5', AETH_EXT_MAX_TOKENS: '0' }))
+  await step(bad)
+  s.server.close()
+  await bad.handlers['turn.complete'](bad.$, { turnId: 't1' }, plainNext())
+  assert.equal(bad.calls.compacts, 0)
+  assert.equal(JSON.parse(s.seen[1].body).max_tokens, 16384)
+})
+
+test('R16: a context that no longer fits compacts at the end of the turn and asks to send the message again; a refused compaction is swallowed', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(400, { 'content-type': 'application/json' })
+    res.end('{"error":{"message":"request exceeds the available context size"}}')
+  })
+  const m = await mount(active(s))
+  m.$.session.compact = async () => { m.calls.compacts++; throw new Error('another turn started') }
+  const { chunks } = await step(m)
+  s.server.close()
+  assert.match(chunks[0].text, /compact/i)
+  assert.match(chunks[0].text, /Send your message again/)
+  await assert.doesNotReject(m.handlers['turn.complete'](m.$, { turnId: 't1' }, plainNext()))
+  assert.equal(m.calls.compacts, 1)
+})
+
+test('R15: /aeth-ext registers on session start, names the model in the status, and on, off and status work', async () => {
+  const s = await serve(answer())
+  const m = await mount(active(s))
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  assert.equal(m.calls.commands[0].name, 'aeth-ext')
+  assert.equal(m.calls.commands[0].argumentHint, 'on|off|status')
+  assert.ok(String(m.calls.status[m.calls.status.length - 1]).startsWith('ext-model'))
+  const run = (args) => m.handlers['command.run:aeth-ext'](m.$, { args })
+  assert.match((await run('status')).text, /External model ext-model active/)
+  assert.match((await run('off')).text, /Off: the session's Anthropic model answers/)
+  assert.equal(m.calls.status[m.calls.status.length - 1], undefined)
+  const off = await step(m)
+  assert.equal(off.next.called, 1)
+  assert.equal(m.calls.spawns.length, 0)
+  assert.match((await run('status')).text, /^Off/)
+  assert.match((await run('on')).text, /External model ext-model active/)
+  assert.ok(String(m.calls.status[m.calls.status.length - 1]).startsWith('ext-model'))
+  assert.match((await run('bogus')).text, /Usage: \/aeth-ext on\|off\|status/)
+  const on = await step(m)
+  s.server.close()
+  assert.equal(on.next.called, 0)
+  assert.equal(m.calls.spawns.length, 1)
+})
+
+test('R15: a session without a screen, where the command and the status are refused, still starts and answers', async () => {
+  const s = await serve(answer())
+  const m = await mount(active(s))
+  m.$.command.register = async () => { throw new Error('no screen') }
+  m.$.ui.status = () => { throw new Error('no status bar') }
+  const start = plainNext()
+  await assert.doesNotReject(m.handlers['session.start'](m.$, {}, start))
+  const { chunks } = await step(m)
+  s.server.close()
+  assert.equal(chunks[chunks.length - 1].kind, 'stop')
+})
