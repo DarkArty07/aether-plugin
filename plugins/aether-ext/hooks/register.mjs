@@ -179,9 +179,10 @@ export function register(on) {
     return res
   })
 
-  on('command.run', { command: 'aeth-ext' }, async ($, e) => {
+  on('command.run', { command: 'aeth-ext' }, async ($, e, next) => {
     const cfg = await config(state, $)
-    if (!cfg) return { text: 'aeth-ext is not active in this session.' }
+    // Not our session: the command passes on, as every other event does (R6).
+    if (!cfg) return next(e)
     const arg = String(e.args ?? '').trim()
     const activeText = `External model ${cfg.model} active (${hostOf(cfg.url)}).`
     if (arg === 'on') {

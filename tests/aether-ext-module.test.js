@@ -110,7 +110,9 @@ test('R6: without the mark, or without a URL or a model, nothing answers, regist
     assert.deepEqual(chunks, [])
     assert.deepEqual([m.calls.commands, m.calls.status, m.calls.spawns, m.calls.envSets], [[], [], [], []])
     assert.equal(m.calls.writes + m.calls.runs + m.calls.compacts, 0)
-    assert.match((await m.handlers['command.run:aeth-ext'](m.$, { args: 'on' })).text, /not active/)
+    const cmd = plainNext()
+    assert.deepEqual(await m.handlers['command.run:aeth-ext'](m.$, { args: 'on' }, cmd), { passed: true })
+    assert.equal(cmd.called, 1)
   }
 })
 
