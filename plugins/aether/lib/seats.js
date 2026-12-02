@@ -14,6 +14,7 @@ const lanes = require('./lanes.js')
 const schemas = require('./lane-schemas.js')
 const laneMarks = require('./lane-marks.js')
 const { refusalIn } = require('./quota-refusal.js')
+const { billingIn } = require('./billing-refusal.js')
 const { createAdapter } = require('./harness/index.js')
 const { roleBody, claudeMdSections, WORKDIR_RULE } = require('./lane-calls.js')
 const { priceEntry, loadPrices } = require('./prices.js')
@@ -1048,6 +1049,7 @@ async function runRound({ cwd, mainRoot, seat, session, feature, doc, id: givenI
   let quotaAfter = null
   let quotaRead = false
   let refusal = null
+  let billing = null
   let roundMessage = message
   try {
     if (seat === 'writer' || seat === 'examiner') {
@@ -1105,8 +1107,11 @@ async function runRound({ cwd, mainRoot, seat, session, feature, doc, id: givenI
       outcome = { status: 'violation', files: outside, backup, detail: 'changes outside the seat' }
     } else if (!parsed.clean) {
       // An explicit refusal in words (agy's individual quota, Muse's subscription 429; quota-refusal.js) needs no reading.
-      refusal = refusalIn(parsed.reason, parsed.error, readTextOrEmpty(path.join(dir, 'stderr')))
-      const quotaGone = refusal !== null || (quotaRead && (!lanes.usable(quotaAfter, config.reserve) || (quotaAfter?.unknown === true && parsed.reason?.startsWith('quota: '))))
+      // A billing refusal (billing-refusal.js) ends the round as a quota round that moves on, and marks the harness as a
+      // whole below, not the group.
+      billing = billingIn(parsed.reason, parsed.error, readTextOrEmpty(path.join(dir, 'stderr')), readTextOrEmpty(path.join(dir, 'stdout')))
+      refusal = billing ? null : refusalIn(parsed.reason, parsed.error, readTextOrEmpty(path.join(dir, 'stderr')))
+      const quotaGone = billing !== null || refusal !== null || (quotaRead && (!lanes.usable(quotaAfter, config.reserve) || (quotaAfter?.unknown === true && parsed.reason?.startsWith('quota: '))))
       outcome = { status: quotaGone ? 'quota' : 'failed', detail: parsed.reason }
     } else {
       const problem = schemas.validate(schema, parsed.structured) ?? answerProblem(seat, parsed.structured)
@@ -1137,6 +1142,13 @@ async function runRound({ cwd, mainRoot, seat, session, feature, doc, id: givenI
 
   const time = Date.now()
   // A refused round holds its group until the reset the refusal states, so the next round skips it.
+  if (billing !== null) {
+    try {
+      laneMarks.markBilling(dataDir, { harness: external.harness, message: billing.message, now: time })
+    } catch {
+      // The next round that is refused again writes it.
+    }
+  }
   if (refusal !== null) {
     try {
       laneMarks.markDry(dataDir, { harness: external.harness, group: external.group, reading: quotaAfter, reserve: config.reserve, now: time, minutes: config.dryMarkMinutes, refusal })

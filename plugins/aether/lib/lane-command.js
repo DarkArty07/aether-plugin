@@ -33,6 +33,8 @@
 // aether-lane seat-wait <id> [--max <seconds>]   (the round's { done, exitCode, value }, with seat's exit and answer as
 //   exitCode and value, or { done: false } when it still runs after --max seconds, by default 540)
 // aether-lane seat-stop <id>   (ends the round, its harness and its worktree; prints { stopped })
+// aether-lane billing-clear <harness>   (no run: removes the billing mark of a harness whose owner has paid again, and says
+//   what it removed; the harness's pairs are chosen again at the next call; billing-refusal.js)
 // aether-lane _runner <run> <call>   (internal: the detached runner that start launches)
 // aether-lane _seat <id>   (internal: the detached runner that seat-start launches)
 
@@ -42,6 +44,8 @@ const seatCalls = require('./seat-calls.js')
 const quota = require('./lane-quota.js')
 const pick = require('./lane-pick.js')
 const delegate = require('./lane-delegate.js')
+const laneMarks = require('./lane-marks.js')
+const run = require('./run.js')
 
 // Each command's usage. <run>, and <call> where it is not in brackets, are required.
 const COMMANDS = {
@@ -54,7 +58,8 @@ const COMMANDS = {
   took: 'took <run> <call> --by <native|harness:model> --cause <chosen|no-candidate|failed>',
 }
 const PAUSE_USAGE = 'pause --seconds <1 to 120>'
-const USAGE = `usage: aether-lane ${[...Object.values(COMMANDS), delegate.DELEGATE_USAGE, PAUSE_USAGE, quota.USAGE].join(' | ')} | ${seats.USAGE.replace('usage: aether-lane ', '')} | ${Object.values(seatCalls.COMMANDS).join(' | ')}`
+const BILLING_CLEAR_USAGE = 'billing-clear <harness>'
+const USAGE = `usage: aether-lane ${[...Object.values(COMMANDS), delegate.DELEGATE_USAGE, PAUSE_USAGE, quota.USAGE, BILLING_CLEAR_USAGE].join(' | ')} | ${seats.USAGE.replace('usage: aether-lane ', '')} | ${Object.values(seatCalls.COMMANDS).join(' | ')}`
 
 // Throws the command's own usage when an argument it requires is missing.
 function requireArgs(verb, runId, call) {
@@ -109,6 +114,15 @@ function seatRoundCommand(verb, cwd, [id, ...rest]) {
   return seatCalls.wait(cwd, id, { maxSeconds: maxSeconds(flags(rest).max) })
 }
 
+// The billing mark of a harness, removed: what it said, or that there was none (billing-refusal.js).
+function billingClearCommand(args, env) {
+  if (args.length !== 1 || args[0].startsWith('-')) throw new Error(`usage: aether-lane ${BILLING_CLEAR_USAGE}`)
+  const [harness] = args
+  const removed = laneMarks.clearBilling(run.dataDir(env), harness)
+  if (removed === null) return `${harness}: no billing mark, nothing to clear\n`
+  return `${harness}: billing mark cleared (sin pago desde ${String(removed.at).slice(0, 10)}, «${removed.message}»). Its pairs are chosen again from the next call.\n`
+}
+
 async function command(argv, { cwd, env }) {
   const [verb, runId, call, ...rest] = argv
   if (Object.hasOwn(COMMANDS, verb)) requireArgs(verb, runId, call)
@@ -145,6 +159,10 @@ async function main(argv, { cwd = process.cwd(), env = process.env, stdin = proc
   }
   if (argv[0] === '_seat') {
     await seatCalls.runSeat(cwd, argv[1])
+    return { exitCode: 0 }
+  }
+  if (argv[0] === 'billing-clear') {
+    stdout.write(billingClearCommand(argv.slice(1), env))
     return { exitCode: 0 }
   }
   if (argv[0] === 'quota') {

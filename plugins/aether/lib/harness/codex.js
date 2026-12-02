@@ -9,6 +9,7 @@ const { commandInstalled } = require('../lane-process.js')
 const { strictSchema } = require('../lane-schemas.js')
 const { readCodexQuota } = require('./codex-quota.js')
 const { defaultExec, parseJson, parseRun, readVersion, stringsIn, usageOf } = require('./structured.js')
+const { billingRefusal } = require('../billing-refusal.js')
 
 // Features of codex that reach outside the unit's worktree and that a lane must not have: the owner's hooks, the apps (the
 // connectors of his ChatGPT account, which a reviewer tried to open in the real call of 2026-10-30), the browser and the
@@ -48,6 +49,18 @@ function readCodex(stdout) {
     usage: usageOf({ input: usage.input_tokens, output: usage.output_tokens, cacheRead: usage.cached_input_tokens }),
     outside: outside.join('\n'),
   }
+}
+
+// The message of a failure codex states in its JSON events on stdout: an `error` event's message, or a `turn.failed`
+// event's error message. stderr keeps only the first line (codex-cli 0.166.0 prints «Reading additional input from
+// stdin...» there), so this is the cause of a failed call (2026-12-01: a model the ChatGPT account does not reach).
+function failureOf(stdout) {
+  for (const line of String(stdout ?? '').split('\n')) {
+    const event = parseJson(line.trim())
+    if (event?.type === 'error' && typeof event.message === 'string' && event.message !== '') return event.message
+    if (event?.type === 'turn.failed' && typeof event.error?.message === 'string' && event.error.message !== '') return event.error.message
+  }
+  return null
 }
 
 function createCodex({ command = 'codex', groups = {}, exec = defaultExec, env = process.env } = {}) {
@@ -98,8 +111,14 @@ function createCodex({ command = 'codex', groups = {}, exec = defaultExec, env =
       ]
     },
 
+    // A billing refusal's reason carries the message codex states on stdout, not only stderr's first line (failureOf).
+    // Other failures keep parseRun's reason as it was: only the billing wording is read from the message here.
     parse(raw, { required = [] } = {}) {
-      return parseRun(raw, readCodex, required, { quotaByText: false })
+      const parsed = parseRun(raw, readCodex, required, { quotaByText: false })
+      const message = parsed.clean ? null : failureOf(raw?.stdout)
+      if (message === null || billingRefusal(message) === null) return parsed
+      const reason = Number.isInteger(raw?.exitCode) && raw.exitCode !== 0 ? `exit ${raw.exitCode}: ${message}` : `${parsed.reason}; ${message}`
+      return { ...parsed, reason }
     },
 
     // Each call reports its own usage, not a running total, so the current usage is the turn's.
