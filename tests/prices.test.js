@@ -100,16 +100,18 @@ test("Gemini 3.8 Flash has OpenRouter's prices, and agy's model ids price as the
   close(priceEntry({ model: 'gemini-3.8-flash-high', input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 0, agent: 'lane' }, prices), 0.75 + 3.75 + 0.075)
 })
 
-test("Gemini 4 Argon has OpenRouter's prices, and agy's levels of it price as the model", () => {
-  assert.deepEqual(prices.models['gemini-4-argon'], {
-    ids: ['gemini-4-argon'],
-    input: 2,
-    output: 10,
-    cacheRead: 0.1,
-    cacheWrite5m: 0.1875,
-    cacheWrite1h: 0.1875,
+test("Gemini 4 Neon has Artificial Analysis's prices of 2026-12-01, and agy's levels of it price as the model", () => {
+  assert.deepEqual(prices.models['gemini-4-neon'], {
+    ids: ['gemini-4-neon'],
+    input: 3,
+    output: 15,
+    cacheRead: 0.15,
+    cacheWrite5m: 3,
+    cacheWrite1h: 3,
+    checked: '2026-12-01',
   })
-  assert.equal(prices.sources['gemini-4-argon'], 'https://openrouter.ai/api/v1/models/google/gemini-4-argon/endpoints')
-  assert.equal(ratesFor(prices, 'gemini-4-argon-high').family, 'gemini-4-argon')
-  close(priceEntry({ model: 'gemini-4-argon-high', input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 0, agent: 'lane' }, prices), 2 + 10 + 0.1)
+  assert.equal(prices.sources['gemini-4-neon'], 'plugins/aether/config/models/aa-pages.json')
+  assert.equal(Object.hasOwn(prices.models, 'gemini-4-argon'), false, 'Argon is no model in use')
+  assert.equal(ratesFor(prices, 'gemini-4-neon-high').family, 'gemini-4-neon')
+  close(priceEntry({ model: 'gemini-4-neon-high', input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 0, agent: 'lane' }, prices), 3 + 15 + 0.15)
 })

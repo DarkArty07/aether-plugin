@@ -384,11 +384,12 @@ test('no candidate: dry quotas and an unreachable reference log their delegate e
   const inHours = (h) => new Date(Date.now() + h * HOUR).toISOString()
   const cases = [
     { name: 'dry', quota: { 'Gemini Models': [0.9, 0.02, null, inHours(40)], 'Claude and GPT models': [0.9, 0.02, null, inHours(40)] }, model: 'haiku', effort: 'high' },
-    { name: 'no-pair', quota: null, model: 'opus', effort: 'max' },
+    // Opus max asks 59.1 points: agy's Neon high (59.8) reaches it, so the unreachable case runs on Codex alone (46 at most).
+    { name: 'no-pair', quota: null, model: 'opus', effort: 'max', harnesses: 'codex' },
   ]
-  for (const { name, quota, model, effort } of cases) {
+  for (const { name, quota, model, effort, harnesses } of cases) {
     const repo = makeRepo(t)
-    const env = agyEnv(t, { command: roleFake(t), quota })
+    const env = { ...agyEnv(t, { command: roleFake(t), quota }), ...(harnesses ? { AETHER_LANE_HARNESSES: harnesses } : {}) }
     const brief = writeBrief(repo, briefLines())
     const headBefore = repo.git('rev-parse', 'HEAD')
     const r = runDelegate(repo, env, { brief, model, effort })
@@ -712,12 +713,13 @@ test('R5: an editing delegate and its review never go to a pair whose model lack
   const whyOf = (entry, id) => Object.fromEntries(entry.candidates.map((c) => [c.id, c.why]))[id]
   const by = (role) => choices.filter((entry) => entry.role === role)
   assert.ok(by('implementer').length > 0 && by('reviewer').length > 0)
-  // gemini-4-argon lists judge, writer and examiner only.
-  for (const entry of choices) assert.equal(whyOf(entry, 'agy/gemini-4-argon@high'), 'role', entry.role)
-  // gemini-4-hydrogen lists implementer only, so no review goes to it.
-  for (const entry of by('reviewer')) assert.equal(whyOf(entry, 'agy/gemini-4-hydrogen@medium'), 'role')
-  assert.notEqual(result.pair.model, 'gemini-4-argon')
+  // gemini-4-hydrogen lists implementer only, and claude-sonnet-5-5 lists implementer and supervisor: no review goes to them.
+  for (const entry of by('reviewer')) {
+    assert.equal(whyOf(entry, 'agy/gemini-4-hydrogen@medium'), 'role')
+    assert.equal(whyOf(entry, 'agy/claude-sonnet-5-5@high'), 'role')
+  }
   assert.notEqual(result.review.pair.model, 'gemini-4-hydrogen')
+  assert.notEqual(result.review.pair.model, 'claude-sonnet-5-5')
 })
 
 test('the state of a delegate run holds the session of the call (spec 041 R7)', (t) => {

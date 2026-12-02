@@ -55,7 +55,7 @@ function failureReason({ stderr, exitCode }, data, { conversation, required }) {
 
 function createAgy({ command = 'agy', groups = {}, exec = defaultExec, env = process.env } = {}) {
   // The table's keys that read each /usage group, by its name. Several keys may read one group: agy's /usage lists
-  // «Gemini Models» alone, while Argon and Flash have a quota each, so both keys get its windows and a refusal tells
+  // «Gemini Models» alone, while Neon and Hydrogen have a quota each, so both keys get its windows and a refusal tells
   // them apart (marks, order and choice are per key).
   const keysOfGroup = new Map()
   for (const [key, name] of Object.entries(groups)) keysOfGroup.set(name, [...(keysOfGroup.get(name) ?? []), key])

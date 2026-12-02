@@ -13,7 +13,7 @@ test('every row with a page of its own takes its figures from the photo of the m
   const { pairs } = loadPairs()
   // The Spark estimates have no page, and the Muse pair at Opus high borrows the page of Opus high and keeps no cost.
   const withPage = pairs.filter((p) => !Object.hasOwn(p, 'estimateOf') && p.id !== 'muse/muse-wonder-full-1.0@high')
-  assert.equal(withPage.length, 46)
+  assert.equal(withPage.length, 49)
   for (const found of withPage) {
     const figures = SNAPSHOT[found.slug]?.figures
     assert.ok(figures, `${found.id} has the page ${found.slug} in the photo`)
@@ -21,12 +21,12 @@ test('every row with a page of its own takes its figures from the photo of the m
     assert.equal(found.costPerTaskUsd, figures.costPerTaskUsd.value, found.id)
     assert.equal(found.id, pairId(found.harness, found.model, found.effort))
   }
-  assert.equal(pairs.length, 51)
+  assert.equal(pairs.length, 54)
   assert.equal(pairs.filter((p) => p.harness === 'agy' && p.family.startsWith('claude-')).length, 6)
   assert.equal(pairs.filter((p) => p.harness === 'agy' && p.model === 'gemini-4-hydrogen').length, 4)
   assert.equal(pairs.filter((p) => p.harness === 'muse').length, 7)
   assert.equal(pairs.filter((p) => p.harness === 'codex').length, 15)
-  assert.equal(new Set(pairs.map((p) => p.id)).size, 51)
+  assert.equal(new Set(pairs.map((p) => p.id)).size, 54)
 })
 
 test('the Claude pairs of agy carry the figures of the native pair of the same model and effort', () => {
@@ -54,8 +54,8 @@ test('C16: the Muse pair has the figure of Opus high, no cost and the owner word
   assert.deepEqual([pair.slug, pair.intelligence], [opus.slug, opus.intelligence])
   assert.match(pair.ownerDecision, /anivel de opus/)
   const wonder1 = pairs.find((p) => p.id === 'muse/muse-wonder-1.0@max')
-  // Wonder 1.0 max is 43.6 on the scale of 2026-11-14. Spark xhigh is an estimate now, so it carries an owner decision with the low, medium and high rows.
-  assert.deepEqual([wonder1.intelligence, wonder1.costPerTaskUsd, wonder1.group], [43.6, 6.952, 'muse'])
+  // Wonder 1.0 max is 43.7 on the scale of the 2026-12-01 snapshot. Spark xhigh is an estimate now, so it carries an owner decision with the low, medium and high rows.
+  assert.deepEqual([wonder1.intelligence, wonder1.costPerTaskUsd, wonder1.group], [43.7, 6.952, 'muse'])
   assert.match(wonder1.ownerDecision, /Las dos respuestas es lo reocmendado/)
   assert.deepEqual(pairs.filter((p) => p.ownerDecision !== undefined).map((p) => p.id), ['muse/muse-spark-1.3@low', 'muse/muse-spark-1.3@medium', 'muse/muse-spark-1.3@high', 'muse/muse-spark-1.3@xhigh', pair.id, 'muse/muse-wonder-1.0@max'])
   assert.deepEqual(pairs.filter((p) => p.costPerTaskUsd === null).map((p) => p.id).sort(), [pair.id])
@@ -99,7 +99,7 @@ test('AETHER_PAIRS_CONFIG names another table, and a table that breaks a rule is
     return file
   }
   assert.equal(pairsPath({ AETHER_PAIRS_CONFIG: '/x/pairs.json' }), '/x/pairs.json')
-  assert.equal(loadPairs(write('ok.json', good)).pairs.length, 51)
+  assert.equal(loadPairs(write('ok.json', good)).pairs.length, 54)
   const mutate = (fn) => {
     const copy = JSON.parse(JSON.stringify(good))
     fn(copy)

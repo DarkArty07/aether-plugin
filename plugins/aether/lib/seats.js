@@ -95,7 +95,7 @@ function harnessListing() {
 
 // Whether the harness's captured listing offers the model at the level the seat's effort
 // maps to (issue 016): with no listing for the harness, the listing cannot say, and the
-// model is not refused. The level may sit in the id (`gemini-4-argon-high`, which the
+// model is not refused. The level may sit in the id (`gemini-4-neon-high`, which the
 // writer's xhigh maps to) or be a flag of the bare model id.
 function offeredByListing(harnessName, model, level, listing = harnessListing()) {
   const models = listing && listing.harnesses && listing.harnesses[harnessName] && listing.harnesses[harnessName].models

@@ -71,11 +71,11 @@ test('the Writer asks Sonnet high, and an external Writer runs at the effort of 
   const env = laneEnv(t, { quota: geminiFirst() })
   const spec = seat(repo.dir, ['writer', '--session', 's1', '--feature', FEATURE, '--doc', 'spec'], env, 'Write.\nFAKE-AGY: exit-error boom\n')
   assert.equal(spec.status, 4, spec.stdout)
-  assert.equal(spec.json.model, 'gemini-4-argon')
+  assert.equal(spec.json.model, 'gemini-4-neon')
   const [turn] = agyTurns(env)
-  assert.equal(argAfter(turn.argv, '--model'), 'gemini-4-argon-high', 'the effort of the pair, high, and no translated xhigh')
+  assert.equal(argAfter(turn.argv, '--model'), 'gemini-4-neon-low', 'the effort of the Writer pair on the shipped table, low, and no translated xhigh')
   const [entry] = lanes.readLog(env.AETHER_DATA_DIR).filter((e) => e.kind === 'call')
-  assert.equal(entry.effort, 'high')
+  assert.equal(entry.effort, 'low')
   assert.equal(entry.reference.id, 'claude/sonnet@high')
 })
 
@@ -104,9 +104,9 @@ test('a Writer round with --doc spec writes spec.md only, commits it in the chec
   const head = repo.git('rev-parse', 'HEAD')
   assert.equal(r.json.id, id)
   assert.equal(r.json.result.commit, head)
-  assert.equal(repo.git('log', '-1', '--format=%s'), 'docs(specs): spec of 001-demo, by agy/gemini-4-argon')
+  assert.equal(repo.git('log', '-1', '--format=%s'), 'docs(specs): spec of 001-demo, by agy/gemini-4-neon')
   assert.equal(repo.git('show', '--name-only', '--format=', 'HEAD'), `${FEATURE}/spec.md`)
-  assert.ok(r.json.answer.startsWith(`## Spec\n- Spec: ${FEATURE}/spec.md\n- Commit: ${head}\n## Clarify\n- [NEEDS CLARIFICATION: which store?]\n## Assumptions\n- A1\n## Open questions\n- none\n- Lane: agy gemini-4-argon-high`), r.json.answer)
+  assert.ok(r.json.answer.startsWith(`## Spec\n- Spec: ${FEATURE}/spec.md\n- Commit: ${head}\n## Clarify\n- [NEEDS CLARIFICATION: which store?]\n## Assumptions\n- A1\n## Open questions\n- none\n- Lane: agy gemini-4-neon-low`), r.json.answer)
   const turn = agyTurns(env)[0]
   assert.ok(turn.cwd.includes(`${path.sep}seats${path.sep}${id}${path.sep}`), turn.cwd)
   const prompt = argAfter(turn.argv, '-p')
@@ -136,7 +136,7 @@ test('the Judge answer needs a type for each finding, and its text shows it (R9)
   const typed = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE], laneEnv(t, { mutate: grantOpusSeats }), `Review.\nFAKE-AGY: answer ${JSON.stringify({ verdict: 'revise', findings: [{ ...finding, type: 'extra' }], openQuestions: [] })}\n`)
   assert.equal(typed.status, 0, typed.stdout)
   assert.ok(typed.json.answer.includes('1. [major] [extra] Extra — `R3` — drop it'), typed.json.answer)
-  assert.ok(typed.json.answer.includes('- Lane: agy claude-opus-5-5-high'), typed.json.answer)
+  assert.ok(typed.json.answer.includes('- Lane: agy gemini-4-neon-medium'), typed.json.answer)
   assert.deepEqual(schemas.JUDGE_SCHEMA.properties.findings.items.properties.type.enum, ['missing', 'extra', 'wrong'])
   assert.ok(schemas.JUDGE_SCHEMA.properties.findings.items.required.includes('type'))
   assert.deepEqual(schemas.SPEC_WRITER_SCHEMA.required, ['spec', 'commit', 'clarify', 'assumptions', 'questions'])
@@ -146,9 +146,9 @@ test('the Judge answer needs a type for each finding, and its text shows it (R9)
   assert.ok('complexity' in schemas.WRITER_SCHEMA.properties && 'disagreements' in schemas.WRITER_SCHEMA.properties)
 })
 
-test('a Judge round on the shipped agy table finds no external pair at Opus high', (t) => {
+test('a Judge round on the shipped agy table finds no external pair at Opus high when Gemini is dry', (t) => {
   const repo = seatRepo(t)
-  const env = laneEnv(t)
+  const env = laneEnv(t, { quota: { 'Gemini Models': [0.01, 0.01, null, new Date(Date.now() + 2 * DAY).toISOString()], 'Claude and GPT models': [0.9, 0.9, null, new Date(Date.now() + 3 * DAY).toISOString()] } })
   const finding = { severity: 'major', type: 'extra', title: 'Extra', evidence: '`R3`', fix: 'drop it' }
   const r = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE], env, `Review.\nFAKE-AGY: answer ${JSON.stringify({ verdict: 'revise', findings: [finding], openQuestions: [] })}\n`)
   assert.equal(r.status, 3, r.stdout)
@@ -178,9 +178,10 @@ test('C16: a Muse round reads the quota after it parses the output, so the allow
   assert.ok(Math.abs(call.quotaAfter.windows.weekly.remaining - 0.6) < 1e-9, JSON.stringify(call.quotaAfter))
 })
 
-// Argon is below the Judge's floor and Opus lists no judge role, so neither takes a round on the shipped table.
+// The shipped Judge pairs of Neon at or above the Opus high floor (51.8, at least 50.8) are medium, high and xhigh.
 // An exclusion is still recorded on the pair the test names.
-const ARGON = 'agy/gemini-4-argon@high'
+const [NEON_MEDIUM, NEON_HIGH, NEON_XHIGH] = ['agy/gemini-4-neon@medium', 'agy/gemini-4-neon@high', 'agy/gemini-4-neon@xhigh']
+const ALL_NEON_JUDGE = [NEON_MEDIUM, NEON_HIGH, NEON_XHIGH]
 const OPUS_PAIR = 'agy/claude-opus-5-5@high'
 const { pairs: PAIR_TABLE } = loadPairs()
 const openIn = (days) => ({ usable: true, unknown: false, mark: null, resetsAt: new Date(Date.UTC(2026, 9, 20) + days * DAY).toISOString() })
@@ -197,36 +198,33 @@ const judgeInput = `Review.\nFAKE-AGY: answer ${JSON.stringify(JUDGE_REPLY)}\n`
 const whyOf = (chosen, id) => chosen.tried.find((entry) => entry.id === id)
 
 test('--exclude reaches the choice and the next pair of the rule takes the seat', (t) => {
-  const chosen = chooseExcluded('judge', { exclude: [ARGON] })
-  assert.equal(chosen.external, undefined)
-  assert.equal(chosen.native.agent, 'aether:judge')
-  assert.equal(chosen.native.model, 'opus')
-  assert.deepEqual(whyOf(chosen, ARGON), { id: ARGON, outcome: 'passed', why: 'excluded' })
+  const chosen = chooseExcluded('judge', { exclude: [NEON_MEDIUM] })
+  assert.equal(chosen.external.pair.id, NEON_HIGH, 'the cheapest pair left that reaches the floor')
+  assert.deepEqual(whyOf(chosen, NEON_MEDIUM), { id: NEON_MEDIUM, outcome: 'passed', why: 'excluded' })
   const repo = seatRepo(t)
   const env = laneEnv(t, { quota: geminiFirst() })
-  const r = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE, '--exclude', ARGON], env, judgeInput)
-  assert.equal(r.status, 3, r.stdout)
-  assert.equal(r.json.unavailable, 'no-external')
-  assert.equal(r.json.native.agent, 'aether:judge')
-  assert.equal(r.json.native.model, 'opus')
-  assert.deepEqual(agyTurns(env), [])
+  const r = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE, '--exclude', NEON_MEDIUM], env, judgeInput)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.json.model, 'gemini-4-neon')
+  assert.ok(r.json.answer.includes('- Lane: agy gemini-4-neon-high'), r.json.answer)
 })
 
 test('excluding every pair that can take the round hands it to the native agent', (t) => {
-  const chosen = chooseExcluded('judge', { exclude: [ARGON, OPUS_PAIR] })
+  const exclude = [...ALL_NEON_JUDGE, OPUS_PAIR]
+  const chosen = chooseExcluded('judge', { exclude })
   assert.equal(chosen.external, undefined)
   assert.equal(chosen.native.agent, 'aether:judge')
   assert.equal(chosen.native.model, 'opus')
-  assert.equal(whyOf(chosen, ARGON).why, 'excluded')
+  assert.equal(whyOf(chosen, NEON_MEDIUM).why, 'excluded')
   assert.equal(whyOf(chosen, OPUS_PAIR).why, 'excluded')
   const repo = seatRepo(t)
   const env = laneEnv(t, { quota: geminiFirst() })
-  const r = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE, '--exclude', `${ARGON},${OPUS_PAIR}`], env, judgeInput)
+  const r = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE, '--exclude', exclude.join(',')], env, judgeInput)
   assert.equal(r.status, 3, r.stdout)
   assert.equal(r.json.unavailable, 'no-external')
   assert.equal(r.json.native.agent, 'aether:judge')
   assert.equal(r.json.native.model, 'opus')
-  assert.equal(r.json.tried.find((entry) => entry.id === ARGON).why, 'excluded')
+  assert.equal(r.json.tried.find((entry) => entry.id === NEON_MEDIUM).why, 'excluded')
   assert.equal(r.json.tried.find((entry) => entry.id === OPUS_PAIR).why, 'excluded')
   assert.deepEqual(agyTurns(env), [])
 })
@@ -234,7 +232,7 @@ test('excluding every pair that can take the round hands it to the native agent'
 test('a malformed --exclude is a usage error', (t) => {
   const repo = seatRepo(t)
   const env = laneEnv(t)
-  for (const value of ['agy/x', 'agy/gemini-4-argon', `${ARGON},nope`]) {
+  for (const value of ['agy/x', 'agy/gemini-4-argon', `${NEON_MEDIUM},nope`]) {
     const r = seat(repo.dir, ['judge', '--session', 's1', '--feature', FEATURE, '--exclude', value], env, 'Review.\n')
     assert.equal(r.status, 1, value)
     assert.match(r.json.error, /--exclude must be pair ids like agy\/model@effort/, value)
@@ -243,16 +241,16 @@ test('a malformed --exclude is a usage error', (t) => {
 
 test('the author rule holds together with an exclusion', (t) => {
   for (const seatName of ['judge', 'examiner']) {
-    const chosen = chooseExcluded(seatName, { author: 'opus', exclude: [ARGON] })
+    const chosen = chooseExcluded(seatName, { author: 'opus', exclude: ALL_NEON_JUDGE })
     assert.equal(chosen.external, undefined, seatName)
     assert.equal(chosen.native.agent, `aether:${seatName}`, seatName)
     assert.notEqual(chosen.decision.native.model, 'opus', seatName)
     assert.equal(chosen.decision.native.model, 'sonnet', seatName)
-    assert.equal(whyOf(chosen, ARGON).why, 'excluded', seatName)
+    assert.equal(whyOf(chosen, NEON_MEDIUM).why, 'excluded', seatName)
   }
   const repo = seatRepo(t)
   const env = laneEnv(t, { quota: geminiFirst() })
-  const r = seat(repo.dir, ['judge', '--session', 's1', '--author', 'opus', '--feature', FEATURE, '--exclude', ARGON], env, judgeInput)
+  const r = seat(repo.dir, ['judge', '--session', 's1', '--author', 'opus', '--feature', FEATURE, '--exclude', ALL_NEON_JUDGE.join(',')], env, judgeInput)
   assert.equal(r.status, 3, r.stdout)
   assert.equal(r.json.unavailable, 'no-external')
   assert.equal(r.json.native.agent, 'aether:judge')

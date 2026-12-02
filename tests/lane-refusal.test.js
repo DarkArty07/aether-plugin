@@ -2,7 +2,7 @@
 
 // Issue 021, issue 015 and decision A60. agy's /usage lists two groups and its refusal («Individual quota reached») is
 // the only sign of an individual limit, so:
-//   - the table may have several keys read one /usage group (the shipped table has `argon` and `hydrogen`, both reading
+//   - the table may have several keys read one /usage group (the shipped table has `neon` and `hydrogen`, both reading
 //     «Gemini Models», so a refusal of one does not hold the other: issue 038);
 //   - a call agy refuses leaves a mark on the key of the model that was refused, in the swarm's lane calls and in the
 //     design seats, that holds dryMarkMinutes (60), not the reset agy states, which was once wrong: it is kept in the mark;
@@ -44,7 +44,7 @@ const DONE = JSON.stringify({ status: 'DONE', summary: 'Wrote it.', head: '', te
 const APPROVE = JSON.stringify({ verdict: 'approve', findings: [], openQuestions: [] })
 const flags = (digest) => ['--role', 'implementer', '--task', 'task-1', '--model', 'gemini-4-hydrogen', '--effort', 'xhigh', '--digest', digest]
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aether-refusal-'))
-// What the fake agy's /usage reports so that Gemini's weekly window resets before the Claude and GPT one: Argon takes
+// What the fake agy's /usage reports so that Gemini's weekly window resets before the Claude and GPT one: Neon takes
 // the Judge, as it does when the quota that renews first is Gemini's.
 const geminiFirst = () => ({
   'Gemini Models': [0.9, 0.9, null, new Date(Date.now() + 2 * 24 * HOUR).toISOString()],
@@ -124,10 +124,10 @@ test('issue 037: the reset is read whatever the case of the units and with space
 test('a refusal marks the key of the refused model for 60 minutes, though it states 163 h, and keeps the stated reset', () => {
   const dataDir = tmp()
   const now = Date.now()
-  const mark = marks.markDry(dataDir, { harness: 'agy', group: 'argon', reserve: RESERVE, now, refusal: quotaRefusal(REFUSAL) })
+  const mark = marks.markDry(dataDir, { harness: 'agy', group: 'neon', reserve: RESERVE, now, refusal: quotaRefusal(REFUSAL) })
   assert.deepEqual([mark.confirmed, mark.reason, mark.until, mark.resetsAt, mark.statedResetMs], [false, 'quota refusal', now + 60 * MIN, null, RESET_MS])
-  assert.notEqual(marks.liveMark(dataDir, 'agy', 'argon', now + 59 * MIN), null)
-  assert.equal(marks.liveMark(dataDir, 'agy', 'argon', now + 61 * MIN), null, 'an hour later the group is tried again')
+  assert.notEqual(marks.liveMark(dataDir, 'agy', 'neon', now + 59 * MIN), null)
+  assert.equal(marks.liveMark(dataDir, 'agy', 'neon', now + 61 * MIN), null, 'an hour later the group is tried again')
   assert.equal(marks.liveMark(dataDir, 'agy', 'hydrogen'), null)
   assert.equal(marks.liveMark(dataDir, 'agy', 'claude'), null)
   // The length is the one the caller gives (the table's dryMarkMinutes), and a refusal that states no reset keeps none.
@@ -142,12 +142,12 @@ test('issue 063: a refusal whose own reading shows a window used up holds the gr
   const dataDir = tmp()
   const now = Date.now()
   const used = { windows: { '5h': { remaining: 0, resetsAt: new Date(now + 3 * HOUR).toISOString() }, weekly: { remaining: 0.83, resetsAt: new Date(now + 100 * HOUR).toISOString() } } }
-  const dry = marks.markDry(dataDir, { harness: 'agy', group: 'argon', reading: used, reserve: RESERVE, now, refusal: quotaRefusal(REFUSAL) })
+  const dry = marks.markDry(dataDir, { harness: 'agy', group: 'neon', reading: used, reserve: RESERVE, now, refusal: quotaRefusal(REFUSAL) })
   assert.deepEqual([dry.confirmed, dry.reason, dry.until, dry.resetsAt, dry.statedResetMs], [true, 'quota refusal', now + 3 * HOUR, new Date(now + 3 * HOUR).toISOString(), RESET_MS])
-  assert.notEqual(marks.liveMark(dataDir, 'agy', 'argon', now + 2 * HOUR), null, 'still held two hours on')
-  assert.equal(marks.liveMark(dataDir, 'agy', 'argon', now + 3 * HOUR + MIN), null, 'and free once the window has reset')
-  const shown = formatReport({ time: new Date(now).toISOString(), reserve: RESERVE, harnesses: { agy: { command: 'agy', path: '/bin/agy', installed: true, version: '1', groups: { argon: { label: 'Gemini Models', unknown: false, usable: false, priority: null, mark: dry, windows: {}, source: null } } } } })
-  assert.match(shown, /argon, "Gemini Models": not usable, dry mark until .*, its reset, after agy refused a call for its individual quota\n/)
+  assert.notEqual(marks.liveMark(dataDir, 'agy', 'neon', now + 2 * HOUR), null, 'still held two hours on')
+  assert.equal(marks.liveMark(dataDir, 'agy', 'neon', now + 3 * HOUR + MIN), null, 'and free once the window has reset')
+  const shown = formatReport({ time: new Date(now).toISOString(), reserve: RESERVE, harnesses: { agy: { command: 'agy', path: '/bin/agy', installed: true, version: '1', groups: { neon: { label: 'Gemini Models', unknown: false, usable: false, priority: null, mark: dry, windows: {}, source: null } } } } })
+  assert.match(shown, /neon, "Gemini Models": not usable, dry mark until .*, its reset, after agy refused a call for its individual quota\n/)
   // A refusal whose reading shows balance keeps the 60 minutes of A60, whatever it states.
   const balance = marks.markDry(dataDir, { harness: 'agy', group: 'hydrogen', reading: healthy(now), reserve: RESERVE, now, refusal: quotaRefusal(REFUSAL) })
   assert.deepEqual([balance.confirmed, balance.until - now, balance.statedResetMs], [false, 60 * MIN, RESET_MS])
@@ -157,54 +157,54 @@ test('issue 063: a refusal whose own reading shows a window used up holds the gr
 test('a reading with balance does not lift the mark of a refusal, nor shorten it', () => {
   const dataDir = tmp()
   const now = Date.now()
-  const held = marks.markDry(dataDir, { harness: 'agy', group: 'argon', reserve: RESERVE, now, refusal: quotaRefusal(REFUSAL) })
-  assert.deepEqual(marks.markDry(dataDir, { harness: 'agy', group: 'argon', reading: healthy(now), reserve: RESERVE, now: now + MIN }), held)
-  assert.deepEqual(marks.markDry(dataDir, { harness: 'agy', group: 'argon', reading: { unknown: true, windows: {} }, reserve: RESERVE, now: now + 2 * MIN }), held)
-  assert.deepEqual(marks.liveMark(dataDir, 'agy', 'argon', now + 3 * MIN), held)
+  const held = marks.markDry(dataDir, { harness: 'agy', group: 'neon', reserve: RESERVE, now, refusal: quotaRefusal(REFUSAL) })
+  assert.deepEqual(marks.markDry(dataDir, { harness: 'agy', group: 'neon', reading: healthy(now), reserve: RESERVE, now: now + MIN }), held)
+  assert.deepEqual(marks.markDry(dataDir, { harness: 'agy', group: 'neon', reading: { unknown: true, windows: {} }, reserve: RESERVE, now: now + 2 * MIN }), held)
+  assert.deepEqual(marks.liveMark(dataDir, 'agy', 'neon', now + 3 * MIN), held)
   // A reading that shows the group under the reserve, with its reset, is another matter: it replaces the mark.
-  assert.equal(marks.markDry(dataDir, { harness: 'agy', group: 'argon', reading: dry(now), reserve: RESERVE, now: now + 4 * MIN }).confirmed, true)
+  assert.equal(marks.markDry(dataDir, { harness: 'agy', group: 'neon', reading: dry(now), reserve: RESERVE, now: now + 4 * MIN }).confirmed, true)
   fs.rmSync(dataDir, { recursive: true, force: true })
 })
 
 // ---- a /usage group that feeds several keys ----
 
 test('two keys of the table may read one /usage group: each gets its windows, and a group that is not listed is unknown for all its keys', () => {
-  const groups = { argon: 'Gemini Models', hydrogen: 'Gemini Models', claude: 'Claude and GPT models' }
+  const groups = { neon: 'Gemini Models', hydrogen: 'Gemini Models', claude: 'Claude and GPT models' }
   const exec = () => ({ status: 0, stdout: fs.readFileSync(FIXTURE, 'utf8'), stderr: '' })
   const { groups: read } = createAgy({ command: 'agy', groups, exec }).quota()
-  assert.deepEqual(Object.keys(read).sort(), ['argon', 'claude', 'hydrogen'])
-  assert.deepEqual(read.argon, read.hydrogen)
-  assert.equal(read.argon.windows.weekly.remaining, 1)
-  assert.notEqual(read.argon.windows, read.hydrogen.windows, 'each key has its own copy')
+  assert.deepEqual(Object.keys(read).sort(), ['claude', 'hydrogen', 'neon'])
+  assert.deepEqual(read.neon, read.hydrogen)
+  assert.equal(read.neon.windows.weekly.remaining, 1)
+  assert.notEqual(read.neon.windows, read.hydrogen.windows, 'each key has its own copy')
   assert.notDeepEqual(read.claude, read.hydrogen)
 
   const noGemini = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'))
   noGemini.command.data.groups = noGemini.command.data.groups.filter((group) => group.name !== 'Gemini Models')
   const partial = createAgy({ command: 'agy', groups, exec: () => ({ status: 0, stdout: JSON.stringify(noGemini), stderr: '' }) }).quota().groups
-  assert.deepEqual([partial.argon, partial.hydrogen], [{ unknown: true, windows: {} }, { unknown: true, windows: {} }])
+  assert.deepEqual([partial.neon, partial.hydrogen], [{ unknown: true, windows: {} }, { unknown: true, windows: {} }])
   assert.equal(partial.claude.unknown, undefined)
 })
 
-test('issue 038: the shipped keys of Argon and Hydrogen show the same windows and the same reset from one /usage reading, each in a copy of its own', () => {
+test('issue 038: the shipped keys of Neon and Hydrogen show the same windows and the same reset from one /usage reading, each in a copy of its own', () => {
   const groups = lanes.loadConfig(lanes.CONFIG_FILE).harnesses.agy.groups
   const exec = () => ({ status: 0, stdout: fs.readFileSync(FIXTURE, 'utf8'), stderr: '' })
   const { groups: read } = createAgy({ command: 'agy', groups, exec }).quota()
-  assert.deepEqual(Object.keys(read).sort(), ['argon', 'claude', 'hydrogen'])
-  assert.deepEqual(read.argon, read.hydrogen)
-  assert.notEqual(read.argon.windows, read.hydrogen.windows)
-  assert.equal(read.argon.windows.weekly.resetsAt, read.hydrogen.windows.weekly.resetsAt)
-  assert.ok(read.argon.windows.weekly.resetsAt)
-  assert.notDeepEqual(read.argon, read.claude)
+  assert.deepEqual(Object.keys(read).sort(), ['claude', 'hydrogen', 'neon'])
+  assert.deepEqual(read.neon, read.hydrogen)
+  assert.notEqual(read.neon.windows, read.hydrogen.windows)
+  assert.equal(read.neon.windows.weekly.resetsAt, read.hydrogen.windows.weekly.resetsAt)
+  assert.ok(read.neon.windows.weekly.resetsAt)
+  assert.notDeepEqual(read.neon, read.claude)
 })
 
-test('the shipped table has a key for Argon and one for Hydrogen, both reading «Gemini Models», and one for the Claude and GPT models', () => {
+test('the shipped table has a key for Neon and one for Hydrogen, both reading «Gemini Models», and one for the Claude and GPT models', () => {
   const agy = lanes.loadConfig(lanes.CONFIG_FILE).harnesses.agy
-  assert.deepEqual(agy.groups, { argon: 'Gemini Models', hydrogen: 'Gemini Models', claude: 'Claude and GPT models' })
+  assert.deepEqual(agy.groups, { neon: 'Gemini Models', hydrogen: 'Gemini Models', claude: 'Claude and GPT models' })
   assert.deepEqual(Object.fromEntries(Object.entries(agy.models).map(([id, model]) => [id, model.group])), {
     'gemini-4-hydrogen': 'hydrogen',
     'claude-sonnet-5-5': 'claude',
     'claude-opus-5-5': 'claude',
-    'gemini-4-argon': 'argon',
+    'gemini-4-neon': 'neon',
   })
   // The pairs table names the same keys, since a design seat reads the key of its pair there.
   const keys = new Set(Object.keys(agy.groups))
@@ -222,7 +222,7 @@ test('a swarm call agy refuses leaves the mark of Hydrogen alone for an hour, th
   assert.match(done.detail, /^exit 3: Individual quota reached/)
   const mark = marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'hydrogen')
   assert.deepEqual([mark.confirmed, mark.reason, mark.until - mark.at, mark.statedResetMs], [false, 'quota refusal', 60 * MIN, RESET_MS])
-  assert.equal(marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'argon'), null)
+  assert.equal(marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'neon'), null)
   assert.equal(marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'claude'), null)
   assert.equal(done.lane.quota.usable, false, 'the result says the group is held by its mark, whatever /usage shows')
 
@@ -233,22 +233,22 @@ test('a swarm call agy refuses leaves the mark of Hydrogen alone for an hour, th
   assert.deepEqual(fx.lane(args, 'start', ['task-1-2-implement', ...flags(digest)], env).json, { unavailable: 'quota' })
   assert.equal(fx.agyCalls(env).length, before)
   const agy = fx.lane(args, 'status', [], env).json.harnesses.agy
-  assert.deepEqual([agy.groups.hydrogen.usable, agy.groups.hydrogen.windows.weekly.remaining, agy.groups.argon.usable, agy.groups.argon.mark], [false, 0.9, true, null])
+  assert.deepEqual([agy.groups.hydrogen.usable, agy.groups.hydrogen.windows.weekly.remaining, agy.groups.neon.usable, agy.groups.neon.mark], [false, 0.9, true, null])
   assert.equal(agy.groups.hydrogen.mark.reason, 'quota refusal')
   const text = runBin(fx.LANE_BIN, ['quota', 'agy'], args.repoRoot, env).stdout
   assert.match(text, /hydrogen, "Gemini Models": not usable, dry mark until .*, 60 minutes after agy refused a call for its individual quota \(agy stated a reset in 163 h, not trusted\)\n/)
-  assert.match(text, /argon, "Gemini Models": usable/)
+  assert.match(text, /neon, "Gemini Models": usable/)
 })
 
-test('a seat round on Argon that agy refuses marks Argon only, and the next round skips it for the next pair while Hydrogen stays usable', (t) => {
-  // The Judge asks Opus high (51.7). Argon is 50.4, below that floor, and it is the only model that lists judge, so a Judge round never calls it. The Writer asks Sonnet high (41.1), which Argon reaches, and Argon is the only model that lists writer.
+test('a seat round on Neon that agy refuses marks Neon only, and the next round skips it for the next pair while Hydrogen stays usable', (t) => {
+  // The Writer asks Sonnet high (41.5), which Neon low reaches, and Neon is the only model that lists writer.
   const repo = seatRepo(t)
   const env = fx.laneEnv(t, { quota: geminiFirst() })
   const first = seatRound(repo, env, `Write.\n${refuse().join('\n')}\n`, 'writer')
   assert.equal(first.status, 4, JSON.stringify(first.json))
   assert.equal(first.json.failed, 'quota')
-  assert.equal(first.json.model, 'gemini-4-argon')
-  const mark = marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'argon')
+  assert.equal(first.json.model, 'gemini-4-neon')
+  const mark = marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'neon')
   assert.deepEqual([mark.confirmed, mark.reason, mark.until - mark.at, mark.statedResetMs], [false, 'quota refusal', 60 * MIN, RESET_MS])
   assert.equal(marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'hydrogen'), null, 'Hydrogen has a quota of its own')
   assert.equal(marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'claude'), null)
@@ -258,20 +258,20 @@ test('a seat round on Argon that agy refuses marks Argon only, and the next roun
   assert.equal(second.status, 3, JSON.stringify(second.json))
   assert.equal(second.json.unavailable, 'no-external')
   assert.equal(second.json.native.agent, 'aether:writer')
-  assert.deepEqual(fx.agyTurns(env).map((turn) => fx.argAfter(turn.argv, '--model')), ['gemini-4-argon-high'])
+  assert.deepEqual(fx.agyTurns(env).map((turn) => fx.argAfter(turn.argv, '--model')), ['gemini-4-neon-low'])
 
-  // Hydrogen is still a lane for the swarm: its call goes through while Argon is held.
+  // Hydrogen is still a lane for the swarm: its call goes through while Neon is held.
   const { done } = runHydrogenCall(t, [`FAKE-AGY: answer ${DONE}`], env)
   assert.equal(done.status, 'ok', done.detail)
 })
 
-test('issue 038: with the shipped table, a refusal of Argon leaves Hydrogen usable for the swarm, and a refusal of Hydrogen leaves Argon usable for a seat', (t) => {
+test('issue 038: with the shipped table, a refusal of Neon leaves Hydrogen usable for the swarm, and a refusal of Hydrogen leaves Neon usable for a seat', (t) => {
   const repo = seatRepo(t)
   const env = fx.laneEnv(t, { quota: geminiFirst() })
   const first = seatRound(repo, env, `Write.\n${refuse().join('\n')}\n`, 'writer')
   assert.equal(first.json.failed, 'quota', JSON.stringify(first.json))
-  assert.equal(first.json.model, 'gemini-4-argon')
-  assert.equal(marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'argon').reason, 'quota refusal')
+  assert.equal(first.json.model, 'gemini-4-neon')
+  assert.equal(marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'neon').reason, 'quota refusal')
   assert.equal(marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'hydrogen'), null)
   const { done } = runHydrogenCall(t, [`FAKE-AGY: answer ${DONE}`], env)
   assert.equal(done.status, 'ok', done.detail)
@@ -280,10 +280,10 @@ test('issue 038: with the shipped table, a refusal of Argon leaves Hydrogen usab
   const refused = runHydrogenCall(t, refuse(), other)
   assert.equal(refused.done.status, 'quota', refused.done.detail)
   assert.equal(marks.liveMark(other.AETHER_DATA_DIR, 'agy', 'hydrogen').reason, 'quota refusal')
-  assert.equal(marks.liveMark(other.AETHER_DATA_DIR, 'agy', 'argon'), null)
-  // A Writer round still starts on Argon: the Hydrogen mark does not hold it. The answer is a Judge verdict, so the round fails after the call, and the model it called is Argon.
+  assert.equal(marks.liveMark(other.AETHER_DATA_DIR, 'agy', 'neon'), null)
+  // A Writer round still starts on Neon: the Hydrogen mark does not hold it. The answer is a Judge verdict, so the round fails after the call, and the model it called is Neon.
   const judged = seatRound(repo, other, `Write.\nFAKE-AGY: answer ${APPROVE}\n`, 'writer')
-  assert.equal(judged.json.model, 'gemini-4-argon', JSON.stringify(judged.json))
+  assert.equal(judged.json.model, 'gemini-4-neon', JSON.stringify(judged.json))
 })
 
 test('a pair whose key a mark holds is dry for a seat, and a pair of an unmarked key is not', () => {
@@ -295,7 +295,7 @@ test('a pair whose key a mark holds is dry for a seat, and a pair of an unmarked
         timeouts: { judge: 1200 },
         groups: {},
         models: {
-          'gemini-4-argon': { roles: ['judge'] },
+          'gemini-4-neon': { roles: ['judge'] },
           'claude-opus-5-5': { roles: ['judge'] },
         },
       },
@@ -304,14 +304,14 @@ test('a pair whose key a mark holds is dry for a seat, and a pair of an unmarked
   const { pairs } = require('../plugins/aether/lib/pairs.js').loadPairs()
   const open = (days) => ({ usable: true, unknown: false, mark: null, resetsAt: new Date(Date.now() + days * 24 * HOUR).toISOString() })
   const held = { usable: false, unknown: false, mark: { reason: 'quota refusal' }, resetsAt: new Date(Date.now() + 24 * HOUR).toISOString() }
-  const view = (argon) => ({ agy: { installed: true, groups: { argon, hydrogen: open(2), claude: open(3) } } })
+  const view = (neon) => ({ agy: { installed: true, groups: { neon, hydrogen: open(2), claude: open(3) } } })
   const chosen = seats.chooseSeat({ config, pairs, seat: 'judge', harnesses: view(held) })
   assert.equal(chosen.external.pair.id, 'agy/claude-opus-5-5@high')
-  assert.deepEqual(chosen.tried.find((entry) => entry.id === 'agy/gemini-4-argon@high'), { id: 'agy/gemini-4-argon@high', outcome: 'passed', why: 'dry' })
-  // Argon at 50.4 is below Opus high (51.7) minus 1, so an open Argon key is not dry and is not the pair: Opus high is.
-  const openArgon = seats.chooseSeat({ config, pairs, seat: 'judge', harnesses: view(open(1)) })
-  assert.equal(openArgon.external.pair.id, 'agy/claude-opus-5-5@high')
-  assert.deepEqual(openArgon.tried.find((entry) => entry.id === 'agy/gemini-4-argon@high'), { id: 'agy/gemini-4-argon@high', outcome: 'passed', why: 'below' })
+  assert.deepEqual(chosen.tried.find((entry) => entry.id === 'agy/gemini-4-neon@high'), { id: 'agy/gemini-4-neon@high', outcome: 'passed', why: 'dry' })
+  // An open Neon key is not dry: its cheapest pair that reaches Opus high's floor, Neon medium (54.9), takes the seat.
+  const openNeon = seats.chooseSeat({ config, pairs, seat: 'judge', harnesses: view(open(1)) })
+  assert.equal(openNeon.external.pair.id, 'agy/gemini-4-neon@medium')
+  assert.notEqual(openNeon.tried.find((entry) => entry.id === 'agy/gemini-4-neon@medium').why, 'dry')
 })
 
 // ---- a mark of a key the table does not have ----
@@ -328,7 +328,7 @@ test('a mark file of a key the table does not have is ignored by every reader, a
   const quota = runBin(fx.LANE_BIN, ['quota', 'agy', '--json'], args.repoRoot, env)
   assert.equal(quota.status, 0, quota.stdout + quota.stderr)
   const shown = quota.json.harnesses.agy.groups
-  assert.deepEqual(Object.keys(shown), ['argon', 'hydrogen', 'claude'])
+  assert.deepEqual(Object.keys(shown), ['hydrogen', 'neon', 'claude'])
   assert.ok(Object.values(shown).every((group) => group.mark === null && group.usable === true))
   const status = fx.lane(args, 'status', [], env)
   assert.equal(status.status, 0, status.stdout + status.stderr)
@@ -442,25 +442,25 @@ test('aether-lane quota and status lift a mark from a reading when the fresh rea
 test('a seat round lifts a mark from a reading when the group reads healthy, and a refusal\'s mark keeps its round off that group', (t) => {
   const repo = seatRepo(t)
   const env = fx.laneEnv(t, { quota: geminiFirst(), mutate: (cfg) => { cfg.harnesses.agy.models['claude-opus-5-5'].roles.push('judge') } })
-  marks.markDry(env.AETHER_DATA_DIR, { harness: 'agy', group: 'argon', reading: dry(), reserve: RESERVE, now: Date.now() - 20 * MIN })
+  marks.markDry(env.AETHER_DATA_DIR, { harness: 'agy', group: 'neon', reading: dry(), reserve: RESERVE, now: Date.now() - 20 * MIN })
   const lifted = seatRound(repo, env, `Review.\nFAKE-AGY: answer ${APPROVE}\n`)
   assert.equal(lifted.status, 0, JSON.stringify(lifted.json))
-  // Argon at 50.4 stays below Opus high minus 1 after the mark is gone, so the round goes to Opus, which this test lists as judge.
-  assert.equal(lifted.json.model, 'claude-opus-5-5')
-  assert.equal(marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'argon'), null, 'the fresh reading of the group (90 %) lifted the mark')
+  // Neon medium (54.9) reaches the Opus high floor and is the cheapest judge pair once its mark is gone, so the round goes to Neon.
+  assert.equal(lifted.json.model, 'gemini-4-neon')
+  assert.equal(marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'neon'), null, 'the fresh reading of the group (90 %) lifted the mark')
 
-  marks.markDry(env.AETHER_DATA_DIR, { harness: 'agy', group: 'argon', reserve: RESERVE, now: Date.now() - 20 * MIN, refusal: quotaRefusal(REFUSAL) })
+  marks.markDry(env.AETHER_DATA_DIR, { harness: 'agy', group: 'neon', reserve: RESERVE, now: Date.now() - 20 * MIN, refusal: quotaRefusal(REFUSAL) })
   const held = seatRound(repo, env, `Review.\nFAKE-AGY: answer ${APPROVE}\n`)
   assert.equal(held.status, 0, JSON.stringify(held.json))
   assert.equal(held.json.model, 'claude-opus-5-5', 'the held group is passed over for the next pair')
-  assert.equal(marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'argon').reason, 'quota refusal')
+  assert.equal(marks.liveMark(env.AETHER_DATA_DIR, 'agy', 'neon').reason, 'quota refusal')
 
   // With both keys held, no pair is left and the native agent takes the round.
   marks.markDry(env.AETHER_DATA_DIR, { harness: 'agy', group: 'claude', reserve: RESERVE, now: Date.now() - 20 * MIN, refusal: quotaRefusal(REFUSAL) })
   const turns = fx.agyTurns(env).length
   const none = seatRound(repo, env, `Review.\nFAKE-AGY: answer ${APPROVE}\n`)
   assert.equal(none.status, 3, JSON.stringify(none.json))
-  assert.deepEqual(none.json.tried.find((entry) => entry.id === 'agy/gemini-4-argon@high'), { id: 'agy/gemini-4-argon@high', outcome: 'passed', why: 'dry' })
+  assert.deepEqual(none.json.tried.find((entry) => entry.id === 'agy/gemini-4-neon@high'), { id: 'agy/gemini-4-neon@high', outcome: 'passed', why: 'dry' })
   assert.equal(none.json.native.agent, 'aether:judge')
   assert.equal(fx.agyTurns(env).length, turns, 'no held group is called')
 })

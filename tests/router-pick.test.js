@@ -25,7 +25,7 @@ const win = (remaining, hours) => ({ remaining, resetsAt: new Date(NOW + hours *
 const weekly = (remaining, hours) => ({ windows: { weekly: win(remaining, hours) } })
 const gemini = (remaining, hours) => ({ windows: { '5h': win(1, 5), weekly: win(remaining, hours) } })
 // agy's table has two keys that read the one «Gemini Models» group, so a reading has the same windows for both.
-const geminiKeys = (remaining, hours) => ({ argon: gemini(remaining, hours), hydrogen: gemini(remaining, hours) })
+const geminiKeys = (remaining, hours) => ({ neon: gemini(remaining, hours), hydrogen: gemini(remaining, hours) })
 const agy = (groups, readAt = NOW - 2 * MIN) => ({ readAt, groups })
 const GROK = { readAt: NOW - MIN, groups: { grok: weekly(0.95, 29.6) } }
 // A valid muse reading whose weekly window renews in 50 h, after grok's and agy's Claude group in the tests below.
@@ -49,7 +49,7 @@ const PAIRS = [
   claude('opus', 'high', 53.6, 1.82),
   claude('opus', 'xhigh', 56, 3.46),
   external('agy', 'gemini-4-hydrogen', 'medium', 'hydrogen', 39.8, 0.93),
-  external('agy', 'gemini-4-argon', 'high', 'argon', 52.6, 1.99),
+  external('agy', 'gemini-4-neon', 'high', 'neon', 52.6, 1.99),
   external('agy', 'claude-sonnet-5-5', 'high', 'claude', 46.8, 0.88),
   external('grok', 'grok-4.7', 'high', 'grok', 46.3, 2.73),
   external('muse', 'muse-wonder-full-1.0', 'high', 'muse', 53.6, null, { ownerDecision: 'by the owner' }),
@@ -91,11 +91,11 @@ test('the quota that renews first takes the call, at its cheapest pair that reac
   assert.deepEqual(s.renewed, [], 'the readings are valid: nothing is renewed')
   assert.equal(step.waitedMs, 0)
   const next = step.quota.filter((c) => c.outcome === 'next').map((c) => c.id)
-  assert.deepEqual(next, ['agy/claude-sonnet-5-5@high', 'muse/muse-wonder-full-1.0@high', 'agy/gemini-4-argon@high'], 'the rest in the order the function gives')
+  assert.deepEqual(next, ['agy/claude-sonnet-5-5@high', 'muse/muse-wonder-full-1.0@high', 'agy/gemini-4-neon@high'], 'the rest in the order the function gives')
   assert.ok(step.reason.startsWith('grok/grok-4.7@high:'), step.reason)
 
   const gem = setup({ readings: { agy: agy({ ...geminiKeys(0.8, 10), claude: weekly(0.9, 40) }), grok: GROK, muse: MUSE } })
-  assert.equal(idOf(await pairStep(gem.d, gem.merged, { reference: SONNET_HIGH })), 'agy/gemini-4-argon@high', 'the Gemini group renews first, in 10 h')
+  assert.equal(idOf(await pairStep(gem.d, gem.merged, { reference: SONNET_HIGH })), 'agy/gemini-4-neon@high', 'the Gemini group renews first, in 10 h')
 })
 
 test('the points of the reference decide, not the name of a model: a lower reference lets a cheaper pair in', async () => {
@@ -107,7 +107,7 @@ test('the points of the reference decide, not the name of a model: a lower refer
 test('a group under the reserve is out, and the next quota takes the call', async () => {
   const s = setup({ readings: { agy: agy({ ...geminiKeys(0.8, 10), claude: weekly(0, 1.1) }), grok: { ...GROK, groups: { grok: weekly(0.02, 29.6) } } } })
   const step = await pairStep(s.d, s.merged, { reference: SONNET_HIGH })
-  assert.equal(idOf(step), 'agy/gemini-4-argon@high')
+  assert.equal(idOf(step), 'agy/gemini-4-neon@high')
   const dry = step.quota.filter((c) => c.why === 'dry').map((c) => `${c.harness}/${c.group}`)
   assert.ok(dry.includes('agy/claude') && dry.includes('grok/grok'), dry.join(', '))
 })
@@ -129,7 +129,7 @@ test('Muse takes a call when its quota is the one that renews first, or the only
   const unknown = { readAt: NOW - MIN, groups: { muse: { unknown: true, windows: {} } } }
   const all = setup({ readings: { agy: agy({ ...geminiKeys(1, 60), claude: weekly(0.9, 40) }), grok: GROK, muse: unknown } })
   const after = await pairStep(all.d, all.merged, { reference: { model: 'opus', effort: 'high' } })
-  assert.equal(idOf(after), 'agy/gemini-4-argon@high', 'a quota that renews at a known time goes before one that does not say')
+  assert.equal(idOf(after), 'agy/gemini-4-neon@high', 'a quota that renews at a known time goes before one that does not say')
 
   const heldMark = [{ harness: 'muse', group: 'muse', at: NOW, until: NOW + H, source: 'router', reason: 'quota refusal' }]
   const held = setup({ settings: { harnesses: ['muse'] }, readings: { muse: MUSE }, marks: heldMark })
@@ -201,7 +201,7 @@ test('R23: a renewal that lands inside the wait makes the harness a candidate fo
   const s = setup({ readings: () => (s.clock.t > NOW ? { agy: agy({ ...geminiKeys(0.8, 10), claude: weekly(0.9, 40) }, NOW), grok: GROK, muse: MUSE } : { agy: agy({ ...geminiKeys(0.8, 10) }, NOW - 11 * MIN), grok: GROK, muse: MUSE }) })
   const step = await pairStep(s.d, s.merged, { reference: SONNET_HIGH })
   assert.deepEqual(s.renewed, ['agy'])
-  assert.equal(idOf(step), 'agy/gemini-4-argon@high')
+  assert.equal(idOf(step), 'agy/gemini-4-neon@high')
   assert.equal(step.waitedMs, 250)
 })
 
@@ -235,12 +235,12 @@ test('issue 025: a stale harness that cannot serve the call is not waited for', 
 
 test('issue 025: a stale agy whose every group is marked dry is neither renewed nor waited for, and a fitting stale harness still is', async () => {
   const refusal = (group) => ({ harness: 'agy', group, at: NOW - H, until: NOW + 100 * H, source: 'router', reason: 'quota refusal' })
-  const s = setup({ readings: { agy: agy({ ...geminiKeys(1, 5), claude: weekly(0.9, 80) }, NOW - 11 * MIN), grok: null, muse: null }, marks: ['argon', 'hydrogen', 'claude'].map(refusal) })
+  const s = setup({ readings: { agy: agy({ ...geminiKeys(1, 5), claude: weekly(0.9, 80) }, NOW - 11 * MIN), grok: null, muse: null }, marks: ['neon', 'hydrogen', 'claude'].map(refusal) })
   const step = await pairStep(s.d, s.merged, { reference: SONNET_HIGH })
   assert.deepEqual(s.renewed, ['grok', 'muse'], 'agy is left out of the renewal, grok and muse are renewed')
   assert.equal(step.waitedMs, MUSE_WAIT_MS, 'the wait is for grok and muse, at least 20 s while muse is among them')
   assert.equal(s.clock.t - NOW, MUSE_WAIT_MS)
-  assert.equal(step.quota.find((c) => c.harness === 'agy' && c.group === 'argon').why, 'no-reading')
+  assert.equal(step.quota.find((c) => c.harness === 'agy' && c.group === 'neon').why, 'no-reading')
   assert.equal(step.quota.find((c) => c.harness === 'agy').renewal, undefined)
   assert.equal(step.quota.find((c) => c.harness === 'grok').renewal, 'started')
   assert.equal(step.quota.find((c) => c.harness === 'muse').renewal, 'started')
@@ -255,17 +255,17 @@ test('issue 025: a stale agy with no rung at the level is neither renewed nor wa
 })
 
 test('R22: a mark holds the group although the reading shows balance, a refusal\'s mark is never lifted, and one that came from a reading is', async () => {
-  const refusal = { harness: 'agy', group: 'argon', at: NOW - H, until: NOW + 100 * H, source: 'router', reason: 'quota refusal' }
+  const refusal = { harness: 'agy', group: 'neon', at: NOW - H, until: NOW + 100 * H, source: 'router', reason: 'quota refusal' }
   const held = setup({ readings: { agy: agy({ ...geminiKeys(0.98, 5), claude: weekly(0.9, 40) }), grok: GROK }, marks: [refusal] })
   const step = await pairStep(held.d, held.merged, { reference: SONNET_HIGH })
   assert.equal(idOf(step), 'grok/grok-4.7@high')
-  assert.equal(step.quota.find((c) => c.harness === 'agy' && c.group === 'argon').why, 'dry')
+  assert.equal(step.quota.find((c) => c.harness === 'agy' && c.group === 'neon').why, 'dry')
   assert.deepEqual(held.lifted, [])
 
-  const fromReading = { harness: 'agy', group: 'argon', at: NOW - 30 * MIN, until: NOW + 30 * MIN, confirmed: false, source: 'swarm' }
+  const fromReading = { harness: 'agy', group: 'neon', at: NOW - 30 * MIN, until: NOW + 30 * MIN, confirmed: false, source: 'swarm' }
   const lifting = setup({ readings: { agy: agy({ ...geminiKeys(0.98, 5), claude: weekly(0.9, 40) }), grok: GROK }, marks: [fromReading] })
   const after = await pairStep(lifting.d, lifting.merged, { reference: SONNET_HIGH })
-  assert.equal(idOf(after), 'agy/gemini-4-argon@high', 'the fresh healthy reading lifted the mark and the Gemini group renews first')
+  assert.equal(idOf(after), 'agy/gemini-4-neon@high', 'the fresh healthy reading lifted the mark and the Gemini group renews first')
   assert.deepEqual(lifting.lifted, [fromReading], 'whoever keeps the marks is told')
 
   const under = setup({ readings: { agy: agy({ ...geminiKeys(0.02, 5), claude: weekly(0.9, 40) }), grok: GROK }, marks: [fromReading] })
@@ -397,9 +397,10 @@ test('R5: a read-only delegate takes no pair whose model lacks reviewer in its r
   s.d.lanesConfig = () => real
   const step = await pairStep(s.d, s.merged, { reference: SONNET_HIGH })
   assert.equal(step.error, undefined)
-  assert.equal(step.pick, null)
+  // Neon lists reviewer on the shipped table, so its pair is the one reviewer-capable candidate and takes the call.
+  assert.equal(step.pick && step.pick.id, 'agy/gemini-4-neon@high')
   const why = Object.fromEntries(step.quota.map((c) => [c.id, c.why]))
-  for (const id of ['grok/grok-4.7@high', 'agy/gemini-4-argon@high', 'agy/gemini-4-hydrogen@medium', 'agy/claude-sonnet-5-5@high']) assert.equal(why[id], 'role', id)
+  for (const id of ['grok/grok-4.7@high', 'agy/gemini-4-hydrogen@medium', 'agy/claude-sonnet-5-5@high']) assert.equal(why[id], 'role', id)
 })
 
 test('the decision asks for reviewer and the probe of serving asks for no role', () => {

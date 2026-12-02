@@ -27,7 +27,7 @@ Aether reads model pages directly from the website without an API key. Each page
 | `outputTokensPerSecond` | `medianOutputSpeed`; otherwise `headline.outputSpeed` | 1 decimal |
 | `timeToFirstTokenS` | `medianTimeToFirstAnswerToken`; otherwise `headline.timeToFirstAnswerToken` | 2 decimals |
 
-**Efforts.** Each effort of a model is an entry of its own, with its own slug: for example, `claude-opus-5-5-high` or `claude-opus-5-5-xhigh`. The slug with no effort is the highest one AA measured: `Max` for Claude models, `Xhigh` for `grok-4-7`, `High` for `gemini-4-argon`. The index of the models in use ([models](../models/README.md)) joins the efforts of a model and keeps those its harness takes.
+**Efforts.** Each effort of a model is an entry of its own, with its own slug: for example, `claude-opus-5-5-high` or `claude-opus-5-5-xhigh`. The slug with no effort is the highest one AA measured: `Max` for Claude models, `Xhigh` for `grok-4-7` and for `gemini-4-neon`. The index of the models in use ([models](../models/README.md)) joins the efforts of a model and keeps those its harness takes.
 
 **Page changes of 2026-11-14.** On that date, model pages no longer included the `terminalbench-4-0` eval object with `costPerTask` and `timePerTask`, nor `briefcaseBreakdown.rubricPassRate`. They report Terminal-Bench 4.0 as `terminalBench40` and speeds in `headline`. When a page omits these fields, the snapshot keeps them absent (or preserves their previous values) and records them under missing fields.
 

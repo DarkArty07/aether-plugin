@@ -11,11 +11,14 @@ const lanes = require('../plugins/aether/lib/lanes.js')
 const FEATURE = 'specs/001-demo'
 const OPTIONS = ['--superdelegation', 'on', '--harnesses', 'agy']
 const DAY = 86400000
-// Gemini's weekly window resets before the Claude and GPT one. Argon (50.4) is below the Judge's floor
-// (Opus high is 51.8, at least 50.8), and the shipped table gives judge and examiner only to Argon, so a
-// plain agy round is the native agent. A round that must run grants those roles to claude-opus-5-5.
+// Gemini's weekly window resets before the Claude and GPT one, so the Neon pairs of Gemini take the seats.
+// With the Gemini window dry no external pair runs, and the round is the native agent (Opus high, 51.8).
 const geminiFirst = () => ({
   'Gemini Models': [0.9, 0.9, null, new Date(Date.now() + 2 * DAY).toISOString()],
+  'Claude and GPT models': [0.9, 0.9, null, new Date(Date.now() + 3 * DAY).toISOString()],
+})
+const geminiDry = () => ({
+  'Gemini Models': [0.01, 0.01, null, new Date(Date.now() + 2 * DAY).toISOString()],
   'Claude and GPT models': [0.9, 0.9, null, new Date(Date.now() + 3 * DAY).toISOString()],
 })
 const grantOpusSeats = (cfg) => {
@@ -44,7 +47,7 @@ function writeMessage(repo, text, session = 's1') {
 }
 
 // The environment of the mod's bins: it has none of the session's exports, so the flags must carry the option.
-const modEnv = (t, mutate = null) => ({ ...laneEnv(t, { quota: geminiFirst(), mutate }), AETHER_SUPERDELEGATION: 'off', AETHER_LANE_HARNESSES: 'codex' })
+const modEnv = (t, mutate = null, quota = geminiFirst()) => ({ ...laneEnv(t, { quota, mutate }), AETHER_SUPERDELEGATION: 'off', AETHER_LANE_HARNESSES: 'codex' })
 const lane = (repo, args, env) => runBin(LANE_BIN, args, repo.dir, env)
 const start = (repo, env, seat, message, extra = OPTIONS, more = []) =>
   lane(repo, ['seat-start', seat, '--session', 's1', ...more, '--feature', FEATURE, ...extra, '--digest', writeMessage(repo, message)], env)
@@ -75,10 +78,10 @@ test('an external Judge round starts in the background and its answer comes by s
   assert.equal(done.exitCode, 0, JSON.stringify(done))
   assert.ok(Number.isInteger(done.at) && Math.abs(Date.now() - done.at) < 60000, String(done.at))
   assert.equal(done.value.id, started.json.id)
-  assert.equal(done.value.model, 'claude-opus-5-5')
+  assert.equal(done.value.model, 'gemini-4-neon')
   assert.deepEqual(done.value.result, JUDGE_ANSWER)
   assert.ok(done.value.answer.startsWith('## Verdict\nrevise\n'))
-  assert.ok(done.value.answer.includes('- Lane: agy claude-opus-5-5-high'), done.value.answer)
+  assert.ok(done.value.answer.includes('- Lane: agy gemini-4-neon-medium'), done.value.answer)
   // The result carries the time the round took, from its start (issue 62).
   assert.ok(Number.isInteger(done.durationMs) && done.durationMs >= 0 && done.durationMs < 60000, String(done.durationMs))
 })
@@ -129,7 +132,7 @@ test('seat-wait answers { done: false } while a round runs, and seat-stop ends i
   assert.ok(Number.isInteger(running.elapsedMs) && running.elapsedMs >= 0 && running.elapsedMs < 60000, String(running.elapsedMs))
   assert.ok(Number.isInteger(running.at) && Math.abs(Date.now() - running.at) < 60000, String(running.at))
   // seat-stop names the pair the round ran on, for the next try to leave it out.
-  assert.deepEqual(lane(repo, ['seat-stop', id], env).json, { stopped: true, pair: 'agy/claude-opus-5-5@high' })
+  assert.deepEqual(lane(repo, ['seat-stop', id], env).json, { stopped: true, pair: 'agy/gemini-4-neon@medium' })
   assert.ok(await until(() => !fs.existsSync(worktree)), 'the worktree is gone')
   const after = lane(repo, ['seat-wait', id, '--max', '5'], env).json
   assert.equal(after.done, true)
@@ -138,9 +141,9 @@ test('seat-wait answers { done: false } while a round runs, and seat-stop ends i
   assert.ok(Number.isInteger(after.durationMs))
 })
 
-test('a Judge round on the shipped agy table finds no external pair at Opus high', (t) => {
+test('a Judge round on the shipped agy table finds no external pair at Opus high when Gemini is dry', (t) => {
   const repo = seatRepo(t)
-  const env = modEnv(t)
+  const env = modEnv(t, null, geminiDry())
   const started = start(repo, env, 'judge', `Review.\nFAKE-AGY: answer ${JSON.stringify(JUDGE_ANSWER)}\n`, OPTIONS, ['--author', 'sonnet'])
   assert.equal(started.status, 0, started.stdout)
   const done = waitDone(repo, started.json.id, env)
@@ -149,7 +152,7 @@ test('a Judge round on the shipped agy table finds no external pair at Opus high
   assert.equal(done.value.native.agent, 'aether:judge')
   assert.equal(done.value.native.model, 'opus')
   assert.equal(done.value.native.intelligence, 51.8)
-  assert.equal(agyTurns(env).length, 0, 'Argon is below the floor and Opus has no judge role, so agy never runs')
+  assert.equal(agyTurns(env).length, 0, 'the Gemini window is dry and Opus has no judge role, so agy never runs')
 })
 
 test('a round whose runner is dead is reported, and bad arguments are refused', (t) => {
@@ -174,32 +177,32 @@ test('a round whose runner is dead is reported, and bad arguments are refused', 
   assert.match(lane(repo, [], env).json.error, /seat-start .*seat-wait .*seat-stop/)
 })
 
-const ARGON = 'agy/gemini-4-argon@high'
+const [NEON_MEDIUM, NEON_HIGH, NEON_XHIGH] = ['agy/gemini-4-neon@medium', 'agy/gemini-4-neon@high', 'agy/gemini-4-neon@xhigh']
+const ALL_NEON_JUDGE = [NEON_MEDIUM, NEON_HIGH, NEON_XHIGH]
 const OPUS_PAIR = 'agy/claude-opus-5-5@high'
 
 test('seat-start --exclude leaves that pair out and the next pair of the rule runs the round', (t) => {
   const repo = seatRepo(t)
   const env = modEnv(t)
-  const started = start(repo, env, 'judge', `Review.\nFAKE-AGY: answer ${JSON.stringify(JUDGE_ANSWER)}\n`, [...OPTIONS, '--exclude', ARGON])
+  const started = start(repo, env, 'judge', `Review.\nFAKE-AGY: answer ${JSON.stringify(JUDGE_ANSWER)}\n`, [...OPTIONS, '--exclude', NEON_MEDIUM])
   assert.equal(started.status, 0, started.stdout)
   const done = waitDone(repo, started.json.id, env)
-  assert.equal(done.exitCode, 3, JSON.stringify(done))
-  assert.equal(done.value.unavailable, 'no-external')
-  assert.equal(done.value.native.agent, 'aether:judge')
-  assert.equal(done.value.native.model, 'opus')
+  assert.equal(done.exitCode, 0, JSON.stringify(done))
+  assert.equal(done.value.model, 'gemini-4-neon')
+  assert.ok(done.value.answer.includes('- Lane: agy gemini-4-neon-high'), done.value.answer)
 })
 
 test('seat-start with every candidate excluded answers with the native agent, as when no pair can take the round', (t) => {
   const repo = seatRepo(t)
   const env = modEnv(t)
-  const started = start(repo, env, 'judge', 'Review.\n', [...OPTIONS, '--exclude', `${ARGON},${OPUS_PAIR}`])
+  const started = start(repo, env, 'judge', 'Review.\n', [...OPTIONS, '--exclude', [...ALL_NEON_JUDGE, OPUS_PAIR].join(',')])
   assert.equal(started.status, 0, started.stdout)
   const done = waitDone(repo, started.json.id, env)
   assert.equal(done.exitCode, 3, JSON.stringify(done))
   assert.equal(done.value.unavailable, 'no-external')
   assert.equal(done.value.native.agent, 'aether:judge')
   assert.equal(done.value.native.model, 'opus')
-  assert.equal(done.value.tried.find((entry) => entry.id === ARGON).why, 'excluded')
+  assert.equal(done.value.tried.find((entry) => entry.id === NEON_MEDIUM).why, 'excluded')
   assert.equal(done.value.tried.find((entry) => entry.id === OPUS_PAIR).why, 'excluded')
   assert.equal(agyTurns(env).length, 0)
 })
@@ -208,7 +211,7 @@ test('seat-start refuses a malformed --exclude as a usage error and starts nothi
   const repo = seatRepo(t)
   const env = modEnv(t)
   const refused = (value) => lane(repo, ['seat-start', 'judge', '--session', 's1', '--feature', FEATURE, ...OPTIONS, '--exclude', value, '--digest', '0a1b2c3d:1'], env)
-  for (const value of ['agy/x', 'agy/gemini-4-argon', `${ARGON},nope`]) {
+  for (const value of ['agy/x', 'agy/gemini-4-neon', `${NEON_MEDIUM},nope`]) {
     const r = refused(value)
     assert.equal(r.status, 1, value)
     assert.match(r.json.error, /--exclude must be pair ids like agy\/model@effort/, value)
@@ -219,7 +222,7 @@ test('seat-start refuses a malformed --exclude as a usage error and starts nothi
 test('seat-start keeps the author rule when a pair is excluded', (t) => {
   const repo = seatRepo(t)
   const env = modEnv(t)
-  const started = start(repo, env, 'judge', `Review.\nFAKE-AGY: answer ${JSON.stringify(JUDGE_ANSWER)}\n`, [...OPTIONS, '--exclude', ARGON], ['--author', 'opus'])
+  const started = start(repo, env, 'judge', `Review.\nFAKE-AGY: answer ${JSON.stringify(JUDGE_ANSWER)}\n`, [...OPTIONS, '--exclude', ALL_NEON_JUDGE.join(',')], ['--author', 'opus'])
   assert.equal(started.status, 0, started.stdout)
   const done = waitDone(repo, started.json.id, env)
   assert.equal(done.exitCode, 3, JSON.stringify(done))
@@ -227,7 +230,7 @@ test('seat-start keeps the author rule when a pair is excluded', (t) => {
   assert.equal(done.value.native.agent, 'aether:judge')
   assert.equal(done.value.native.model, 'sonnet')
   const exam = { tests: [{ id: 'c1', criterion: 'C1', command: 'node --test .aether-exam/c1.test.js', files: [] }], notes: 'none' }
-  const examiner = start(repo, env, 'examiner', `Exam.\nFAKE-AGY: answer ${JSON.stringify(exam)}\n`, [...OPTIONS, '--exclude', ARGON], ['--author', 'opus'])
+  const examiner = start(repo, env, 'examiner', `Exam.\nFAKE-AGY: answer ${JSON.stringify(exam)}\n`, [...OPTIONS, '--exclude', ALL_NEON_JUDGE.join(',')], ['--author', 'opus'])
   const examined = waitDone(repo, examiner.json.id, env)
   assert.equal(examined.exitCode, 3, JSON.stringify(examined))
   assert.equal(examined.value.unavailable, 'no-external')
