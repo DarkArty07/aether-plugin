@@ -41,6 +41,44 @@ test('a text block and a tool_use block become text, tool, input and stop events
   assert.deepEqual(emitted[5], { kind: 'stop', stopReason: 'tool_use', usage: result.usage })
 })
 
+test('the usage of message_delta replaces the one of message_start, field by field', async () => {
+  const stream = [
+    ev('message_start', { message: { usage: { input_tokens: 0, output_tokens: 0 } } }),
+    ev('content_block_start', { index: 0, content_block: { type: 'text' } }),
+    ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'Hi' } }),
+    ev('message_delta', {
+      delta: { stop_reason: 'end_turn' },
+      usage: { input_tokens: 40, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    }),
+    ev('message_stop', {}),
+  ]
+  const { emitted, result } = await decode(stream)
+  const expected = { input_tokens: 40, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  assert.deepEqual(result.usage, expected)
+  assert.deepEqual(emitted[emitted.length - 1], { kind: 'stop', stopReason: 'end_turn', usage: expected })
+})
+
+test('a message_delta that carries only output_tokens keeps the input and cache values of message_start', async () => {
+  const { emitted, result } = await decode(TOOL_STREAM)
+  assert.equal(result.usage.input_tokens, 100)
+  assert.equal(result.usage.cache_read_input_tokens, 20)
+  assert.equal(result.usage.cache_creation_input_tokens, 5)
+  assert.equal(result.usage.output_tokens, 7)
+  assert.deepEqual(emitted[emitted.length - 1].usage, result.usage)
+})
+
+test('an output count from message_start is kept when message_delta does not carry one', async () => {
+  const stream = [
+    ev('message_start', { message: { usage: { input_tokens: 9, output_tokens: 3 } } }),
+    ev('content_block_start', { index: 0, content_block: { type: 'text' } }),
+    ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'Hi' } }),
+    ev('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { input_tokens: 12 } }),
+    ev('message_stop', {}),
+  ]
+  const { result } = await decode(stream)
+  assert.deepEqual(result.usage, { input_tokens: 12, output_tokens: 3, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
+})
+
 test('the stream may be cut anywhere, and CRLF is accepted', async () => {
   const text = TOOL_STREAM.join('').replace(/\n/g, '\r\n')
   const slices = text.match(/[\s\S]{1,5}/g)
