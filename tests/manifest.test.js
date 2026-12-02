@@ -9,7 +9,10 @@ const { PLUGIN } = require('./helpers.js')
 const ROOT = path.join(__dirname, '..')
 const json = (...parts) => JSON.parse(fs.readFileSync(path.join(...parts), 'utf8'))
 
-test('the repository is a marketplace that lists the aether plugin', () => {
+const EXT_DESCRIPTION =
+  "The Lead's main thread answered by another model over the Anthropic messages protocol, with Remote Control, WebSearch and the rest of the account kept. Set it up with /aether-ext:setup, then start it with aeth-ext."
+
+test('the repository is a marketplace that lists the aether plugin and the aether-ext plugin', () => {
   assert.deepEqual(json(ROOT, '.claude-plugin', 'marketplace.json'), {
     name: 'aether-plugin',
     owner: { name: 'DarkArty07' },
@@ -21,8 +24,21 @@ test('the repository is a marketplace that lists the aether plugin', () => {
         description:
           "Aether mode: the Lead as the owner's right hand, starting on Sonnet and working along three paths (itself, delegate tasks on models it chooses, or the swarm), a Judge on Opus, and a parallel swarm that implements approved plans. Set it up with /aether:setup after installing, then start it with aeth, or with claude --agent aether:lead --effort xhigh.",
       },
+      { name: 'aether-ext', source: './plugins/aether-ext', description: EXT_DESCRIPTION },
     ],
   })
+})
+
+test('the aether-ext manifest has a version, no dependencies and no options', () => {
+  const manifest = json(ROOT, 'plugins', 'aether-ext', '.claude-plugin', 'plugin.json')
+  assert.equal(manifest.name, 'aether-ext')
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/)
+  assert.equal(manifest.version, '0.1.0')
+  assert.equal(manifest.dependencies, undefined)
+  assert.equal(manifest.userConfig, undefined)
+  assert.equal(manifest.license, 'MIT')
+  assert.ok(manifest.description.length > 20)
+  assert.doesNotMatch(JSON.stringify(manifest), /router/i)
 })
 
 test('the manifest has no dependencies, and declares the superdelegation, harnesses, ops, deadlines, quotabrake, brakepush, observedev and autoissue options', () => {
@@ -87,6 +103,18 @@ test("the Lead agent runs on Sonnet, with no body, so Claude Code's own system p
   )
 })
 
-test('validate checks the plugin and the marketplace', () => {
-  assert.equal(json(ROOT, 'package.json').scripts.validate, 'claude plugin validate plugins/aether --strict && claude plugin validate . --strict')
+test('validate and test:mod cover both plugins and the marketplace', () => {
+  const pkg = json(ROOT, 'package.json')
+  assert.match(pkg.description, /plugins\/aether\b.*plugins\/aether-ext/)
+  assert.doesNotMatch(pkg.description, /plugin itself/)
+  const scripts = pkg.scripts
+  assert.equal(scripts.validate, 'claude plugin validate plugins/aether --strict && claude plugin validate plugins/aether-ext --strict && claude plugin validate . --strict')
+  assert.equal(scripts['test:mod'], 'claude plugin test plugins/aether && claude plugin test plugins/aether-ext')
+  assert.equal(scripts.check, 'npm test --silent && npm run --silent test:mod && npm run --silent validate')
+})
+
+test('the types and tsconfig that Claude Code generates for aether-ext are ignored by git', () => {
+  const lines = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8').split('\n')
+  assert.ok(lines.includes('plugins/aether-ext/.claude-plugin/types/'))
+  assert.ok(lines.includes('plugins/aether-ext/tsconfig.json'))
 })
