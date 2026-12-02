@@ -136,9 +136,9 @@ function pluginVersion(root) {
 
 // The line Claude Code shows the person (the hook's top-level systemMessage) when a Lead session starts: Spanish when
 // the first non-empty of LC_ALL, LC_MESSAGES and LANG starts with es, English otherwise.
+// The rule is model-watch.js spanishLocale, the one the new-models notice uses.
 function isSpanish(env) {
-  const locale = ['LC_ALL', 'LC_MESSAGES', 'LANG'].map((name) => env[name]).find((value) => typeof value === 'string' && value !== '') || ''
-  return /^es/i.test(locale)
+  return require('./model-watch.js').spanishLocale(env)
 }
 
 // The billing notice: one line for each harness the harnesses option still enables whose owner stopped
