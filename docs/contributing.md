@@ -25,6 +25,8 @@ That loads the tree for one session, in place of the installed release; with the
 
 `npm test` runs the bins, the libraries, the workflow scenarios and the documentation facts; it does not run the mod. `npm run test:mod` runs `claude plugin test plugins/aether`: the mod, with the usage meter, ops and delegation, on the test engine with a simulated model.
 
+`npm run test:mod` also runs `claude plugin test plugins/aether-ext`, the tests of the second plugin.
+
 Node.js 22 with no dependencies. The workflow's tests run its script in a harness with stubbed agents, so they spend no tokens. `node scripts/aa-pages.js read` reads Artificial Analysis model pages when the owner asks and writes the snapshot; `node scripts/refresh-lanes.js [--write]` reads the snapshot and, only with `--write`, writes the intelligence and the cost per task of every row with a page of `config/pairs.json` in one run, displays the recalculated ladder and does not save it; `node scripts/build-models-index.js` rebuilds the index from the snapshot without network.
 
 ### Evals

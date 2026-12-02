@@ -68,7 +68,7 @@ const README = 'README.md'
 const PAGES = [
   'docs/index.md', 'docs/getting-started.md', 'docs/purpose.md', 'docs/methodology.md', 'docs/guide/options.md',
   'docs/guide/lanes.md', 'docs/guide/design-seats.md', 'docs/guide/autonomy.md', 'docs/guide/ops.md',
-  'docs/guide/maintenance.md', 'docs/guide/troubleshooting.md', 'docs/guide/delegates.md', 'docs/guide/plan-rules.md', 'docs/guide/audit.md', 'docs/guide/project-files-and-skills.md', 'docs/reference/components.md', 'docs/changelog.md',
+  'docs/guide/maintenance.md', 'docs/guide/troubleshooting.md', 'docs/guide/delegates.md', 'docs/guide/plan-rules.md', 'docs/guide/audit.md', 'docs/guide/project-files-and-skills.md', 'docs/guide/aether-ext.md', 'docs/reference/components.md', 'docs/changelog.md',
   'docs/contributing.md', 'docs/roadmap.md',
   'docs/what-aether-adds.md', 'docs/tutorials/install-and-start.md', 'docs/tutorials/first-request.md', 'docs/tutorials/whole-feature.md',
   'docs/tutorials/read-the-brief.md', 'docs/tutorials/work-for-hours.md', 'docs/tutorials/other-harnesses.md', 'docs/tutorials/see-the-spend.md',
@@ -850,7 +850,7 @@ test('decisions A117 to A120 are recorded with the owner quotes, the index names
     assert.ok(rowOf(id).includes(quote), `${id} quotes the owner: ${quote}`)
   }
   assert.match(decisions, /about five tool calls/)
-  assert.match(read('docs/index.md'), /A1–A137/)
+  assert.match(read('docs/index.md'), /A1–A138/)
 })
 
 test('the canonical countable rule is identical across the six places of R6, AGENTS.md says three parts, and the components page measures PostToolUse on reads (R6, R8, R12)', () => {
