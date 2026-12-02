@@ -76,6 +76,8 @@ export function sanitizeMessages(messages) {
   })
 }
 
+const USAGE_FIELDS = ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens']
+
 // Decodes a Messages stream. onEmit receives text, tool, input and (from finish, on success) stop
 // events. finish() returns the whole answer, or { error } when the stream is not whole.
 export function createSseDecoder(onEmit) {
@@ -114,6 +116,7 @@ export function createSseDecoder(onEmit) {
       recognized = true
       const u = ev.message.usage
       usage.input_tokens = u.input_tokens || 0
+      usage.output_tokens = u.output_tokens || 0
       usage.cache_read_input_tokens = u.cache_read_input_tokens || 0
       usage.cache_creation_input_tokens = u.cache_creation_input_tokens || 0
     } else if (t === 'content_block_start') {
@@ -143,8 +146,11 @@ export function createSseDecoder(onEmit) {
     } else if (t === 'message_delta') {
       recognized = true
       if (ev.delta && ev.delta.stop_reason) stopReason = ev.delta.stop_reason
-      if (ev.usage && typeof ev.usage.output_tokens === 'number') {
-        usage.output_tokens = ev.usage.output_tokens
+      // The usage of message_delta is cumulative: each count it carries replaces the message_start one.
+      if (ev.usage && typeof ev.usage === 'object') {
+        for (const k of USAGE_FIELDS) {
+          if (typeof ev.usage[k] === 'number') usage[k] = ev.usage[k]
+        }
       }
     } else if (t === 'message_stop') {
       recognized = true
