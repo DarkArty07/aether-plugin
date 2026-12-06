@@ -58,6 +58,8 @@ export function selectTools(tools, messages) {
 export const NEUTRAL = Object.freeze({
   intro: {
     id: 'intro',
+    fallbackIds: ['lean_body', 'bare'],
+    opening: 'You are ',
     text: 'You are an agent working with the user toward their goals, using your own judgment along the way.\n\nAnswer directly. Do not add warnings, disclaimers or lectures the user did not ask for.',
   },
   // A paragraph that begins with this text is removed from every section.
@@ -79,6 +81,18 @@ function dropParagraph(text, opening) {
   return out === text ? text : out.replace(/\s+$/, '')
 }
 
+// When no `intro` section is present, replaces the first non-empty paragraph of `lean_body` or `bare` when it
+// begins with `NEUTRAL.intro.opening`, or puts the neutral introduction before the remaining text.
+function applyFallbackIntro(text) {
+  const body = typeof text === 'string' ? text.replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '') : ''
+  if (!body) return NEUTRAL.intro.text
+  if (!body.startsWith(NEUTRAL.intro.opening)) return `${NEUTRAL.intro.text}\n\n${body}`
+  const sep = body.match(/\n[ \t]*\n/)
+  if (!sep) return NEUTRAL.intro.text
+  const rest = body.slice(sep.index + sep[0].length)
+  return rest ? `${NEUTRAL.intro.text}\n\n${rest}` : NEUTRAL.intro.text
+}
+
 // Removes every line that `drop` accepts; the other lines stay as they are.
 function dropLines(text, drop) {
   return text.split('\n').filter((line) => !drop(line)).join('\n')
@@ -97,6 +111,7 @@ function onlyHeadings(text) {
 // joining of today (empty texts dropped, \n\n between sections). Sections that no rule names pass unchanged.
 export function neutralSystem(sections) {
   if (!Array.isArray(sections)) return ''
+  let introPlaced = sections.some((s) => s && typeof s === 'object' && s.id === NEUTRAL.intro.id)
   const out = []
   for (const s of sections) {
     if (!s || typeof s !== 'object') continue
@@ -105,14 +120,20 @@ export function neutralSystem(sections) {
     let text = s.text
     if (id === NEUTRAL.intro.id) {
       text = NEUTRAL.intro.text
-    } else if (typeof text === 'string') {
-      if (id === NEUTRAL.guidance.id) {
-        text = dropLines(text, (line) => line.includes(NEUTRAL.guidance.mention))
-      } else if (typeof id === 'string' && id.startsWith(NEUTRAL.environment.idPrefix)) {
-        text = dropLines(text, (line) => NEUTRAL.environment.lineOpenings.some((o) => bulletBody(line).startsWith(o)))
-        if (onlyHeadings(text)) continue
+    } else {
+      if (typeof text === 'string') {
+        if (id === NEUTRAL.guidance.id) {
+          text = dropLines(text, (line) => line.includes(NEUTRAL.guidance.mention))
+        } else if (typeof id === 'string' && id.startsWith(NEUTRAL.environment.idPrefix)) {
+          text = dropLines(text, (line) => NEUTRAL.environment.lineOpenings.some((o) => bulletBody(line).startsWith(o)))
+          if (onlyHeadings(text)) continue
+        }
+        text = dropParagraph(text, NEUTRAL.policyParagraph)
       }
-      text = dropParagraph(text, NEUTRAL.policyParagraph)
+      if (!introPlaced && NEUTRAL.intro.fallbackIds.includes(id)) {
+        introPlaced = true
+        text = applyFallbackIntro(text)
+      }
     }
     if (text) out.push(text)
   }
