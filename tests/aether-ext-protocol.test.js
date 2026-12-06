@@ -357,11 +357,64 @@ test('neutralSystem: the intro is replaced by the neutral one, and the usage-pol
   assert.equal(neutralSystem([{ id: 'intro', text: '' }]), INTRO_NEUTRAL)
 })
 
-test('neutralSystem: the usage-policy paragraph is removed from a section that is not intro, with the blank line after it', async () => {
+test('neutralSystem: without an intro, lean_body gets the neutral introduction once and no policy paragraph (R2a)', async () => {
   const { neutralSystem } = await load()
-  assert.equal(neutralSystem([{ id: 'lean_body', text: `Keep this.\n\n${POLICY}\n\nAnd this.` }]), 'Keep this.\n\nAnd this.')
-  assert.equal(neutralSystem([{ id: 'bare', text: `${POLICY}\n\nAfter.` }]), 'After.')
-  assert.equal(neutralSystem([{ id: 'bare', text: `Before.\n\n${POLICY}` }]), 'Before.')
+  const leanBody = `\nYou are an agent working with the user toward their goals, using your own judgment along the way.\n\n${POLICY}\n\n# Harness\n - Keep this.`
+  const out = neutralSystem([
+    { id: 'lean_body', text: leanBody },
+    { id: 'pronouns', text: 'Use they/them when unsure.' },
+  ])
+  assert.equal(out, `${INTRO_NEUTRAL}\n\n# Harness\n - Keep this.\n\nUse they/them when unsure.`)
+  assert.equal(out.split('Answer directly. Do not add warnings, disclaimers or lectures the user did not ask for.').length - 1, 1)
+  assert.doesNotMatch(out, /IMPORTANT: Assist/)
+})
+
+test('neutralSystem: without an intro, bare gets the neutral introduction before its text when it does not begin "You are ", or alone when empty after R2b (R2a)', async () => {
+  const { neutralSystem } = await load()
+  assert.equal(neutralSystem([{ id: 'lean_body', text: `Keep this.\n\n${POLICY}\n\nAnd this.` }]), `${INTRO_NEUTRAL}\n\nKeep this.\n\nAnd this.`)
+  assert.equal(neutralSystem([{ id: 'bare', text: `${POLICY}\n\nAfter.` }]), `${INTRO_NEUTRAL}\n\nAfter.`)
+  assert.equal(neutralSystem([{ id: 'bare', text: `Before.\n\n${POLICY}` }]), `${INTRO_NEUTRAL}\n\nBefore.`)
+  assert.equal(neutralSystem([{ id: 'bare', text: POLICY }]), INTRO_NEUTRAL)
+  assert.equal(neutralSystem([{ id: 'bare', text: '' }]), INTRO_NEUTRAL)
+})
+
+test('neutralSystem: with an intro present, lean_body is not touched by R2a', async () => {
+  const { neutralSystem } = await load()
+  const out = neutralSystem([
+    { id: 'intro', text: 'Old intro.' },
+    { id: 'lean_body', text: `\nYou are an agent.\n\n${POLICY}\n\n# Harness` },
+  ])
+  assert.equal(out, `${INTRO_NEUTRAL}\n\n\nYou are an agent.\n\n# Harness`)
+})
+
+test('neutralSystem: without an intro, only the first of lean_body or bare is rewritten by R2a, and the real 2.1.337 lean_body layout produces the style sentence once and no policy paragraph', async () => {
+  const { neutralSystem } = await load()
+  const two = neutralSystem([
+    { id: 'lean_body', text: 'You are Claude.' },
+    { id: 'bare', text: 'Keep bare.' },
+  ])
+  assert.equal(two, `${INTRO_NEUTRAL}\n\nKeep bare.`)
+
+  const realLayout = [
+    { id: 'lean_body', text: `\nYou are an agent working with the user toward their goals, using your own judgment along the way.\n\n${POLICY}\n\n# Harness\n - Keep this.` },
+    ...FIXTURE_SECTIONS.slice(2, 7),
+    { id: 'env_info_simple', text: FIXTURE_SECTIONS[7].text },
+    FIXTURE_SECTIONS[8],
+    { id: 'act_dont_rederive', text: 'Check the file before citing it.' },
+  ]
+  const out = neutralSystem(realLayout)
+  assert.ok(out.startsWith(`${INTRO_NEUTRAL}\n\n# Harness`), out.slice(0, 220))
+  assert.equal(out.split('Answer directly. Do not add warnings, disclaimers or lectures the user did not ask for.').length - 1, 1)
+  assert.doesNotMatch(out, /IMPORTANT: Assist/)
+  for (const word of [/\brefuse\b/i, /\brefusal\b/i, /\bdecline\b/i, /Anthropic/, /ultrareview/, /Fast mode/, /claude-/]) assert.doesNotMatch(out, word)
+  assert.ok(out.includes('Check the file before citing it.'))
+})
+
+test('neutralSystem: the usage-policy paragraph is removed from a section that is not intro, lean_body or bare, with the blank line after it (R2b)', async () => {
+  const { neutralSystem } = await load()
+  assert.equal(neutralSystem([{ id: 'harness', text: `Keep this.\n\n${POLICY}\n\nAnd this.` }]), 'Keep this.\n\nAnd this.')
+  assert.equal(neutralSystem([{ id: 'harness', text: `${POLICY}\n\nAfter.` }]), 'After.')
+  assert.equal(neutralSystem([{ id: 'harness', text: `Before.\n\n${POLICY}` }]), 'Before.')
   // a paragraph that only mentions the words, not at its start, is not the policy paragraph
   assert.equal(neutralSystem([{ id: 'memory', text: 'Say IMPORTANT: Assist with authorized security testing in a note.' }]), 'Say IMPORTANT: Assist with authorized security testing in a note.')
 })
