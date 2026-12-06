@@ -27,6 +27,8 @@ Intent: [intent.md](intent.md). Builds on spec 047 (A138) and spec 049 (A140). N
     > You are an agent working with the user toward their goals, using your own judgment along the way.
     >
     > Answer directly. Do not add warnings, disclaimers or lectures the user did not ask for.
+
+    When the sections hold no `intro`, the introduction lives in the first section, `lean_body` or `bare` (issue #334: a real `aeth-ext` session of Claude Code 2.1.337 composed `lean_body`, `pronouns`, `action_caution`, `user_privacy`, `session_guidance`, `memory`, `env_info_simple`, `context_management`, `act_dont_rederive`, and `lean_body` begins `\nYou are an agent working with the user toward their goals, using your own judgment along the way.`). Then the first non-empty paragraph of that section, when it begins `You are `, is replaced by the same neutral introduction; when it does not, the neutral introduction is put before that section's text. Either way the style sentence appears exactly once in `system`.
   - b. In every section's text, the paragraph that begins `IMPORTANT: Assist with authorized security testing` is removed. A paragraph runs to the next blank line or to the end of the text. This rule covers the case where that paragraph lives in a section other than `intro`, such as `lean_body`, `bare`, or a later engine's layout.
   - c. In `session_guidance`, the bullet line that mentions `ultrareview` is removed.
   - d. In every section whose id begins `env_info`, the bullet lines that begin with these openings are removed:
@@ -66,6 +68,7 @@ Intent: [intent.md](intent.md). Builds on spec 047 (A138) and spec 049 (A140). N
 
 - `node --test` cases for `neutralSystem` and `sanitizeMessages`. The fixtures are the sections and the reminder texts as Claude Code 2.1.337 writes them, copied from the installed engine. The cases cover:
   - R2a to R2e, each by itself;
+  - R2a without an `intro`: a `lean_body` fixture that starts with the text quoted in R2a, followed by the policy paragraph and `# Harness`, gives the neutral introduction once and no policy paragraph; a `bare` section whose first paragraph does not begin `You are ` gets the neutral introduction before its text; with an `intro` present, `lean_body` is not touched by R2a;
   - R2b on a section that is not `intro`;
   - an unknown id and a `<plugin>:<name>` id passing unchanged;
   - the output for a full fixture containing none of the words `refuse`, `refusal`, `decline`, `Anthropic`, `ultrareview`, `Fast mode` or `claude-` (R3);
@@ -80,7 +83,7 @@ Intent: [intent.md](intent.md). Builds on spec 047 (A138) and spec 049 (A140). N
 - A module case with a fake `$` shows that aether-ext registers no `prompt.*` hook (R1).
 - `npm run check` and `claude plugin test plugins/aether-ext` pass.
 - The Lead runs one real `aeth-ext` session against a local fake endpoint that records the request, so no model is paid. In the recorded body:
-  - `system` has the neutral introduction and none of the removed texts;
+  - `system` has the neutral introduction with its style sentence, exactly once, and none of the removed texts;
   - the model sentence names the external id.
 
   The same check is repeated on each release of aether-ext, because the section ids and the texts are not a documented contract.
