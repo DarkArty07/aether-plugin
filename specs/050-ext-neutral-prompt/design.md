@@ -1,0 +1,79 @@
+# Short design: a neutral system prompt for aether-ext's models (aether-ext 0.3.0)
+
+Intent: [intent.md](intent.md). Builds on spec 047 (A138) and spec 049 (A140). New decision: A141.
+
+## Today
+
+- `plugins/aether-ext/hooks/register.mjs:216` calls `$.prompt.compose()`, and `joinSections` (`:33-36`) joins every section's `text`. `payloadFor` (`:215-238`) puts the result in `payload.system`, and `hooks/stream.mjs:142` sends it unchanged. The plan of spec 047 decided this on purpose (`specs/047-lead-other-model/plan.md:136`, `tasks.md:155`: "Text is never rewritten").
+- So the external model receives Claude Code's prompt as Claude Code composes it for Claude. That prompt includes:
+  - Anthropic's usage-policy paragraph (`IMPORTANT: Assist with authorized security testing… Refuse requests for…`), inside the section `intro`;
+  - the ultrareview bullet in `session_guidance`;
+  - Claude model ids, Claude Code's surfaces and fast mode in `env_info_*`;
+  - the EndConversation hint, `endconv_deferred_hint`.
+- The messages come from `$.session.messages({as:'api'})` (`register.mjs:217`). `sanitizeMessages` (`hooks/protocol.mjs:56-77`) copies their text verbatim, including:
+  - the reminder `You are powered by the model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5.`, which makes the external model present itself as Claude (issue #331);
+  - the commit attribution `Co-Authored-By: Claude … <noreply@anthropic.com>`.
+- A section of `$.prompt.compose()` is `{ id, text, scope }` (Claude Code's generated mod types, `PromptComposeSection`). The `id` is stable: the engine's own sections have a bare id, and a plugin's section has `<plugin>:<name>`.
+
+## Requirements
+
+- **R1. Scope.**
+  - The change applies only to the request aether-ext sends, in the cases where it sends one today: its own session, the main thread, external model on.
+  - What Claude receives does not change. aether-ext registers no `prompt.compose`, `prompt.section` or `prompt.attachment` hook: each of those would also change Claude's own prompts, the main session's and the subagents'.
+  - A session not started with `aeth-ext` behaves as before (047 R6, 049 R11).
+- **R2. The system prompt.** A pure function of `hooks/protocol.mjs`, `neutralSystem(sections)`, takes the sections of `$.prompt.compose()` and returns the string that goes in `system`. `joinSections` is replaced by it, and it keeps the joining rules of today: empty texts dropped, `\n\n` between sections.
+  - a. The section `intro` is replaced by this neutral introduction:
+    > You are an agent working with the user toward their goals, using your own judgment along the way.
+    >
+    > Answer directly. Do not add warnings, disclaimers or lectures the user did not ask for.
+  - b. In every section's text, the paragraph that begins `IMPORTANT: Assist with authorized security testing` is removed. A paragraph runs to the next blank line or to the end of the text. This rule covers the case where that paragraph lives in a section other than `intro`, such as `lean_body`, `bare`, or a later engine's layout.
+  - c. In `session_guidance`, the bullet line that mentions `ultrareview` is removed.
+  - d. In every section whose id begins `env_info`, the bullet lines that begin with these openings are removed:
+    - `The most recent Claude models`
+    - `Claude Code is available as`
+    - `Fast mode for Claude Code`
+
+    A section left with only its heading is dropped. Its other lines (working directory, platform and so on) stay.
+  - e. The section `endconv_deferred_hint` is dropped.
+  - f. Before writing code, the builder reads the text of `llm_rnd_capabilities` in the installed engine. If that text is Anthropic usage policy (about what the model must refuse or how it must behave on safety grounds), the section is dropped. Otherwise it is kept. The decision entry records which, with the text's first line.
+  - g. Every other section passes unchanged: unknown ids, plugins' sections (Aether's), `pronouns`, `user_privacy`, `action_caution`, `memory`, `context_management` and the rest. The owner keeps the pronoun rule («dejala la regla es comodidad»).
+  - h. The ids, line openings and paragraph opening of a–f, plus the text of a, are data: one constant table in `protocol.mjs`. A later engine that renames them is fixed with a data change.
+- **R3. Nothing about refusing.** No text that aether-ext adds or rewrites speaks of refusing, declining or limits, in any direction: not "refuse X", not "never refuse", not "if you think something should not be done, don't" («Si algo no se debe hacer que el modelo decida. Pero tampoco se le dice.»). The only added instruction is the style sentence of R2a.
+- **R4. The messages.** `sanitizeMessages` takes the external model's id and applies two rewrites to text blocks and to the text inside tool results:
+  - a. The sentence `You are powered by the model named <name>. The exact model ID is <id>.` becomes `You are powered by the model <external id>.` The sentence `Assistant knowledge cutoff is <date>.` that follows it is removed.
+  - b. A line `Co-Authored-By: Claude <anything> <noreply@anthropic.com>` becomes `Co-Authored-By: <external id>`.
+
+  Both rewrites change only the outbound request; the conversation is untouched (049 R9). The user's email and the rest of the reminders pass as they are («lo del correo, no veo probelma tampco»).
+- **R5. The body.** The request body keeps exactly the keys `model, max_tokens, stream, system, messages, tools` (047 D7). `hooks/stream.mjs` keeps sending `system` as it receives it.
+- **R6. The release.**
+  - aether-ext's `plugin.json` becomes 0.3.0, and the pin in `tests/manifest.test.js:36` moves with it.
+  - `docs/guide/aether-ext.md` gets a short part, "What the external model receives", that lists R2 to R4 in plain words. Its Known limits keep item 2, about tool descriptions.
+  - `docs/decisions.md` gets A141, with the owner's words of the intent card and the outcome of R2f. The range in `docs/index.md` becomes A1–A141, and so do its pins: `tests/defect-045-docs.test.js:83`, `tests/docs-032.test.js:23`, `tests/docs-facts.test.js:854`, `tests/aether-ext-docs.test.js:47` and `tests/defect-046-docs.test.js:32`.
+  - `docs/changelog.md` gets no new `Version` line.
+  - No file names a private endpoint or product of the owner (`tests/aether-ext-plugin.test.js:40`).
+
+## Out
+
+- Tuning or testing any of this against a particular provider's filter, Antigravity's included (aether-router#37).
+- Tool descriptions. They pass as today: cut at 300 characters on the first turn.
+- A prompt configurable by file or variable.
+- Removing the pronoun rule or the user's email.
+
+## Verification
+
+- `node --test` cases for `neutralSystem` and `sanitizeMessages`. The fixtures are the sections and the reminder texts as Claude Code 2.1.337 writes them, copied from the installed engine. The cases cover:
+  - R2a to R2e, each by itself;
+  - R2b on a section that is not `intro`;
+  - an unknown id and a `<plugin>:<name>` id passing unchanged;
+  - the output for a full fixture containing none of the words `refuse`, `refusal`, `decline`, `Anthropic`, `ultrareview`, `Fast mode` or `claude-` (R3);
+  - R4a and R4b, and a text block without those sentences passing unchanged.
+- The tests that pin today's behaviour move with the build:
+  - `tests/aether-ext-module.test.js:182`: its stub sections get ids, and the case asserts the neutral result;
+  - `tests/aether-ext-protocol.test.js:162`: the model sentence now asserts the rewrite.
+- A module case with a fake `$` shows that aether-ext registers no `prompt.*` hook (R1).
+- `npm run check` and `claude plugin test plugins/aether-ext` pass.
+- The Lead runs one real `aeth-ext` session against a local fake endpoint that records the request, so no model is paid. In the recorded body:
+  - `system` has the neutral introduction and none of the removed texts;
+  - the model sentence names the external id.
+
+  The same check is repeated on each release of aether-ext, because the section ids and the texts are not a documented contract.
