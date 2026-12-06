@@ -5,7 +5,7 @@
 import http from 'node:http'
 import https from 'node:https'
 
-import { createSseDecoder, isContextExceeded, redact, sanitizeMessages, selectTools } from './protocol.mjs'
+import { createSseDecoder, isContextExceeded, neutralText, redact, sanitizeMessages, selectTools } from './protocol.mjs'
 import { loadToolSchemas } from './schemas.mjs'
 
 const DEFAULT_MAX_TOKENS = 16384
@@ -132,7 +132,7 @@ async function main() {
   const schemas = loadToolSchemas(input.pluginRoot || '', input.configDir || '')
   const tools = selectTools(input.tools, input.messages).map((t) => ({
     name: t.name,
-    description: t.description || '',
+    description: neutralText(t.description || '', input.model),
     input_schema: schemas.get(t.name) || { type: 'object', additionalProperties: true },
   }))
   const bodyStr = JSON.stringify({
@@ -140,7 +140,7 @@ async function main() {
     max_tokens: positiveInteger(input.maxTokens, DEFAULT_MAX_TOKENS),
     stream: true,
     system: input.system || '',
-    messages: sanitizeMessages(input.messages),
+    messages: sanitizeMessages(input.messages, input.model),
     tools,
   })
 

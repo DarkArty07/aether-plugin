@@ -43,11 +43,23 @@ test('decision A138 records the owner words, the second plugin, the protocol and
   assert.doesNotMatch(row, /router/i)
 })
 
-test('the decision range reaches A140 in the index, decision A140 quotes the owner words, and contributing.md says test:mod also runs aether-ext', () => {
-  assert.ok(read('docs/index.md').includes('A1–A140'))
+test('the decision range reaches A141 in the index, decisions A140 and A141 quote the owner words, and contributing.md says test:mod also runs aether-ext', () => {
+  assert.ok(read('docs/index.md').includes('A1–A141'))
   const row = read('docs/decisions.md').split('\n').find((l) => l.startsWith('| A140 |'))
   assert.ok(row, 'A140 is recorded')
   for (const words of ['cambiar los modelos dntro de una conversacion', 'que el selectore de meodleos sea el comando']) assert.ok(row.includes(words), words)
+  // A141 (spec 050): the four owner sentences, as given, and the outcome of R2f
+  const neutral = read('docs/decisions.md').split('\n').find((l) => l.startsWith('| A141 |'))
+  assert.ok(neutral, 'A141 is recorded')
+  for (const words of [
+    'No necesito un jailbreak, necesito neutralidad. Y el Systemprompt de Claude no es neutral.',
+    'Si algo no se debe hacer que el modelo decida. Pero tampoco se le dice.',
+    'Unicamente no quiero advertenicas.',
+    'dejala la regla es comodidad. lo del correo, no veo probelma tampco.',
+    'The training of Fable 5.2 and Mythos 5.2',
+    'spec 050',
+  ]) assert.ok(neutral.includes(words), words)
+  assert.doesNotMatch(neutral, /router/i)
   const contributing = read('docs/contributing.md')
   assert.ok(contributing.includes('`npm run test:mod` also runs `claude plugin test plugins/aether-ext`'))
   assert.ok(contributing.includes('`npm run test:mod` runs `claude plugin test plugins/aether`: the mod, with the usage meter, ops and delegation, on the test engine with a simulated model.'))
