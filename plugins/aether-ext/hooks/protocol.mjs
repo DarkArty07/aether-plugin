@@ -53,19 +53,104 @@ export function selectTools(tools, messages) {
   return list.filter((t) => !t.mcp || loaded.has(t.name))
 }
 
-export function sanitizeMessages(messages) {
+// The neutral system prompt of aether-ext (spec 050, A141). Every section id, line opening, paragraph opening and
+// the neutral intro text is data kept here: an engine that renames a section or rewords a line is fixed in this table.
+export const NEUTRAL = Object.freeze({
+  intro: {
+    id: 'intro',
+    text: 'You are an agent working with the user toward their goals, using your own judgment along the way.\n\nAnswer directly. Do not add warnings, disclaimers or lectures the user did not ask for.',
+  },
+  // A paragraph that begins with this text is removed from every section.
+  policyParagraph: 'IMPORTANT: Assist with authorized security testing',
+  guidance: { id: 'session_guidance', mention: 'ultrareview' },
+  // Sections whose id begins with this prefix lose the bullet lines that begin with one of these openings.
+  environment: { idPrefix: 'env_info', lineOpenings: ['The most recent Claude models', 'Claude Code is available as', 'Fast mode for Claude Code'] },
+  dropped: ['endconv_deferred_hint', 'llm_rnd_capabilities'],
+})
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+// Removes the paragraph that begins with `opening`, with the blank line after it. A paragraph runs to the next blank line.
+function dropParagraph(text, opening) {
+  const re = new RegExp(`(?<=^|\\n[ \\t]*\\n)${escapeRegExp(opening)}[\\s\\S]*?(?:\\n[ \\t]*\\n|$)`, 'g')
+  const out = text.replace(re, '')
+  return out === text ? text : out.replace(/\s+$/, '')
+}
+
+// Removes every line that `drop` accepts; the other lines stay as they are.
+function dropLines(text, drop) {
+  return text.split('\n').filter((line) => !drop(line)).join('\n')
+}
+
+function bulletBody(line) {
+  return line.replace(/^\s*-\s*/, '')
+}
+
+// A section of the environment that keeps no line but headings is dropped with them.
+function onlyHeadings(text) {
+  return text.split('\n').every((line) => line.trim() === '' || line.trimStart().startsWith('#'))
+}
+
+// The system prompt of the external model, from the sections of $.prompt.compose(): the rules of NEUTRAL, then the
+// joining of today (empty texts dropped, \n\n between sections). Sections that no rule names pass unchanged.
+export function neutralSystem(sections) {
+  if (!Array.isArray(sections)) return ''
+  const out = []
+  for (const s of sections) {
+    if (!s || typeof s !== 'object') continue
+    const id = s.id
+    if (NEUTRAL.dropped.includes(id)) continue
+    let text = s.text
+    if (id === NEUTRAL.intro.id) {
+      text = NEUTRAL.intro.text
+    } else if (typeof text === 'string') {
+      if (id === NEUTRAL.guidance.id) {
+        text = dropLines(text, (line) => line.includes(NEUTRAL.guidance.mention))
+      } else if (typeof id === 'string' && id.startsWith(NEUTRAL.environment.idPrefix)) {
+        text = dropLines(text, (line) => NEUTRAL.environment.lineOpenings.some((o) => bulletBody(line).startsWith(o)))
+        if (onlyHeadings(text)) continue
+      }
+      text = dropParagraph(text, NEUTRAL.policyParagraph)
+    }
+    if (text) out.push(text)
+  }
+  return out.join('\n\n')
+}
+
+// Model sentences of the reminders, as Claude Code writes them. The name may hold dots (5.5), so it runs to a dot
+// that ends a sentence.
+const POWERED_RE = /You are powered by the model named [^\n]*?\.(?=\s|$)(?: The exact model ID is [^\n]*?\.(?=\s|$))?(?: Assistant knowledge cutoff is [^\n]*?\.(?=\s|$))?/g
+const CO_AUTHOR_RE = /Co-Authored-By: Claude[^\n<>]* <noreply@anthropic\.com>/g
+
+// The external model's id replaces the Claude identity in a text. Without a model id the text passes unchanged.
+export function neutralText(text, modelId) {
+  if (typeof text !== 'string' || typeof modelId !== 'string' || modelId.length === 0) return text
+  return text
+    .replace(POWERED_RE, () => `You are powered by the model ${modelId}.`)
+    .replace(CO_AUTHOR_RE, () => `Co-Authored-By: ${modelId}`)
+}
+
+export function sanitizeMessages(messages, modelId) {
   if (!Array.isArray(messages)) return []
+  const neutral = (text) => neutralText(text, modelId)
+  const neutralContent = (content) => {
+    if (typeof content === 'string') return neutral(content)
+    if (!Array.isArray(content)) return content
+    return content.map((c) => (c && c.type === 'text' ? { ...c, text: neutral(c.text) } : c))
+  }
   return messages.map((m) => {
-    if (!Array.isArray(m.content)) return { role: m.role, content: m.content }
+    if (!Array.isArray(m.content)) return { role: m.role, content: neutralContent(m.content) }
     const blocks = []
     for (const b of m.content) {
       if (!b || typeof b !== 'object') continue
       if (b.type === 'text') {
-        blocks.push({ type: 'text', text: String(b.text ?? '') })
+        blocks.push({ type: 'text', text: neutral(String(b.text ?? '')) })
       } else if (b.type === 'tool_use') {
         blocks.push({ type: 'tool_use', id: b.id, name: b.name, input: b.input ?? {} })
       } else if (b.type === 'tool_result') {
-        const tr = { type: 'tool_result', tool_use_id: b.tool_use_id, content: toolResultContent(b.content) }
+        const tr = { type: 'tool_result', tool_use_id: b.tool_use_id, content: neutralContent(toolResultContent(b.content)) }
         if (b.is_error) tr.is_error = true
         blocks.push(tr)
       } else if (b.type === 'image' || b.type === 'document') {

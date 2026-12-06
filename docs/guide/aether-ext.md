@@ -16,6 +16,17 @@ aether-ext is a second plugin of the same marketplace. It lets the main thread o
 - The endpoint's key, if you set one, goes only in the `x-api-key` header to that endpoint on Messages requests, and the model list request sends both `x-api-key` and `authorization: Bearer`. It is not written to a file, a log, a status line or an error text.
 - The Lead's steps through the other model report no usage to the `aether` mod, so no spend is recorded under a Claude model's name.
 
+## What the external model receives
+
+aether-ext does not send the external model Claude Code's system prompt as it is written for Claude. It sends a neutral one, built from that prompt:
+
+- The introduction says the model is an agent that works with you toward your goals, and asks it to answer directly, without warnings, disclaimers or lectures you did not ask for.
+- Anthropic's usage-policy paragraph is left out, and so is the text that only describes Claude: the list of Claude models, Claude Code's surfaces, fast mode, the ultrareview hint and the end-of-conversation hint.
+- Everything else stays as Claude Code writes it: the harness rules, the rules about private data and about confirming hard-to-reverse actions, the pronoun rule, memory, context management and Aether's instructions.
+- Where the conversation says the model is Claude, it names the external model instead: "You are powered by the model `<id>`." replaces the model sentence, and the commit attribution `Co-Authored-By: <id>` replaces the Claude one, both in the messages and in the description of the Bash tool.
+
+These changes are only in the request to the endpoint. The conversation on your side is not changed, and Claude's own sessions, its subagents and the delegates keep Claude Code's prompt.
+
 ## Install and set up
 
 Install the plugin from the marketplace, then run the setup:

@@ -4,7 +4,7 @@
 // so every function that takes $ is declared here, and the state they read and write lives in one
 // object that register() creates and passes to them. A test can build several instances.
 
-import { PICKER_NEXT_VALUE, PICKER_PREV_VALUE, paginatePickerModels, pickerInitialPage } from './protocol.mjs'
+import { neutralSystem, PICKER_NEXT_VALUE, PICKER_PREV_VALUE, paginatePickerModels, pickerInitialPage } from './protocol.mjs'
 
 const DEFAULT_CTX = 200000
 const DEFAULT_MAX_TOKENS = 16384
@@ -28,11 +28,6 @@ function hostOf(url) {
   } catch {
     return 'the endpoint'
   }
-}
-
-function joinSections(composed) {
-  if (!composed || !Array.isArray(composed.sections)) return ''
-  return composed.sections.map((s) => s.text).filter(Boolean).join('\n\n')
 }
 
 function formatK(tokens) {
@@ -227,7 +222,7 @@ async function payloadFor(state, $, cfg, e) {
     url: cfg.url,
     model: currentModel(state, cfg),
     maxTokens: cfg.maxTokens,
-    system: joinSections(composed),
+    system: neutralSystem(composed && composed.sections),
     messages,
     tools,
     pluginRoot: $.plugin.root,

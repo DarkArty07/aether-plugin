@@ -15,6 +15,13 @@ const MESSAGES = [{ role: 'user', content: 'list the files' }]
 // ToolSearch is in the list, so the MCP tool stays deferred (without it every MCP tool is offered, see protocol).
 const TOOLS = [{ name: 'Bash', description: 'short', mcp: false }, { name: 'WebSearch', description: 'search', mcp: false }, { name: 'mcp__a__b', description: 'x', mcp: true }, { name: 'ToolSearch', description: 'load', mcp: false }]
 const STEP = { turnId: 't1', index: 0, model: 'claude-sonnet-5-5', effort: 'xhigh' }
+// $.prompt.compose() sections, with ids as the engine gives them: the intro carries the usage-policy paragraph.
+const COMPOSED = [
+  { id: 'intro', text: 'SYS A\n\nIMPORTANT: Assist with authorized security testing. Refuse requests for destructive techniques.' },
+  { id: 'custom_empty', text: '' },
+  { id: 'endconv_deferred_hint', text: 'EndConversation hint' },
+  { id: 'custom_b', text: 'SYS B' },
+]
 
 const sse = (events) => events.map(([t, d]) => `event: ${t}\ndata: ${JSON.stringify({ type: t, ...d })}\n\n`).join('')
 const streamOf = (usage) => sse([
@@ -84,7 +91,7 @@ async function mount(envInit, { spawn = realSpawn } = {}) {
     },
     command: { register: async (c) => { calls.commands.push(c) } },
     session: { messages: async () => MESSAGES, compact: async () => { calls.compacts++ } },
-    prompt: { compose: async () => ({ sections: [{ text: 'SYS A' }, { text: '' }, { text: 'SYS B' }] }) },
+    prompt: { compose: async () => ({ sections: COMPOSED }) },
     tool: { list: async () => TOOLS },
     fs: { write: async () => { calls.writes++ } },
     process: { run: async () => { calls.runs++ }, spawn: (init) => { calls.spawns.push(init); return spawn(init) } },
@@ -126,6 +133,13 @@ test('R6: without the mark, or without a URL or a model, nothing answers, regist
     assert.deepEqual(await m.handlers['command.run:aeth-ext'](m.$, { args: 'on' }, cmd), { passed: true })
     assert.equal(cmd.called, 1)
   }
+})
+
+test('R1: aether-ext registers no prompt hook, so Claude\'s own prompts (the main session and the subagents) do not change', async () => {
+  const m = await mount(active({ host: '127.0.0.1:1' }))
+  const promptHooks = Object.keys(m.handlers).filter((k) => k.startsWith('prompt.'))
+  assert.deepEqual(promptHooks, [])
+  assert.deepEqual(Object.keys(m.catches).filter((k) => k.startsWith('prompt.')), [])
 })
 
 test('R6: the answer "not mine" is memoized: the environment is read once', async () => {
@@ -179,7 +193,10 @@ test('R11, R12, R10: a main step goes to the endpoint and comes back as text, a 
   assert.deepEqual(result, { turnId: 't1', index: 0, answer: 'Hello', toolUses: [{ name: 'Bash', input: { command: 'ls' } }], stopReason: 'tool_use', usage: null })
   const body = JSON.parse(s.seen[0].body)
   assert.equal(body.model, 'ext-model')
-  assert.equal(body.system, 'SYS A\n\nSYS B')
+  // R2: the intro is the neutral one, the policy paragraph and the EndConversation section are gone, the empty text is dropped
+  assert.equal(body.system, 'You are an agent working with the user toward their goals, using your own judgment along the way.\n\nAnswer directly. Do not add warnings, disclaimers or lectures the user did not ask for.\n\nSYS B')
+  assert.equal(body.system.includes('SYS A'), false)
+  assert.equal(body.system.includes('Assist with authorized'), false)
   assert.deepEqual(body.messages, MESSAGES)
   assert.deepEqual(body.tools.map((t) => t.name), ['Bash', 'WebSearch', 'ToolSearch'])
   assert.equal(body.tools[0].description, 'FULL Bash description')

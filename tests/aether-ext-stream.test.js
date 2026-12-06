@@ -195,6 +195,33 @@ test('a payload that is not JSON ends with one error line and does not echo it',
   assert.ok(!r.lines[0].message.includes(KEY))
 })
 
+test('the rewrites reach the recorded body: the model sentence and the commit attribution in messages, and the Bash description (R4, R5)', async () => {
+  const s = await serve(ok)
+  const reminder = 'You are powered by the model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5. Assistant knowledge cutoff is June 2026.'
+  const attribution = 'Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>'
+  const bashDescription = `Commit with:\n    ${attribution}`
+  const r = await run(payload(s.port, {
+    model: 'ext-model',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: reminder }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu', content: `log ${attribution}` }] },
+    ],
+    tools: [{ name: 'Bash', description: bashDescription, mcp: false }, { name: 'WebSearch', description: 'search', mcp: false }],
+  }))
+  s.server.close()
+  assert.equal(r.code, 0)
+  const body = JSON.parse(s.seen[0].body)
+  assert.equal(body.messages[0].content[0].text, 'You are powered by the model ext-model.')
+  assert.equal(body.messages[1].content[0].content, 'log Co-Authored-By: ext-model')
+  assert.equal(body.tools[0].name, 'Bash')
+  assert.equal(body.tools[0].description, 'Commit with:\n    Co-Authored-By: ext-model')
+  assert.equal(body.tools[1].description, 'search')
+  // the system string is sent as it was received (R5)
+  assert.equal(body.system, 'SYS')
+  const everything = s.seen[0].body
+  for (const word of ['Claude', 'Anthropic', 'noreply']) assert.ok(!everything.includes(word), word)
+})
+
 test('the child writes no file anywhere, on success or on failure', async () => {
   const s = await serve(ok)
   const good = await run(payload(s.port))
