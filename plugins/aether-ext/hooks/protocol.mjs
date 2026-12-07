@@ -140,6 +140,34 @@ export function neutralSystem(sections) {
   return out.join('\n\n')
 }
 
+// Removes every block that begins with a heading line equal to `heading`. The block runs to the next heading line
+// or to the first blank line after its bullet lines. Returns the text unchanged when no such block exists.
+export function dropHeadingBlock(text, heading) {
+  if (typeof text !== 'string') return text
+  const lines = text.split('\n')
+  const out = []
+  let i = 0
+  while (i < lines.length) {
+    if (lines[i].trim() !== heading) {
+      out.push(lines[i++])
+      continue
+    }
+    i++
+    while (i < lines.length && lines[i].trim() !== '' && !/^#{1,6}\s/.test(lines[i])) i++
+    while (i < lines.length && lines[i].trim() === '' && out.length > 0 && out[out.length - 1].trim() === '') i++
+  }
+  return out.join('\n').replace(/^\s+/, '').replace(/\s+$/, '')
+}
+
+// Applies the rules of one model (from config/sanitize.json) to the system prompt. Returns the new text and the
+// bytes removed; a model with no rule passes unchanged with 0.
+export function trimSystem(system, rules) {
+  if (typeof system !== 'string' || !rules || !Array.isArray(rules.dropBlocks)) return { system, removed: 0 }
+  let out = system
+  for (const heading of rules.dropBlocks) out = dropHeadingBlock(out, heading)
+  return { system: out, removed: Buffer.byteLength(system) - Buffer.byteLength(out) }
+}
+
 // Model sentences of the reminders, as Claude Code writes them. The name may hold dots (5.5), so it runs to a dot
 // that ends a sentence.
 const POWERED_RE = /You are powered by the model named [^\n]*?\.(?=\s|$)(?: The exact model ID is [^\n]*?\.(?=\s|$))?(?: Assistant knowledge cutoff is [^\n]*?\.(?=\s|$))?/g

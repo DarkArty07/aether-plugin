@@ -4,8 +4,10 @@
 // on success, or one error line. It writes no file, keeps no log and reads no configuration variable.
 import http from 'node:http'
 import https from 'node:https'
+import fs from 'node:fs'
+import path from 'node:path'
 
-import { createSseDecoder, isContextExceeded, neutralText, redact, sanitizeMessages, selectTools } from './protocol.mjs'
+import { createSseDecoder, isContextExceeded, neutralText, redact, sanitizeMessages, selectTools, trimSystem } from './protocol.mjs'
 import { loadToolSchemas } from './schemas.mjs'
 
 const DEFAULT_MAX_TOKENS = 16384
@@ -105,6 +107,18 @@ function sendRequest(url, key, bodyStr, emitLine) {
   })
 }
 
+// The trimming rules of one model, from config/sanitize.json of the plugin. No file, no rule: nothing is trimmed.
+function rulesFor(pluginRoot, model) {
+  try {
+    const file = path.join(pluginRoot || path.join(path.dirname(new URL(import.meta.url).pathname), '..'), 'config', 'sanitize.json')
+    const table = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const rules = table && table.models && table.models[model]
+    return rules && typeof rules === 'object' ? rules : null
+  } catch {
+    return null
+  }
+}
+
 async function main() {
   let input
   try {
@@ -135,11 +149,13 @@ async function main() {
     description: neutralText(t.description || '', input.model),
     input_schema: schemas.get(t.name) || { type: 'object', additionalProperties: true },
   }))
+  const trimmed = trimSystem(input.system || '', rulesFor(input.pluginRoot, input.model))
+  if (trimmed.removed > 0) emit({ kind: 'trim', model: input.model, bytes: trimmed.removed })
   const bodyStr = JSON.stringify({
     model: input.model,
     max_tokens: positiveInteger(input.maxTokens, DEFAULT_MAX_TOKENS),
     stream: true,
-    system: input.system || '',
+    system: trimmed.system,
     messages: sanitizeMessages(input.messages, input.model),
     tools,
   })

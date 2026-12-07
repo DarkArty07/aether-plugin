@@ -1,0 +1,6 @@
+{
+  "_comment": "Per-model trimming of the outbound system prompt. Keyed by the exact model id; every other model is untouched. dropBlocks: a block that begins with a heading line equal to the entry and runs to the next heading or blank line is removed. The bytes removed are logged on each request.",
+  "models": {
+    "gemini-4-neon-xhigh": { "dropBlocks": ["# Harness"] }
+  }
+}

@@ -517,3 +517,20 @@ test('neutralText on a tool description: the attribution in the Bash prompt tell
   assert.equal(neutralText(bash, 'ext-model'), '  - Commit with the attribution:\n    Co-Authored-By: ext-model')
   assert.equal(neutralText('Search the web.', 'ext-model'), 'Search the web.')
 })
+
+test('trimSystem removes the Harness block only for the rules given and reports the bytes', async () => {
+  const { trimSystem } = await load()
+  const system = 'Intro.\n\n# Harness\n - one\n - two\n\nAfter the block.\n\n# Environment\n - kept'
+  const trimmed = trimSystem(system, { dropBlocks: ['# Harness'] })
+  assert.equal(trimmed.system, 'Intro.\n\nAfter the block.\n\n# Environment\n - kept')
+  assert.equal(trimmed.removed, Buffer.byteLength(system) - Buffer.byteLength(trimmed.system))
+  assert.ok(trimmed.removed > 0)
+  assert.deepEqual(trimSystem(system, null), { system, removed: 0 })
+  assert.deepEqual(trimSystem(system, { dropBlocks: ['# Missing'] }).removed, 0)
+})
+
+test('config/sanitize.json trims gemini-4-neon-xhigh and no other model', () => {
+  const table = JSON.parse(require('node:fs').readFileSync(path.join(__dirname, '..', 'plugins', 'aether-ext', 'config', 'sanitize.json'), 'utf8'))
+  assert.deepEqual(Object.keys(table.models), ['gemini-4-neon-xhigh'])
+  assert.deepEqual(table.models['gemini-4-neon-xhigh'].dropBlocks, ['# Harness'])
+})
