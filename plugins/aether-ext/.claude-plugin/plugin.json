@@ -1,6 +1,6 @@
 {
   "name": "aether-ext",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Answers the Lead's main thread with another model over the Anthropic messages protocol, keeping Remote Control, WebSearch and the rest of the account. Set it up with /aether-ext:setup, then start it with aeth-ext.",
   "author": {
     "name": "DarkArty07"
