@@ -91,7 +91,18 @@ test('the request is a POST of a Messages call with the key in x-api-key and not
   assert.deepEqual(body.messages, [{ role: 'user', content: 'hi' }])
   assert.deepEqual(body.tools.map((t) => t.name), ['WebSearch', 'WebFetch', 'ToolSearch'])
   for (const t of body.tools) assert.deepEqual(Object.keys(t).sort(), ['description', 'input_schema', 'name'])
-  assert.deepEqual(body.tools[0].input_schema, { type: 'object', additionalProperties: true })
+  assert.equal(body.tools[0].input_schema.type, 'object')
+  assert.deepEqual(body.tools[0].input_schema.required, ['query'])
+  assert.deepEqual(body.tools[0].input_schema.properties.allowed_domains, { type: 'array', items: { type: 'string' } })
+})
+
+test('a tool that carries its own input_schema keeps it over the table', async () => {
+  const own = { type: 'object', properties: { x: { type: 'string' } }, required: ['x'] }
+  const s = await serve(ok)
+  const r = await run(payload(s.port, { tools: [{ name: 'WebSearch', description: 'search', mcp: false, input_schema: own }] }))
+  s.server.close()
+  assert.equal(r.code, 0)
+  assert.deepEqual(JSON.parse(s.seen[0].body).tools[0].input_schema, own)
 })
 
 test('max_tokens falls back to 16384, and a key left out sends no credential header at all', async () => {
