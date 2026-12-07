@@ -1,6 +1,6 @@
 {
-  "_comment": "Per-model trimming of the outbound system prompt. Keyed by the exact model id; every other model is untouched. dropBlocks: a block that begins with a heading line equal to the entry and runs to the next heading or blank line is removed. The bytes removed are logged on each request.",
+  "_comment": "Per-model trimming of the outbound system prompt. Keyed by the exact model id; every other model is untouched. dropBlocks: a block that begins with a heading line equal to the entry and runs to the next heading or blank line is removed. images: true lets the model\u0027s image blocks through, inside messages and tool results; without it an image becomes a text note.",
   "models": {
-    "gemini-4-neon-xhigh": { "dropBlocks": ["# Harness"] }
+    "gemini-4-neon-xhigh": { "dropBlocks": ["# Harness"], "images": true }
   }
 }

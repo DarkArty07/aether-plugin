@@ -9,13 +9,14 @@ function mediaPlaceholder(type) {
 }
 
 // tool_result accepts text or blocks; the endpoint only understands text.
-function toolResultContent(content) {
+function toolResultContent(content, media) {
   if (!Array.isArray(content)) return typeof content === 'string' ? content : String(content ?? '')
   const out = []
   for (const c of content) {
     if (!c || typeof c !== 'object') continue
     if (c.type === 'text') out.push({ type: 'text', text: String(c.text ?? '') })
     else if (c.type === 'tool_reference') out.push({ type: 'text', text: `Tool loaded: ${c.tool_name}` })
+    else if (c.type === 'image' && media && media.images) out.push(c)
     else if (c.type === 'image' || c.type === 'document') out.push({ type: 'text', text: mediaPlaceholder(c.type) })
     else out.push({ type: 'text', text: `[Block ${c.type} omitted]` })
   }
@@ -181,7 +182,8 @@ export function neutralText(text, modelId) {
     .replace(CO_AUTHOR_RE, () => `Co-Authored-By: ${modelId}`)
 }
 
-export function sanitizeMessages(messages, modelId) {
+// `media` ({ images: true }) comes from the model's rules in config/sanitize.json: its images reach the model.
+export function sanitizeMessages(messages, modelId, media) {
   if (!Array.isArray(messages)) return []
   const neutral = (text) => neutralText(text, modelId)
   const neutralContent = (content) => {
@@ -199,9 +201,11 @@ export function sanitizeMessages(messages, modelId) {
       } else if (b.type === 'tool_use') {
         blocks.push({ type: 'tool_use', id: b.id, name: b.name, input: b.input ?? {} })
       } else if (b.type === 'tool_result') {
-        const tr = { type: 'tool_result', tool_use_id: b.tool_use_id, content: neutralContent(toolResultContent(b.content)) }
+        const tr = { type: 'tool_result', tool_use_id: b.tool_use_id, content: neutralContent(toolResultContent(b.content, media)) }
         if (b.is_error) tr.is_error = true
         blocks.push(tr)
+      } else if (b.type === 'image' && media && media.images) {
+        blocks.push(b)
       } else if (b.type === 'image' || b.type === 'document') {
         blocks.push({ type: 'text', text: mediaPlaceholder(b.type) })
       }

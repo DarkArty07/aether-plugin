@@ -149,14 +149,15 @@ async function main() {
     description: neutralText(t.description || '', input.model),
     input_schema: schemas.get(t.name) || { type: 'object', additionalProperties: true },
   }))
-  const trimmed = trimSystem(input.system || '', rulesFor(input.pluginRoot, input.model))
+  const rules = rulesFor(input.pluginRoot, input.model)
+  const trimmed = trimSystem(input.system || '', rules)
   if (trimmed.removed > 0) emit({ kind: 'trim', model: input.model, bytes: trimmed.removed })
   const bodyStr = JSON.stringify({
     model: input.model,
     max_tokens: positiveInteger(input.maxTokens, DEFAULT_MAX_TOKENS),
     stream: true,
     system: trimmed.system,
-    messages: sanitizeMessages(input.messages, input.model),
+    messages: sanitizeMessages(input.messages, input.model, { images: Boolean(rules && rules.images) }),
     tools,
   })
 

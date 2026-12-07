@@ -534,3 +534,25 @@ test('config/sanitize.json trims gemini-4-neon-xhigh and no other model', () => 
   assert.deepEqual(Object.keys(table.models), ['gemini-4-neon-xhigh'])
   assert.deepEqual(table.models['gemini-4-neon-xhigh'].dropBlocks, ['# Harness'])
 })
+
+test('sanitizeMessages lets images through only when the model rules say so, in messages and in tool results', async () => {
+  const { sanitizeMessages } = await load()
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }
+  const messages = [
+    { role: 'user', content: [image, { type: 'text', text: 'look' }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: [image] }] },
+  ]
+  const on = sanitizeMessages(messages, 'm', { images: true })
+  assert.deepEqual(on[0].content[0], image)
+  assert.deepEqual(on[1].content[0].content[0], image)
+  for (const off of [sanitizeMessages(messages, 'm'), sanitizeMessages(messages, 'm', { images: false })]) {
+    assert.equal(off[0].content[0].type, 'text')
+    assert.match(off[0].content[0].text, /Image omitted/)
+    assert.equal(off[1].content[0].content[0].type, 'text')
+  }
+})
+
+test('config/sanitize.json lets gemini-4-neon-xhigh receive images', () => {
+  const table = JSON.parse(require('node:fs').readFileSync(path.join(__dirname, '..', 'plugins', 'aether-ext', 'config', 'sanitize.json'), 'utf8'))
+  assert.equal(table.models['gemini-4-neon-xhigh'].images, true)
+})
