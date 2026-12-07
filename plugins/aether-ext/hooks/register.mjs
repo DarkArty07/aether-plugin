@@ -444,8 +444,9 @@ export function register(on) {
       if (typeof msg.index === 'number' && msg.index > state.stepMaxIndex) state.stepMaxIndex = msg.index
     }
     for await (const msg of ndjson(child)) {
-      if (msg.kind === 'trim') $.ui.log(`aether-ext: removed ${msg.bytes} bytes of the system prompt for ${msg.model}.`)
-      else if (msg.kind === 'error') error = msg
+      // The trim event (bytes removed) is not shown: it repeated on every request.
+      if (msg.kind === 'trim') continue
+      if (msg.kind === 'error') error = msg
       else if (msg.kind === 'final') final = msg
       else if (msg.kind === 'text') {
         noteIndex(msg)
