@@ -147,7 +147,7 @@ async function main() {
   const tools = selectTools(input.tools, input.messages).map((t) => ({
     name: t.name,
     description: neutralText(t.description || '', input.model),
-    input_schema: schemas.get(t.name) || { type: 'object', additionalProperties: true },
+    input_schema: t.input_schema || schemas.get(t.name) || { type: 'object', additionalProperties: true },
   }))
   const rules = rulesFor(input.pluginRoot, input.model)
   const trimmed = trimSystem(input.system || '', rules)

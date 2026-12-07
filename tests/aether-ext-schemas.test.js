@@ -72,13 +72,51 @@ test('without its own types the newest generated types of another plugin in the 
   assert.equal(schemas.has('OldTool'), false)
 })
 
-test('with no types anywhere only ToolSearch has a schema', async () => {
+test('with no types anywhere the builtin tools still have properties and required (issue 337)', async () => {
   const { loadToolSchemas } = await load()
   const schemas = loadToolSchemas(tmp(), tmp())
-  assert.deepEqual([...schemas.keys()], ['ToolSearch'])
-  assert.deepEqual(schemas.get('ToolSearch').required, ['query'])
-  assert.equal(schemas.get('Bash'), undefined)
+  const expect = {
+    Bash: ['command'],
+    Read: ['file_path'],
+    Edit: ['file_path', 'old_string', 'new_string'],
+    Write: ['file_path', 'content'],
+    Grep: ['pattern'],
+    Glob: ['pattern'],
+    ToolSearch: ['query'],
+  }
+  for (const [name, required] of Object.entries(expect)) {
+    const schema = schemas.get(name)
+    assert.equal(schema.type, 'object', name)
+    assert.ok(schema.properties && typeof schema.properties === 'object', `${name} has properties`)
+    assert.deepEqual(schema.required, required, name)
+    for (const key of required) assert.ok(key in schema.properties, `${name}.${key}`)
+  }
+  assert.equal(schemas.get('Bash').properties.run_in_background.type, 'boolean')
+  assert.equal(schemas.get('Grep').properties['-A'].type, 'number')
+  assert.deepEqual(schemas.get('EnterPlanMode'), { type: 'object', properties: {} })
+  assert.equal(schemas.get('Unknown'), undefined)
   assert.doesNotThrow(() => loadToolSchemas('', ''))
+})
+
+test('the builtin fallback is copied per call, so no caller can change another', async () => {
+  const { loadToolSchemas } = await load()
+  const first = loadToolSchemas(tmp(), tmp())
+  first.get('Bash').properties.command.type = 'number'
+  first.get('Bash').required.push('extra')
+  const second = loadToolSchemas(tmp(), tmp())
+  assert.equal(second.get('Bash').properties.command.type, 'string')
+  assert.deepEqual(second.get('Bash').required, ['command'])
+})
+
+test('a generated builtin type overrides the builtin fallback of the same tool', async () => {
+  const { loadToolSchemas } = await load()
+  const root = tmp()
+  types(root, TOOLS, MCP)
+  const bash = loadToolSchemas(root, '').get('Bash')
+  assert.deepEqual(Object.keys(bash.properties).sort(), ['command', 'mode', 'timeout'])
+  assert.equal('description' in bash.properties, false)
+  assert.deepEqual(bash.required, ['command'])
+  assert.equal(loadToolSchemas(root, '').get('Read').required[0], 'file_path')
 })
 
 test('reading the types writes nothing', async () => {

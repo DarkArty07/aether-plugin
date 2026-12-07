@@ -4,6 +4,80 @@ import path from 'node:path'
 const BUILTIN_TYPES = 'claude-code-tools'
 const MCP_TYPES = 'claude-code-mcp'
 
+const string = { type: 'string' }
+const number = { type: 'number' }
+const boolean = { type: 'boolean' }
+const strings = { type: 'array', items: { type: 'string' } }
+const obj = (properties, required = []) =>
+  required.length > 0 ? { type: 'object', properties, required } : { type: 'object', properties }
+
+// The input schemas of Claude Code's core builtin tools. They are used only for a tool that the generated
+// types do not declare (an installed plugin cache has none), so that a model whose chat template needs
+// `properties` still receives the tool's arguments.
+export const BUILTIN_TOOL_SCHEMAS = {
+  Bash: obj({ command: string, description: string, timeout: number, run_in_background: boolean }, ['command']),
+  Read: obj({ file_path: string, offset: number, limit: number, pages: string }, ['file_path']),
+  Edit: obj({ file_path: string, old_string: string, new_string: string, replace_all: boolean }, ['file_path', 'old_string', 'new_string']),
+  Write: obj({ file_path: string, content: string }, ['file_path', 'content']),
+  Grep: obj(
+    {
+      pattern: string,
+      path: string,
+      glob: string,
+      type: string,
+      output_mode: string,
+      multiline: boolean,
+      head_limit: number,
+      offset: number,
+      '-i': boolean,
+      '-n': boolean,
+      '-A': number,
+      '-B': number,
+      '-C': number,
+      context: number,
+    },
+    ['pattern'],
+  ),
+  Glob: obj({ pattern: string, path: string }, ['pattern']),
+  Agent: obj(
+    {
+      description: string,
+      prompt: string,
+      subagent_type: string,
+      model: string,
+      run_in_background: boolean,
+      isolation: string,
+      name: string,
+    },
+    ['description', 'prompt'],
+  ),
+  Skill: obj({ skill: string, args: string }, ['skill']),
+  WebSearch: obj({ query: string, allowed_domains: strings, blocked_domains: strings }, ['query']),
+  WebFetch: obj({ url: string, prompt: string }, ['url', 'prompt']),
+  NotebookEdit: obj({ notebook_path: string, new_source: string, cell_id: string, cell_type: string, edit_mode: string }, ['notebook_path', 'new_source']),
+  AskUserQuestion: obj({ questions: { type: 'array' } }, ['questions']),
+  TaskStop: obj({ task_id: string }, ['task_id']),
+  Monitor: obj({ description: string, command: string, timeout_ms: number, persistent: boolean }, ['description']),
+  SendMessage: obj({ to: string, message: string, summary: string }, ['to']),
+  EnterPlanMode: obj({}),
+  ExitPlanMode: obj({}),
+  EnterWorktree: obj({ name: string, path: string }),
+  ExitWorktree: obj({ action: string, discard_changes: boolean }, ['action']),
+  CronCreate: obj({ cron: string, prompt: string, recurring: boolean }, ['cron', 'prompt']),
+  CronDelete: obj({ id: string }, ['id']),
+  CronList: obj({}),
+  ScheduleWakeup: obj({ delaySeconds: number, reason: string, prompt: string, stop: boolean, noop: boolean }),
+  PushNotification: obj({ message: string, title: string }, ['message']),
+  SendUserFile: obj({ files: strings, caption: string, status: string, display: string }, ['files']),
+  ToolSearch: obj(
+    {
+      query: { type: 'string', description: 'Query to find deferred tools or select:<tool_name>' },
+      max_results: { type: 'number', description: 'Maximum number of tools to return' },
+    },
+    ['query'],
+  ),
+}
+
 function splitTopLevelUnion(typeStr) {
   const parts = []
   let depth = 0
@@ -231,15 +305,9 @@ export function loadToolSchemas(pluginRoot, configDir) {
     for (const [name, schema] of parseInterfaceMap(src, 'McpToolInputs')) schemas.set(name, schema)
   }
 
-  if (!schemas.has('ToolSearch')) {
-    schemas.set('ToolSearch', {
-      type: 'object',
-      properties: {
-        query: { type: 'string', description: 'Query to find deferred tools or select:<tool_name>' },
-        max_results: { type: 'number', description: 'Maximum number of tools to return' },
-      },
-      required: ['query'],
-    })
+  // The generated types win; the built-in fallback fills only the tools they do not declare.
+  for (const [name, schema] of Object.entries(BUILTIN_TOOL_SCHEMAS)) {
+    if (!schemas.has(name)) schemas.set(name, structuredClone(schema))
   }
   return schemas
 }
