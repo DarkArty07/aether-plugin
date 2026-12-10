@@ -33,7 +33,7 @@ Every task follows these. `plan.md` holds the design and the reasons; this secti
 - [ ] T009 [P] [US18] Fix the minors of the swarm workflow in `plugins/aether/workflows/run.workflow.js` → Task 9
 - [ ] T010 [P] [US18] Fix the test-only minors in `tests/seat-partial.test.js` and its neighbours → Task 10
 - [ ] T011 [P] [US18] Fix the minors of the aether-ext stream and protocol in `plugins/aether-ext/hooks/stream.mjs` → Task 11
-- [ ] T012 [P] [US18] Fix the model list, the setup and the picker minors in `plugins/aether-ext/hooks/register.mjs` → Task 12
+- [ ] T012 [P] [US18] Fix the model list and the picker minors in `plugins/aether-ext/hooks/register.mjs` → Task 12
 - [ ] T013 [P] [US5] Say how `AETHER-OWNS` globs are separated in `plugins/aether/skills/using-aether/SKILL.md` → Task 13
 - [ ] T014 [P] [US1] Let the guard pass reads and mentions and write the diary through a variable in `plugins/aether/lib/guard.js` → Task 14
 - [ ] T015 [US3] Do not count the cleanup of a worktree of Aether as `delete` in `plugins/aether/lib/guard.js` → Task 15
@@ -50,7 +50,7 @@ Every task follows these. `plan.md` holds the design and the reasons; this secti
 - [ ] T026 [US16] End a call refused by the account with its own status and mark the pair in `plugins/aether/lib/delegate-calls.js` → Task 26
 - [ ] T027 [US17] Declare `reportsStopReason` in the adapters of `plugins/aether/lib/harness/` → Task 27
 - [ ] T028 [US17] Leave a read-only answer without stop reason pending in `plugins/aether/lib/delegate-run.js` → Task 28
-- [ ] T029 [US13] Tell the owner of a quota pause on screen and leave the wait out of the hours in `plugins/aether/lib/autonomy.js` → Task 29
+- [ ] T029 [US13] Tell the owner of a quota pause on screen in `plugins/aether/lib/autonomy.js` → Task 29
 - [ ] T030 [US13] Resume a quota pause by itself in `plugins/aether/hooks/register.js` → Task 30
 - [ ] T031 [US14] Count the Lead's spend against the dollar ceiling in `plugins/aether/lib/autonomy.js` → Task 31
 - [ ] T032 [US14] Attribute a run to one session in `plugins/aether/lib/report.js` → Task 32
@@ -60,6 +60,8 @@ Every task follows these. `plan.md` holds the design and the reasons; this secti
 - [ ] T036 [US18] Say the new behavior in the pages of `docs/guide/` and `docs/reference/` → Task 36
 - [ ] T037 [US18] Write decisions A142 and A143, `AGENTS.md`, `docs/contributing.md` and `components.md` in `docs/decisions.md` → Task 37
 - [ ] T038 [US18] Prepare version 0.50.0 in `plugins/aether/.claude-plugin/plugin.json` → Task 38
+- [ ] T039 [P] [US18] Fix the setup minors of aether-ext in `plugins/aether-ext/lib/setup.mjs` → Task 39
+- [ ] T040 [US13] Leave the wait of a quota pause out of the hours in `plugins/aether/lib/autonomy.js` → Task 40
 
 ### Task 1: «Unmerged work» against the remote
 
@@ -73,37 +75,55 @@ Every task follows these. `plan.md` holds the design and the reasons; this secti
 
 `lib/continuity-notice.js`: the list `MAIN_REFS` (`['origin/HEAD', 'main', 'master']`, line 19) becomes the ordered candidates `origin/HEAD`, `origin/main`, `origin/master`, `main`, `master`; the first that resolves in the repository (`git rev-parse --verify --quiet`, no `fetch`, no network) is the reference. `workLine` leaves out of its list every branch that is a main branch (`mainBranchNames` of `lib/continuity-store.js:172`, read only: this task does not edit that file), so that a local `main` ahead of the reference is never listed as unmerged. With no remote the behavior is today's.
 
-**Tests (write first):**
+**Tests (write first):** in `tests/continuity-notice.test.js`, with the file's own `world(t)` (a repo on `feature/x`, `w.repo.git(...)` returns the trimmed output, `w.put(note)` writes the earlier session's note, `w.run()` calls `notice` and returns `{ lines }`). `notice` returns an object with no work line unless an earlier note exists, so every test calls `w.put(...)` first and reads the `Unmerged work:` line from `lines`. The test file needs `execFileSync` from `node:child_process` and these two helpers (add them if it has none):
 
-In `tests/continuity-notice.test.js` (follow how the test at line 88 builds the repo and calls `notice`):
+```js
+const git = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' })
+const commitFile = (repo, name) => { fs.writeFileSync(path.join(repo.dir, name), name); repo.git('add', name); repo.git('commit', '-q', '-m', name) }
+const bareOrigin = (t) => { const dir = tempDir(t, 'origin-'); git(dir, 'init', '-q', '--bare', '-b', 'main'); return dir }
+const workLine = (w) => w.run().lines.find((l) => l.startsWith('Unmerged work:')) || ''
+```
 
 ```js
 test('R7: a branch merged into origin/main is not listed when the local main is behind', (t) => {
-  const repo = makeRepo(t)
-  const origin = tempDir(t, 'origin-')
-  git(origin, 'init', '--bare', '-b', 'main')
-  git(repo.dir, 'remote', 'add', 'origin', origin)
-  git(repo.dir, 'push', 'origin', 'main')
-  const behind = git(repo.dir, 'rev-parse', 'HEAD').trim()
-  // a branch that ends up merged in origin/main
-  git(repo.dir, 'checkout', '-b', 'feat/done'); commitFile(repo.dir, 'done.txt')
-  git(repo.dir, 'checkout', 'main'); git(repo.dir, 'merge', '--no-ff', 'feat/done', '-m', 'merge done'); git(repo.dir, 'push', 'origin', 'main')
-  // another branch that is not merged
-  git(repo.dir, 'checkout', '-b', 'feat/open'); commitFile(repo.dir, 'open.txt')
-  // the local main goes back: nobody pulls in the main checkout
-  git(repo.dir, 'update-ref', 'refs/heads/main', behind)
-  git(repo.dir, 'remote', 'set-head', 'origin', '-d') // no refs/remotes/origin/HEAD
-  const out = notice({ cwd: repo.dir, session: 's1', source: 'startup', dataDir: tempDir(t, 'data-') })
-  assert.doesNotMatch(out, /feat\/done/)
-  assert.match(out, /feat\/open/)
+  const w = world(t)
+  w.repo.git('remote', 'add', 'origin', bareOrigin(t))
+  w.repo.git('push', '-q', 'origin', 'main')               // a push leaves no refs/remotes/origin/HEAD
+  const behind = w.repo.git('rev-parse', 'main')
+  w.repo.git('switch', '-q', '-c', 'feat/done'); commitFile(w.repo, 'done.txt')
+  w.repo.git('switch', '-q', 'main'); w.repo.git('merge', '-q', '--no-ff', 'feat/done', '-m', 'merge done'); w.repo.git('push', '-q', 'origin', 'main')
+  w.repo.git('switch', '-q', '-c', 'feat/open'); commitFile(w.repo, 'open.txt')
+  w.repo.git('branch', '-f', 'main', behind)               // nobody pulls in the main checkout: the local main goes back
+  w.put({ branch: 'feature/x' })
+  const work = workLine(w)
+  assert.ok(work.includes('feat/open'), work)
+  assert.ok(!work.includes('feat/done'), work)
+  assert.ok(!/\bmain\b/.test(work), work)
 })
-test('R7: with no remote the comparison is with the local main, as before', (t) => { /* a repo with no origin: a branch with a commit main lacks is listed; one merged into main is not */ })
-test('R7: a local main ahead of origin/main is not listed as unmerged work', (t) => { /* local main has a commit not pushed; the line does not name main */ })
+test('R7: with no remote the comparison is with the local main, as before', (t) => {
+  const w = world(t)                                        // no origin
+  w.repo.git('switch', '-q', '-c', 'feat/done'); commitFile(w.repo, 'done.txt')
+  w.repo.git('switch', '-q', 'main'); w.repo.git('merge', '-q', '--ff-only', 'feat/done')
+  w.repo.git('switch', '-q', '-c', 'feat/open'); commitFile(w.repo, 'open.txt')
+  w.put({ branch: 'feature/x' })
+  const work = workLine(w)
+  assert.ok(work.includes('feat/open') && !work.includes('feat/done'), work)
+})
+test('R7: a local main ahead of origin/main is not listed as unmerged work', (t) => {
+  const w = world(t)
+  w.repo.git('remote', 'add', 'origin', bareOrigin(t))
+  w.repo.git('push', '-q', 'origin', 'main')
+  w.repo.git('switch', '-q', 'main'); commitFile(w.repo, 'local.txt')   // main has a commit that is not pushed
+  w.repo.git('switch', '-q', '-c', 'feat/open'); commitFile(w.repo, 'open.txt')
+  w.put({ branch: 'feature/x' })
+  const work = workLine(w)
+  assert.ok(work.includes('feat/open'), work)
+  assert.ok(!/\bmain\b/.test(work), work)
+})
+test('R7: notice runs no git fetch', (t) => { /* put a stub `git` first in PATH (or spy the runner of the module) that records its arguments; run the notice; assert none is `fetch` */ })
 ```
 
-Define `git(dir, ...args)` (`execFileSync('git', args, { cwd: dir, encoding: 'utf8' })`) and `commitFile(dir, name)` in the test file if the file has none.
-
-**Acceptance:** the three tests pass and the tests that were green stay green; the test of the first case fails on the unchanged code. `notice` runs no `git fetch`.
+**Acceptance:** the four tests pass and the tests that were green stay green; the test of the first case fails on the unchanged code. `notice` runs no `git fetch`.
 
 ### Task 2: sweepStale: delegate runs, live runs, pauses
 
@@ -211,15 +231,15 @@ In `tests/manifest.test.js:111` change the pinned `validate` script to `node scr
 ```text
 test('R35: resuming a session keeps the startedAt of its first start', (t) => {
   const data = tempDir(t, 'data-')
-  markSession(data, 's1', { now: 1000 })
-  markSession(data, 's1', { now: 5000 })
-  assert.equal(readSessionFile(data, 's1').startedAt, new Date(1000).toISOString() /* or 1000: the type the file already uses */)
+  markSession(data, 's1', 1000)       // the clock is the third, positional argument: markSession(dataDir, id, now = Date.now(), options)
+  markSession(data, 's1', 5000)
+  assert.equal(readMark(data, 's1').startedAt, 1000)   // readMark is exported by lib/session.js; the file holds a number
 })
 test('a damaged file gets a new startedAt', ...)
 test('a first start writes startedAt now', ...)
 ```
 
-Use the real option name for the clock of `markSession` (read the function first).
+The two other tests use the same call shape: a damaged file (write `{` to `sessions/s1.json`, then `markSession(data, 's1', 7000)`) gets `startedAt` 7000; a first start `markSession(data, 's2', 2000)` writes `startedAt` 2000.
 
 **Acceptance:** the tests pass, the first fails before the fix; `tests/session.test.js` is green. (`tests/session-capture.test.js` is read only by this task.)
 
@@ -352,20 +372,19 @@ Use the real option name for the clock of `markSession` (read the function first
 
 **Acceptance:** `node --test tests/aether-ext-*.test.js` passes; no secret appears in any error text the tests produce (assert it in 9).
 
-### Task 12: aether-ext model list, setup and picker minors
+### Task 12: aether-ext model list and picker minors
 
 **Aether:**
 - Area: ext
-- Owns: `plugins/aether-ext/hooks/register.mjs`, `plugins/aether-ext/hooks/models.mjs`, `plugins/aether-ext/hooks/register.test.ts`, `plugins/aether-ext/lib/setup.mjs`, `plugins/aether-ext/bin/aeth-ext-setup`, `plugins/aether-ext/launcher/aeth-ext`, `plugins/aether-ext/skills/setup/SKILL.md`, `tests/aether-ext-models.test.js`, `tests/aether-ext-module.test.js`, `tests/aether-ext-setup.test.js`, `tests/aether-ext-launcher.test.js`, `tests/aether-ext-docs.test.js`
+- Owns: `plugins/aether-ext/hooks/register.mjs`, `plugins/aether-ext/hooks/models.mjs`, `plugins/aether-ext/hooks/register.test.ts`, `tests/aether-ext-models.test.js`, `tests/aether-ext-module.test.js`
 - Depends on: none
-- Serves: R44, R45
+- Serves: R45
 
-**Interfaces:** (the points 1 to 3 of #333 are in these files, not in `lib/model-listing.js`, which is the reader of `aether` and is not touched.)
+**Interfaces:** (the points 1 to 3 of #333 are in these files, not in `lib/model-listing.js`, which is the reader of `aether` and is not touched. The setup minors of #331 are Task 39.)
 
 - R45 point 1: `fetchModelList` (`hooks/register.mjs`) catches a failure to spawn and a failure of the child's stream, and answers that the list is not available (the same text it uses today for an unavailable list), so `/aeth-ext models` and `/aeth-ext model <id>` never reject.
 - R45 point 2: `fetchModels` (`hooks/models.mjs`) listens to `res.on('close')` and checks `res.complete`: a 200 answer that drops mid-body fails at once, not after the 10 s timeout, like `hooks/stream.mjs`.
 - R45 point 3: `tests/aether-ext-module.test.js` gets the two cases: moving between picker pages while the external model is off leaves it off; a list of 64 or fewer renders its label without a page suffix.
-- R44, unit minors of task-5 of #331: the setup's rules of replacement and refusal have tests; a file-system error that is not a `SetupError` ends with a message, not a trace; the stub and `newestLauncher` choose the same on a tie (decide by the name when the times are equal); the shell lines of the skill are a bullet of their own, not a sub-bullet of `AETH_EXT_CTX`.
 - #333 point 4 (the picker drawn closed after a page change) is a Proposal: check it, and when the module is the cause fix it with a test; when it is the client's, change nothing and say so in the commit message.
 
 **Tests (write first):**
@@ -376,10 +395,9 @@ test('R45: ... when the child stream throws while it is read', ...)
 test('R45: fetchModels fails at once when a 200 answer is cut before it completes', ...)       // fake server that destroys the socket mid-body; assert it rejects well before 10 s
 test('R45: moving between picker pages with the external model off leaves it off', ...)
 test('R45: a list of 64 or fewer renders its label with no page suffix', ...)
-// setup: replacement rules, refusal rules, a non-SetupError fs failure ends with a message, newestLauncher tie, skill shell lines
 ```
 
-**Acceptance:** the listed tests pass and fail before the fix; `node --test tests/aether-ext-*.test.js` and `claude plugin test plugins/aether-ext` are green.
+**Acceptance:** the listed tests pass and fail before the fix; `node --test tests/aether-ext-models.test.js tests/aether-ext-module.test.js` and `claude plugin test plugins/aether-ext` are green.
 
 ### Task 13: AETHER-OWNS rule in the skill
 
@@ -406,8 +424,8 @@ test('R45: a list of 64 or fewer renders its label with no page suffix', ...)
 
 **Interfaces:** in `lib/guard.js` (positions of reading: `protectedMention` :613, `claudeConfigWrite` :652, `trustedWrite` :1002, `READ_COMMANDS` :502, `writeTargets` :645-649, `hasUnresolvedRedirect` :771, `collectWords` :427, `tidyTargetsOf` :938).
 
-- `lineOnlyReads(command)`: reads the line by segments (`commandSegments`) and answers true when every segment is one of: a command of `READ_COMMANDS`; `sed` without `-i` or `--in-place` (reuse `isSedInPlace`); a `find` or `gh issue|pr` that only reads (reuse `isReadOnlySegment`); `jq`, `wc`, `sort`, `ls`; `node -e <code>` whose text has none of `writeFile`, `appendFile`, `rm`, `unlink`, `rename`, `copyFile`, `createWriteStream`, `mkdir`, `child_process`, `spawn`, `exec`; a read-only `git`. Redirections are still examined by `redirectTargets` before this exception, so `grep … > run.json` is refused.
-- R2: `writeTargets` no longer takes every word of a command that is not a read: a `git commit -m "…~/.claude/settings.json…"` or a verdict whose text names the path writes nothing there. Only redirections, the operands of the `WRITE_COMMANDS`, `tee`, `sed -i`, `git rm|mv`, `cp` and `mv` (as destination) and a `node -e` that writes count.
+- `lineOnlyReads(command)`: reads the line by segments (`commandSegments`) and answers true when every segment is one of: a command of `READ_COMMANDS`; `sed` without `-i` or `--in-place` (reuse `isSedInPlace`) **and** whose script holds no `w`, `W` or `e` command and no `s///w` or `s///e` flag (`isSedInPlace` checks only `-i`, `lib/guard.js:724`, so `sed -n 'w <path>' x` would otherwise pass as a read); a `find` or `gh issue|pr` that only reads (reuse `isReadOnlySegment`); `jq`, `wc`, `sort`, `ls`; `node -e <code>` whose text has none of `writeFile`, `appendFile`, `rm`, `unlink`, `rename`, `copyFile`, `createWriteStream`, `mkdir`, `child_process`, `spawn`, `exec`; a read-only `git`. Redirections are still examined by `redirectTargets` before this exception, so `grep … > run.json` is refused. A read redirected anywhere other than `/dev/null` or a file descriptor (`2>&1`) is not `lineOnlyReads` when the line names a protected path: `cat grants.json > /tmp/copy` stays refused. Decision: the spec is silent on it; refusing is the reversible default (it is today's behavior, pinned at `tests/guard.test.js:895`, and a copy of the registry out of its folder is not a plain read), and it is recorded in `plan.md` `## Assumptions` and in the questions to the owner.
+- R2: `writeTargets` no longer takes every word of a command that is not a read: a `git commit -m "…~/.claude/settings.json…"` or a verdict whose text names the path writes nothing there. Only redirections, the operands of the `WRITE_COMMANDS`, `tee`, `sed -i`, `git rm|mv`, `cp` and `mv` (as destination) and a `node -e` that writes count. The mention exemption is narrow: it covers only the value of `-m`/`--message` of `git commit`, of `--body`/`-b`/`--title` of `gh issue|pr create|comment|edit`, and of `--text` of `aether-delegate verdict|answer`. Everything else that names a protected path as a word stays refused: `echo 'a; b' grants.json`, `./aether-autonomy grant --quote "grants.json"` and the other unauthorized wrappers of `tests/guard.test.js:~885-890` (`FOO=1 node … grant --quote`, `…; ls`). **Existing denials that R2 turns into passes:** `tests/guard.test.js:865` (`git commit -m "document grants.json"`) and `:866` (`gh issue create --body "grants.json and run.json"`) are exactly this case; this task (it owns that file) moves those two entries out of the deny list into a pass assertion. Every other entry of that list keeps its denial, including `:894` (`sed -n 'w .aether/autonomy/grants.json' x`) and `:895` (`cat .aether/autonomy/grants.json > /tmp/copy`).
 - R4: before deciding, resolve the `VAR=value` assignments of the same line that precede the redirection (no command expansion) and substitute `$VAR` and `${VAR}` in the redirection targets. When the value resolves to the `diary.md` or `brief.md` of a run, it is allowed as with Write (never for the Examiner, as today); when it points to another protected path it is refused; a variable that cannot be resolved stays unresolved.
 - Minor 14 of #321: a word of `WRITE_COMMANDS` counts only in command position of its segment, or as the command that `xargs` runs.
 - The three commands «that looked irreversible» (`grep`, `ls .claude`, the read of a docx; take the exact text from `gh issue view 345`) are reproduced against `irreversibleClasses`; the cause is found when reproducing and fixed in `collectWords` or `tidyTargetsOf`, where the scan takes a reading operand for a deletion target.
@@ -418,8 +436,9 @@ test('R45: a list of 64 or fewer renders its label with no page suffix', ...)
 ```js
 const PASS = [
   `grep -rl 'no-channel' ${A}/.. | wc -l`, `cat ${A}/run.json`, `ls ${A}`, `jq . ${A}/grants.json`, `wc -l ${A}/trusted.json`,
-  `sed -n '1,20p' ~/.claude/settings.json`, `node -e "console.log(require('${A}/run.json'))"`,
+  `sed -n '1,20p' ~/.claude/settings.json`, `sed -n '1,20p' ${A}/grants.json`, `node -e "console.log(require('${A}/run.json'))"`,
   `git commit -m "see ~/.claude/settings.json and ${A}/run.json"`,
+  `git commit -m "document grants.json"`, `gh issue create --body "grants.json and run.json"`, // were denials at guard.test.js:865-866
   `aether-delegate verdict --task t --text "the file ${A}/run.json is read only"`,
   `ls .claude`, `grep -n x ~/.claude/hooks/a.sh`,
 ]
@@ -428,13 +447,15 @@ const REFUSE = [
   `sed -i s/a/b/ ~/.claude/settings.json`, `rm ${A}/run.json`, `mv /tmp/x ${A}/run.json`, `cp /tmp/x ${A}/grants.json`,
   `cp /tmp/x ~/.claude/hooks/a.sh`, `grep x file > ${A}/run.json`,
   `node -e "require('fs').writeFileSync('${A}/run.json','x')"`, `cat /tmp/x > ~/.claude/settings.json`,
-  `D=${A}/run.json && cat x > $D`, `D=${A}/diary.md && cat > $D`, // the second is allowed: see below
+  `sed -n 'w ${A}/grants.json' x`, `sed -n '1w ${A}/run.json' x`, `sed 's/a/b/w ${A}/run.json' x`,   // a sed script that writes is a write
+  `cat ${A}/grants.json > /tmp/copy`,                                                                  // a copy out of the folder stays refused (decision above)
+  `echo 'a; b' grants.json`, `./aether-autonomy grant --quote "grants.json"`,                          // a word that is not the value of a message flag
 ]
 ```
 
-Make `PASS` and `REFUSE` exact (move the diary command to its own test): each `PASS` entry gives `null` from `decideBash` and each `REFUSE` entry gives a `{ reason }`; the same lists run with `agent_type: 'aether:implementer'`-like read-only delegate and keep the same answers. Diary tests: `D=${A}/diary.md && cat > $D` is allowed for the Lead and refused for the Examiner; `D=${A}/run.json && cat x > $D` is refused; `cat x > $UNSET` stays refused. Label tests: `git commit -m "write"` is not refused for the word; `xargs rm x` still counts. Reproduce the three commands of #345 as `irreversibleClasses` cases that give `[]`.
+Each `PASS` entry gives `null` from `decideBash` and each `REFUSE` entry gives a `{ reason }`; the same two lists run again with the agent type of a read-only delegate (as `tests/guard-claude.test.js` builds it) and keep the same answers. The diary commands are not in these lists: they have their own tests, below. Diary tests: `D=${A}/diary.md && cat > $D` is allowed for the Lead and refused for the Examiner; `D=${A}/run.json && cat x > $D` is refused; `cat x > $UNSET` stays refused. Label tests: `git commit -m "write"` is not refused for the word; `xargs rm x` still counts. Reproduce the three commands of #345 as `irreversibleClasses` cases that give `[]`.
 
-**Acceptance:** all new tests pass, and every `REFUSE` entry fails on the unchanged guard only where it was refused before (do not weaken one). The six owned existing test files pass. `npm test` green.
+**Acceptance:** all new tests pass; every `REFUSE` entry is refused by the unchanged guard too, so none is weakened (check it by running the list on the unchanged code: the only denials that change are the `PASS` entries). The six owned existing test files pass, with `tests/guard.test.js:865-866` moved as said and no other denial of it touched. `npm test` green.
 
 ### Task 15: guard, a worktree of Aether is not delete
 
@@ -484,7 +505,7 @@ Also decide the class that really comes out for `merge --ff-only` today (the pla
 // hooks/ops.test.ts: N simultaneous ops-run calls (fake $.process.run) all succeed
 // hooks/ops.test.ts: a $.process.run that throws an error with code 'EAGAIN' is recorded spawn-failed with errorKind containing EAGAIN and the model fallback still runs
 // tests/fault-sites.test.js: the fault record of spawn-failed carries the code and no message text
-// hooks/ops.test.ts (or a quota test .ts): autonomyCall that times out once does not turn the brake off: the next step asks again; after the bound it records settings-unreadable once
+// hooks/ops.test.ts: autonomyCall that times out once does not turn the brake off: the next step asks again; after the bound it records settings-unreadable once
 // tests/quota-brake-settings.test.js: aether-autonomy brake-settings with the settings file absent, empty and truncated exits 0 and prints the no-settings answer
 ```
 
@@ -621,7 +642,7 @@ test('aether-autonomy extend prints that the quote was already applied', ...)
 
 **Aether:**
 - Area: report
-- Owns: `plugins/aether/lib/report.js`, `plugins/aether/bin/aether-report`, `plugins/aether/skills/swarm/SKILL.md`, `tests/report.test.js`, `tests/aether-report.test.js`
+- Owns: `plugins/aether/lib/report.js`, `plugins/aether/bin/aether-report`, `plugins/aether/skills/swarm/SKILL.md`, `tests/report.test.js`, `tests/aether-report.test.js`, `tests/workflow-final-review-cycle.test.js`
 - Depends on: none
 - Serves: R22, R23
 
@@ -646,9 +667,24 @@ test('R23: runs.jsonl holds severity, title and fate of each finding; a minor wi
 test('finding: deferred without --issue and discarded without --reason exit 1; a finding number out of range exits 1', ...)
 ```
 
-In `tests/aether-report.test.js`: the verb runs from the bin and writes `findings.json`. `tests/workflow-review-once.test.js` and `tests/workflow-review-scope.test.js` stay green and unchanged.
+In `tests/aether-report.test.js`: the verb runs from the bin and writes `findings.json`.
 
-**Acceptance:** the tests pass and the refusal tests fail before; `tests/report.test.js` and `tests/aether-report.test.js` are green. `finalize` of a run with no findings behaves as before.
+The flow test of C10, in the new `tests/workflow-final-review-cycle.test.js` (the spec asks for «pruebas del flujo de `/aether:run` con agentes de mentira»): it runs the swarm workflow with `runWorkflow` of `tests/workflow-harness.js` (read only) and a stubbed `reviewer`, and `finalize` through `aether-report`, on one throwaway run:
+
+```text
+test('C10 flow: review with a critical, a fix, finalize refused until a second review is done', async (t) => {
+  // 1. runWorkflow({ ...args, review: true }, { reviewer: () => ({ verdict: 'not_ready', findings: [{ severity: 'critical', title: 'x', ... }], declined: [], summary: '' }) })
+  //    -> run.result.finalReview.status === 'done'; write run.result as the first launch's result of the run (as tests/report.test.js does)
+  // 2. aether-report finalize -> exit 1, the reason names the critical with no fate
+  // 3. aether-report finding --finding 1 --fate fixed -> finalize still exits 1 (fixed, no review after it)
+  // 4. runWorkflow({ ...args, review: true }, { reviewer: default (ready, no findings) }) -> second `done` review; write it as the second launch's result
+  // 5. aether-report finalize -> exit 0 and the runs.jsonl line holds quality.finalReview.dispositions with the fate `fixed`
+})
+```
+
+Read how `tests/report.test.js` writes a launch's result into a run directory and reuse that shape; the stubbed reviewer is the only agent that is scripted. `tests/workflow-review-once.test.js` and `tests/workflow-review-scope.test.js` stay green and unchanged.
+
+**Acceptance:** the tests pass and the refusal tests and the flow test fail before; `tests/report.test.js`, `tests/aether-report.test.js` and the flow test are green. `finalize` of a run with no findings behaves as before.
 
 ### Task 23: success texts of PostToolUseFailure
 
@@ -812,20 +848,18 @@ test('minor 12: aether-delegate answer --stop-reason "" and --stop-reason "a b" 
 
 **Acceptance:** the tests pass and the first one fails before; `tests/defect-045-stop-reason.test.js`, `tests/delegate-run.test.js` and `tests/delegate-run-steps.test.js` are green; a result of an editing task is untouched.
 
-### Task 29: pause by quota: notice on screen and the wait out of the hours
+### Task 29: pause by quota: the notice on screen
 
 **Aether:**
 - Area: runs
-- Owns: `plugins/aether/lib/autonomy.js`, `plugins/aether/lib/autonomy-command.js`, `plugins/aether/lib/run-timings.js`, `plugins/aether/hooks/register.js`, `plugins/aether/hooks/quota-brake.mjs`, `plugins/aether/hooks/quota-brake.test.ts`, `tests/quota-brake-command.test.js`, `tests/quota-brake-continued.test.js`, `tests/quota-brake-scenarios.test.js`, `tests/quota-brake.test.js`, `tests/aether-autonomy.test.js`, `tests/autonomy.test.js`
+- Owns: `plugins/aether/lib/autonomy.js`, `plugins/aether/lib/autonomy-command.js`, `plugins/aether/hooks/register.js`, `plugins/aether/hooks/quota-brake.mjs`, `plugins/aether/hooks/quota-brake.test.ts`, `tests/quota-brake-command.test.js`, `tests/quota-brake-continued.test.js`, `tests/quota-brake.test.js`
 - Depends on: Task 21 — same files, `lib/autonomy.js` and `lib/autonomy-command.js`
 - Depends on: Task 16 — same file, `hooks/register.js`
-- Depends on: Task 2 — the `paused` record status of the sweep and `tests/quota-brake-scenarios.test.js`
-- Serves: R29, R31
+- Serves: R29
 
 **Interfaces:**
 
 - R29: the notice of a crossing has three shapes: sent by the channel of `brakepush` (`{ sent: true, reason: null }`), shown on screen when there is no channel (`{ sent: true, reason: 'screen' }`, what `hooks/quota-brake.mjs:50-70` already shows), or failed for real (`{ sent: false, reason }`). `hooks/register.js` (:391-393) passes `--notify sent --notify-reason screen` to `brake-crossing` when there is no channel (today it passes `failed` with `no-channel`); `lib/autonomy-command.js` (:306) reads `--notify-reason` for `sent` too. `normalizeNotify` and `noticeLine` (`lib/autonomy.js:1320-1327`) and `recordCrossing` (:1401) stop defaulting to `no-channel`: a call that reports nothing is `{ sent: false, reason: 'not-reported' }`. The diary says `- Aviso al dueño: en pantalla.` for `screen`, `- Aviso al dueño: enviado.` for a sent push, and `- Aviso al dueño: no enviado (<reason>).` for a failure.
-- R31: `pausedMsOf` (:744-753) counts each pause from `started` to `min(resumeAt, now)`, and `elapsed` (:1154) subtracts it. A pause ends when the run really resumes (`resumed` in the pause, written by `continue` or by the first command of the run after the pause) and not at `resumeAt`, so the wait between `resumeAt` and the waking does not count either; every pause is written with `started` (:1385) and `lib/run-timings.js:70-101` computes the same. The test reproduces run `12e5`: 14.15 h counted with 1.5 h of work.
 
 **Tests (write first):**
 
@@ -833,22 +867,19 @@ test('minor 12: aether-delegate answer --stop-reason "" and --stop-reason "a b" 
 test('R29: a pause with no channel records { sent:true, reason:"screen" } and the diary says "Aviso al dueño: en pantalla"', ...)   // quota-brake-command
 test('R29: no brake-crossing call writes "no-channel" any more; a failed push records its own reason', ...)
 // hooks/quota-brake.test.ts (the mod): with no brakepush channel the crossing is reported with --notify sent --notify-reason screen
-test('R31: a pause from 10:00 to 12:00 with the run resumed at 15:00 counts 5 h of pause, and the elapsed hours exclude it', ...)  // fake clock
-test('R31: a pause not yet resumed counts to now', ...)
-test('R31: run-timings and pausedMsOf give the same figure', ...)
-test('R31: the run 12e5 of the issue: 14.15 h counted with 1.5 h of work gives about 1.5 h elapsed', ...)
 ```
 
-Update the pins `hooks/quota-brake.test.ts:235,245,359` and the tests that expect `no-channel`.
+Update the pins `hooks/quota-brake.test.ts:235,245,359` and `tests/quota-brake.test.js:86-92`, which expect `no-channel`.
 
-**Acceptance:** the tests pass, the R29 and R31 ones fail before; `claude plugin test plugins/aether` and the owned test files are green.
+**Acceptance:** the R29 tests pass and fail before; `claude plugin test plugins/aether` and the owned test files are green.
 
 ### Task 30: a quota pause resumes by itself
 
 **Aether:**
 - Area: mod
 - Owns: `plugins/aether/hooks/register.js`, `plugins/aether/lib/session-start.js`, `tests/quota-brake-resume.test.js`, `plugins/aether/hooks/quota-brake.test.ts`
-- Depends on: Task 29 — same file, `hooks/register.js`, and the `resumed` semantics of the pause
+- Depends on: Task 29 — same file, `hooks/register.js`
+- Depends on: Task 40 — the `resumed` semantics of the pause, which the resume of this task writes
 - Serves: R30
 
 **Interfaces:** `armResume` (`hooks/register.js:353-372`) arms one timer at `resumeAt` (`resetsAt` plus the margin, `lib/autonomy.js:1384`), and `lib/session-start.js:196` resumes when another session starts. Run `12e5` did not wake. Hypotheses, in order (see «Reproduce before fixing»): (a) the timer is lost if the session restarts or sleeps and is not re-armed from the settings; (b) with three pauses at once `brake.armedFor` remembers only one; (c) `resumeAt` already past when it is recorded. With a fake clock and a fake quota reading the three are tested; fix the ones that fail. If the timer at `resumeAt` is the cause, the fix is a bounded re-check: when it expires, if the reading is still over the threshold, it re-arms one hour later (a declared reset is a hint, not a guarantee) and the run resumes as soon as the reading is under the threshold. The re-check reads usage, it makes no model call, and it is bounded to the pause state.
@@ -870,7 +901,7 @@ test('R30: the re-check stops when the run ends or the pause is resumed by hand'
 **Aether:**
 - Area: runs
 - Owns: `plugins/aether/lib/autonomy.js`, `plugins/aether/lib/spend.js`, `tests/autonomy.test.js`, `tests/aether-autonomy.test.js`
-- Depends on: Task 29 — same file, `lib/autonomy.js`
+- Depends on: Task 40 — same file, `lib/autonomy.js`, and the pause time that `elapsed` reads
 - Depends on: Task 20 — `lib/spend.js` is owned there too
 - Serves: R32
 
@@ -1002,7 +1033,7 @@ Update the pins of the four tests that fix the text `aether-exam store` (`tests/
 
 **Aether:**
 - Area: docs
-- Owns: `docs/guide/delegates.md`, `docs/guide/maintenance.md`, `docs/guide/autonomous-runs.md`, `docs/guide/observe.md`, `docs/guide/exams.md`, `docs/guide/harnesses.md`, `docs/guide/guard.md`, `tests/delegates-docs.test.js`, `tests/defect-045-skills-docs.test.js`, `tests/docs-claims.test.js`
+- Owns: `docs/guide/delegates.md`, `docs/guide/maintenance.md`, `docs/guide/autonomy.md`, `docs/guide/observe.md`, `docs/guide/lanes.md`, `docs/guide/design-seats.md`, `docs/guide/troubleshooting.md`, `docs/guide/project-files-and-skills.md`, `tests/delegates-docs.test.js`, `tests/defect-045-skills-docs.test.js`, `tests/docs-claims.test.js`
 - Depends on: Task 15 — the guard text is final
 - Depends on: Task 17 — `delegate.answer` and the begin timeout are final
 - Depends on: Task 20 — `approve-refused` is final
@@ -1010,6 +1041,7 @@ Update the pins of the four tests that fix the text `aether-exam store` (`tests/
 - Depends on: Task 2 — the sweep behavior is final
 - Depends on: Task 30 — the quota pause and resume are final
 - Depends on: Task 31 — the dollar ceiling with the Lead is final
+- Depends on: Task 40 — the wait of a quota pause out of the hours is final
 - Depends on: Task 33 — the calibration proposals are final
 - Depends on: Task 34 — the exam rule is final
 - Depends on: Task 26 — the account status is final
@@ -1019,7 +1051,7 @@ Update the pins of the four tests that fix the text `aether-exam store` (`tests/
 - Depends on: Task 10 — `tests/defect-045-skills-docs.test.js` is changed there
 - Serves: R12, R48, R43
 
-**Interfaces:** the pages of `docs/guide/` and `docs/reference/` that describe guard, delegates, runs, observation, exams and harnesses say what changed (find each page with `grep -l` for its subject; the names above are the usual ones, use the real file names): `docs/guide/delegates.md` with `--stop-reason <value>` (a stop reason other than `end_turn` and `tool_use` leaves the task pending `aether-delegate verdict`, minor 13), `AETHER-OWNS` separated by commas and refused with a space (R12), the `approve-refused` line of the log, and that the answer of agy, codex, muse and cursor with no stop reason stays pending a verdict; guard (reads and mentions pass, writes stay refused, the diary through a variable, the cleanup of a worktree of Aether is not `delete`); runs (the sweep and `paused`, relative quotes and a quote applied once, `aether-report finding` and the extra final review, the screen notice and the wait out of the hours, the Lead's spend in the dollar ceiling); observation (the calibration proposals, the success texts); exams (`aether-exam store` adds, `--replace`, `<feature>.prev/`); harnesses (the account refusal class and its 24 h mark). Minor 5 of #321: `docs/guide/maintenance.md` gets, after the parenthesis, `Git-ignored files do not count as changes and are removed with the worktree.`, without touching the text a test pins. No page keeps a sentence the new code makes false.
+**Interfaces:** the pages of `docs/guide/` and `docs/reference/` that describe guard, delegates, runs, observation, exams and harnesses say what changed (the pages are the real files of `docs/guide/`: `autonomy.md` for runs, ceilings, the quota pause and the guard; `lanes.md` for harnesses and the account refusal; `design-seats.md` for exams and seats; `troubleshooting.md` for the guard, the sweep and the start notes; `project-files-and-skills.md` for `AETHER-OWNS` and the start note «Unmerged work»; the only page of `docs/reference/` that describes these modules is `components.md`, which Task 37 owns, so this task changes no page there. If a page you need is not in the Owns, say so in the commit message: do not edit it): `docs/guide/delegates.md` with `--stop-reason <value>` (a stop reason other than `end_turn` and `tool_use` leaves the task pending `aether-delegate verdict`, minor 13), `AETHER-OWNS` separated by commas and refused with a space (R12), the `approve-refused` line of the log, and that the answer of agy, codex, muse and cursor with no stop reason stays pending a verdict; guard (reads and mentions pass, writes stay refused, the diary through a variable, the cleanup of a worktree of Aether is not `delete`); runs (the sweep and `paused`, relative quotes and a quote applied once, `aether-report finding` and the extra final review, the screen notice and the wait out of the hours, the Lead's spend in the dollar ceiling); observation (the calibration proposals, the success texts); exams (`aether-exam store` adds, `--replace`, `<feature>.prev/`); harnesses (the account refusal class and its 24 h mark). Minor 5 of #321: `docs/guide/maintenance.md` gets, after the parenthesis, `Git-ignored files do not count as changes and are removed with the worktree.`, without touching the text a test pins. No page keeps a sentence the new code makes false.
 
 **Tests (write first):** in the doc tests that already pin these pages, add one text check per new fact (a regex of the sentence you wrote), e.g. in `tests/delegates-docs.test.js`:
 
@@ -1032,7 +1064,7 @@ test('the delegates guide documents --stop-reason, the comma separator of AETHER
 })
 ```
 
-and the same shape for the other pages. Every `` `aether-<name>` `` code span names a file of `plugins/aether/bin/`, every link resolves, the front matter is intact.
+and the same shape for the other pages. Every `` `aether-<name>` `` code span names a file of `plugins/aether/bin/`, every link resolves, the front matter is intact. No new page is created, so `docs/index.md` needs no change here.
 
 **Acceptance:** `node --test tests/docs-facts.test.js tests/docs-claims.test.js tests/delegates-docs.test.js` pass; the new text checks fail before the pages change.
 
@@ -1045,6 +1077,7 @@ and the same shape for the other pages. Every `` `aether-<name>` `` code span na
 - Depends on: Task 3 — `npm run validate` is `node scripts/validate.js`
 - Depends on: Task 24 — its row of `account-refusal.js` is in `components.md`
 - Depends on: Task 28 — decision A143 describes the closing rule
+- Depends on: Task 39 — `tests/aether-ext-docs.test.js` and the setup skill text are final there, and the map of `plugins/aether-ext` in `components.md` is written from them
 - Serves: R44, R48, R43
 
 **Interfaces:**
@@ -1081,3 +1114,53 @@ test('components.md declares muse-models.js once', ...)
 **Tests (write first):** `tests/launcher.test.js` pins `0.50.0`; in `tests/docs-facts.test.js` the first version of the changelog is `0.50.0`, the second `0.49.0`, and the entry mentions the issue numbers above; the README's `Version` equals `plugin.json`.
 
 **Acceptance:** `npm test` is green; `git tag --list 'aether--v0.50.0'` is empty; `plugin.json`, the pin, the README and the changelog agree.
+
+### Task 39: aether-ext setup minors
+
+**Aether:**
+- Area: ext
+- Owns: `plugins/aether-ext/lib/setup.mjs`, `plugins/aether-ext/bin/aeth-ext-setup`, `plugins/aether-ext/launcher/aeth-ext`, `plugins/aether-ext/skills/setup/SKILL.md`, `tests/aether-ext-setup.test.js`, `tests/aether-ext-launcher.test.js`, `tests/aether-ext-docs.test.js`
+- Depends on: none
+- Serves: R44
+
+**Interfaces:** the unit minors of task-5 of #331 (split from Task 12, which keeps R45):
+
+- the setup's rules of replacement and of refusal have tests;
+- a file-system error that is not a `SetupError` ends with a message, not a trace (`bin/aeth-ext-setup`);
+- the stub and `newestLauncher` choose the same on a tie: decide by the name when the times are equal;
+- the shell lines of the skill are a bullet of their own, not a sub-bullet of `AETH_EXT_CTX` (`skills/setup/SKILL.md`).
+
+**Tests (write first):**
+
+```text
+test('setup: one test for each rule of replacement and each rule of refusal', ...)                  // read lib/setup.mjs for the rules; write them as data: each case, its outcome
+test('a file-system error that is not a SetupError ends with a one-line message and exit 1, no stack', ...)
+test('newestLauncher and the stub pick the same file when two launchers have the same time (the lower name wins)', ...)
+test('the setup skill has the shell lines as a bullet of their own', ...)                         // tests/aether-ext-docs.test.js
+```
+
+**Acceptance:** the tests pass and fail before the fix; `node --test tests/aether-ext-setup.test.js tests/aether-ext-launcher.test.js tests/aether-ext-docs.test.js` is green and `claude plugin test plugins/aether-ext` stays green.
+
+### Task 40: the wait of a quota pause is out of the hours
+
+**Aether:**
+- Area: runs
+- Owns: `plugins/aether/lib/autonomy.js`, `plugins/aether/lib/autonomy-command.js`, `plugins/aether/lib/run-timings.js`, `tests/autonomy.test.js`, `tests/aether-autonomy.test.js`, `tests/quota-brake-scenarios.test.js`
+- Depends on: Task 29 — same files, `lib/autonomy.js` and `lib/autonomy-command.js`
+- Depends on: Task 2 — the `paused` record status of the sweep, and `tests/quota-brake-scenarios.test.js`, owned there
+- Serves: R31
+
+**Interfaces:**
+
+- R31: `pausedMsOf` (`lib/autonomy.js:744-753`) counts each pause from `started` to `min(resumeAt, now)`, and `elapsed` (:1154) subtracts it. A pause ends when the run really resumes (`resumed` in the pause, written by `continue` in `lib/autonomy-command.js` or by the first command of the run after the pause) and not at `resumeAt`, so the wait between `resumeAt` and the waking does not count either; every pause is written with `started` (:1385) and `lib/run-timings.js:70-101` computes the same figure.
+
+**Tests (write first):**
+
+```text
+test('R31: a pause from 10:00 to 12:00 with the run resumed at 15:00 counts 5 h of pause, and the elapsed hours exclude it', ...)  // fake clock
+test('R31: a pause not yet resumed counts to now', ...)
+test('R31: run-timings and pausedMsOf give the same figure', ...)
+test('R31: the run 12e5 of the issue: 14.15 h counted with 1.5 h of work gives about 1.5 h elapsed', ...)
+```
+
+**Acceptance:** the R31 tests pass and fail before; `tests/autonomy.test.js`, `tests/aether-autonomy.test.js` and `tests/quota-brake-scenarios.test.js` are green.
