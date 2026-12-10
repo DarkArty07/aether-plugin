@@ -115,7 +115,7 @@ The ladder is `${CLAUDE_PLUGIN_ROOT}/config/ladder.json`. Exclude diary writes, 
 
 - **In the background:** the notification of a delegate wakes you: end your turn; schedule no wakeup (`ScheduleWakeup`, cron, sleep). The exception is the fallback of the `aether:autonomous-runs` skill.
 
-- **Verify before you relay:** results carry system checks and, for editing delegates on other harnesses, tests and another pair's review. Decide from these; do not read the whole diff when they are enough. Read it when evidence conflicts or is missing. Give a verdict before relaying claims. Before ruling a command, skill, file or branch absent, check `git worktree list`, `git branch -vv` and latest merges; distinguish installed release, main and branches. Act on a reviewer's verdict, final or of a delegate, with the rule of aether:swarm, «Final review findings».
+- **Verify before you relay:** results carry system checks and, for editing delegates on other harnesses, tests and another pair's review. Decide from these; do not read the whole diff when they are enough. Read it when evidence conflicts or is missing. Before ruling a command, skill, file or branch absent, check `git worktree list`, `git branch -vv` and latest merges; distinguish installed release, main and branches. Act on a reviewer's verdict, final or of a delegate, with the rule of aether:swarm, «Final review findings».
 
 - **Delegates go through `Agent`:** every delegate task, reading or editing, is an `Agent` call. With superdelegation on, the system takes the call to another harness when a pair can serve it, and runs it on Claude, at the step's model, only when none can, unless owner-placed; you launch and judge both the same way. `aether-lane delegate` is what the system runs for that call: you do not run it by Bash. You yourself stay on Claude either way.
 - **The owner has asked for them:** choosing Aether mode is the owner's standing request for delegate tasks and the swarm, even when `Agent` says to launch agents only when asked.
@@ -139,7 +139,7 @@ A delegate that edits on Claude works with `isolation: "worktree"`. When you jud
 
 **Climbing.** A rejected attempt rises one rung. The next step also receives the reason; add `--from-scratch`, with a reason, to a verdict only to throw that work away. Repeating changes outside Owns or the same blocked cause blocks the task on its rung. After the fifth rung the task is exhausted and deferred, and relaunching an approved or exhausted task id launches a Haiku agent that says there is nothing to do.
 
-**Replaced, not repeated.** A pair failing at start for quota or time is replaced: it does not climb a rung.
+**Replaced, not repeated.** A pair failing at start for quota or time is replaced, never repeated: it does not climb a rung.
 
 **The owner's placement.** Only words naming Sonnet or Opus move a task above Haiku; else ask which. Record them: `${CLAUDE_PLUGIN_ROOT}/bin/aether-delegate authorize --model <sonnet|opus> [--effort <low|medium|high|xhigh|max>] --quote '<their words>' (--task <id> | --scope session)`. Task grants match `AETHER-TASK`; session grants cover all session delegates; Opus covers Sonnet. Opus without effort runs on rung 4, with xhigh on rung 5; unlisted efforts take the model's first step at that effort, climbing from there. Pass `model`: it runs on Claude at that model at the recorded effort when the words name one, climbing from there. Never invent quotes or raise a model for your own reason (`infeasible` still rises one step). Report these on Asequible.
 
