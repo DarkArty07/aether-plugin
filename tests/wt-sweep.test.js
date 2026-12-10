@@ -188,3 +188,108 @@ test('after save, sweep keeps the branch and stale records the run once', (t) =>
   assert.ok(repo.git('branch', '--list', one.branch).includes(one.branch))
   assert.equal(fs.existsSync(args.runDir), true)
 })
+
+// A run with no graph.json is a delegate's: its unit worktree and branch are made here, since ensure needs a graph.
+const HOUR_MS = 3600 * 1000
+const DELEGATE_RUN = '20261201-090000-d3e1'
+const SWARM_RUN_WITH_CALLS = '20261129-072603-c8db'
+const SWARM_RUN_PAUSED = '20261119-003054-1f9b'
+
+function delegateUnit(repo, runId) {
+  const worktree = path.join(repo.dir, '.aether', 'worktrees', runId, 'task-1')
+  fs.mkdirSync(path.dirname(worktree), { recursive: true })
+  repo.git('worktree', 'add', '-b', `aether/${runId}/task-1`, worktree)
+  return worktree
+}
+
+// Ages a tree the way tests/helpers.js does: every entry and the root get the same old mtime.
+function ageTree(dir, hours) {
+  const when = new Date(Date.now() - hours * HOUR_MS)
+  for (const entry of fs.readdirSync(dir, { recursive: true })) fs.utimesSync(path.join(dir, entry), when, when)
+  fs.utimesSync(dir, when, when)
+}
+
+// The run's state.json names the session that launched it (compile writes it; here it is set by hand).
+function launchedBy(args, session) {
+  const file = path.join(args.runDir, 'state.json')
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), session }))
+}
+
+function records(dataDir) {
+  const file = path.join(dataDir, 'runs.jsonl')
+  if (!fs.existsSync(file)) return []
+  return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
+}
+
+test('R17: the worktree task-1 of a delegate run is cleaned and leaves no abandoned record', (t) => {
+  const { sweepStale } = require('../plugins/aether/lib/worktrees.js')
+  const repo = makeRepo(t)
+  const worktree = delegateUnit(repo, DELEGATE_RUN)
+  ageTree(path.join(repo.dir, '.aether', 'worktrees', DELEGATE_RUN), 30)
+  const data = tempDir(t, 'aether-data-')
+  sweepStale(repo.dir, { now: Date.now(), dataDir: data })
+  assert.equal(fs.existsSync(worktree), false, 'the delegate worktree is cleaned')
+  assert.equal(records(data).some((line) => line.runId === DELEGATE_RUN), false, 'runs.jsonl has no line for the delegate run')
+})
+
+test('R18: a swarm run with calls in the window is neither marked nor swept (20261129-072603-c8db)', (t) => {
+  const { sweepStale } = require('../plugins/aether/lib/worktrees.js')
+  const { repo, args, one } = unit(t)
+  const data = tempDir(t, 'aether-data-')
+  launchedBy(args, 's9')
+  ageRun(args, 30)
+  writeAt(path.join(data, 'usage', 's9', 'usage.jsonl'), '{}\n')
+  assert.deepEqual(sweepStale(repo.dir, { now: Date.now(), dataDir: data }), { swept: [] })
+  assert.equal(fs.existsSync(one.path), true, 'the worktree of the live run stays')
+  assert.equal(fs.existsSync(args.runDir), true)
+  assert.deepEqual(records(data), [])
+})
+
+test('R18: a swarm run whose session is the active one is not swept', (t) => {
+  const { sweepStale } = require('../plugins/aether/lib/worktrees.js')
+  const { markSession } = require('../plugins/aether/lib/session.js')
+  const { repo, args, one } = unit(t)
+  const data = tempDir(t, 'aether-data-')
+  launchedBy(args, 's9')
+  ageRun(args, 30)
+  markSession(data, 's9', Date.now(), { repo: repo.dir })
+  assert.deepEqual(sweepStale(repo.dir, { now: Date.now(), dataDir: data }), { swept: [] })
+  assert.equal(fs.existsSync(one.path), true, 'the worktree of the active session stays')
+  assert.deepEqual(records(data), [])
+})
+
+test('R19: an interrupted swarm run is recorded once as paused (20261119-003054-1f9b)', (t) => {
+  const { sweepStale } = require('../plugins/aether/lib/worktrees.js')
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1)]))
+  writeAt(path.join(args.runDir, 'saved.json'), '{}\n')
+  ageRun(args, 30)
+  const data = tempDir(t, 'aether-data-')
+  sweepStale(repo.dir, { now: Date.now(), dataDir: data })
+  sweepStale(repo.dir, { now: Date.now() + 11 * 60 * 1000, dataDir: data })
+  const log = records(data)
+  assert.deepEqual(log.map((line) => line.status), ['paused'])
+  assert.equal(log[0].runId, args.runId)
+  assert.equal(log.some((line) => line.status === 'abandoned'), false)
+})
+
+test('R19: a paused line is not counted as finalized or abandoned by lastRecordStatus', (t) => {
+  const { lastRecordStatus, hasRecordStatus } = require('../plugins/aether/lib/worktrees.js')
+  const run = require('../plugins/aether/lib/run.js')
+  const data = tempDir(t, 'aether-data-')
+  run.appendRecord({ runId: SWARM_RUN_PAUSED, status: 'paused', sweptAt: new Date().toISOString(), repo: '/repo' }, data)
+  assert.equal(lastRecordStatus(SWARM_RUN_PAUSED, data), 'paused')
+  assert.equal(hasRecordStatus(SWARM_RUN_PAUSED, 'finalized', data), false)
+  assert.equal(hasRecordStatus(SWARM_RUN_PAUSED, 'abandoned', data), false)
+  assert.equal(hasRecordStatus(SWARM_RUN_PAUSED, 'paused', data), true)
+})
+
+test('a swarm run with no sign of life and no pause is still recorded abandoned', (t) => {
+  const { sweepStale } = require('../plugins/aether/lib/worktrees.js')
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1)]))
+  ageRun(args, 30)
+  const data = tempDir(t, 'aether-data-')
+  sweepStale(repo.dir, { now: Date.now(), dataDir: data })
+  assert.deepEqual(records(data).map((line) => [line.runId, line.status]), [[args.runId, 'abandoned']])
+})
