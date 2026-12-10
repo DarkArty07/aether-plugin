@@ -52,6 +52,33 @@ function appendEntry(dataDir, entry) {
   }
 }
 
+// Appends one entry like appendEntry, except that a `result` or an `ended` line of an attempt (session, task, attempt)
+// the log already holds with that kind is not written: the check and the write share one lock, so two closings of one
+// attempt leave one line (R15). Returns whether it wrote; a line that cannot be written gives false, never an error.
+const ONCE_KINDS = new Set(['result', 'ended'])
+
+function appendOnce(dataDir, entry) {
+  if (!ONCE_KINDS.has(entry.kind)) return appendEntry(dataDir, entry)
+  try {
+    const sanitized = sanitizeValue(entry)
+    const key = attemptKey(sanitized.session ?? null, sanitized.task, sanitized.attempt)
+    let wrote = false
+    withLock(path.join(dataDir, 'delegates', '.log'), () => {
+      const held = readFileEntries(dataDir, { task: null, session: null, since: 0 }).some((e) => e.kind === sanitized.kind
+        && typeof e.task === 'string' && attemptKey(e.session ?? null, e.task, e.attempt) === key)
+      if (held) return
+      fs.appendFileSync(logFile(dataDir), JSON.stringify(sanitized) + '\n')
+      wrote = true
+    }, LOCK_OPTIONS)
+    return wrote
+  } catch {
+    return false
+  }
+}
+
+// The key that names one attempt of one session's task in the log.
+const attemptKey = (session, task, attempt) => `${session ?? ''}\0${task}\0${attempt}`
+
 // The entries of one install's log file in file order, with the filters applied.
 function readFileEntries(dataDir, { task, session, since }) {
   let text
@@ -181,7 +208,6 @@ function attemptBriefText(dataDir, session, task, attempt) {
 function delegateAttemptWindows(dataDir) {
   const entries = readAllEntries(dataDir)
   const byRunId = new Map()
-  const attemptKey = (session, task, attempt) => `${session ?? ''}\0${task}\0${attempt}`
   const results = new Map()
   const ended = new Set()
   for (const entry of entries) {
@@ -226,6 +252,7 @@ module.exports = {
   MAX_TEXT,
   logFile,
   appendEntry,
+  appendOnce,
   readEntries,
   readAllEntries,
   isLaunch,

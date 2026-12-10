@@ -116,3 +116,60 @@ test('resultRunId and delegateAttemptWindows extract finished, failed and in-fli
   )
 })
 
+
+test('R15: two closings of one attempt leave one ended line', (t) => {
+  const dir = tempDir(t)
+  const ended = { kind: 'ended', time: 1, session: 's1', task: 't1', attempt: 1 }
+  assert.equal(log.appendOnce(dir, ended), true)
+  assert.equal(log.appendOnce(dir, { ...ended, time: 2 }), false)
+  assert.deepEqual(log.readEntries(dir).map((e) => [e.kind, e.time]), [['ended', 1]])
+})
+
+test('R15: two results of one attempt leave one result line', (t) => {
+  const dir = tempDir(t)
+  const result = { kind: 'result', time: 1, session: 's1', task: 't1', attempt: 1, ok: true, status: 'done' }
+  assert.equal(log.appendOnce(dir, result), true)
+  assert.equal(log.appendOnce(dir, { ...result, time: 2, status: 'failed', ok: false }), false)
+  assert.deepEqual(log.readEntries(dir).map((e) => [e.kind, e.time, e.status]), [['result', 1, 'done']])
+})
+
+test('R15: a result of attempt 2 is written after one of attempt 1', (t) => {
+  const dir = tempDir(t)
+  assert.equal(log.appendOnce(dir, { kind: 'result', time: 1, session: 's1', task: 't1', attempt: 1 }), true)
+  assert.equal(log.appendOnce(dir, { kind: 'result', time: 2, session: 's1', task: 't1', attempt: 2 }), true)
+  assert.deepEqual(log.readEntries(dir).map((e) => e.attempt), [1, 2])
+})
+
+test('R15: a result and an ended line of one attempt are both written, one of each kind', (t) => {
+  const dir = tempDir(t)
+  assert.equal(log.appendOnce(dir, { kind: 'result', time: 1, session: 's1', task: 't1', attempt: 1 }), true)
+  assert.equal(log.appendOnce(dir, { kind: 'ended', time: 2, session: 's1', task: 't1', attempt: 1 }), true)
+  assert.deepEqual(log.readEntries(dir).map((e) => e.kind), ['result', 'ended'])
+})
+
+test('R15: the other kinds are appended every time, as appendEntry does', (t) => {
+  const dir = tempDir(t)
+  const answer = { kind: 'answer', time: 1, session: 's1', task: 't1', attempt: 1, text: 'x' }
+  assert.equal(log.appendOnce(dir, answer), true)
+  assert.equal(log.appendOnce(dir, { ...answer, time: 2 }), true)
+  assert.equal(log.readEntries(dir).length, 2)
+})
+
+test('R15: two appendOnce calls at the same time leave one line', async (t) => {
+  const dir = tempDir(t)
+  const children = Array.from({ length: 20 }, (_, n) => new Promise((resolve, reject) => {
+    const script = `require(${JSON.stringify(LIB)}).appendOnce(${JSON.stringify(dir)}, { kind: 'ended', time: ${n}, session: 's1', task: 't1', attempt: 1 })`
+    const child = spawn(process.execPath, ['-e', script])
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`exit ${code}`))))
+  }))
+  await Promise.all(children)
+  const lines = fs.readFileSync(log.logFile(dir), 'utf8').split('\n').filter(Boolean)
+  assert.equal(lines.length, 1)
+  assert.equal(JSON.parse(lines[0]).kind, 'ended')
+})
+
+test('R15: an entry that cannot be written gives false from appendOnce, never an error', (t) => {
+  const dir = tempDir(t)
+  fs.writeFileSync(path.join(dir, 'delegates'), 'a file where the folder should be')
+  assert.equal(log.appendOnce(dir, { kind: 'result', time: 1, session: 's1', task: 't1', attempt: 1 }), false)
+})
