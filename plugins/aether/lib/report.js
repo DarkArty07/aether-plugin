@@ -185,6 +185,70 @@ function agentsOf(usage, entries, prices) {
   }))
 }
 
+// The fates of the final-review findings, from aether-report finding (R22): findings.json of the run directory, one entry
+// per finding with a fate. `review` numbers the done final reviews of the run from 1, `finding` is the position from 1,
+// and `reviews` is how many done reviews there were when the fate was written.
+const FATES = ['fixed', 'deferred', 'discarded']
+const BLOCKING = ['critical', 'important']
+
+const readFates = (dir) => readIfThere(path.join(dir, 'findings.json')) || []
+const fateOf = (fates, review, finding) => fates.find((entry) => entry.review === review && entry.finding === finding)
+
+// The final reviews that ran (status done), oldest first: a deferred or failed launch did not run one.
+function doneReviewsOf(results) {
+  return results.filter((result) => result.finalReview && result.finalReview.status === 'done').map((result) => result.finalReview)
+}
+
+// One line per finding of every review that ran (R23): its review, severity, title and fate. A minor finding with no fate
+// is deferred, as the swarm defers minors; a critical or important one with no fate has a null fate, and finalize refuses it.
+function dispositionsOf(reviews, fates) {
+  const lines = []
+  reviews.forEach((review, i) =>
+    (review.findings || []).forEach((item, j) => {
+      const entry = fateOf(fates, i + 1, j + 1)
+      const fate = entry ? entry.fate : item.severity === 'minor' ? 'deferred' : null
+      lines.push({ review: i + 1, severity: item.severity, title: item.title, fate })
+    }),
+  )
+  return lines
+}
+
+// Why finalize refuses the run, or null (R22): the last final review that ran has a critical or important finding with no
+// fate, or a finding was fixed and no final review ran after the fix. A fix carries the done reviews there were when it was
+// written, so a fix whose count is the latest review's has no review after it.
+function finalReviewGap(reviews, fates) {
+  const k = reviews.length
+  if (k === 0) return null
+  for (const [j, item] of (reviews[k - 1].findings || []).entries()) {
+    if (BLOCKING.includes(item.severity) && !fateOf(fates, k, j + 1)) {
+      return `final review ${k} has ${item.severity} finding ${j + 1} with no fate: "${item.title}". Record its fate with aether-report finding --run <id> --finding ${j + 1} --fate fixed|deferred|discarded`
+    }
+  }
+  const unanswered = fates.find((entry) => entry.fate === 'fixed' && entry.reviews === k)
+  if (unanswered) {
+    return `finding ${unanswered.finding} of final review ${unanswered.review} was fixed, and no final review ran after the fix: launch the run again with review set to true`
+  }
+  return null
+}
+
+// Why the session's autonomous run stopped, or null: an open run's stop (time, cost or quota), or a run the session ended
+// at its ceiling. autonomy.js requires this file, so it is required here, lazily, and not at the top.
+const STOP_PHRASE = { quota: 'was in a quota pause', time: 'stopped at its time ceiling', cost: 'stopped at its spend ceiling', ceiling: 'stopped at its ceiling' }
+
+function autonomousStop(mainRoot, session, dataDir) {
+  if (!session) return null
+  const autonomy = require('./autonomy.js')
+  const open = autonomy.status(mainRoot, { session, dataDir })
+  if (open.open && open.stop) return open.stop
+  const root = autonomy.autonomyDir(mainRoot)
+  if (!fs.existsSync(root)) return null
+  const ended = fs.readdirSync(root).some((id) => {
+    const runFile = readIfThere(path.join(root, id, 'run.json'))
+    return Boolean(runFile && runFile.outcome === 'ceiling' && autonomy.runSessions(runFile).has(session))
+  })
+  return ended ? 'ceiling' : null
+}
+
 function countFindings(findings) {
   const counts = { critical: 0, important: 0, minor: 0 }
   for (const finding of findings || []) if (finding && finding.severity in counts) counts[finding.severity]++
@@ -286,7 +350,8 @@ function ladderOf(results) {
 // launch that names a unit sets its entry, in order of appearance, and a later launch that names the unit
 // without a fix clears it, so a unit fixed on launch 1 and blocked without a fix on launch 2 has no entry.
 // A fixed unit the swarm merged counts as merged (and integrated); its entry also names the widened files.
-function qualityOf(results, adopted = {}) {
+// The final review lists the dispositions of the findings of every review that ran, once there are any (R23).
+function qualityOf(results, adopted = {}, fates = []) {
   if (results.length === 0) {
     const unknown = ['launches', 'units', 'merged', 'adopted', 'integrated', 'adoptedUnits', 'blocked', 'questions', 'skipped', 'notRun', 'escalated', 'climbed', 'attempts', 'agents', 'findings', 'finalReview']
     return Object.fromEntries(unknown.map((key) => [key, null]))
@@ -296,7 +361,7 @@ function qualityOf(results, adopted = {}) {
   const reviewFindings = []
   let agents = null
   let review = null
-  let reviews = 0
+  const doneReviews = []
   for (const result of results) {
     for (const unit of result.units || []) {
       if (unit && unit.fixedByLead && typeof unit.fixedByLead === 'object') {
@@ -322,7 +387,7 @@ function qualityOf(results, adopted = {}) {
     if (result.agents) agents = (agents || 0) + (result.agents.total || 0)
     if (result.finalReview) {
       review = result.finalReview
-      if (result.finalReview.status === 'done') reviews++
+      if (result.finalReview.status === 'done') doneReviews.push(result.finalReview)
       reviewFindings.push(...(result.finalReview.findings || []))
     }
   }
@@ -335,6 +400,7 @@ function qualityOf(results, adopted = {}) {
   }
   const all = [...units.values()]
   const count = (status) => all.filter((unit) => unit.status === status).length
+  const dispositions = dispositionsOf(doneReviews, fates)
   return {
     launches: results.length,
     units: all.length,
@@ -357,8 +423,9 @@ function qualityOf(results, adopted = {}) {
           status: review.status,
           verdict: review.verdict || null,
           findings: countFindings(reviewFindings),
-          reviews,
+          reviews: doneReviews.length,
           ...(review.status === 'deferred' ? { reason: review.reason || null } : {}),
+          ...(dispositions.length > 0 ? { dispositions } : {}),
         }
       : null,
   }
@@ -735,7 +802,7 @@ function report(cwd, runId, { session = null, tests = true, dataDir = run.dataDi
   }
   if (timings) notes.push(`not a model: ${timingWallMs(mainRoot, dir, runId, now)}ms of ${speed.run.ms}ms`)
   const adopted = readIfThere(path.join(dir, 'adopted.json')) || {}
-  const quality = { ...qualityOf(results, adopted), tests: tests ? runTests(graph, dir) : null }
+  const quality = { ...qualityOf(results, adopted, readFates(dir)), tests: tests ? runTests(graph, dir) : null }
   quality.ladder = ladderOf(results)
   for (const unit of quality.adoptedUnits || []) {
     notes.push(`${unit.id} was integrated by hand at ${String(unit.commit).slice(0, 10)}: ${unit.reason}`)
@@ -860,6 +927,39 @@ function aetherVersion() {
   return run.readJson(path.join(__dirname, '..', '.claude-plugin', 'plugin.json')).version
 }
 
+// A whole number from 1 given as a flag's value (a string) or a number.
+function positiveInt(value, flag) {
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1) throw new Error(`${flag} needs a whole number from 1`)
+  return n
+}
+
+// Saves the fate of finding `finding` of final review `review` (the last one that ran, by default) in the run's
+// findings.json, replacing an earlier fate of the same finding (R22). It returns the entry it saved. A deferred fate names
+// its issue and a discarded one its reason; a finding must be in the review it names.
+function recordFinding(cwd, runId, { finding, fate, issue = null, reason = null, review = null } = {}) {
+  run.assertRunId(runId)
+  const { mainRoot } = repoPaths(cwd)
+  const dir = run.runDir(mainRoot, runId)
+  if (!fs.existsSync(path.join(dir, 'graph.json'))) throw new Error(`run ${runId} not found in ${mainRoot}`)
+  if (!FATES.includes(fate)) throw new Error(`--fate must be one of ${FATES.join(', ')}`)
+  if (fate === 'deferred' && (issue === null || issue === '')) throw new Error('a deferred finding needs --issue <n>')
+  if (fate === 'discarded' && (reason === null || reason.trim() === '')) throw new Error('a discarded finding needs --reason <text>')
+  const reviews = doneReviewsOf(readResults(dir))
+  if (reviews.length === 0) throw new Error(`run ${runId} has no final review that ran`)
+  const k = review === null ? reviews.length : positiveInt(review, '--review')
+  if (k > reviews.length) throw new Error(`final review ${k} is not in run ${runId}, which has ${reviews.length}`)
+  const n = positiveInt(finding, '--finding')
+  const count = (reviews[k - 1].findings || []).length
+  if (n > count) throw new Error(`finding ${n} is not in final review ${k}, which has ${count}`)
+  const entry = { review: k, finding: n, fate, reviews: reviews.length }
+  if (issue !== null) entry.issue = positiveInt(issue, '--issue')
+  if (reason !== null) entry.reason = reason
+  const kept = readFates(dir).filter((item) => !(item.review === k && item.finding === n))
+  run.writeJson(path.join(dir, 'findings.json'), [...kept, entry])
+  return entry
+}
+
 // Records the run in runs.jsonl, then removes its worktrees, the branches whose work is integrated and, when nothing is
 // waiting (no retained branch, no patch of a task not integrated), its run directory.
 function finalize(cwd, runId, options = {}) {
@@ -872,6 +972,16 @@ function finalize(cwd, runId, options = {}) {
     state = null
   }
   const r = report(cwd, runId, { ...options, dataDir })
+  // A run whose last final review has an open finding is refused (R22), unless the session's autonomous run has stopped
+  // at a ceiling or in a quota pause: then the run is recorded with its final review pending, and the reason.
+  const dir = run.runDir(mainRoot, runId)
+  const gap = finalReviewGap(doneReviewsOf(readResults(dir)), readFates(dir))
+  let pending = null
+  if (gap) {
+    const stop = autonomousStop(mainRoot, (state && state.session) || null, dataDir)
+    if (stop === null) throw new Error(`finalize refused: ${gap}`)
+    pending = `the autonomous run ${STOP_PHRASE[stop]} before the final review was settled: ${gap}`
+  }
   const versions = { aether: aetherVersion(), claudeCode: r.usage.claudeCode }
   // One version per lane harness that the lane log saw: agy's among them, as versions.agy.
   Object.assign(versions, r.lanes.versions)
@@ -884,6 +994,7 @@ function finalize(cwd, runId, options = {}) {
     session: (state && state.session) || null,
     versions,
     report: r,
+    ...(pending ? { finalReviewPending: true, finalReviewReason: pending } : {}),
   }
   run.appendRecord(record, dataDir)
   return { record, cleanup: sweepRun(cwd, runId, { finish: true }) }
@@ -891,4 +1002,4 @@ function finalize(cwd, runId, options = {}) {
 
 // skillsReport (aether-report --skills) reads only the already-resolved data directory's skills/*.jsonl (R17, A8).
 // It does not aggregate other install directories.
-module.exports = { readUsage, pickSession, report, finalize, pruneUsage, seatsReport, runStartOf, finalizedRecords, skillsReport }
+module.exports = { readUsage, pickSession, report, finalize, recordFinding, pruneUsage, seatsReport, runStartOf, finalizedRecords, skillsReport }
