@@ -111,6 +111,10 @@ function fetchModels(url, origUrl, key, { timeoutMs, maxBytes }) {
       res.on('error', (err) => {
         done({ ok: false, message: clean(`connection error (${err.code || 'error'})`) })
       })
+      // A response that closes before its end is a cut answer: fail now, not at the timeout (as stream.mjs does).
+      res.on('close', () => {
+        if (!res.complete) done({ ok: false, message: clean('endpoint closed the model list before its end') })
+      })
     })
 
     req.on('error', (err) => {

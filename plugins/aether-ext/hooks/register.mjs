@@ -176,15 +176,20 @@ function applySwitch(state, $, cfg, id, listCtx) {
 async function fetchModelList($, cfg) {
   const payload = { url: cfg.url }
   if (cfg.key) payload.key = cfg.key
-  const child = $.process.spawn({
-    argv: ['node', `${$.plugin.root}/hooks/models.mjs`],
-    input: JSON.stringify(payload),
-  })
   let models = null
   let error = null
-  for await (const msg of ndjson(child)) {
-    if (msg.kind === 'error') error = msg.message || 'unknown error'
-    else if (msg.kind === 'models' && Array.isArray(msg.models)) models = msg.models
+  try {
+    const child = $.process.spawn({
+      argv: ['node', `${$.plugin.root}/hooks/models.mjs`],
+      input: JSON.stringify(payload),
+    })
+    for await (const msg of ndjson(child)) {
+      if (msg.kind === 'error') error = msg.message || 'unknown error'
+      else if (msg.kind === 'models' && Array.isArray(msg.models)) models = msg.models
+    }
+  } catch {
+    // A reader that cannot start, or whose output breaks, leaves the list unavailable: the command still answers.
+    return { ok: false, message: 'the model list reader failed' }
   }
   if (error || !models) return { ok: false, message: error || 'no response' }
   return { ok: true, models }
