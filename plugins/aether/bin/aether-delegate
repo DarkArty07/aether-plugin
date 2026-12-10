@@ -8,7 +8,7 @@
 // aether-delegate start --id <id> [--session <id>]
 // aether-delegate run --id <id> [--session <id>]
 // aether-delegate wait --id <id> --seconds <n> [--session <id>]
-// aether-delegate answer --session <id> --task <id> --attempt <n> --text <text> [--stop-reason <value>]
+// aether-delegate answer --session <id> --task <id> --attempt <n> (--text <text> | --text-file <file>) [--stop-reason <value>]
 // aether-delegate renew --harness <harness>
 // aether-delegate approve --task <id> [--worktree <path>] [--ignore <glob>]
 //
@@ -18,6 +18,7 @@
 // quota reading of a delegate harness (from lib/harness-names.js) and saves it for the pair choice; approve gives an editing task the approve verdict, merges it into the current branch (main or master only with a merge-main grant) and runs the project's
 // tests. start, run and approve use the current directory; only approve merges, and none pushes. Each prints one JSON line and exits 0; a wrong use or its own error prints { "error": <message> } and exits 1.
 
+const fs = require('node:fs')
 const path = require('node:path')
 const lib = (name) => require(path.join(__dirname, '..', 'lib', name))
 const run = lib('run.js')
@@ -38,7 +39,7 @@ const VERBS = {
   start: { usage: 'start --id <id> [--session <id>]', flags: ['id', 'session'], required: ['id'] },
   run: { usage: 'run --id <id> [--session <id>]', flags: ['id', 'session'], required: ['id'] },
   wait: { usage: 'wait --id <id> --seconds <n> [--session <id>]', flags: ['id', 'seconds', 'session'], required: ['id', 'seconds'] },
-  answer: { usage: 'answer --session <id> --task <id> --attempt <n> --text <text> [--stop-reason <value>]', flags: ['session', 'task', 'attempt', 'text', 'stop-reason'], required: ['task', 'attempt'] },
+  answer: { usage: 'answer --session <id> --task <id> --attempt <n> (--text <text> | --text-file <file>) [--stop-reason <value>]', flags: ['session', 'task', 'attempt', 'text', 'text-file', 'stop-reason'], required: ['task', 'attempt'] },
   renew: { usage: RENEW_USAGE, flags: ['harness'], required: ['harness'] },
   approve: { usage: 'approve --task <id> [--worktree <path>] [--ignore <glob>]', flags: ['task', 'worktree', 'ignore'], repeatable: ['ignore'], required: ['task'] },
 }
@@ -120,11 +121,22 @@ async function waitCommand(flags, dataDir) {
   return lib('delegate-run.js').wait({ id: flags.id, session: flags.session ?? process.env.CLAUDE_CODE_SESSION_ID ?? null, dataDir, seconds })
 }
 
+// The answer's text: the file of --text-file (the mod's way, for any length and any first characters), or --text.
+function answerTextOf(flags) {
+  if (flags['text-file'] !== undefined && flags.text !== undefined) throw new Error(`give the answer as --text or --text-file, not both\n${usageOf('answer')}`)
+  if (flags['text-file'] === undefined) return flags.text ?? ''
+  try {
+    return fs.readFileSync(flags['text-file'], 'utf8')
+  } catch (err) {
+    throw new Error(`cannot read the answer file ${flags['text-file']}: ${err.message}`)
+  }
+}
+
 async function answerCommand(flags, dataDir) {
   if (!/^[A-Za-z0-9_-]+$/.test(flags.task)) throw new Error(`the task id is letters, digits, - and _\n${usageOf('answer')}`)
   if (!/^\d+$/.test(flags.attempt) || Number(flags.attempt) < 1) throw new Error(`--attempt needs a whole number from 1\n${usageOf('answer')}`)
   if (flags['stop-reason'] !== undefined && !/^\S+$/.test(flags['stop-reason'])) throw new Error(`--stop-reason needs a non-empty token without spaces\n${usageOf('answer')}`)
-  return lib('delegate-run.js').recordAnswer({ task: flags.task, attempt: Number(flags.attempt), text: flags.text ?? '', session: flags.session ?? process.env.CLAUDE_CODE_SESSION_ID ?? null, cwd: process.cwd(), dataDir, ...(flags['stop-reason'] === undefined ? {} : { stopReason: flags['stop-reason'] }) })
+  return lib('delegate-run.js').recordAnswer({ task: flags.task, attempt: Number(flags.attempt), text: answerTextOf(flags), session: flags.session ?? process.env.CLAUDE_CODE_SESSION_ID ?? null, cwd: process.cwd(), dataDir, ...(flags['stop-reason'] === undefined ? {} : { stopReason: flags['stop-reason'] }) })
 }
 
 const approveCommand = async (flags) => lib('delegate-approve.js').approve(process.cwd(), { task: flags.task, worktree: flags.worktree, ignore: flags.ignore ?? [], env: process.env })

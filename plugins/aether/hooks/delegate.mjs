@@ -21,9 +21,10 @@
 // `external` agent and every step of an `answerOf` agent goes through the model unchanged, and the last one records
 // its end with `aether-delegate answer`: read-only answers are checked by `verdict` (R6).
 //
-// A skipped `begin` (`skip: true`) leaves the call as the Lead made it. A failed `begin` (an exception, a non-zero exit,
-// a line that is not JSON, a timeout) keeps the Lead's model if named or falls back to `haiku`, adds a note for the Lead,
-// and leaves a trace through ctx.fault (fault-trace.mjs), which the caller may not give. Other failures of the mod leave
+// A skipped `begin` (`skip: true`) leaves the call as the Lead made it. A `begin` that times out denies the call: it does
+// not run outside the ladder, and the Lead is asked to launch the task again. A failed `begin` (an exception, a non-zero
+// exit, a line that is not JSON) keeps the Lead's model if named or falls back to `haiku`, adds a note for the Lead, and
+// leaves a trace through ctx.fault (fault-trace.mjs), which the caller may not give. Other failures of the mod leave
 // the call as the Lead made it and trace through ctx.fault.
 //
 // The `$` the methods take is the three calls the mod makes ($.clock.now, $.fs.write, $.process.run): the engine loads a
@@ -37,10 +38,12 @@ const DELEGATE_BIN = 'aether-delegate'
 const BEGIN_TIMEOUT_MS = 25000
 // start launches the run in a process of its own and returns at once.
 const START_TIMEOUT_MS = 15000
-// answer appends one line to the log.
+// answer appends one line to the log. The log keeps the text up to its own limit (delegate-log.js MAX_TEXT).
 const ANSWER_TIMEOUT_MS = 15000
-// The longest answer text the log takes.
-const ANSWER_MAX_CHARS = 4000
+// The line the Lead gets when the answer could not be recorded.
+const ANSWER_WRITE_FAILED = 'Aether: the answer of this delegate could not be recorded (write-failed); aether-delegate verdict finds no answer for this attempt.'
+// The deny of a call whose begin ran out of time: the Agent call does not run outside the ladder.
+const BEGIN_TIMEOUT_DENY = `aether-delegate begin did not finish in ${BEGIN_TIMEOUT_MS / 1000} s under load; launch the same task again.`
 // The Agent call's fields the plan reads; only the defined ones are written.
 const EVENT_FIELDS = ['subagent_type', 'description', 'prompt', 'model', 'effort', 'run_in_background', 'isolation']
 
@@ -71,6 +74,16 @@ function rewriteOf(plan) {
   if (isText(args.prompt)) rewrite.prompt = args.prompt
   if (isText(args.isolation)) rewrite.isolation = args.isolation
   return rewrite
+}
+
+// The answer text goes to a file under delegates/answers/, which answer reads with --text-file: a command line has a size
+// limit, and a text that starts with -- would be read as a flag.
+let answersWritten = 0
+async function answerFileOf($, ctx, text) {
+  answersWritten += 1
+  const file = `${ctx.dataDir}/delegates/answers/${await $.clock.now()}-${answersWritten}.txt`
+  await $.fs.write(file, text)
+  return file
 }
 
 const notesOf = (plan) => (Array.isArray(plan.notes) ? plan.notes.filter(isText) : [])
@@ -211,8 +224,10 @@ async function* runAnswering($, e, next, ctx, answerOf, route = null, seen = { t
     // A consumer that stops early closes the model's stream too, as yield* would.
     if (!finished) await stream.return?.()
   }
+  let writeFailed = false
   if (answerOf !== null && isObject(result) && typeof result.stopReason === 'string' && result.stopReason !== 'tool_use' && typeof result.answer === 'string') {
     try {
+      const file = await answerFileOf($, ctx, result.answer)
       await delegate(
         $,
         ctx,
@@ -221,26 +236,28 @@ async function* runAnswering($, e, next, ctx, answerOf, route = null, seen = { t
           '--session',
           ctx.session,
           // A turn that ended on anything but `end_turn` may hold a partial answer:
-          // the system must not close the task, so the stop reason goes along. Only
-          // a non-empty token without spaces can go: the CLI refuses any other value
-          // and the answer would never be recorded.
-          ...(result.stopReason !== 'end_turn' && result.stopReason !== '' && !/\s/.test(result.stopReason) ? ['--stop-reason', result.stopReason] : []),
+          // the system must not close the task, so the stop reason goes along, with
+          // its spaces as underscores (the CLI takes one token). An empty one is not sent.
+          ...(result.stopReason !== 'end_turn' && result.stopReason !== '' ? ['--stop-reason', result.stopReason.replace(/\s+/g, '_')] : []),
           '--task',
           answerOf.task,
           '--attempt',
           String(answerOf.attempt),
-          '--text',
-          result.answer.slice(0, ANSWER_MAX_CHARS),
+          '--text-file',
+          file,
         ],
         ANSWER_TIMEOUT_MS,
       )
     } catch {
+      writeFailed = true
       ctx.fault?.('delegate.answer', 'write-failed')
-      // The verdict finds no answer for this attempt and says so; the delegate already answered.
+      // The verdict finds no answer for this attempt; the notice tells the Lead so, on the answer it gets.
     }
   }
-  if (line === null) return result
-  return { ...result, answer: result.answer === '' ? line : `${result.answer}\n\n${line}` }
+  const extra = [line, writeFailed ? ANSWER_WRITE_FAILED : null].filter((text) => text !== null)
+  if (extra.length === 0) return result
+  const body = typeof result.answer === 'string' ? result.answer : ''
+  return { ...result, answer: [body, ...extra].filter((text) => text !== '').join('\n\n') }
 }
 
 export function createDelegates() {
@@ -295,6 +312,7 @@ export function createDelegates() {
         ctx.fault?.('delegate.begin', failClass, err)
         plan = null
       }
+      if (failClass === 'handler-timeout') return { deny: BEGIN_TIMEOUT_DENY }
       if (plan === null && failClass === null) return next(e)
       if (plan !== null && typeof plan.deny === 'string' && plan.deny !== '') return { deny: plan.deny }
       const rewrite = plan !== null ? rewriteOf(plan) : null

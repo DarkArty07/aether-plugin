@@ -159,7 +159,10 @@ test('an external delegate that does not deliver is left to the model, at the mo
 
 const READ_ONLY_EXTERNAL = { ...EXTERNAL, edits: false }
 const answersOf = (calls) => calls.runs.filter((r) => r.argv[2] === 'answer')
+// The text of an answer the mod sent: the answer verb reads it from the file named last (--text-file).
+const answerText = (run, calls) => calls.writes.find((w) => w.file === run.argv.at(-1))?.text
 // The line a rescued route puts on its answer, for a plan with no pair and an end with no reason (PLAN's args are haiku high).
+const ANSWER_WRITE_FAILED = 'Aether: the answer of this delegate could not be recorded (write-failed); aether-delegate verdict finds no answer for this attempt.'
 const LINE = (detail) => `Aether: the external attempt did not deliver (${detail}); this task ran on Claude haiku high instead.`
 
 test('a read-only external delegate that does not deliver is answered by the model: its answer is recorded for the attempt (R6, issue 83)', async () => {
@@ -179,7 +182,8 @@ test('a read-only external delegate that does not deliver is answered by the mod
   assert.equal(result.answer, `from the model\n\n${LINE('quota')}`)
   const recorded = answersOf(calls)
   assert.equal(recorded.length, 1, 'the answer of the attempt is recorded once')
-  assert.deepEqual(recorded[0].argv.slice(recorded[0].argv.indexOf('--task')), ['--task', 't1', '--attempt', '1', '--text', 'from the model'])
+  assert.deepEqual(recorded[0].argv.slice(recorded[0].argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--text-file'])
+  assert.equal(answerText(recorded[0], calls), 'from the model')
 })
 
 test('the rescue of a read-only external delegate records its answer once, at the last step, not at the first', async () => {
@@ -202,7 +206,8 @@ test('the rescue of a read-only external delegate records its answer once, at th
   assert.equal(second.result.answer, `found it\n\n${LINE('quota')}`)
   const recorded = answersOf(calls)
   assert.equal(recorded.length, 1)
-  assert.deepEqual(recorded[0].argv.slice(recorded[0].argv.indexOf('--task')), ['--task', 't1', '--attempt', '1', '--text', 'found it'])
+  assert.deepEqual(recorded[0].argv.slice(recorded[0].argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--text-file'])
+  assert.equal(answerText(recorded[0], calls), 'found it')
 })
 
 test('a read-only external delegate that delivers records no answer: the agent ends at its first step', async () => {
@@ -233,7 +238,8 @@ test('the rescue of an editing external delegate records the end of its attempt 
   assert.equal(result.answer, `done, in the worktree\n\n${LINE('off')}`)
   const recorded = answersOf(calls)
   assert.equal(recorded.length, 1)
-  assert.deepEqual(recorded[0].argv.slice(recorded[0].argv.indexOf('--task')), ['--task', 't1', '--attempt', '1', '--text', 'done, in the worktree'])
+  assert.deepEqual(recorded[0].argv.slice(recorded[0].argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--text-file'])
+  assert.equal(answerText(recorded[0], calls), 'done, in the worktree')
 })
 
 test('an editing external delegate that delivers records no end: its result line is the arrival (spec 031, C1)', async () => {
@@ -250,7 +256,7 @@ test('an editing external delegate that delivers records no end: its result line
 })
 
 test('an external delegate that fails after beats shows the beats and then the answer of the model (R14)', async () => {
-  const { $ } = make({ begin: [{ ...PLAN, external: EXTERNAL }], start: [{ started: true, id: 't1', pid: 1 }], wait: [{ done: false }, { done: true, ok: false, status: 'no-candidate', text: null }] })
+  const { $ } = make({ begin: [{ ...PLAN, external: EXTERNAL }], start: [{ started: true, id: 't1', pid: 1 }], wait: [{ done: false }, { done: true, ok: false, status: 'no-candidate', text: null }], answer: [{ recorded: true }] })
   const delegates = createDelegates()
   await delegates.toolCall($, EV, recorder().next, CTX)
   delegates.bind($, { ...EV, model: 'haiku', effort: 'high' }, 'agent-1', CTX)
@@ -268,7 +274,7 @@ test('an external delegate that fails after beats shows the beats and then the a
 })
 
 test('a rescue line after a heartbeat takes the block after it, when the model writes no text', async () => {
-  const { $ } = make({ begin: [{ ...PLAN, external: EXTERNAL }], start: [{ started: true, id: 't1', pid: 1 }], wait: [{ done: false }, { done: true, ok: false, status: 'off', text: null }] })
+  const { $ } = make({ begin: [{ ...PLAN, external: EXTERNAL }], start: [{ started: true, id: 't1', pid: 1 }], wait: [{ done: false }, { done: true, ok: false, status: 'off', text: null }], answer: [{ recorded: true }] })
   const delegates = createDelegates()
   await delegates.toolCall($, EV, recorder().next, CTX)
   delegates.bind($, { ...EV, model: 'haiku', effort: 'high' }, 'agent-1', CTX)
@@ -283,7 +289,7 @@ test('a rescue line after a heartbeat takes the block after it, when the model w
 
 test('the rescue line names the pair the plan holds in plan.external.pair, not a step note (#240)', async () => {
   const pair = { harness: 'muse', model: 'muse-2', effort: 'high' }
-  const { $ } = make({ begin: [{ ...PLAN, external: { ...EXTERNAL, pair } }], start: [{ started: true, id: 't1', pid: 1 }], wait: [{ done: true, ok: false, status: 'off', reason: 'quota gone', text: null }] })
+  const { $ } = make({ begin: [{ ...PLAN, external: { ...EXTERNAL, pair } }], start: [{ started: true, id: 't1', pid: 1 }], wait: [{ done: true, ok: false, status: 'off', reason: 'quota gone', text: null }], answer: [{ recorded: true }] })
   const delegates = createDelegates()
   await delegates.toolCall($, EV, recorder().next, CTX)
   delegates.bind($, { ...EV, model: 'haiku', effort: 'high' }, 'agent-1', CTX)
@@ -307,7 +313,8 @@ test('a read-only delegate on Claude goes through the model untouched, and its l
   assert.equal(asked, 2, 'every step still goes to the model')
   const run = calls.runs.at(-1)
   assert.deepEqual(run.argv.slice(2, 4), ['answer', '--session'])
-  assert.deepEqual(run.argv.slice(run.argv.indexOf('--task')), ['--task', 't1', '--attempt', '1', '--text', 'found it'])
+  assert.deepEqual(run.argv.slice(run.argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--text-file'])
+  assert.equal(answerText(run, calls), 'found it')
   assert.ok(run.init.timeoutMs <= 15000)
 })
 
@@ -321,11 +328,16 @@ test('a read-only answer the turn cut off records its stop reason, while end_tur
   const run = calls.runs.at(-1)
   assert.deepEqual(run.argv.slice(2, 4), ['answer', '--session'])
   assert.deepEqual(run.argv.slice(run.argv.indexOf('--session'), run.argv.indexOf('--task')), ['--session', 's1', '--stop-reason', 'max_tokens'])
-  assert.deepEqual(run.argv.slice(run.argv.indexOf('--task')), ['--task', 't1', '--attempt', '1', '--text', 'half an answer'])
+  assert.deepEqual(run.argv.slice(run.argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--text-file'])
+  assert.equal(answerText(run, calls), 'half an answer')
 })
 
-test('a stop reason that is empty or spaced is recorded without --stop-reason, so the CLI does not refuse the answer (defect 045)', async () => {
-  for (const stopReason of ['', 'a b']) {
+test('a stop reason that is empty is recorded without --stop-reason, and a spaced one is sent with underscores (defect 045, #321 minor 9)', async () => {
+  const cases = [
+    ['', null],
+    ['max tokens reached', 'max_tokens_reached'],
+  ]
+  for (const [stopReason, sent] of cases) {
     const { $, calls } = make({ begin: [{ ...PLAN, answerOf: { task: 't1', attempt: 1 } }], answer: [{ recorded: true }] })
     const delegates = createDelegates()
     await delegates.toolCall($, EV, recorder().next, CTX)
@@ -333,8 +345,10 @@ test('a stop reason that is empty or spaced is recorded without --stop-reason, s
     await collect(delegates.step($, { index: 1, agentId: 'agent-1', turnId: 't' }, () => streamed({ answer: 'an answer', stopReason }), CTX))
     const run = calls.runs.at(-1)
     assert.deepEqual(run.argv.slice(2, 4), ['answer', '--session'], stopReason)
-    assert.equal(run.argv.includes('--stop-reason'), false, stopReason)
-    assert.deepEqual(run.argv.slice(run.argv.indexOf('--task')), ['--task', 't1', '--attempt', '1', '--text', 'an answer'], stopReason)
+    if (sent === null) assert.equal(run.argv.includes('--stop-reason'), false, stopReason)
+    else assert.deepEqual(run.argv.slice(run.argv.indexOf('--session'), run.argv.indexOf('--task')), ['--session', 's1', '--stop-reason', sent], stopReason)
+    assert.deepEqual(run.argv.slice(run.argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--text-file'], stopReason)
+    assert.equal(answerText(run, calls), 'an answer', stopReason)
   }
 })
 
@@ -344,7 +358,8 @@ test('a failing answer record never breaks the step of a read-only delegate on C
   await delegates.toolCall($, EV, recorder().next, CTX)
   delegates.bind($, { ...EV, model: 'haiku', effort: 'high' }, 'agent-1', CTX)
   const { result } = await collect(delegates.step($, { index: 3, agentId: 'agent-1', turnId: 't' }, async function* () { return { answer: 'found it', stopReason: 'end_turn' } }, CTX))
-  assert.equal(result.answer, 'found it')
+  // The step goes on, and the Lead is told that the answer was not recorded (R10).
+  assert.equal(result.answer, `found it\n\n${ANSWER_WRITE_FAILED}`)
 })
 
 test('a later step of the same agent is never taken over', async () => {
@@ -447,4 +462,20 @@ test('an editing delegate on Claude leaves an ended line when its agent ends, an
   const approved = JSON.parse(judged.stdout.trim().split('\n').pop())
   assert.equal(approved.ok, true, JSON.stringify(approved))
   assert.deepEqual(unverdictedDelegates({ dataDir, session: 's-end' }), [])
+})
+
+test('the answer verb reads its text from --text-file, so a text that starts with --- and one of 200 kB reach the log (R10)', (t) => {
+  const repo = makeRepo(t)
+  const dataDir = tempDir(t, 'aether-answer-file-')
+  const env = { ...process.env, AETHER_DATA_DIR: dataDir, AETHER_LANES_CONFIG: NO_LANES_CONFIG }
+  const file = path.join(dataDir, 'answer.txt')
+  const bin = path.join(PLUGIN, 'bin', 'aether-delegate')
+  for (const text of ['---\n\nthe rule above', 'a'.repeat(200000)]) {
+    fs.writeFileSync(file, text, 'utf8')
+    const r = spawnSync(process.execPath, [bin, 'answer', '--session', 's1', '--task', 't1', '--attempt', '1', '--text-file', file], { cwd: repo.dir, env, encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr || r.stdout)
+    assert.deepEqual(JSON.parse(r.stdout.trim().split('\n').pop()), { recorded: true })
+  }
+  const texts = log.readEntries(dataDir, { task: 't1', session: 's1' }).filter((entry) => entry.kind === 'answer').map((entry) => entry.text.slice(0, 4))
+  assert.deepEqual(texts, ['---\n', 'aaaa'])
 })
