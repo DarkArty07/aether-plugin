@@ -186,3 +186,27 @@ test('oldStyleMarks lists the marks without a repository that are younger than 1
   assert.deepEqual(oldStyleMarks(tempDir(t), { now }), [])
 })
 
+
+test('R35: resuming a session keeps the startedAt of its first start', (t) => {
+  const data = tempDir(t)
+  markSession(data, 's1', 1000)
+  markSession(data, 's1', 5000)
+  assert.equal(readMark(data, 's1').startedAt, 1000)
+})
+
+test('R35: a damaged marker gets a new startedAt, and so does one whose startedAt is not a number', (t) => {
+  const data = tempDir(t)
+  fs.mkdirSync(path.join(data, 'sessions'), { recursive: true })
+  fs.writeFileSync(path.join(data, 'sessions', 's1.json'), '{')
+  markSession(data, 's1', 7000)
+  assert.equal(readMark(data, 's1').startedAt, 7000)
+  fs.writeFileSync(path.join(data, 'sessions', 's1.json'), JSON.stringify({ session: 's1', startedAt: 'x' }))
+  markSession(data, 's1', 8000)
+  assert.equal(readMark(data, 's1').startedAt, 8000)
+})
+
+test('R35: a first start writes startedAt now', (t) => {
+  const data = tempDir(t)
+  markSession(data, 's2', 2000)
+  assert.equal(readMark(data, 's2').startedAt, 2000)
+})
