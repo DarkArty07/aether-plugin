@@ -31,6 +31,44 @@ test('parseBrief reads the task id, the owned paths and the tests; the first lin
   assert.deepEqual(task.parseBrief('just a brief'), { task: null, owns: [], tests: null, skills: [], tree: null })
 })
 
+const SPACED_OWNS = 'site/** tests/test_site.py'
+const SPACE_MESSAGE = 'AETHER-OWNS entry "site/** tests/test_site.py" has a space: separate the globs with commas.'
+
+test('ownsProblem: null for an empty list and for globs without spaces; a message for an entry with a space or a tab', () => {
+  assert.equal(task.ownsProblem([]), null)
+  assert.equal(task.ownsProblem(['src/**', 'tests/a.test.js', '.github/workflows/pages.yml']), null)
+  assert.equal(task.ownsProblem(['docs/mi archivo.md']), 'AETHER-OWNS entry "docs/mi archivo.md" has a space: separate the globs with commas.')
+  assert.equal(task.ownsProblem(['src/**\tlib/**']), 'AETHER-OWNS entry "src/**\tlib/**" has a space: separate the globs with commas.')
+  assert.equal(task.ownsProblem(['src/**', SPACED_OWNS]), SPACE_MESSAGE)
+})
+
+test('R11: begin refuses AETHER-OWNS separated by spaces with a message that names the comma', async (t) => {
+  const { dataDir, deps } = world(t)
+  const plan = await task.begin(call(BRIEF('own-sp', 'AETHER-OWNS: site/** tests/test_site.py .github/workflows/pages.yml\n')), deps)
+  assert.equal(plan.kind, 'refused')
+  assert.equal(typeof plan.deny, 'string')
+  assert.ok(plan.deny.includes('AETHER-OWNS entry "site/** tests/test_site.py .github/workflows/pages.yml" has a space: separate the globs with commas.'), plan.deny)
+  assert.equal(plan.args, null, 'no call of the agent is opened')
+  assert.equal(entries(dataDir, 'own-sp').filter((entry) => log.isLaunch(entry)).length, 0, 'nothing is launched')
+})
+
+test('R11: the same line separated by commas is accepted and gives three globs', async (t) => {
+  const { dataDir, deps } = world(t)
+  const prompt = BRIEF('own-ok', 'AETHER-OWNS: site/**,tests/test_site.py,.github/workflows/pages.yml\n')
+  assert.deepEqual(task.parseBrief(prompt).owns, ['site/**', 'tests/test_site.py', '.github/workflows/pages.yml'])
+  const plan = await task.begin(call(prompt), deps)
+  assert.equal(plan.deny, undefined)
+  assert.equal(plan.kind, 'first')
+  const launch = entries(dataDir, 'own-ok').find((entry) => log.isLaunch(entry))
+  assert.deepEqual(launch.owns, ['site/**', 'tests/test_site.py', '.github/workflows/pages.yml'])
+})
+
+test('R11: a legitimate glob with a space is refused, not split, when it is comma-separated too', async (t) => {
+  const { deps } = world(t)
+  const plan = await task.begin(call(BRIEF('own-mi', 'AETHER-OWNS: docs/mi archivo.md, src/**\n')), deps)
+  assert.ok(plan.deny.includes('AETHER-OWNS entry "docs/mi archivo.md" has a space: separate the globs with commas.'), plan.deny)
+})
+
 test('every delegate of every task starts on Haiku, whatever the Lead asks (C1, E1, E2)', async (t) => {
   const { deps, dataDir } = world(t)
   const plans = []

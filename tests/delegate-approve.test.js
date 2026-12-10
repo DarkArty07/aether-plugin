@@ -89,6 +89,26 @@ test('on a feature branch approve gives the verdict, merges the worktree and run
   assert.equal(verdicts(dataDir, 't1').at(-1).verdict, 'approved')
 })
 
+test('R11: approve on a task whose saved owns has a space refuses with the same message and not with "files outside owns"', async (t) => {
+  const repo = makeRepo(t)
+  commitPackage(repo, true)
+  const { dataDir } = world(t, repo.dir)
+  // A task saved before the check: its owns were split on commas only, so one entry holds a space.
+  log.appendEntry(dataDir, {
+    kind: 'launch', time: 1000, session: null, task: 'own-old', step: 'haiku-high', attempt: 1, launchKind: 'first',
+    effort: 'high', edits: true, owns: ['site/** tests/test_site.py', '.github/workflows/pages.yml'], tests: null,
+    description: 'd', requested: null, ignored: false, pin: null, base: null, dirty: null,
+  })
+  const side = sideWorktree(t, repo, 'src/a.js', 'from the delegate\n')
+  const r = approve(repo, dataDir, ['--task', 'own-old', '--worktree', side])
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.json.approved, false)
+  assert.equal(r.json.merged, false)
+  assert.equal(r.json.reason, 'AETHER-OWNS entry "site/** tests/test_site.py" has a space: separate the globs with commas.')
+  assert.doesNotMatch(r.json.reason, /files outside owns/)
+  assert.equal(verdicts(dataDir, 'own-old').length, 0, 'nothing is recorded before the refusal')
+})
+
 test('a failing test script reports tests failed and keeps the merge', async (t) => {
   const repo = makeRepo(t)
   commitPackage(repo, false)
