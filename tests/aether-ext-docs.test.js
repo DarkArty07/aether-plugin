@@ -43,6 +43,15 @@ test('decision A138 records the owner words, the second plugin, the protocol and
   assert.doesNotMatch(row, /router/i)
 })
 
+test('the setup skill has the shell lines as a bullet of their own, not under AETH_EXT_CTX', () => {
+  const lines = read('plugins/aether-ext/skills/setup/SKILL.md').split('\n')
+  const shell = lines.filter((line) => line.includes('In bash and zsh'))
+  assert.equal(shell.length, 1)
+  assert.match(shell[0], /^- In bash and zsh: `export AETH_EXT_URL=/)
+  assert.ok(shell[0].includes('In fish: `set -Ux AETH_EXT_URL'))
+  assert.doesNotMatch(shell[0], /AETH_EXT_CTX/)
+})
+
 test('the decision range reaches A141 in the index, decisions A140 and A141 quote the owner words, and contributing.md says test:mod also runs aether-ext', () => {
   assert.ok(read('docs/index.md').includes('A1–A141'))
   const row = read('docs/decisions.md').split('\n').find((l) => l.startsWith('| A140 |'))
