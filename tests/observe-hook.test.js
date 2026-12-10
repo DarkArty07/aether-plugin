@@ -45,6 +45,41 @@ test('a failed tool of a subagent, which carries the Lead session id and an agen
   assert.equal(handleHook({ ...input, agent_id: undefined }, { dataDir: dir, now: 4 }).recorded, true)
 })
 
+test('R28: a PostToolUseFailure whose error is "(Bash completed with no output)" records no failure', (t) => {
+  const dir = tempDir(t)
+  lead(dir)
+  const input = { session_id: 's-1', hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', is_interrupt: false, error: '(Bash completed with no output)' }
+  assert.deepEqual(handleHook(input, { dataDir: dir, now: 8 }), { recorded: false, fragment: null })
+  assert.deepEqual(observe.readEvents(dir), [])
+})
+
+test('R28: the same for "ok" and "Async agent launched successfully"', (t) => {
+  const dir = tempDir(t)
+  lead(dir)
+  for (const error of ['ok', 'Async agent launched successfully']) {
+    const input = { session_id: 's-1', hook_event_name: 'PostToolUseFailure', tool_name: 'Agent', is_interrupt: false, error }
+    assert.deepEqual(handleHook(input, { dataDir: dir, now: 8 }), { recorded: false, fragment: null }, error)
+  }
+  assert.deepEqual(observe.readEvents(dir), [])
+})
+
+test('R28: a real failure text is recorded as before, and its text is stored nowhere', (t) => {
+  const dir = tempDir(t)
+  lead(dir)
+  const input = { session_id: 's-1', hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', is_interrupt: false, error: 'ZEBRA exit status 1' }
+  assert.equal(handleHook(input, { dataDir: dir, now: 9 }).recorded, true)
+  assert.deepEqual(observe.readEvents(dir), [{ time: 9, session: 's-1', kind: 'PostToolUseFailure', tool: 'Bash', interrupted: false }])
+  for (const file of walk(dir)) assert.equal(fs.readFileSync(file, 'utf8').includes('ZEBRA'), false, file)
+})
+
+test('R28: an event with no error field is recorded as before', (t) => {
+  const dir = tempDir(t)
+  lead(dir)
+  const input = { session_id: 's-1', hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', is_interrupt: false }
+  assert.equal(handleHook(input, { dataDir: dir, now: 10 }).recorded, true)
+  assert.deepEqual(observe.readEvents(dir), [{ time: 10, session: 's-1', kind: 'PostToolUseFailure', tool: 'Bash', interrupted: false }])
+})
+
 test('only ScheduleWakeup is recorded from PostToolUse', (t) => {
   const dir = tempDir(t)
   lead(dir)

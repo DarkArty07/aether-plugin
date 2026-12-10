@@ -9,9 +9,10 @@ const { appendEvent, observeMode, autoIssueOn } = require('./observe.js')
 const { isAetherSession } = require('./session.js')
 const run = require('./run.js')
 
+// `error` of PostToolUseFailure is only compared with SUCCESS_TEXTS; it is never stored.
 const EVENTS = Object.freeze({
   PostToolUse: ['tool_name'],
-  PostToolUseFailure: ['tool_name', 'is_interrupt'],
+  PostToolUseFailure: ['tool_name', 'is_interrupt', 'error'],
   StopFailure: ['error'],
   PreCompact: ['trigger'],
   SessionEnd: ['reason'],
@@ -19,6 +20,8 @@ const EVENTS = Object.freeze({
 
 const NOTHING = Object.freeze({ recorded: false, fragment: null })
 const FRAGMENT_EVENTS = new Set(['PostToolUseFailure', 'StopFailure', 'PostToolUse'])
+// Texts a PostToolUseFailure carries when the tool in fact succeeded (R28): they are no failure.
+const SUCCESS_TEXTS = Object.freeze(['(Bash completed with no output)', 'ok', 'Async agent launched successfully'])
 
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key)
 
@@ -72,6 +75,7 @@ function handleHook(input, { dataDir = run.dataDir(), env = process.env, now = D
     // A subagent's hooks carry the Lead's session id, with its own agent_id (Claude Code 2.1.312); its failures are not the Lead's.
     if (typeof input.agent_id === 'string' && input.agent_id !== '') return { ...NOTHING }
     if (event === 'PostToolUse' && input.tool_name !== 'ScheduleWakeup') return { ...NOTHING }
+    if (event === 'PostToolUseFailure' && SUCCESS_TEXTS.includes(input.error)) return { ...NOTHING }
 
     const raw = { time: now, session, kind: event }
     if (event === 'PostToolUse' || event === 'PostToolUseFailure') raw.tool = input.tool_name
