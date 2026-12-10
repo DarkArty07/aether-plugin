@@ -159,8 +159,8 @@ test('an external delegate that does not deliver is left to the model, at the mo
 
 const READ_ONLY_EXTERNAL = { ...EXTERNAL, edits: false }
 const answersOf = (calls) => calls.runs.filter((r) => r.argv[2] === 'answer')
-// The text of an answer the mod sent: the answer verb reads it from the file named last (--text-file).
-const answerText = (run, calls) => calls.writes.find((w) => w.file === run.argv.at(-1))?.text
+// The text of an answer the mod sent: the JSON file the answer verb reads, named last (--input).
+const answerText = (run, calls) => JSON.parse(calls.writes.find((w) => w.file === run.argv.at(-1)).text).text
 // The line a rescued route puts on its answer, for a plan with no pair and an end with no reason (PLAN's args are haiku high).
 const ANSWER_WRITE_FAILED = 'Aether: the answer of this delegate could not be recorded (write-failed); aether-delegate verdict finds no answer for this attempt.'
 const LINE = (detail) => `Aether: the external attempt did not deliver (${detail}); this task ran on Claude haiku high instead.`
@@ -182,7 +182,7 @@ test('a read-only external delegate that does not deliver is answered by the mod
   assert.equal(result.answer, `from the model\n\n${LINE('quota')}`)
   const recorded = answersOf(calls)
   assert.equal(recorded.length, 1, 'the answer of the attempt is recorded once')
-  assert.deepEqual(recorded[0].argv.slice(recorded[0].argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--text-file'])
+  assert.deepEqual(recorded[0].argv.slice(recorded[0].argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--input'])
   assert.equal(answerText(recorded[0], calls), 'from the model')
 })
 
@@ -206,7 +206,7 @@ test('the rescue of a read-only external delegate records its answer once, at th
   assert.equal(second.result.answer, `found it\n\n${LINE('quota')}`)
   const recorded = answersOf(calls)
   assert.equal(recorded.length, 1)
-  assert.deepEqual(recorded[0].argv.slice(recorded[0].argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--text-file'])
+  assert.deepEqual(recorded[0].argv.slice(recorded[0].argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--input'])
   assert.equal(answerText(recorded[0], calls), 'found it')
 })
 
@@ -238,7 +238,7 @@ test('the rescue of an editing external delegate records the end of its attempt 
   assert.equal(result.answer, `done, in the worktree\n\n${LINE('off')}`)
   const recorded = answersOf(calls)
   assert.equal(recorded.length, 1)
-  assert.deepEqual(recorded[0].argv.slice(recorded[0].argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--text-file'])
+  assert.deepEqual(recorded[0].argv.slice(recorded[0].argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--input'])
   assert.equal(answerText(recorded[0], calls), 'done, in the worktree')
 })
 
@@ -313,7 +313,7 @@ test('a read-only delegate on Claude goes through the model untouched, and its l
   assert.equal(asked, 2, 'every step still goes to the model')
   const run = calls.runs.at(-1)
   assert.deepEqual(run.argv.slice(2, 4), ['answer', '--session'])
-  assert.deepEqual(run.argv.slice(run.argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--text-file'])
+  assert.deepEqual(run.argv.slice(run.argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--input'])
   assert.equal(answerText(run, calls), 'found it')
   assert.ok(run.init.timeoutMs <= 15000)
 })
@@ -328,7 +328,7 @@ test('a read-only answer the turn cut off records its stop reason, while end_tur
   const run = calls.runs.at(-1)
   assert.deepEqual(run.argv.slice(2, 4), ['answer', '--session'])
   assert.deepEqual(run.argv.slice(run.argv.indexOf('--session'), run.argv.indexOf('--task')), ['--session', 's1', '--stop-reason', 'max_tokens'])
-  assert.deepEqual(run.argv.slice(run.argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--text-file'])
+  assert.deepEqual(run.argv.slice(run.argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--input'])
   assert.equal(answerText(run, calls), 'half an answer')
 })
 
@@ -347,7 +347,7 @@ test('a stop reason that is empty is recorded without --stop-reason, and a space
     assert.deepEqual(run.argv.slice(2, 4), ['answer', '--session'], stopReason)
     if (sent === null) assert.equal(run.argv.includes('--stop-reason'), false, stopReason)
     else assert.deepEqual(run.argv.slice(run.argv.indexOf('--session'), run.argv.indexOf('--task')), ['--session', 's1', '--stop-reason', sent], stopReason)
-    assert.deepEqual(run.argv.slice(run.argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--text-file'], stopReason)
+    assert.deepEqual(run.argv.slice(run.argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--input'], stopReason)
     assert.equal(answerText(run, calls), 'an answer', stopReason)
   }
 })
@@ -464,15 +464,15 @@ test('an editing delegate on Claude leaves an ended line when its agent ends, an
   assert.deepEqual(unverdictedDelegates({ dataDir, session: 's-end' }), [])
 })
 
-test('the answer verb reads its text from --text-file, so a text that starts with --- and one of 200 kB reach the log (R10)', (t) => {
+test('the answer verb reads its text from --input, so a text that starts with --- and one of 200 kB reach the log (R10)', (t) => {
   const repo = makeRepo(t)
   const dataDir = tempDir(t, 'aether-answer-file-')
   const env = { ...process.env, AETHER_DATA_DIR: dataDir, AETHER_LANES_CONFIG: NO_LANES_CONFIG }
   const file = path.join(dataDir, 'answer.txt')
   const bin = path.join(PLUGIN, 'bin', 'aether-delegate')
   for (const text of ['---\n\nthe rule above', 'a'.repeat(200000)]) {
-    fs.writeFileSync(file, text, 'utf8')
-    const r = spawnSync(process.execPath, [bin, 'answer', '--session', 's1', '--task', 't1', '--attempt', '1', '--text-file', file], { cwd: repo.dir, env, encoding: 'utf8' })
+    fs.writeFileSync(file, JSON.stringify({ text }), 'utf8')
+    const r = spawnSync(process.execPath, [bin, 'answer', '--session', 's1', '--task', 't1', '--attempt', '1', '--input', file], { cwd: repo.dir, env, encoding: 'utf8' })
     assert.equal(r.status, 0, r.stderr || r.stdout)
     assert.deepEqual(JSON.parse(r.stdout.trim().split('\n').pop()), { recorded: true })
   }

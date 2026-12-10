@@ -76,13 +76,13 @@ function rewriteOf(plan) {
   return rewrite
 }
 
-// The answer text goes to a file under delegates/answers/, which answer reads with --text-file: a command line has a size
-// limit, and a text that starts with -- would be read as a flag.
+// The answer text goes to a JSON file under delegates/answers/, which answer reads with --input: a command line has a
+// size limit, and a text that starts with -- would be read as a flag.
 let answersWritten = 0
 async function answerFileOf($, ctx, text) {
   answersWritten += 1
-  const file = `${ctx.dataDir}/delegates/answers/${await $.clock.now()}-${answersWritten}.txt`
-  await $.fs.write(file, text)
+  const file = `${ctx.dataDir}/delegates/answers/${await $.clock.now()}-${answersWritten}.json`
+  await $.fs.write(file, JSON.stringify({ text }))
   return file
 }
 
@@ -243,7 +243,7 @@ async function* runAnswering($, e, next, ctx, answerOf, route = null, seen = { t
           answerOf.task,
           '--attempt',
           String(answerOf.attempt),
-          '--text-file',
+          '--input',
           file,
         ],
         ANSWER_TIMEOUT_MS,

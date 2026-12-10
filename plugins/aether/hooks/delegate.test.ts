@@ -87,8 +87,8 @@ async function collect(stream: any) {
 const step = ($, fields: Record<string, unknown>) =>
   collect($.turn.step({ turnId: 't', model: 'claude-haiku-5-5', messageCount: 7, ...fields }))
 
-// The text of an answer: the mod writes it to a file, and the answer verb reads that file, named last (--text-file).
-const answerText = (run: Run, writes: Write[]) => writes.find((w) => w.path === run.argv.at(-1))?.text
+// The text of an answer: the mod writes it, as JSON, to the file the answer verb reads, named last (--input).
+const answerText = (run: Run, writes: Write[]) => JSON.parse(writes.find((w) => w.path === run.argv.at(-1))!.text).text
 
 test('an Agent call the Lead made is rewritten with the plan model and effort, and its notes reach the Lead as context', async ($, on) => {
   const { runs, writes, toolCalls } = stubs(on, { verbs: { begin: [PLAN] } })
@@ -208,7 +208,7 @@ test('a read-only delegate on Claude goes through the model, and its last answer
   expect(answered().length).toBe(1)
   const run = answered()[0]
   expect(run.argv.slice(2, 4)).toEqual(['answer', '--session'])
-  expect(run.argv.slice(run.argv.indexOf('--task'), -1)).toEqual(['--task', 't1', '--attempt', '1', '--text-file'])
+  expect(run.argv.slice(run.argv.indexOf('--task'), -1)).toEqual(['--task', 't1', '--attempt', '1', '--input'])
   expect(answerText(run, writes)).toBe('found it')
   expect(run.init.timeoutMs).toBeLessThanOrEqual(15000)
 })
@@ -227,7 +227,7 @@ test('a read-only answer the turn cut off records its stop reason, while end_tur
   const run = answered[0]
   expect(run.argv.slice(2, 4)).toEqual(['answer', '--session'])
   expect(run.argv.slice(run.argv.indexOf('--session'), run.argv.indexOf('--task'))).toEqual(['--session', 's1', '--stop-reason', 'max_tokens'])
-  expect(run.argv.slice(run.argv.indexOf('--task'), -1)).toEqual(['--task', 't1', '--attempt', '1', '--text-file'])
+  expect(run.argv.slice(run.argv.indexOf('--task'), -1)).toEqual(['--task', 't1', '--attempt', '1', '--input'])
   expect(answerText(run, writes)).toBe('half an answer')
 })
 
@@ -270,7 +270,7 @@ test('the rescue of an editing external delegate records the end of its attempt 
   expect(counts.modelSteps).toBe(1)
   const answered = runs.filter((r) => r.argv[2] === 'answer')
   expect(answered.length).toBe(1)
-  expect(answered[0].argv.slice(answered[0].argv.indexOf('--task'), -1)).toEqual(['--task', 't1', '--attempt', '1', '--text-file'])
+  expect(answered[0].argv.slice(answered[0].argv.indexOf('--task'), -1)).toEqual(['--task', 't1', '--attempt', '1', '--input'])
   expect(answerText(answered[0], writes)).toBe('from the model')
   expect(answered[0].init.timeoutMs).toBeLessThanOrEqual(15000)
 })
@@ -294,7 +294,7 @@ test('a failed external end with a reason yields its line as a text chunk before
   ])
   expect(rescued.result.answer).toBe(`from the model\n\n${RESCUE_REASON}`)
   const answered = runs.filter((r) => r.argv[2] === 'answer')
-  expect(answered[0].argv.slice(answered[0].argv.indexOf('--text-file'))).toEqual(['--text-file', answered[0].argv.at(-1)])
+  expect(answered[0].argv.slice(answered[0].argv.indexOf('--input'))).toEqual(['--input', answered[0].argv.at(-1)])
   expect(answerText(answered[0], writes)).toBe('from the model')
 })
 
@@ -514,7 +514,7 @@ test('an answer that starts with --- reaches answer intact, in its file, and rec
   await step($, { index: 1, agentId: spawned.agentId })
   await new Promise((resolve) => setTimeout(resolve, 0))
   const run = runs.filter((r) => r.argv[2] === 'answer').at(-1)!
-  expect(run.argv.slice(run.argv.indexOf('--task'), -1)).toEqual(['--task', 't1', '--attempt', '1', '--text-file'])
+  expect(run.argv.slice(run.argv.indexOf('--task'), -1)).toEqual(['--task', 't1', '--attempt', '1', '--input'])
   expect(answerText(run, writes)).toBe(answer)
   expect(writes.some((w) => w.path.includes('/observe/faults/'))).toBe(false)
 })
