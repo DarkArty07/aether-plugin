@@ -49,7 +49,7 @@ Every task follows these. `plan.md` holds the design and the reasons; this secti
 - [ ] T025 [US16] Keep the whole stderr and the account class of codex in `plugins/aether/lib/harness/codex.js` → Task 25
 - [ ] T026 [US16] End a call refused by the account with its own status and mark the pair in `plugins/aether/lib/delegate-calls.js` → Task 26
 - [ ] T027 [US17] Declare `reportsStopReason` in the adapters of `plugins/aether/lib/harness/` → Task 27
-- [ ] T028 [US17] Leave a read-only answer without stop reason pending in `plugins/aether/lib/delegate-run.js` → Task 28
+- [ ] T028 [US17] Refuse an empty or spaced `--stop-reason` in `plugins/aether/bin/aether-delegate` (minor 12 of #321; R42 is out, A132 stands) → Task 28
 - [ ] T029 [US13] Tell the owner of a quota pause on screen in `plugins/aether/lib/autonomy.js` → Task 29
 - [ ] T030 [US13] Resume a quota pause by itself in `plugins/aether/hooks/register.js` → Task 30
 - [ ] T031 [US14] Count the Lead's spend against the dollar ceiling in `plugins/aether/lib/autonomy.js` → Task 31
@@ -822,31 +822,26 @@ test('R41: grok with stop_reason "max_tokens" gives stopReason "max_tokens" in t
 
 **Acceptance:** the tests pass and the declaration and minor 11 ones fail before; the six owned test files are green.
 
-### Task 28: a read-only answer with no stop reason waits for a verdict
+### Task 28: an empty or spaced --stop-reason is refused (minor 12 of #321)
 
 **Aether:**
 - Area: delegates
-- Owns: `plugins/aether/lib/delegate-run.js`, `plugins/aether/bin/aether-delegate`, `tests/delegate-run.test.js`, `tests/delegate-run-steps.test.js`, `tests/defect-045-stop-reason.test.js`
-- Depends on: Task 19 — same file, `lib/delegate-run.js`
-- Depends on: Task 26 — `lib/delegate-calls.js` and the result shape
-- Depends on: Task 27 — the adapters' `reportsStopReason`, and the same test file
+- Owns: `plugins/aether/bin/aether-delegate`, `tests/defect-045-stop-reason.test.js`
 - Depends on: Task 17 — `bin/aether-delegate` may be edited there for the answer text
-- Serves: R41, R42, R43
+- Depends on: Task 27 — the same test file is read for stop reasons
+- Serves: R43
 
-**Interfaces:** `runReadOnly` / `runTask` (`lib/delegate-run.js:136,374,394`): a read-only answer without stop reason from an adapter with `reportsStopReason === false` is treated as pending `aether-delegate verdict` (it does not call `closeReadOnly`). With `end_turn`, or with no stop reason from an adapter that does report one, or from a Claude agent, the automatic closing does not change (a stop reason other than `end_turn` still stays pending, as A132 says). The decision A132 changes; decision A143 is written by Task 37. `bin/aether-delegate:126` (minor 12): the refusal of an empty or spaced `--stop-reason` has a test. The test at `tests/defect-045-stop-reason.test.js:37-40` changes to the new rule.
+**Scope note (Lead, 2026-12-10):** R42 is out of this run. It would reverse decision A132, which the owner left to himself («dejarlo como esta si es lo que reocmiendas», #320, 2026-11-18). Do **not** change when a read-only answer closes: `lib/delegate-run.js` and its automatic closing stay as they are, and `tests/defect-045-stop-reason.test.js:37-40` keeps its current rule.
+
+**Interfaces:** `bin/aether-delegate:126` (minor 12): the refusal of an empty or spaced `--stop-reason` has a test.
 
 **Tests (write first):**
 
 ```text
-test('R42: a read-only answer of agy, codex, muse or cursor with no stop reason stays pending a verdict', ...)   // no approved line is written; the result says pending
-test('R42: the same answer of grok with end_turn closes by itself as before', ...)
-test('R42: grok with no stop reason closes by itself (it reports one)', ...)
-test('R42: a Claude agent closes by itself as before', ...)
-test('R42: grok with max_tokens stays pending as before', ...)
 test('minor 12: aether-delegate answer --stop-reason "" and --stop-reason "a b" exit 1 and record no answer', ...)
 ```
 
-**Acceptance:** the tests pass and the first one fails before; `tests/defect-045-stop-reason.test.js`, `tests/delegate-run.test.js` and `tests/delegate-run-steps.test.js` are green; a result of an editing task is untouched.
+**Acceptance:** the test passes; the rest of `tests/defect-045-stop-reason.test.js` stays green and unchanged in what it asserts.
 
 ### Task 29: pause by quota: the notice on screen
 
@@ -1037,7 +1032,7 @@ Update the pins of the four tests that fix the text `aether-exam store` (`tests/
 - Depends on: Task 15 — the guard text is final
 - Depends on: Task 17 — `delegate.answer` and the begin timeout are final
 - Depends on: Task 20 — `approve-refused` is final
-- Depends on: Task 28 — the pending read-only answer and `--stop-reason` are final
+- Depends on: Task 28 — `--stop-reason` is final
 - Depends on: Task 2 — the sweep behavior is final
 - Depends on: Task 30 — the quota pause and resume are final
 - Depends on: Task 31 — the dollar ceiling with the Lead is final
@@ -1051,7 +1046,7 @@ Update the pins of the four tests that fix the text `aether-exam store` (`tests/
 - Depends on: Task 10 — `tests/defect-045-skills-docs.test.js` is changed there
 - Serves: R12, R48, R43
 
-**Interfaces:** the pages of `docs/guide/` and `docs/reference/` that describe guard, delegates, runs, observation, exams and harnesses say what changed (the pages are the real files of `docs/guide/`: `autonomy.md` for runs, ceilings, the quota pause and the guard; `lanes.md` for harnesses and the account refusal; `design-seats.md` for exams and seats; `troubleshooting.md` for the guard, the sweep and the start notes; `project-files-and-skills.md` for `AETHER-OWNS` and the start note «Unmerged work»; the only page of `docs/reference/` that describes these modules is `components.md`, which Task 37 owns, so this task changes no page there. If a page you need is not in the Owns, say so in the commit message: do not edit it): `docs/guide/delegates.md` with `--stop-reason <value>` (a stop reason other than `end_turn` and `tool_use` leaves the task pending `aether-delegate verdict`, minor 13), `AETHER-OWNS` separated by commas and refused with a space (R12), the `approve-refused` line of the log, and that the answer of agy, codex, muse and cursor with no stop reason stays pending a verdict; guard (reads and mentions pass, writes stay refused, the diary through a variable, the cleanup of a worktree of Aether is not `delete`); runs (the sweep and `paused`, relative quotes and a quote applied once, `aether-report finding` and the extra final review, the screen notice and the wait out of the hours, the Lead's spend in the dollar ceiling); observation (the calibration proposals, the success texts); exams (`aether-exam store` adds, `--replace`, `<feature>.prev/`); harnesses (the account refusal class and its 24 h mark). Minor 5 of #321: `docs/guide/maintenance.md` gets, after the parenthesis, `Git-ignored files do not count as changes and are removed with the worktree.`, without touching the text a test pins. No page keeps a sentence the new code makes false.
+**Interfaces:** the pages of `docs/guide/` and `docs/reference/` that describe guard, delegates, runs, observation, exams and harnesses say what changed (the pages are the real files of `docs/guide/`: `autonomy.md` for runs, ceilings, the quota pause and the guard; `lanes.md` for harnesses and the account refusal; `design-seats.md` for exams and seats; `troubleshooting.md` for the guard, the sweep and the start notes; `project-files-and-skills.md` for `AETHER-OWNS` and the start note «Unmerged work»; the only page of `docs/reference/` that describes these modules is `components.md`, which Task 37 owns, so this task changes no page there. If a page you need is not in the Owns, say so in the commit message: do not edit it): `docs/guide/delegates.md` with `--stop-reason <value>` (a stop reason other than `end_turn` and `tool_use` leaves the task pending `aether-delegate verdict`, minor 13), `AETHER-OWNS` separated by commas and refused with a space (R12), the `approve-refused` line of the log (R42 is out of this run: do not document any change in when a read-only answer of agy, codex, muse or cursor closes; A132 stands); guard (reads and mentions pass, writes stay refused, the diary through a variable, the cleanup of a worktree of Aether is not `delete`); runs (the sweep and `paused`, relative quotes and a quote applied once, `aether-report finding` and the extra final review, the screen notice and the wait out of the hours, the Lead's spend in the dollar ceiling); observation (the calibration proposals, the success texts); exams (`aether-exam store` adds, `--replace`, `<feature>.prev/`); harnesses (the account refusal class and its 24 h mark). Minor 5 of #321: `docs/guide/maintenance.md` gets, after the parenthesis, `Git-ignored files do not count as changes and are removed with the worktree.`, without touching the text a test pins. No page keeps a sentence the new code makes false.
 
 **Tests (write first):** in the doc tests that already pin these pages, add one text check per new fact (a regex of the sentence you wrote), e.g. in `tests/delegates-docs.test.js`:
 
@@ -1076,28 +1071,28 @@ and the same shape for the other pages. Every `` `aether-<name>` `` code span na
 - Depends on: Task 36 — the pages it links are final, and `tests/docs-facts.test.js` reads them all
 - Depends on: Task 3 — `npm run validate` is `node scripts/validate.js`
 - Depends on: Task 24 — its row of `account-refusal.js` is in `components.md`
-- Depends on: Task 28 — decision A143 describes the closing rule
+- Depends on: Task 28 — the same release, kept in order
 - Depends on: Task 39 — `tests/aether-ext-docs.test.js` and the setup skill text are final there, and the map of `plugins/aether-ext` in `components.md` is written from them
 - Serves: R44, R48, R43
 
 **Interfaces:**
 
-- `docs/decisions.md`: **A142**, the cleanup of a worktree of Aether is not `delete` (#351: `git reset --hard` and `git merge --ff-only` inside `<repo>/.aether/worktrees/<runId>/` with a `.git` file; the same commands elsewhere, and every other command, keep their class; when in doubt, `delete`); **A143**, A132 is reversed for agy, codex, muse and cursor (#320: a read-only answer with no stop reason from a harness that does not report one stays pending `aether-delegate verdict`; the cost is one verdict more per read-only delegate of those harnesses; reversible), with the owner's words of 2026-12-10 («harias ersos 25 no?») as the reason, in the format of the neighbouring rows. The range `A1–A141` becomes `A1–A143` in `docs/index.md`, `tests/docs-032.test.js:23` and `tests/docs-facts.test.js:854`.
-- `AGENTS.md`: the sentence of the Delegates paragraph about the automatic closing of read-only delegates (a read-only delegate with a stop reason that the harness reports is closed by the system; one with no stop reason from agy, codex, muse or cursor stays pending a verdict), the line of `npm run validate` (it runs `scripts/validate.js`: `--strict` with the two named warnings of #335 accepted), and the map names `plugins/aether-ext` (minor 4 of #331: lines ~7, ~15, ~16 and the rule «Do not commit», which also covers `plugins/aether-ext/.claude-plugin/types/` and `plugins/aether-ext/tsconfig.json`).
+- `docs/decisions.md`: **A142**, the cleanup of a worktree of Aether is not `delete` (#351: `git reset --hard` and `git merge --ff-only` inside `<repo>/.aether/worktrees/<runId>/` with a `.git` file; the same commands elsewhere, and every other command, keep their class; when in doubt, `delete`), in the format of the neighbouring rows, with the owner's words «si a las dos recomendaciones» (2026-12-10). There is **no A143**: R42 is out of this run and A132 is not changed or reversed. The range `A1–A141` becomes `A1–A142` in `docs/index.md`, `tests/docs-032.test.js:23` and `tests/docs-facts.test.js:854`.
+- `AGENTS.md`: leave the sentence of the Delegates paragraph about the automatic closing of read-only delegates as it is (A132 stands); change the line of `npm run validate` (it runs `scripts/validate.js`: `--strict` with the two named warnings of #335 accepted), and the map names `plugins/aether-ext` (minor 4 of #331: lines ~7, ~15, ~16 and the rule «Do not commit», which also covers `plugins/aether-ext/.claude-plugin/types/` and `plugins/aether-ext/tsconfig.json`).
 - `docs/contributing.md` (minor 3 of #331): lines ~15, 22 and 23 describe two plugins, and `test:mod` and `validate` cover `plugins/aether-ext`.
 - `docs/reference/components.md`: minor 30 (`muse-models.js` is declared in two family rows: remove it from the `model` row and from the regex in `tests/components-docs.test.js`, keeping the `muse` row the guard requires) and the map of `plugins/aether-ext` (R44).
 
 **Tests (write first):**
 
 ```text
-test('the decisions table has A142 and A143 and the range is A1–A143 in docs/index.md', ...)
-test('A143 names agy, codex, muse and cursor and #320; A142 names .aether/worktrees', ...)
+test('the decisions table has A142 and the range is A1–A142 in docs/index.md', ...)
+test('A142 names .aether/worktrees and #351', ...)
 test('AGENTS.md names plugins/aether-ext and says that validate runs scripts/validate.js', ...)
 test('contributing.md says that test:mod and validate cover plugins/aether-ext', ...)
 test('components.md declares muse-models.js once', ...)
 ```
 
-(Add them next to the pins that already exist in `tests/docs-032.test.js` and `tests/docs-facts.test.js`; change `A1–A141` to `A1–A143` in both.)
+(Add them next to the pins that already exist in `tests/docs-032.test.js` and `tests/docs-facts.test.js`; change `A1–A141` to `A1–A142` in both.)
 
 **Acceptance:** `node --test tests/docs-032.test.js tests/docs-facts.test.js tests/components-docs.test.js` pass; the README stays within 160 lines and in order.
 
