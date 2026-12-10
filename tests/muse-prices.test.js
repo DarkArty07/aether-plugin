@@ -13,10 +13,15 @@ test('the models whose token price Meta publishes have a row, per million tokens
   assert.ok(prices.sources['muse-spark-1.3'].startsWith('https://dev.meta.ai/') && prices.sources['muse-wonder-1.0'].startsWith('https://dev.meta.ai/'))
 })
 
-test('a lane call of a priced Muse model costs its tokens, and the subscription-only model has no price', () => {
+test('a lane call of a priced Muse model costs its tokens, and a Muse model with no row has no price', () => {
   assert.equal(ratesFor(prices, 'muse-spark-1.3').family, 'muse-spark-1.3')
   assert.ok(Math.abs(priceEntry({ model: 'muse-spark-1.3', agent: 'lane', ...MILLION }, prices) - (1.25 + 4.25 + 0.15)) < 1e-9)
   assert.ok(Math.abs(priceEntry({ model: 'muse-wonder-1.0', agent: 'lane', ...MILLION }, prices) - (4 + 20 + 0.2)) < 1e-9)
-  assert.equal(ratesFor(prices, 'muse-wonder-full-1.0'), null)
-  assert.equal(priceEntry({ model: 'muse-wonder-full-1.0', agent: 'lane', ...MILLION }, prices), null)
+  assert.equal(priceEntry({ model: 'muse-unlisted-1.0', agent: 'lane', ...MILLION }, prices), null)
+})
+
+// Spec 054 R34: muse-wonder-full-1.0 takes the Opus 5.5 high page of Artificial Analysis (owner's decision), so its prices are that page's.
+test('muse-wonder-full-1.0 is priced at the figures of its page, so a lane call of it has a cost', () => {
+  assert.equal(ratesFor(prices, 'muse-wonder-full-1.0').family, 'muse-wonder-full-1.0')
+  assert.ok(Math.abs(priceEntry({ model: 'muse-wonder-full-1.0', agent: 'lane', ...MILLION }, prices) - (4 + 20 + 0.2)) < 1e-9)
 })

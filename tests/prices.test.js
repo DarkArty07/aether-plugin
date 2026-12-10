@@ -111,7 +111,35 @@ test("Gemini 4 Neon has Artificial Analysis's prices of 2026-12-01, and agy's le
     checked: '2026-12-01',
   })
   assert.equal(prices.sources['gemini-4-neon'], 'plugins/aether/config/models/aa-pages.json')
-  assert.equal(Object.hasOwn(prices.models, 'gemini-4-argon'), false, 'Argon is no model in use')
+  assert.equal(Object.hasOwn(prices.models, 'gemini-4-argon'), false, 'the bare Argon id is no model in use')
   assert.equal(ratesFor(prices, 'gemini-4-neon-high').family, 'gemini-4-neon')
   close(priceEntry({ model: 'gemini-4-neon-high', input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 0, agent: 'lane' }, prices), 3 + 15 + 0.15)
+})
+
+// Spec 054 R34 (issue #344): a model the spend report meets has a price, so no entry is left without US$.
+// Figures: Artificial Analysis's pages of 2026-12-01 in config/models/aa-pages.json. muse-wonder-full-1.0 takes the
+// page of Opus 5.5 high by the owner's decision (scripts/build-models-index.js), so it carries that page's prices.
+test('muse-wonder-full-1.0 and gemini-4-argon-high have prices in the shape of their neighbours, and the report prices their usage', () => {
+  const FIELDS = Object.keys(prices.models['gemini-4-neon']).filter((key) => key !== 'ids' && key !== 'checked')
+  const ENTRIES = {
+    'muse-wonder-full-1.0': { ids: ['muse-wonder-full-1.0'], input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 4, cacheWrite1h: 4, checked: '2026-12-01' },
+    'gemini-4-argon-high': { ids: ['gemini-4-argon-high'], input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 4, cacheWrite1h: 4, checked: '2026-12-01' },
+  }
+  for (const [id, entry] of Object.entries(ENTRIES)) {
+    assert.deepEqual(prices.models[id], entry)
+    for (const field of FIELDS) assert.ok(Number.isFinite(prices.models[id][field]) && prices.models[id][field] >= 0, `${id} ${field}`)
+    assert.equal(prices.sources[id], 'plugins/aether/config/models/aa-pages.json')
+    assert.equal(ratesFor(prices, `${id}-usage`).family, id)
+    close(priceEntry({ model: id, agent: 'a1', input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 0 }, prices), 4 + 20 + 0.2)
+  }
+  const output = {
+    modelUsage: {
+      'muse-wonder-full-1.0': { inputTokens: 1e6, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0 },
+      'gemini-4-argon-high': { inputTokens: 0, outputTokens: 1e6, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0 },
+    },
+  }
+  const r = priceModelUsage(output, prices)
+  assert.deepEqual(r.unpriced, [])
+  close(r.byModel['muse-wonder-full-1.0'].usd, 4)
+  close(r.byModel['gemini-4-argon-high'].usd, 20)
 })
