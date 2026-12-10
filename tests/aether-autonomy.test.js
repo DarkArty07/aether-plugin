@@ -157,6 +157,23 @@ test('extend refuses a bad quote, no open run, and a bad value (issue 253)', (t)
   assert.equal(cli(['status']).json.hours.ceiling, 8)
 })
 
+test('aether-autonomy extend prints that the quote was already applied (R21)', (t) => {
+  const { cli, config } = setup(t)
+  const RELATIVE = 'amplío 8 hrs'
+  fs.appendFileSync(path.join(config, 'projects', '-repo', `${SESSION}.jsonl`), human(RELATIVE, '2026-10-09T20:30:00.000Z') + '\n')
+  assert.equal(cli(['start', '--quote', HOURS, '--hours', '20']).status, 0)
+  const first = cli(['extend', '--quote', RELATIVE, '--hours', '8'])
+  assert.equal(first.status, 0, first.stdout + first.stderr)
+  assert.equal(first.json.extended.ceilings.hours, 28)
+  assert.notEqual(first.json.alreadyApplied, true)
+  const again = cli(['extend', '--quote', RELATIVE, '--hours', '8'])
+  assert.equal(again.status, 0, again.stdout + again.stderr)
+  assert.equal(again.json.alreadyApplied, true)
+  assert.equal(again.json.extended.ceilings.hours, 28)
+  assert.equal(again.json.extended.changes.length, 1)
+  assert.equal(cli(['status']).json.hours.ceiling, 28)
+})
+
 test('bin refuses an interactive Lead session without an approved plan', (t) => {
   const { repo, cli, config } = setup(t)
   const data = tempDir(t, 'aether-data-')
