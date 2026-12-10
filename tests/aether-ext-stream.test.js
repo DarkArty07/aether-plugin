@@ -241,3 +241,74 @@ test('the child writes no file anywhere, on success or on failure', async () => 
   const down = await run(payload(s.port))
   assert.deepEqual(fs.readdirSync(down.home), [])
 })
+
+test('a context overflow that arrives as an error event inside a 200 stream is marked contextExceeded', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end(sse([['error', { error: { type: 'invalid_request_error', message: 'request exceeds the available context size' } }]]))
+  })
+  const e = failed(await run(payload(s.port)), s.host)
+  s.server.close()
+  assert.equal(e.contextExceeded, true)
+})
+
+test('a request with no url, or with no model, is refused with one error line and no request is sent', async () => {
+  const s = await serve(ok)
+  const noUrl = await run({ model: 'ext-model', messages: [] })
+  const noModel = await run({ ...payload(s.port), model: '' })
+  const noModelKey = await run({ url: `http://127.0.0.1:${s.port}/v1/messages`, messages: [] })
+  s.server.close()
+  for (const r of [noUrl, noModel, noModelKey]) {
+    assert.equal(r.code, 1)
+    assert.deepEqual(r.lines, [{ kind: 'error', message: 'the request has no url or model' }])
+  }
+  assert.equal(s.seen.length, 0)
+})
+
+test('a non-200 body is cut of the query before it reaches the error text', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(500, { 'content-type': 'text/plain' })
+    res.end('boom at /v1/messages?q=secretquery and again q=secretquery')
+  })
+  const e = failed(await run(payload(s.port)), s.host)
+  s.server.close()
+  assert.ok(e.message.startsWith(`${s.host} answered 500: boom at`), e.message)
+})
+
+test('an https url is requested over TLS: a plain server receives nothing, and the error names the host', async () => {
+  const s = await serve(ok)
+  const r = await run({ ...payload(s.port), url: `https://127.0.0.1:${s.port}/v1/messages?q=secretquery` })
+  s.server.close()
+  failed(r, s.host)
+  assert.equal(s.seen.length, 0)
+})
+
+test('a user and a password in the url are never sent: the request has no Authorization header, and the key goes in x-api-key', async () => {
+  const s = await serve(ok)
+  const r = await run({ ...payload(s.port), url: `http://ext-user:ext-pass@127.0.0.1:${s.port}/v1/messages?q=secretquery` })
+  s.server.close()
+  assert.equal(r.code, 0)
+  assert.equal(s.seen[0].headers.authorization, undefined)
+  assert.equal(s.seen[0].headers['x-api-key'], KEY)
+})
+
+test('an error with a user and a password in the url names the host only', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(500, { 'content-type': 'text/plain' })
+    res.end('boom')
+  })
+  const e = failed(await run({ ...payload(s.port), url: `http://ext-user:ext-pass@127.0.0.1:${s.port}/v1/messages` }), s.host)
+  s.server.close()
+  assert.equal(e.message, `${s.host} answered 500: boom`)
+  for (const part of ['ext-user', 'ext-pass', '@']) assert.ok(!e.message.includes(part), e.message)
+})
+
+test('a query with no key name cannot cut the host out of an error text', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(500, { 'content-type': 'text/plain' })
+    res.end('boom')
+  })
+  const e = failed(await run({ ...payload(s.port), url: `http://127.0.0.1:${s.port}/v1/messages?1` }), s.host)
+  s.server.close()
+  assert.equal(e.message, `${s.host} answered 500: boom`)
+})

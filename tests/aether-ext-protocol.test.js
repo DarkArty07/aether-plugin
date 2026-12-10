@@ -189,7 +189,7 @@ test('sanitizeMessages keeps text, tool_use and tool_result, drops thinking and 
   assert.equal(result.content[3].text, '[Block weird omitted]')
   assert.match(out[2].content[1].text, /Image omitted/)
   assert.match(out[2].content[2].text, /Document omitted/)
-  assert.deepEqual(out[3].content, [{ type: 'text', text: '' }])
+  assert.equal(out.length, 3, 'the message left with no block is dropped, not sent as an empty text block')
   assert.equal('is_error' in sanitizeMessages([{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: 'ok' }] }])[0].content[0], false)
 })
 
@@ -555,4 +555,58 @@ test('sanitizeMessages lets images through only when the model rules say so, in 
 test('config/sanitize.json lets gemini-4-neon-xhigh receive images', () => {
   const table = JSON.parse(require('node:fs').readFileSync(path.join(__dirname, '..', 'plugins', 'aether-ext', 'config', 'sanitize.json'), 'utf8'))
   assert.equal(table.models['gemini-4-neon-xhigh'].images, true)
+})
+
+test('end_turn becomes tool_use when the answer carries a tool call, and stays end_turn without one', async () => {
+  const withCall = await decode([
+    START,
+    ev('content_block_start', { index: 0, content_block: { type: 'tool_use', id: 'toolu_2', name: 'Bash' } }),
+    ev('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: '{"command":"ls"}' } }),
+    ev('message_delta', { delta: { stop_reason: 'end_turn' } }),
+  ])
+  assert.equal(withCall.result.stopReason, 'tool_use')
+  assert.deepEqual(withCall.emitted.at(-1), { kind: 'stop', stopReason: 'tool_use', usage: withCall.result.usage })
+  const textOnly = await decode([
+    START,
+    ev('content_block_start', { index: 0, content_block: { type: 'text' } }),
+    ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'done' } }),
+    ev('message_delta', { delta: { stop_reason: 'end_turn' } }),
+  ])
+  assert.equal(textOnly.result.stopReason, 'end_turn')
+  assert.equal(textOnly.emitted.at(-1).stopReason, 'end_turn')
+})
+
+test('a last line that arrives without its newline is still read when the stream ends', async () => {
+  const whole = [
+    START,
+    ev('content_block_start', { index: 0, content_block: { type: 'text' } }),
+    ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'ok' } }),
+    ev('message_delta', { delta: { stop_reason: 'end_turn' } }),
+  ].join('')
+  const { result } = await decode([whole.slice(0, -2)])
+  assert.equal(result.answer, 'ok')
+  assert.equal(result.stopReason, 'end_turn')
+})
+
+test('a message_delta whose stop_reason is null does not make the stream whole', async () => {
+  const { emitted, result } = await decode([
+    START,
+    ev('content_block_start', { index: 0, content_block: { type: 'text' } }),
+    ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'half' } }),
+    ev('message_delta', { delta: { stop_reason: null }, usage: { output_tokens: 1 } }),
+    ev('message_stop', {}),
+  ])
+  assert.equal(result.error, 'the stream ended before its message_delta with a stop_reason')
+  assert.equal(emitted.some((m) => m.kind === 'stop'), false)
+})
+
+test('a message that ends up with no content is dropped from the request', async () => {
+  const { sanitizeMessages } = await load()
+  const out = sanitizeMessages([
+    { role: 'user', content: 'hi' },
+    { role: 'assistant', content: [{ type: 'thinking', thinking: 'only thought' }] },
+    { role: 'user', content: [] },
+    { role: 'user', content: '' },
+  ])
+  assert.deepEqual(out, [{ role: 'user', content: 'hi' }])
 })
