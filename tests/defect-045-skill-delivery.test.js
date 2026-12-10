@@ -15,6 +15,7 @@ const delegate = require('../plugins/aether/lib/delegate-task.js')
 const log = require('../plugins/aether/lib/delegate-log.js')
 const reg = require('../plugins/aether/lib/skill-registry.js')
 const { compile } = require('../plugins/aether/lib/plan-compile.js')
+const sb = require('../plugins/aether/lib/skill-brief.js')
 
 const NATIVE = { lanes: false, harnesses: [], deadlines: { quotaMs: 1 } }
 const EXTERNAL = { lanes: true, harnesses: ['grok'], deadlines: { quotaMs: 1 } }
@@ -164,6 +165,23 @@ test("R19: compile hands the skills to a unit with no Skills: line and records t
   const lines = uses(data).filter((u) => u.kind === 'run')
   assert.equal(lines.length, 1)
   assert.deepEqual([lines[0].task, lines[0].skills], ['task-1', ['pxl']])
+})
+
+test('R21: compile skips a corrupt automatic skill that also matches, and records the use under the main root (minors 36, 38)', async (t) => {
+  const repo = makeRepo(t)
+  const data = tempDir(t, 'aether-data-')
+  const home = tempDir(t, 'aether-home-')
+  writeSkill(repo.dir, 'pxl', PXL_DESC)
+  const corrupt = writeSkill(repo.dir, 'px-long', `Files like .px.js are covered here. ${'padding '.repeat(200)}`)
+  assert.ok(sb.checkSkillFile(corrupt).length > 0)
+  const owns = ['assets/brand/gifs/walk.px.js']
+  assert.deepEqual(sb.matchDelegateSkills(repo.dir, { owns }, { dataDir: data, home }), ['px-long', 'pxl'])
+  const args = runCompile(repo.dir, plan([task(1, { owns: owns[0] }), task(2)]), { dataDir: data, home })
+  const brief = fs.readFileSync(args.tasks['task-1'].brief, 'utf8')
+  assert.ok(brief.includes('### pxl'), brief.slice(0, 400))
+  assert.equal(brief.includes('### px-long'), false)
+  const lines = uses(data).filter((u) => u.kind === 'run')
+  assert.deepEqual(lines.map((u) => [u.task, u.skills, u.repo]), [['task-1', ['pxl'], fs.realpathSync(repo.dir)]])
 })
 
 test('R19: a skill installed without a commit in linked worktree A reaches a compile in integration worktree B, by match and by a Skills: line', async (t) => {

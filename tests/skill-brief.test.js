@@ -3,6 +3,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const { spawnSync } = require('node:child_process')
 const { tempDir, makeRepo } = require('./helpers.js')
 const sb = require('../plugins/aether/lib/skill-brief.js')
 
@@ -460,4 +461,40 @@ test('checkSkillFile accepts valid multi-line frontmatter and refuses invalid de
 
   const commentOnly = skill(dir, 'comment-only', { description: '# just a comment' })
   assert.deepEqual(sb.checkSkillFile(commentOnly), ['no description'])
+})
+
+test('a dot trigger matches only as a whole token: .js is not in package.json, but is in app.js (minor 34)', (t) => {
+  const w = world(t)
+  skill(w.repo.dir, 'jsfix', { description: 'Use for .js scripts.' })
+  assert.deepEqual(sb.matchDelegateSkills(w.repo.dir, { prompt: 'Bump the version in package.json' }, { home: w.home }), [])
+  assert.deepEqual(sb.matchDelegateSkills(w.repo.dir, { prompt: 'Fix the loop in app.js' }, { home: w.home }), ['jsfix'])
+  assert.deepEqual(sb.matchDelegateSkills(w.repo.dir, { prompt: 'Fix the loop in app.js.' }, { home: w.home }), ['jsfix'])
+})
+
+test('selectSkills validates manual names through loadSkills: the same error for a missing and an invalid one (minor 35)', (t) => {
+  const w = world(t)
+  skill(w.repo.dir, 'broken', { description: null })
+  for (const name of ['nope', 'broken']) {
+    const direct = sb.loadSkills([name], w.opts)
+    const selected = sb.selectSkills({ ...w.opts, manual: [name], text: { prompt: 'unrelated' } })
+    assert.equal(direct.ok, false, name)
+    assert.deepEqual(selected, direct, name)
+  }
+})
+
+test('selectSkills asks git for the project root once per call, not once per lookup (minor 37)', (t) => {
+  const w = world(t)
+  skill(w.repo.dir, 'alpha', { description: 'Use for alpha work.' })
+  const shim = tempDir(t, 'aether-git-shim-')
+  const calls = path.join(shim, 'calls.log')
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  fs.writeFileSync(path.join(shim, 'git'), `#!/bin/sh\necho "$*" >> "${calls}"\nexec "${real}" "$@"\n`, { mode: 0o755 })
+  const pathBefore = process.env.PATH
+  process.env.PATH = `${shim}${path.delimiter}${pathBefore}`
+  t.after(() => { process.env.PATH = pathBefore })
+  const out = sb.selectSkills({ ...w.opts, manual: ['alpha'], text: { prompt: 'alpha work and more alpha work' } })
+  assert.equal(out.ok, true)
+  assert.deepEqual(out.skills.map((s) => s.name), ['alpha'])
+  const lines = fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n') : []
+  assert.equal(lines.filter((l) => l.startsWith('rev-parse --show-toplevel')).length, 1, lines.join('\n'))
 })

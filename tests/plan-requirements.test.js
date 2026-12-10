@@ -6,6 +6,7 @@ const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { tempDir, PLUGIN } = require('./helpers.js')
 const { countRequirements, loadThreshold, requirementsResult } = require('../plugins/aether/lib/plan-requirements.js')
+const { USAGE } = require('../plugins/aether/lib/plan-compile.js')
 
 const BIN = path.join(PLUGIN, 'bin', 'aether-plan')
 const spec = (n) => ['# Spec', '', '## Requirements', '', ...Array.from({ length: n }, (_, i) => `- R${i + 1}: requirement ${i + 1}. Serves: C1`), '', '## Assumptions', '  - R99: not a requirement line, it is indented'].join('\n')
@@ -41,6 +42,21 @@ test('R3: the verb fails with a JSON error on a missing file', (t) => {
   const r = spawnSync(process.execPath, [BIN, 'requirements', path.join(tempDir(t, 'aether-req-'), 'nope.md')], { encoding: 'utf8' })
   assert.equal(r.status, 1)
   assert.equal(JSON.parse(r.stdout.trim()).ok, false)
+})
+
+test('R7: requirements with two arguments exits 1 and prints the shared USAGE', (t) => {
+  const dir = tempDir(t, 'aether-req-usage-')
+  const file = path.join(dir, 'spec.md')
+  fs.writeFileSync(file, spec(3))
+  const r = spawnSync(process.execPath, [BIN, 'requirements', file, file], { encoding: 'utf8' })
+  assert.equal(r.status, 1)
+  assert.deepEqual(JSON.parse(r.stdout.trim()).errors, [USAGE])
+})
+
+test('R7: requirements with no argument exits 1 and prints the shared USAGE', () => {
+  const r = spawnSync(process.execPath, [BIN, 'requirements'], { encoding: 'utf8' })
+  assert.equal(r.status, 1)
+  assert.deepEqual(JSON.parse(r.stdout.trim()).errors, [USAGE])
 })
 
 test('R7: loadThreshold rejects every bad threshold config', (t) => {
