@@ -8,10 +8,14 @@ const { PLUGIN } = require('./helpers.js')
 const read = (...p) => fs.readFileSync(path.join(PLUGIN, ...p), 'utf8')
 const swarm = read('skills', 'swarm', 'SKILL.md')
 const using = read('skills', 'using-aether', 'SKILL.md')
-const start = swarm.indexOf('Final review findings')
-const end = swarm.indexOf('- **Leftovers:**', start)
-assert.ok(end > start)
-const section = swarm.slice(start, end)
+// The rule's section: from its heading to the next first-level bullet, Leftovers.
+function sectionOf(text) {
+  const start = text.indexOf('Final review findings')
+  const end = text.indexOf('- **Leftovers:**', start)
+  assert.ok(end > start)
+  return text.slice(start, end)
+}
+const section = sectionOf(swarm)
 
 test('R14: the swarm skill says what to do with each verdict', () => {
   assert.ok(section.includes('A ready verdict is approved.'))
@@ -35,10 +39,9 @@ test('R17: the bootstrap carries only a pointer to the rule', () => {
 
 test('the section ends at the next first-level bullet, so a verdict moved after Leftovers is out', () => {
   const moved = swarm.replace('A ready verdict is approved.', '').replace('- **Leftovers:**', '- **Leftovers:**\n  - A ready verdict is approved.')
-  const s = moved.indexOf('Final review findings')
-  const e = moved.indexOf('- **Leftovers:**', s)
-  assert.ok(e > s)
-  assert.ok(!moved.slice(s, e).includes('A ready verdict is approved.'))
+  assert.ok(sectionOf(swarm).includes('A ready verdict is approved.'))
+  assert.equal(sectionOf(moved).includes('A ready verdict is approved.'), false)
+  assert.ok(moved.includes('- **Leftovers:**\n  - A ready verdict is approved.'))
 })
 
 test('R26: the verdict paragraph says the system closes a read-only delegate whose checks pass', () => {

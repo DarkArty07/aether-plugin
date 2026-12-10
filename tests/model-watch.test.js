@@ -232,7 +232,7 @@ test('R8: runWatch, noticeLine, and markNoticed never modify pairs.json, prices.
   assert.deepEqual(after, before)
 })
 
-test('R15: muse is read last and never affects another harness', async (t) => {
+test('R16: muse is read last and never affects another harness', async (t) => {
   const dir = tempDir(t)
   const seen = []
   const res = await runWatch({
@@ -253,7 +253,7 @@ test('R15: muse is read last and never affects another harness', async (t) => {
   assert.equal(res.harnesses.agy.status, 'ok')
 })
 
-test('R15: a failed, timed-out or missing muse leaves the other harnesses ok and the grok notice intact', async (t) => {
+test('R16: a failed, timed-out or missing muse leaves the other harnesses ok and the grok notice intact', async (t) => {
   for (const museRes of [{ status: 'timeout' }, { status: 'failed', reason: 'x' }, { status: 'not-installed' }]) {
     const dir = tempDir(t)
     const res = await runWatch({
@@ -277,7 +277,7 @@ test('R15: a failed, timed-out or missing muse leaves the other harnesses ok and
   }
 })
 
-test('R15: with totalSeconds exhausted by grok, muse is skipped and never called', async (t) => {
+test('R16: with totalSeconds exhausted by grok, muse is skipped and never called', async (t) => {
   const dir = tempDir(t)
   let museCalls = 0
   const res = await runWatch({
@@ -301,7 +301,7 @@ test('R15: with totalSeconds exhausted by grok, muse is skipped and never called
   assert.equal(museCalls, 0)
 })
 
-test('R16: a muse difference names the new and the retired ids', async (t) => {
+test('R15: a muse difference names the new and the retired ids', async (t) => {
   const dir = tempDir(t)
   const table = { harnesses: { muse: { models: ['muse-wonder-1.0', 'muse-spark-1.2'] } } }
   const res = await runWatch({

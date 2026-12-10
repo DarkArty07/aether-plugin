@@ -170,8 +170,8 @@ function seatDirOf(repo, id) {
   return path.join(repo.dir, '.aether', 'work', 'seats', id)
 }
 
-// A kill before the worktree is added leaves no worktree behind, but a stale lock would still block
-// the next try. Drop the locks a killed runner can leave so the next try can use the repository.
+// Both callers kill a runner and then retry on the same repository. A killed runner may leave its
+// worktree or a git lock, and a stale lock would block the next try. This helper removes both.
 function releaseRepo(repo, id) {
   const gitDir = path.join(repo.dir, '.git')
   fs.rmSync(path.join(seatDirOf(repo, id), 'wt'), { recursive: true, force: true })
@@ -517,6 +517,14 @@ test('a stale partial from an earlier round is not loaded when the next round is
   assert.equal(started.status, 0, started.stdout + started.stderr)
   const id = started.json.id
   const dir = seatDirOf(repo, id)
+  // A failed assertion below must not leave the parked runner alive: kill its group whatever happened.
+  t.after(() => {
+    let pid = 0
+    try { pid = Number.parseInt(fs.readFileSync(path.join(dir, 'pid'), 'utf8'), 10) } catch { /* no pid file yet */ }
+    if (pid > 0) {
+      try { process.kill(-pid, 'SIGKILL') } catch { /* the group is already gone */ }
+    }
+  })
   const markerDeadline = Date.now() + 20000
   while (!fs.existsSync(marker) && Date.now() < markerDeadline) await new Promise((r) => setTimeout(r, 25))
   assert.ok(fs.existsSync(marker), 'the shim parked the runner at rev-parse HEAD, before the signal handler')
