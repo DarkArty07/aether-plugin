@@ -186,7 +186,6 @@ test('oldStyleMarks lists the marks without a repository that are younger than 1
   assert.deepEqual(oldStyleMarks(tempDir(t), { now }), [])
 })
 
-
 test('R35: resuming a session keeps the startedAt of its first start', (t) => {
   const data = tempDir(t)
   markSession(data, 's1', 1000)
