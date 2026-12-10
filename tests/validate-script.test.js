@@ -94,3 +94,10 @@ test('the marketplace report is read with the same rule', () => {
   }
   assert.deepEqual(unexpectedWarnings(withManifestWarning), ['No owner email.'])
 })
+
+test('a warning or an error in the directory part is returned', () => {
+  const directory = { ...REPORT_WITH_ONLY_THE_TWO.directory, errors: [{ path: '.', message: 'No README.', code: null }] }
+  const warning = { path: 'README.md', message: 'The README is short.', code: 'README_SHORT' }
+  const report = { ...REPORT_WITH_ONLY_THE_TWO, directory: { ...directory, warnings: [warning] } }
+  assert.deepEqual(unexpectedWarnings(report), ['No README.', 'The README is short.'])
+})

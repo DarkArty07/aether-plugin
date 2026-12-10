@@ -21,6 +21,7 @@ function unexpectedWarnings(report) {
   }
   collect(report.manifest)
   for (const content of report.contents || []) collect(content)
+  collect(report.directory)
   for (const finding of (report.directory && report.directory.findings) || []) items.push(finding)
 
   return items
