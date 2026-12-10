@@ -29,6 +29,6 @@ Write the final screen in the owner's language, in short lines:
   - `AETH_EXT_MODEL`: the model name the endpoint serves;
   - `AETH_EXT_KEY`: the endpoint's key, optional;
   - `AETH_EXT_CTX`: the model's context window in tokens, 200000 by default.
-  - In bash and zsh: `export AETH_EXT_URL=...`. In fish: `set -Ux AETH_EXT_URL ...`, and the same for each variable.
+- In bash and zsh: `export AETH_EXT_URL=...`. In fish: `set -Ux AETH_EXT_URL ...`, and the same for each variable.
 
 Do not write these variables to any file, and do not ask the owner to paste the key into the chat. Tell the owner the key stays in the environment only.

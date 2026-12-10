@@ -28,8 +28,9 @@ export class SetupError extends Error {
 }
 
 // The stub is POSIX sh. It lists the launchers of the installed releases as `<version> <path>` lines, takes the highest
-// version by `sort -V` and runs it with every argument. The rule is the one newestLauncher applies in JavaScript, and the
-// two have to change together.
+// version by `sort -V` and runs it with every argument. On a tie of versions the lower path wins: the lines are sorted
+// by path first, and the stable sort by version keeps that order. The rule is the one newestLauncher applies in
+// JavaScript, and the two have to change together.
 export function renderStub() {
   return `#!/bin/sh
 ${MARKER}
@@ -45,7 +46,7 @@ newest=$(
       *[!0-9.]*|'') continue ;;
     esac
     printf '%s %s\\n' "$version" "$launcher"
-  done | LC_ALL=C sort -V | tail -n 1
+  done | LC_ALL=C sort -t' ' -k2 | LC_ALL=C sort -s -t' ' -k1,1Vr | head -n 1
 )
 if [ -z "$newest" ]; then
   echo "aeth-ext: the aether-ext plugin is not installed. Install it with /plugin install aether-ext and run /aether-ext:setup." >&2
@@ -164,8 +165,9 @@ function compareReleases(a, b) {
   return 0
 }
 
-// The launcher of the newest installed release, or null: { launcher, version }. It never throws: an entry that cannot be
-// read is skipped by itself, and the result says what the stub would run now.
+// The launcher of the newest installed release, or null: { launcher, version }. On a tie of versions the launcher whose
+// path sorts first wins, as the stub does. It never throws: an entry that cannot be read is skipped by itself, and the
+// result says what the stub would run now.
 export function newestLauncher(configDir) {
   const cache = path.join(configDir, 'plugins', 'cache')
   const found = []
@@ -177,8 +179,8 @@ export function newestLauncher(configDir) {
     }
   }
   if (found.length === 0) return null
-  found.sort((a, b) => compareReleases(a.version, b.version))
-  return found[found.length - 1]
+  found.sort((a, b) => compareReleases(b.version, a.version) || (a.launcher < b.launcher ? -1 : a.launcher > b.launcher ? 1 : 0))
+  return found[0]
 }
 
 const SAFE_PATH = /^[A-Za-z0-9_./+~-]+$/

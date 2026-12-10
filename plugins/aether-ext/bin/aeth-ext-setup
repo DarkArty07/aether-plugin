@@ -44,9 +44,14 @@ async function main() {
     const result = setup({ dir: options.dir, check: options.check, env: process.env })
     process.stdout.write(`${JSON.stringify(result)}\n`)
   } catch (err) {
-    if (!(err instanceof SetupError)) throw err
-    process.stderr.write(`aeth-ext-setup: ${err.message}\n`)
-    process.exitCode = err.exitCode
+    if (err instanceof SetupError) {
+      process.stderr.write(`aeth-ext-setup: ${err.message}\n`)
+      process.exitCode = err.exitCode
+      return
+    }
+    // A file-system error the module did not name: one line for the owner, with no trace.
+    process.stderr.write(`aeth-ext-setup: ${String(err.message).split('\n')[0]}\n`)
+    process.exitCode = 1
   }
 }
 
