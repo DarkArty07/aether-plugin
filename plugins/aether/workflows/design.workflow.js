@@ -980,21 +980,32 @@ function checkErrorsLines(errors) {
   return [`\`aether-plan check ${TASKS}\` failed on the plan with these errors:`, ...errors.map((e) => `- ${e}`)]
 }
 
+// In short mode, storedTests is the list `aether-exam ids` read (empty when no exam is stored), or null when it could not
+// be read. With no stored exam the Examiner writes the whole exam: a short design without one (a plan-writer failure
+// relaunched in short mode) would otherwise store a partial exam as complete (spec 054 R36, third review).
 function examinerMessage(storedTests = null) {
   if (mode !== 'short') {
     return lines(`Write the hidden exam of ${feature}, from the spec ${SPEC}, the owner's intent card ${INTENT} and the plan ${PLAN}.`)
   }
-  const storedLines = Array.isArray(storedTests) && storedTests.length > 0
-    ? ['Stored exam tests:', ...storedTests.map((t) => `- ${t.id} (${t.criterion})`)]
-    : ['Stored exam tests: none (no stored exam for this feature yet).']
+  let scope
+  if (Array.isArray(storedTests) && storedTests.length > 0) {
+    scope = [
+      'Write tests only for the changed criteria. Reuse an existing id to replace a test.',
+      '',
+      'Stored exam tests:',
+      ...storedTests.map((t) => `- ${t.id} (${t.criterion})`),
+    ]
+  } else if (Array.isArray(storedTests)) {
+    scope = ['Stored exam tests: none (no stored exam for this feature yet). Write the whole exam: one test for every criterion of the spec.']
+  } else {
+    scope = ['The stored exam tests could not be read. Write tests only for the changed criteria; the store keeps the tests already stored.']
+  }
   return lines(
     `Write the hidden exam of ${feature}, from the spec ${SPEC}, the owner's intent card ${INTENT} when there is one and the plan ${PLAN}.`,
     '',
     ...intentLines(),
     '',
-    'Write tests only for the changed criteria. Reuse an existing id to replace a test.',
-    '',
-    ...storedLines,
+    ...scope,
   )
 }
 
@@ -1273,7 +1284,7 @@ async function examine(author) {
     const idsOut = await opsTwice(`aether-exam ids ${feature}`, { phase: 'Exam', label: 'exam: ids' })
     if (idsOut.error) {
       log(`exam: ids: aether-exam ids did not run: ${idsOut.error}`)
-      storedTests = []
+      storedTests = null
     } else {
       storedTests = Array.isArray(idsOut.tests)
         ? idsOut.tests.filter((t) => isObject(t) && typeof t.id === 'string' && typeof t.criterion === 'string')

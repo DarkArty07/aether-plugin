@@ -2056,4 +2056,7 @@ test('R36: short design on tasks.md passes stored exam ids and criteria to the E
   assert.equal(opsCalls(withoutStored, 'ids').length, 1)
   const promptWithoutStored = withoutStored.calls.find((c) => c.label === 'exam: examiner').prompt
   assert.match(promptWithoutStored, /no stored exam/i)
+  // With no stored exam, a short design asks for the whole exam, never only the changed criteria (spec 054 R36, third review).
+  assert.match(promptWithoutStored, /Write the whole exam: one test for every criterion of the spec/)
+  assert.doesNotMatch(promptWithoutStored, /only for the changed criteria/)
 })
