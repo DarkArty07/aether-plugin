@@ -23,7 +23,7 @@ const POLL_MS = 250
 // Each verb's usage, as the bin lists it.
 const COMMANDS = {
   start:
-    'seat-start <judge|writer|examiner> --session <id> [--author <model>] --feature specs/NNN-<topic> [--doc <spec|plan>] --superdelegation <on|off> --harnesses <h1,h2> [--exclude <id>[,<id>...]] --digest <digest>',
+    'seat-start <judge|writer|examiner> --session <id> [--author <model>] --feature specs/NNN-<topic> [--doc <spec|plan>] [--mode <full|short>] --superdelegation <on|off> --harnesses <h1,h2> [--exclude <id>[,<id>...]] --digest <digest>',
   wait: 'seat-wait <id> [--max <seconds>]',
   stop: 'seat-stop <id>',
 }
@@ -34,7 +34,7 @@ const FEATURE = /^specs\/\d{3}-[A-Za-z0-9][A-Za-z0-9._-]*$/
 const SESSION = /^[A-Za-z0-9-]+$/
 const HARNESSES = /^[a-z]+(,[a-z]+)*$/
 // The flags a start takes, plus the seat the bin adds before it calls start.
-const START_FLAGS = ['seat', 'session', 'author', 'feature', 'doc', 'superdelegation', 'harnesses', 'exclude', 'digest']
+const START_FLAGS = ['seat', 'session', 'author', 'feature', 'doc', 'mode', 'superdelegation', 'harnesses', 'exclude', 'digest']
 
 // ---- The round directory ----
 
@@ -83,6 +83,12 @@ function checkedFlags(flags) {
     if (flags.doc !== 'spec' && flags.doc !== 'plan') throw new Error(`--doc must be spec or plan, not ${flags.doc}`)
     doc = flags.doc
   }
+  let mode = 'full'
+  if (flags.mode !== undefined) {
+    if (seat !== 'examiner') throw new Error('--mode applies to the examiner only')
+    if (flags.mode !== 'full' && flags.mode !== 'short') throw new Error(`--mode must be full or short, not ${flags.mode}`)
+    mode = flags.mode
+  }
   const superdelegation = requireFlag(flags, 'superdelegation')
   if (superdelegation !== 'on' && superdelegation !== 'off') throw new Error(`--superdelegation must be on or off, not ${superdelegation}`)
   const harnesses = requireFlag(flags, 'harnesses')
@@ -91,7 +97,7 @@ function checkedFlags(flags) {
   const author = typeof flags.author === 'string' && flags.author !== '' ? flags.author : null
   // The same pair ids as `aether-lane pick --exclude`: the pairs this round already tried.
   const exclude = seats.excludeList(flags.exclude)
-  return { seat, session, author, feature, doc, superdelegation, harnesses, digest, exclude }
+  return { seat, session, author, feature, doc, mode, superdelegation, harnesses, digest, exclude }
 }
 
 // The message the Lead saved for a round, where the mod's bins look for it: <checkout>/.aether/tmp/seats/<session>/message.md.
@@ -173,8 +179,9 @@ async function runSeat(cwd, id) {
     const message = fs.readFileSync(paths.message, 'utf8')
     const author = call.author === null ? [] : ['--author', call.author]
     const doc = call.doc === null ? [] : ['--doc', call.doc]
+    const mode = call.mode === 'short' ? ['--mode', 'short'] : []
     const exclude = Array.isArray(call.exclude) && call.exclude.length > 0 ? ['--exclude', call.exclude.join(',')] : []
-    const argv = [call.seat, '--session', call.session, '--id', id, '--feature', call.feature, ...author, ...doc, ...exclude]
+    const argv = [call.seat, '--session', call.session, '--id', id, '--feature', call.feature, ...author, ...doc, ...mode, ...exclude]
     const { exitCode, value } = await seats.seatCommand(argv, { input: message, env: process.env, cwd })
     outcome = { exitCode, value: withoutExamTests(value) }
   } catch (err) {

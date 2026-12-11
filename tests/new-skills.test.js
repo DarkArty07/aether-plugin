@@ -89,7 +89,8 @@ test('models and designing skills exist with valid frontmatter and expected cont
 test('designing SKILL.md says that store adds unless --replace and limits the relaunch sentence (R36, #321 minor 1)', () => {
   const designing = read('skills', 'designing', 'SKILL.md')
   assert.match(designing, /`aether-exam store specs\/NNN-<topic>`, which adds to a stored exam unless `--replace` is given/)
-  assert.match(designing, /only when the result brings the `tests` list of `aether-exam recover`/)
+  assert.doesNotMatch(designing, /and do not start another Examiner on the same partial/)
+  assert.match(designing, /when the result brings the `tests` list of `aether-exam recover`, the workflow already relaunched the Examiner once, so do not start another; without that list, an Examiner may start once more unless a cap prevents it/)
 })
 
 test('aether:skills explains when to search on practical topics, Context7 for library APIs, and writing the project skill when none fits (R14, C6)', () => {

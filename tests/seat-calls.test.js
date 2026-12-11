@@ -335,3 +335,40 @@ test('seat-start reports the project skills of the checkout (R8)', (t) => {
   assert.deepEqual(started.json.projectSkills, [{ name: 'direccion-de-arte', description: 'Paleta y tipografia' }])
   if (started.json.id) lane(repo, ['seat-stop', started.json.id], modEnv(t))
 })
+
+test('seat-start accepts --mode short for examiner, merges into the stored exam, and refuses --mode elsewhere', (t) => {
+  const repo = seatRepo(t)
+  const env = modEnv(t, grantOpusSeats)
+  const examLib = require('../plugins/aether/lib/exam.js')
+  const firstDir = path.join(repo.dir, '.aether', 'tmp', 'first-exam')
+  fs.mkdirSync(firstDir, { recursive: true })
+  fs.writeFileSync(path.join(firstDir, 'c1.test.js'), 'process.exit(0)\n')
+  fs.writeFileSync(path.join(firstDir, 'exam.json'), JSON.stringify({
+    tests: [{ id: 'c1', criterion: 'C1', command: 'node .aether/exam/c1.test.js', files: ['c1.test.js'] }],
+    notes: 'first',
+  }))
+  const stored = examLib.store(repo.dir, FEATURE, firstDir, { dataDir: env.AETHER_DATA_DIR })
+
+  const badJudge = start(repo, env, 'judge', 'Review.\n', OPTIONS, ['--mode', 'short'])
+  assert.equal(badJudge.status, 1)
+  assert.match(badJudge.json.error, /--mode applies to the examiner only/)
+  const badValue = start(repo, env, 'examiner', 'Exam.\n', OPTIONS, ['--author', 'sonnet', '--mode', 'quick'])
+  assert.equal(badValue.status, 1)
+  assert.match(badValue.json.error, /--mode must be full or short/)
+
+  const examAnswer = {
+    tests: [{ id: 'c2', criterion: 'C2', command: 'node .aether/exam/c2.test.js', files: ['c2.test.js'] }],
+    notes: 'short change',
+  }
+  const prompt = [
+    'Write exam.',
+    'FAKE-AGY: write .aether/exam/c2.test.js process.exit(0)\\n',
+    `FAKE-AGY: answer ${JSON.stringify(examAnswer)}`,
+  ].join('\n') + '\n'
+  const started = start(repo, env, 'examiner', prompt, OPTIONS, ['--author', 'sonnet', '--mode', 'short'])
+  assert.equal(started.status, 0, started.stdout)
+  const done = waitDone(repo, started.json.id, env)
+  assert.equal(done.exitCode, 0, JSON.stringify(done))
+  const merged = JSON.parse(fs.readFileSync(path.join(stored.dir, 'exam.json'), 'utf8'))
+  assert.deepEqual(merged.tests.map((x) => x.id), ['c1', 'c2'])
+})

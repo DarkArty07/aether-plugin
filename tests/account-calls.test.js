@@ -179,6 +179,11 @@ test('R39: a design seat whose pair is refused for its account ends with status 
   assert.deepEqual([entry.status, entry.accountClass], ['account', 'disabled'], 'R40: the seat log line carries the class')
   assert.equal(liveAt(env.AETHER_DATA_DIR, pair, Date.now() + 23 * HOUR), true, 'the seat marks its pair for 24 h')
   assert.equal(liveAt(env.AETHER_DATA_DIR, pair, Date.now() + 25 * HOUR), false)
+
+  const second = seatRound(repo, env, 'Write.\n')
+  const why = Object.fromEntries(second.json.decision.candidates.map((c) => [c.id, c.why]))
+  assert.equal(why['agy/gemini-4-neon@low'], 'excluded', 'the second seat round skips the marked pair')
+  assert.notEqual(second.json.decision.picked?.id, 'agy/gemini-4-neon@low')
 })
 
 // A seat round of the Writer through the bin, as lib/lane-refusal.test.js runs it.

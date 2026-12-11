@@ -76,12 +76,12 @@ function pickForms() {
 // optional and sits just before --digest, with the same pair-id rule as pick.
 function seatStartForms() {
   const exclude = [word('--exclude'), is(PAIR_IDS)]
+  const mode = [word('--mode'), oneOf(['full', 'short'])]
   const digest = [word('--digest'), is(DIGEST)]
-  const heads = [
-    [word('seat-start'), oneOf(['judge', 'examiner']), word('--session'), is(SESSION), word('--author'), is(AUTHOR), word('--feature'), is(FEATURE), word('--superdelegation'), oneOf(SWITCH), word('--harnesses'), is(HARNESSES)],
-    [word('seat-start'), word('writer'), word('--session'), is(SESSION), word('--feature'), is(FEATURE), word('--doc'), oneOf(['spec', 'plan']), word('--superdelegation'), oneOf(SWITCH), word('--harnesses'), is(HARNESSES)],
-  ]
-  return heads.flatMap((head) => [
+  const judgeHead = [word('seat-start'), word('judge'), word('--session'), is(SESSION), word('--author'), is(AUTHOR), word('--feature'), is(FEATURE), word('--superdelegation'), oneOf(SWITCH), word('--harnesses'), is(HARNESSES)]
+  const examinerHead = [word('seat-start'), word('examiner'), word('--session'), is(SESSION), word('--author'), is(AUTHOR), word('--feature'), is(FEATURE), word('--superdelegation'), oneOf(SWITCH), word('--harnesses'), is(HARNESSES)]
+  const writerHead = [word('seat-start'), word('writer'), word('--session'), is(SESSION), word('--feature'), is(FEATURE), word('--doc'), oneOf(['spec', 'plan']), word('--superdelegation'), oneOf(SWITCH), word('--harnesses'), is(HARNESSES)]
+  return [judgeHead, examinerHead, [...examinerHead, ...mode], writerHead].flatMap((head) => [
     { payload: true, checks: [...head, ...digest] },
     { payload: true, checks: [...head, ...exclude, ...digest] },
   ])

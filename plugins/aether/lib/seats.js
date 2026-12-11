@@ -13,7 +13,7 @@ const run = require('./run.js')
 const lanes = require('./lanes.js')
 const schemas = require('./lane-schemas.js')
 const laneMarks = require('./lane-marks.js')
-const { markSlow, ACCOUNT_MARK_MINUTES } = require('./router-slow.js')
+const { markSlow, slowPairIds, ACCOUNT_MARK_MINUTES } = require('./router-slow.js')
 const { refusalIn } = require('./quota-refusal.js')
 const { billingIn } = require('./billing-refusal.js')
 const { accountIn } = require('./account-refusal.js')
@@ -63,7 +63,7 @@ const SCHEMAS = { judge: schemas.JUDGE_SCHEMA, writer: schemas.WRITER_SCHEMA, ex
 const schemaFor = (seat, doc) => (seat === 'writer' && doc === 'spec' ? schemas.SPEC_WRITER_SCHEMA : SCHEMAS[seat])
 
 const USAGE =
-  'usage: aether-lane seat <judge|writer|examiner> --session <id> [--author <model>] [--exclude <id>[,<id>...]] [--feature specs/NNN-<topic>] [--doc <spec|plan>] [--id <seat id>] [--cwd <dir>] (the message on stdin)'
+  'usage: aether-lane seat <judge|writer|examiner> --session <id> [--author <model>] [--exclude <id>[,<id>...]] [--feature specs/NNN-<topic>] [--doc <spec|plan>] [--mode <full|short>] [--id <seat id>] [--cwd <dir>] (the message on stdin)'
 
 const NO_USAGE = { input: 0, output: 0, thinking: 0, cacheRead: 0, total: 0 }
 
@@ -928,12 +928,12 @@ function dropExamFromOutput(dir, stored) {
 }
 
 // Writes the Examiner's answer beside its test files and stores the exam where the swarm does not see it.
-function finishExaminer(mainRoot, worktree, feature, result, dataDir) {
+function finishExaminer(mainRoot, worktree, feature, result, dataDir, { replace = true } = {}) {
   const dir = path.join(worktree, EXAM_DIR)
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, 'exam.json'), `${JSON.stringify(result, null, 2)}\n`)
   try {
-    const stored = require('./exam.js').store(mainRoot, feature, dir, { dataDir, replace: true })
+    const stored = require('./exam.js').store(mainRoot, feature, dir, { dataDir, replace, merge: !replace })
     return { ok: true, stored: stored.dir }
   } catch (err) {
     return { ok: false, detail: `the exam cannot be stored: ${err.message}` }
@@ -960,7 +960,7 @@ function logEntry(dataDir, session, entry) {
 // One round of seat on its external model. Returns the reply: exit 0 with the answer, or exit 4 with
 // what failed. The worktree is removed whatever happens. A Writer's partial document is saved before that,
 // so the next pair can continue from it.
-async function runRound({ cwd, mainRoot, seat, session, feature, doc, id: givenId, message, external, decision, config, adapter, dataDir, note = null }) {
+async function runRound({ cwd, mainRoot, seat, session, feature, doc, mode = 'full', id: givenId, message, external, decision, config, adapter, dataDir, note = null }) {
   const id = givenId ?? `${seat}-${run.newRunId()}`
   const dir = run.workDir(mainRoot, 'seats', id)
   const worktree = path.join(dir, 'wt')
@@ -1130,7 +1130,7 @@ async function runRound({ cwd, mainRoot, seat, session, feature, doc, id: givenI
         const done = finishWriter(cwd, worktree, feature, label)
         outcome = done.ok ? { status: 'ok', text: writerText(parsed.structured, done), result: { ...parsed.structured, commit: done.commit } } : { status: 'failed', detail: done.detail }
       } else if (seat === 'examiner') {
-        const done = finishExaminer(mainRoot, worktree, feature, parsed.structured, dataDir)
+        const done = finishExaminer(mainRoot, worktree, feature, parsed.structured, dataDir, { replace: mode !== 'short' })
         outcome = done.ok ? { status: 'ok', text: examinerText(parsed.structured, done), result: parsed.structured, stored: done.stored } : { status: 'failed', detail: done.detail }
         if (done.ok) dropExamFromOutput(dir, done.stored)
       } else {
@@ -1279,6 +1279,11 @@ async function seatCommand(argv, { input = '', env = process.env, cwd: callerCwd
     if (opts.doc !== 'spec' && opts.doc !== 'plan') throw new Error(`--doc must be spec or plan, not ${opts.doc}`)
   }
   const doc = seat === 'writer' ? (opts.doc ?? 'plan') : null
+  if (opts.mode !== undefined) {
+    if (seat !== 'examiner') throw new Error('--mode applies to the examiner only')
+    if (opts.mode !== 'full' && opts.mode !== 'short') throw new Error(`--mode must be full or short, not ${opts.mode}`)
+  }
+  const mode = seat === 'examiner' ? (opts.mode ?? 'full') : null
   if (opts.id !== undefined && !(SEAT_ID.test(opts.id) && opts.id.startsWith(`${seat}-`))) throw new Error(`--id must be ${seat}-YYYYMMDD-HHMMSS-xxxx`)
   const exclude = excludeList(opts.exclude)
   const cwd = path.resolve(callerCwd, opts.cwd ?? '.')
@@ -1317,7 +1322,8 @@ async function seatCommand(argv, { input = '', env = process.env, cwd: callerCwd
       dataDir, now, latest, onRead: (reading) => { readings[name] = reading },
     }))
   }
-  const chosen = chooseSeat({ config, pairs: table, seat, author, harnesses, exclude, offered: (name, model, effort) => offeredByListing(name, model, effort) })
+  const slow = slowPairIds(dataDir, table, now)
+  const chosen = chooseSeat({ config, pairs: table, seat, author, harnesses, exclude: [...exclude, ...slow], offered: (name, model, effort) => offeredByListing(name, model, effort) })
   if (chosen.native) {
     note('native', { reason: 'no-external', tried: chosen.tried, reference: chosen.decision.reference })
     return withProjectSkills(top, unavailable(seat, 'no-external', chosen))
@@ -1333,6 +1339,7 @@ async function seatCommand(argv, { input = '', env = process.env, cwd: callerCwd
     session,
     feature,
     doc,
+    mode,
     id: opts.id,
     message,
     external,
