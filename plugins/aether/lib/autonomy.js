@@ -1358,13 +1358,16 @@ function writeNotified(dataDir, kind, resetsAt, now) {
   writeJsonFile(quotaStateFile(dataDir), next)
 }
 
+// A call that reports no notice at all is 'not-reported': no channel is ever assumed (R29).
 function normalizeNotify(notify) {
-  const source = notify === undefined || notify === null ? { sent: false, reason: 'no-channel' } : notify
+  const source = notify === undefined || notify === null ? { sent: false, reason: 'not-reported' } : notify
   const sent = Boolean(source && source.sent)
-  return { sent, reason: sent ? (source.reason ?? null) : (source.reason ?? 'error') }
+  return { sent, reason: sent ? (source.reason ?? null) : (source.reason ?? 'not-reported') }
 }
 
+// 'screen' is the notice shown on the screen when there is no channel (R29); a sent push says only enviado.
 function noticeLine(notify) {
+  if (notify.sent && notify.reason === 'screen') return '- Aviso al dueño: en pantalla.'
   return notify.sent ? '- Aviso al dueño: enviado.' : `- Aviso al dueño: no enviado (${notify.reason}).`
 }
 
@@ -1440,7 +1443,7 @@ function summarizeCrossing(res) {
   return entry
 }
 
-function recordCrossing(mainRoot, { kind, percentUsed, resetsAt, threshold, notify = { sent: false, reason: 'no-channel' } } = {}, { now = Date.now(), dataDir, session = null } = {}) {
+function recordCrossing(mainRoot, { kind, percentUsed, resetsAt, threshold, notify = { sent: false, reason: 'not-reported' } } = {}, { now = Date.now(), dataDir, session = null } = {}) {
   if (!WINDOW_KINDS.includes(kind)) throw new Error(`unknown window kind: ${kind}`)
   if (typeof percentUsed !== 'number' || !Number.isFinite(percentUsed) || percentUsed < 0) throw new Error(`invalid percent: ${percentUsed}`)
   if (typeof resetsAt !== 'string' || !Number.isFinite(Date.parse(resetsAt))) throw new Error(`invalid resetsAt: ${resetsAt}`)

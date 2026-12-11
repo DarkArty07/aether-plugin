@@ -303,9 +303,10 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     if (kind === null || rawPercent === null || resetsAt === null || rawThreshold === null || rawNotify === null) throw new Error(USAGE)
     const percentUsed = parseNumber(rawPercent, 'percent')
     const threshold = parseNumber(rawThreshold, 'threshold')
+    const reason = value(rest, '--notify-reason')
     let notify
-    if (rawNotify === 'sent') notify = { sent: true, reason: null }
-    else if (rawNotify === 'failed') notify = { sent: false, reason: value(rest, '--notify-reason') ?? 'no-channel' }
+    if (rawNotify === 'sent') notify = { sent: true, reason }
+    else if (rawNotify === 'failed') notify = { sent: false, reason: reason ?? 'not-reported' }
     else throw new Error(USAGE)
     ensureExcluded(gitCommonDir)
     const session = getSession(rest, false, env)

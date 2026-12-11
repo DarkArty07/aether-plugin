@@ -15,7 +15,7 @@ type Run = { argv: string[] }
 
 // Answers what the brake asks Claude Code for: settings and crossings come from `aether-autonomy` by process,
 // the windows from `session.usage`, and every side effect is kept.
-function stubs(on, { marked = true, settings = SETTINGS as any, crossing = PAUSED as any, notifyFails = false, notifyThrows = false, usageThrows = false, crossingFails = false, submitMode = 'normal' } = {}) {
+function stubs(on, { marked = true, settings = SETTINGS as any, crossing = PAUSED as any, notifyFails = false, noChannel = false, notifyThrows = false, usageThrows = false, crossingFails = false, submitMode = 'normal' } = {}) {
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { HOME: '/home/u', AETHER_DATA_DIR: '/home/u/aether-data' })
   const writes: { path: string; text: string }[] = []
@@ -45,7 +45,7 @@ function stubs(on, { marked = true, settings = SETTINGS as any, crossing = PAUSE
     if (usageThrows) throw new Error('usage broke')
     return { value: sessionUsage }
   })
-  on('ui.notify', ($, e) => { if (notifyThrows) throw new Error('notify broke'); notes.push({ text: e.text, opts: e.opts ?? e.init ?? e }); return { value: notifyFails ? { isSent: false, reason: 'disabled' } : { isSent: true, channel: 'test' } } })
+  on('ui.notify', ($, e) => { if (notifyThrows) throw new Error('notify broke'); notes.push({ text: e.text, opts: e.opts ?? e.init ?? e }); return { value: noChannel ? { isSent: false, reason: 'no-channel' } : notifyFails ? { isSent: false, reason: 'disabled' } : { isSent: true, channel: 'test' } } })
   on('prompt.submit', ($, e) => {
     prompts.push(e)
     if (submitMode === 'pending' && prompts.length === 1) return new Promise(() => {})
@@ -240,6 +240,16 @@ test('a refused notice still records the pause and the resume', async ($, on) =>
   expect(s.prompts).toHaveLength(1)
   await s.clock.advance(Date.parse(RESUME) - NOW)
   expect(s.prompts).toHaveLength(2)
+})
+
+test('R29: with no brakepush channel the crossing is reported as shown on screen, and the pause still goes on', async ($, on) => {
+  const s = stubs(on, { noChannel: true })
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
+  await step($)
+  expect(s.notes).toHaveLength(1)
+  expect(s.crossingRuns()[0].argv.join(' ')).toContain('--notify sent --notify-reason screen')
+  expect(s.crossingRuns()[0].argv.join(' ')).not.toContain('no-channel')
+  expect(s.prompts).toHaveLength(1)
 })
 
 test('a paused run from an earlier session rearms its resume on the first step', async ($, on) => {

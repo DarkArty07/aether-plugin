@@ -80,6 +80,23 @@ function age(file, msAgo) {
   fs.utimesSync(file, t, t)
 }
 
+const resetsIn = (ms) => new Date(Date.now() + ms).toISOString()
+
+test('R29: a pause with no channel is recorded as shown on screen, and a failed notice without a reason is not-reported', (t) => {
+  const s = setup(t)
+  const screen = s.cli(['brake-crossing', '--kind', 'five_hour', '--percent', '96', '--resets-at', resetsIn(3600_000), '--threshold', '95', '--notify', 'sent', '--notify-reason', 'screen'])
+  assert.equal(screen.status, 0, screen.stdout + screen.stderr)
+  const runState = JSON.parse(fs.readFileSync(s.runFile, 'utf8'))
+  assert.deepEqual(runState.quotaPauses[0].notify, { sent: true, reason: 'screen' })
+  const diary = fs.readFileSync(path.join(path.dirname(s.runFile), 'diary.md'), 'utf8')
+  assert.ok(diary.includes('- Aviso al dueño: en pantalla.'))
+  const failed = s.cli(['brake-crossing', '--kind', 'five_hour', '--percent', '97', '--resets-at', resetsIn(7200_000), '--threshold', '95', '--notify', 'failed'])
+  assert.equal(failed.status, 0, failed.stdout + failed.stderr)
+  const after = JSON.parse(fs.readFileSync(s.runFile, 'utf8'))
+  assert.deepEqual(after.quotaPauses[1].notify, { sent: false, reason: 'not-reported' })
+  assert.ok(!fs.readFileSync(s.runFile, 'utf8').includes('no-channel'))
+})
+
 test('quota-brake scans in-flight runs, saves and records them, and does not push when push is off', (t) => {
   const { repo, bare, cli, pause } = setup(t)
   const live = inFlight(repo)

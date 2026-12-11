@@ -80,16 +80,39 @@ test('a five-hour crossing pauses the run: status says quota, the diary holds it
   assert.equal(later.hours.paused, 2.03)
 })
 
+test('R29: a pause with no channel records { sent:true, reason:"screen" } and the diary says "Aviso al dueño: en pantalla"', (t) => {
+  const s = setup(t)
+  const r = startRun(s)
+  const crossing = { kind: 'five_hour', percentUsed: 97, resetsAt: RESET, threshold: 95, notify: { sent: true, reason: 'screen' } }
+  assert.equal(autonomy.recordCrossing(s.mainRoot, crossing, { now: T0, dataDir: s.dataDir }).paused, true)
+  assert.deepEqual(runJson(s.mainRoot, r.run.id).quotaPauses[0].notify, { sent: true, reason: 'screen' })
+  assert.ok(diary(s.mainRoot, r.run.id).includes('- Aviso al dueño: en pantalla.'))
+  assert.ok(!diary(s.mainRoot, r.run.id).includes('no-channel'))
+})
+
+test('R29: a call that reports no notice records "not-reported", and a failed push keeps its own reason', (t) => {
+  const s = setup(t)
+  const r = startRun(s)
+  autonomy.recordCrossing(s.mainRoot, { kind: 'five_hour', percentUsed: 97, resetsAt: RESET, threshold: 95 }, { now: T0, dataDir: s.dataDir })
+  assert.deepEqual(runJson(s.mainRoot, r.run.id).quotaPauses[0].notify, { sent: false, reason: 'not-reported' })
+  assert.ok(diary(s.mainRoot, r.run.id).includes('- Aviso al dueño: no enviado (not-reported).'))
+  const failed = { kind: 'five_hour', percentUsed: 98, resetsAt: '2026-10-21T13:00:00.000Z', threshold: 95, notify: { sent: false, reason: 'push-refused' } }
+  autonomy.recordCrossing(s.mainRoot, failed, { now: T0 + 60000, dataDir: s.dataDir })
+  assert.deepEqual(runJson(s.mainRoot, r.run.id).quotaPauses[1].notify, { sent: false, reason: 'push-refused' })
+  assert.ok(diary(s.mainRoot, r.run.id).includes('- Aviso al dueño: no enviado (push-refused).'))
+  assert.ok(!JSON.stringify(runJson(s.mainRoot, r.run.id)).includes('no-channel'))
+})
+
 test('the same crossing twice records one pause, and a failed notice is in the diary', (t) => {
   const s = setup(t)
   const r = startRun(s)
-  const crossing = { kind: 'five_hour', percentUsed: 97, resetsAt: RESET, threshold: 95, notify: { sent: false, reason: 'no-channel' } }
+  const crossing = { kind: 'five_hour', percentUsed: 97, resetsAt: RESET, threshold: 95, notify: { sent: false, reason: 'disabled' } }
   assert.equal(autonomy.recordCrossing(s.mainRoot, crossing, { now: T0, dataDir: s.dataDir }).paused, true)
   const again = autonomy.recordCrossing(s.mainRoot, crossing, { now: T0 + 60000, dataDir: s.dataDir })
   assert.deepEqual(again, { recorded: true, paused: true, duplicate: true, run: r.run.id, resetsAt: RESET, resumeAt: RESUME, runs: [{ run: r.run.id, paused: true, duplicate: true }] })
   assert.equal(runJson(s.mainRoot, r.run.id).quotaPauses.length, 1)
   assert.equal(diary(s.mainRoot, r.run.id).split('## Pausa de cuota').length, 2)
-  assert.ok(diary(s.mainRoot, r.run.id).includes('- Aviso al dueño: no enviado (no-channel).'))
+  assert.ok(diary(s.mainRoot, r.run.id).includes('- Aviso al dueño: no enviado (disabled).'))
   assert.equal(JSON.parse(fs.readFileSync(path.join(s.dataDir, 'quota', 'state.json'), 'utf8')).five_hour, RESET)
 })
 
