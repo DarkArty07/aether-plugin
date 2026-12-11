@@ -52,9 +52,6 @@ function createGrok({ command = 'grok', groups = {}, exec = defaultExec, env = p
   return {
     name: 'grok',
 
-    // grok's output reports the stop reason of a turn, which parse keeps when it is not end_turn.
-    reportsStopReason: true,
-
     // The CLI takes no JSON schema on its command line, so the lane runner states the schema in the prompt.
     schemaInPrompt: true,
 

@@ -195,10 +195,6 @@ test('installed follows the PATH, and version reads agy --version or gives null'
   assert.equal(createAgy({ groups: GROUPS, exec: stubExec([new Error('ENOENT')]).exec }).version(), null)
 })
 
-test('R42: agy declares reportsStopReason false, since its output reports no stop reason', () => {
-  assert.equal(createAgy({ groups: GROUPS }).reportsStopReason, false)
-})
-
 test('minor 11: a clean agy run whose output carries stopReason "max_tokens" keeps the key out of the result', () => {
   const agy = createAgy({ groups: GROUPS })
   const stdout = JSON.stringify({ conversation_id: 'c-1', status: 'SUCCESS', response: APPROVE_TEXT, structured_output: { verdict: 'approve', summary: 'done' }, usage: ZERO, stopReason: 'max_tokens' })

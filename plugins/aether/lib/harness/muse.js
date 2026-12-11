@@ -195,9 +195,6 @@ function createMuse({ command = 'muse', groups = {}, exec = defaultExec, env = p
   return {
     name: 'muse',
 
-    // muse's records report no stop reason, so a cut-off answer is not told apart from a whole one.
-    reportsStopReason: false,
-
     installed() {
       return commandInstalled(command, env)
     },
