@@ -45,6 +45,15 @@ export function loadedToolNames(messages) {
   return names
 }
 
+// The normalized MCP server segment from a Claude Code MCP tool name (`mcp__<server>__<tool>`).
+export function parseMcpServer(name) {
+  if (typeof name !== 'string' || !name.startsWith('mcp__')) return null
+  const rest = name.slice(5)
+  const split = rest.indexOf('__')
+  if (split <= 0 || split + 2 >= rest.length) return null
+  return rest.slice(0, split)
+}
+
 // As Claude Code does: MCP tools stay behind ToolSearch until the model loads them. A session without ToolSearch
 // offers its MCP tools directly, as a normal session does.
 export function selectTools(tools, messages) {

@@ -83,6 +83,12 @@ test('with no types anywhere the builtin tools still have properties and require
     Grep: ['pattern'],
     Glob: ['pattern'],
     ToolSearch: ['query'],
+    ReadMcpResourceTool: ['server', 'uri'],
+    ReadMcpResourceDirTool: ['server', 'uri'],
+    TodoWrite: ['todos'],
+    TaskCreate: ['subject', 'description'],
+    TaskUpdate: ['taskId'],
+    TaskGet: ['taskId'],
   }
   for (const [name, required] of Object.entries(expect)) {
     const schema = schemas.get(name)
@@ -91,6 +97,9 @@ test('with no types anywhere the builtin tools still have properties and require
     assert.deepEqual(schema.required, required, name)
     for (const key of required) assert.ok(key in schema.properties, `${name}.${key}`)
   }
+  assert.equal(schemas.get('ListMcpResourcesTool').properties.server.type, 'string')
+  assert.equal(schemas.get('Workflow').properties.scriptPath.type, 'string')
+  assert.deepEqual(schemas.get('TaskList'), { type: 'object', properties: {} })
   assert.equal(schemas.get('Bash').properties.run_in_background.type, 'boolean')
   assert.equal(schemas.get('Grep').properties['-A'].type, 'number')
   assert.deepEqual(schemas.get('EnterPlanMode'), { type: 'object', properties: {} })
