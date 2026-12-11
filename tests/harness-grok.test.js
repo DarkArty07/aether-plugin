@@ -225,3 +225,7 @@ test('installed follows the PATH', (t) => {
   assert.equal(createGrok({ groups: GROUPS, env: { PATH: dir } }).installed(), true)
   assert.equal(createGrok({ groups: GROUPS, env: { PATH: '/nowhere' } }).installed(), false)
 })
+
+test('R42: grok declares reportsStopReason true, since its output reports the stop reason', () => {
+  assert.equal(createGrok({ groups: GROUPS }).reportsStopReason, true)
+})

@@ -9,6 +9,7 @@ const { createAgy } = require('../plugins/aether/lib/harness/agy.js')
 
 const GROUPS = { gemini: 'Gemini Models', claude: 'Claude and GPT models' }
 const ZERO = { input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cache_read_tokens: 0, total_tokens: 0 }
+const APPROVE_TEXT = '{"verdict":"approve","summary":"done"}'
 
 // The shape agy 1.3.2 printed for /usage on 2026-10-08, with one group added that the table does not name.
 const USAGE = {
@@ -192,4 +193,16 @@ test('installed follows the PATH, and version reads agy --version or gives null'
   assert.deepEqual(calls[0].argv, ['agy', '--version'])
   assert.equal(createAgy({ groups: GROUPS, exec: stubExec([{ status: 2, stdout: '', stderr: 'unknown flag' }]).exec }).version(), null)
   assert.equal(createAgy({ groups: GROUPS, exec: stubExec([new Error('ENOENT')]).exec }).version(), null)
+})
+
+test('R42: agy declares reportsStopReason false, since its output reports no stop reason', () => {
+  assert.equal(createAgy({ groups: GROUPS }).reportsStopReason, false)
+})
+
+test('minor 11: a clean agy run whose output carries stopReason "max_tokens" keeps the key out of the result', () => {
+  const agy = createAgy({ groups: GROUPS })
+  const stdout = JSON.stringify({ conversation_id: 'c-1', status: 'SUCCESS', response: APPROVE_TEXT, structured_output: { verdict: 'approve', summary: 'done' }, usage: ZERO, stopReason: 'max_tokens' })
+  const parsed = agy.parse({ stdout, stderr: '', exitCode: 0 }, { required: ['verdict', 'summary'] })
+  assert.equal(parsed.clean, true)
+  assert.equal(Object.hasOwn(parsed, 'stopReason'), false)
 })

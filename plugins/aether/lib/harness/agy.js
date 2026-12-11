@@ -64,6 +64,9 @@ function createAgy({ command = 'agy', groups = {}, exec = defaultExec, env = pro
 
   return {
     name: 'agy',
+
+    // agy's output reports no stop reason, so a cut-off answer is not told apart from a whole one.
+    reportsStopReason: false,
     quotaCost: 'process',
 
     installed() {

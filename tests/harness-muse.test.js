@@ -336,3 +336,15 @@ test('argv with a missing schema path or a file that is not JSON returns the arg
   ])
   assert.equal(fs.readFileSync(bad, 'utf8'), text)
 })
+
+test('R42: muse declares reportsStopReason false, since its output reports no stop reason', (t) => {
+  assert.equal(build(t).muse.reportsStopReason, false)
+})
+
+test('minor 11: a clean muse turn whose terminal record carries stopReason "max_tokens" keeps the key out of the result', (t) => {
+  const { muse } = build(t)
+  const terminal = rec('run.terminal.completed', { kind: 'run_terminal', terminal: 'completed', reason: null, text: ANSWER, stopReason: 'max_tokens' })
+  const clean = run(muse, out(terminal, usage()))
+  assert.equal(clean.clean, true)
+  assert.equal(Object.hasOwn(clean, 'stopReason'), false)
+})

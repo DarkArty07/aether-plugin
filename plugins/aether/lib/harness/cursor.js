@@ -29,6 +29,9 @@ function createCursor({ command = 'cursor-agent', groups = {}, exec = defaultExe
   return {
     name: 'cursor',
 
+    // cursor's output reports no stop reason, so a cut-off answer is not told apart from a whole one.
+    reportsStopReason: false,
+
     // The CLI takes no JSON schema on its command line, so the lane runner states the schema in the prompt.
     schemaInPrompt: true,
 
