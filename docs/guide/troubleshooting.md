@@ -81,10 +81,10 @@ Three other causes end in a swarm that is not running:
 
 **Why.** In an Aether session, aether-guard watches every Bash call for irreversible classes, each by the commands it recognizes:
 - `push`: `git push`, except a dry run;
-- `merge-main`: `gh pr merge`, and a `git merge` that lands on `main` or `master` (the branch is read from the command's directory, after any `git checkout main` or `cd` earlier in the same line); a `git merge --ff-only` inside a worktree of Aether (a linked copy under `.aether/worktrees/`) is not `merge-main`;
+- `merge-main`: `gh pr merge`, and a `git merge` that lands on `main` or `master` (the branch is read from the command's directory, after any `git checkout main` or `cd` earlier in the same line); a `git merge --ff-only` inside a worktree of Aether (a linked copy under `.aether/worktrees/` or the worktree of a delegate task on Claude under `.claude/worktrees/agent-<hex>`) is not `merge-main`;
 - `publish`: `npm publish`, `cargo publish`, `docker push`, `gh release create` and the like;
 - `deploy`: `kubectl apply`, `terraform apply`, `helm upgrade`, `fly deploy`, `vercel --prod` and the like;
-- `delete`: `git reset --hard` (except inside a worktree of Aether, a linked copy under `.aether/worktrees/`), `git clean -f`, `git branch -D`, removals and renames ordered by `/aether:tidy`, and `rm -rf` of a wide target such as `/`, `~` or `.`;
+- `delete`: `git reset --hard` (except inside a worktree of Aether, a linked copy under `.aether/worktrees/` or the worktree of a delegate task on Claude under `.claude/worktrees/agent-<hex>`), `git clean -f`, `git branch -D`, removals and renames ordered by `/aether:tidy`, and `rm -rf` of a wide target such as `/`, `~` or `.`;
 - `credentials`: `gh auth login`, `gh secret set`, `npm token create`, `aws configure` and the like;
 - `skill-install`: `npx skills add` with no source, a global install, or an author not in `trusted.json`, and direct writes to personal skills folders (`~/.claude/skills/`, `~/.agents/skills/`). Commands of this class are recorded in `.aether/pending.jsonl` unless covered by an autonomy grant or trusted author list (`aether-autonomy trust`).
 
