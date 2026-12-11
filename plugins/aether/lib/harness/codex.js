@@ -125,19 +125,22 @@ function createCodex({ command = 'codex', groups = {}, exec = defaultExec, env =
     },
 
     // A failed call's message is the one codex states on stdout (failureOf), and it goes in `error`, which the lane and
-    // delegate paths read for billing (lib/billing-refusal.js) and the model-or-argument wordings. The reason keeps the
-    // whole stderr (failedReason), and `detail` is that reason. `accountClass` is the account refusal the call stated
-    // (lib/account-refusal.js), when it stated one. A clean run carries neither detail nor accountClass.
+    // delegate paths read for billing (lib/billing-refusal.js) and the model-or-argument wordings. The reason is the
+    // exit and the whole stderr (failedReason), and `detail` is the whole cause: the reason with that message. The
+    // reason does not repeat the message, which `error` already carries (tests/billing-refusal.test.js). `accountClass`
+    // is the account refusal the call stated (lib/account-refusal.js), when it stated one. A clean run carries neither
+    // detail nor accountClass.
     parse(raw, { required = [] } = {}) {
       const parsed = parseRun(raw, readCodex, required, { quotaByText: false })
       if (parsed.clean) return parsed
       const message = failureOf(raw?.stdout)
-      const reason = failedReason(parsed, raw, message)
-      const account = accountIn(reason, message, raw?.stderr, raw?.stdout)
+      const reason = failedReason(parsed, raw, null)
+      const detail = failedReason(parsed, raw, message)
+      const account = accountIn(detail, message, raw?.stderr, raw?.stdout)
       return {
         ...parsed,
         reason,
-        detail: reason,
+        detail,
         ...(message === null ? {} : { error: message }),
         ...(account === null ? {} : { accountClass: account.class }),
       }

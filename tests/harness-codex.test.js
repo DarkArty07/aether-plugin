@@ -183,8 +183,9 @@ test('a quota word is no quota failure by itself: only a datum or a reading make
   const ok = jsonl(message(APPROVE), turn(CODEX_USAGE))
   assert.equal(codex.parse({ stdout: ok, stderr: 'ERROR: Rate limit reached\n', exitCode: 1 }).reason, 'exit 1: ERROR: Rate limit reached')
   assert.equal(codex.parse({ stdout: 'Error: usage limit reached\n', stderr: '', exitCode: 1 }).reason, 'exit 1')
-  assert.equal(codex.parse({ stdout: jsonl({ type: 'error', message: 'usage limit reached' }), stderr: '', exitCode: 1 }).reason, 'exit 1: usage limit reached')
-  assert.equal(codex.parse({ stdout: jsonl({ type: 'turn.failed', error: { message: 'You have hit your usage limit' } }), stderr: '', exitCode: 1 }).reason, 'exit 1: You have hit your usage limit')
+  assert.equal(codex.parse({ stdout: jsonl({ type: 'error', message: 'usage limit reached' }), stderr: '', exitCode: 1 }).reason, 'exit 1')
+  assert.equal(codex.parse({ stdout: jsonl({ type: 'turn.failed', error: { message: 'You have hit your usage limit' } }), stderr: '', exitCode: 1 }).reason, 'exit 1')
+  assert.equal(codex.parse({ stdout: jsonl({ type: 'error', message: 'usage limit reached' }), stderr: '', exitCode: 1 }).detail, 'exit 1: usage limit reached')
 })
 
 test('a clean answer stays clean, whatever the command output or the answer text says about limits', () => {
@@ -197,10 +198,13 @@ test('a clean answer stays clean, whatever the command output or the answer text
   }
 })
 
-test('a non-zero codex run with no quota text gives its exit, its stated message and its stderr', () => {
+test('a non-zero codex run with no quota text gives its exit and its stderr as the reason, and its stated message in error and detail', () => {
   const codex = createCodex({ groups: GROUPS })
   const stdout = jsonl({ type: 'error', message: 'sandbox denied' })
-  assert.equal(codex.parse({ stdout, stderr: 'error: sandbox denied\n', exitCode: 2 }).reason, 'exit 2: sandbox denied\nerror: sandbox denied')
+  const parsed = codex.parse({ stdout, stderr: 'error: sandbox denied\n', exitCode: 2 })
+  assert.equal(parsed.reason, 'exit 2: error: sandbox denied')
+  assert.equal(parsed.error, 'sandbox denied')
+  assert.equal(parsed.detail, 'exit 2: sandbox denied\nerror: sandbox denied')
 })
 
 test('parse without an exit code is a non-zero exit, exit unknown', () => {
