@@ -130,9 +130,11 @@ test('R7: notice runs no git fetch', (t) => { /* put a stub `git` first in PATH 
 **Aether:**
 - Review: xhigh — a wrong sweep removes the worktree of a run that is alive, and with it unmerged work
 - Area: runs
-- Owns: `plugins/aether/lib/worktrees.js`, `plugins/aether/lib/observe-baseline.js`, `tests/wt-sweep.test.js`, `tests/layout-lanes.test.js`, `tests/autonomy-abandoned-run.test.js`, `tests/quota-brake-scenarios.test.js`
-- Depends on: none
+- Owns: `plugins/aether/lib/worktrees.js`, `plugins/aether/lib/observe-baseline.js`, `plugins/aether/lib/run.js`, `plugins/aether/lib/autonomy.js`, `tests/wt-sweep.test.js`, `tests/layout-lanes.test.js`, `tests/autonomy-abandoned-run.test.js`, `tests/quota-brake-scenarios.test.js`
+- Depends on: Task 21 — same file, `lib/autonomy.js`
 - Serves: R17, R18, R19
+
+**Lead's answer to the block of the first launch (2026-12-11):** `lib/lane-delegate.js:440` writes `graph.json` for every delegate run, so «a run with `graph.json` is a swarm run» never tells a delegate run apart. Tell it by the graph's shape instead: `plan: null` and one `task-1` whose `area` and `tierReason` are both `'delegate'`, which `isDelegateRunGraph` (`lib/autonomy.js:911`) already checks. `worktrees.js` cannot require `autonomy.js` (it would close the cycle `autonomy.js` → `report.js` → `worktrees.js` that `tests/guards.test.js` R14 refuses), and R15 refuses a helper defined twice: move `isDelegateRunGraph` to `lib/run.js`, export it there, and have both `autonomy.js` and `worktrees.js` require it from `run.js` (`autonomy.js` keeps no copy). The R17 test builds its fixture the way `lane-delegate.js` writes it. Drop the change to `savePatches` for a run without a graph (`worktrees.js:~1144`): keep its old behavior, since a real delegate run has a graph. Keep the R18 and R19 work of the earlier attempts.
 
 **Interfaces:**
 
@@ -489,9 +491,11 @@ Also decide the class that really comes out for `merge --ff-only` today (the pla
 
 **Aether:**
 - Area: mod
-- Owns: `plugins/aether/hooks/register.js`, `plugins/aether/hooks/ops.test.ts`, `plugins/aether/lib/autonomy-command.js`, `tests/fault-sites.test.js`, `tests/quota-brake-settings.test.js`
+- Owns: `plugins/aether/hooks/register.js`, `plugins/aether/hooks/ops.test.ts`, `plugins/aether/hooks/fault-trace.mjs`, `plugins/aether/lib/autonomy-command.js`, `tests/fault-sites.test.js`, `tests/fault-trace.test.js`, `tests/observe-fault-kind.test.js`, `tests/quota-brake-settings.test.js`
 - Depends on: Task 21 — `lib/autonomy-command.js` is owned there too (the `extend` verb)
 - Serves: R8, R9
+
+**Lead's answer to the block of the first launch (2026-12-11):** yes, the system code of a `spawn-failed` fault (ENOENT, EAGAIN, E2BIG) goes in `hooks/fault-trace.mjs` (`errorKind` and `FAULT_KINDS`), now in Owns with the tests that pin `FAULT_KINDS`. Keep the work of commit 327c8ea (the cwd fallback of `opsCwd`, the bounded brake retry, the brake-settings test).
 
 **Interfaces:** (see «Reproduce before fixing».)
 
@@ -850,6 +854,7 @@ test('minor 12: aether-delegate answer --stop-reason "" and --stop-reason "a b" 
 - Owns: `plugins/aether/lib/autonomy.js`, `plugins/aether/lib/autonomy-command.js`, `plugins/aether/hooks/register.js`, `plugins/aether/hooks/quota-brake.mjs`, `plugins/aether/hooks/quota-brake.test.ts`, `tests/quota-brake-command.test.js`, `tests/quota-brake-continued.test.js`, `tests/quota-brake.test.js`
 - Depends on: Task 21 — same files, `lib/autonomy.js` and `lib/autonomy-command.js`
 - Depends on: Task 16 — same file, `hooks/register.js`
+- Depends on: Task 2 — same file, `lib/autonomy.js` (`isDelegateRunGraph` moves to `lib/run.js`)
 - Serves: R29
 
 **Interfaces:**
@@ -939,10 +944,12 @@ test('R33: with one session nothing changes', ...)
 
 **Aether:**
 - Area: observe
-- Owns: `plugins/aether/lib/observe-digest.js`, `plugins/aether/lib/observe-calibrate.js`, `tests/observe-digest.test.js`, `tests/observe-calibrate.test.js`
+- Owns: `plugins/aether/lib/observe-digest.js`, `plugins/aether/lib/observe-calibrate.js`, `plugins/aether/lib/observe-read.js`, `tests/observe-digest.test.js`, `tests/observe-calibrate.test.js`, `tests/observe-read.test.js`
 - Depends on: Task 24 — the `account` class of R38 (R27)
 - Depends on: Task 26 — the calls end with status `account`, which this task counts apart
 - Serves: R24, R25, R26, R27
+
+**Lead's answer to the block of the first launch (2026-12-11):** add `observe-read.js` and its test to Owns. `totalsOf` (`observe-read.js:~97`) carries the new `tasks`, `quota` and `account` fields of the digest to `calibrationSignals`, and one test covers the whole path from the digest to the proposal.
 
 **Interfaces:** `lib/observe-digest.js` (:101-103 groups by `design ?? run ?? 'none'`; `seats.js:1165` writes `design: null` in the round's line; `seats.js` is not touched):
 
