@@ -195,7 +195,7 @@ function readRegisteredWorktrees(mainRoot) {
     }
     return result
   } catch {
-    return []
+    return null
   }
 }
 
@@ -234,98 +234,104 @@ function cleanProject(cwd, { now = Date.now(), dataDir = run.dataDir(), force = 
     // included: an interrupted design leaves its `.aether/tmp/skill-review/<id>/`
     // behind in the worktree where it ran. Same 24-hour rule, same open-run
     // condition. A missing worktree folder reads as no entries and is skipped.
-    for (const wt of registeredList) {
-      const reviewDir = path.join(wt, '.aether', 'tmp', 'skill-review')
-      try {
-        if (!fs.lstatSync(reviewDir).isDirectory()) continue
-      } catch {
-        continue
-      }
-      let names = []
-      try {
-        names = fs.readdirSync(reviewDir)
-      } catch {
-        continue
-      }
-      const assertReview = (target) => assertInsideSkillReview(target, reviewDir)
-      const removedBefore = removed.length
-      for (const name of names) {
-        cleanTmpEntry(path.join(reviewDir, name), tmpLimitMs, now, removed, mainRoot, assertReview)
-      }
-      // An empty folder goes only when this sweep removed something from it:
-      // a folder that was already empty and is younger than the sweep stays.
-      try {
-        if (removed.length > removedBefore && fs.readdirSync(reviewDir).length === 0) {
-          fs.rmdirSync(reviewDir)
-          removed.push({ path: reviewDir, why: 'expired' })
+    if (registeredList !== null) {
+      for (const wt of registeredList) {
+        const reviewDir = path.join(wt, '.aether', 'tmp', 'skill-review')
+        try {
+          if (!fs.lstatSync(reviewDir).isDirectory()) continue
+        } catch {
+          continue
         }
-      } catch {}
+        let names = []
+        try {
+          names = fs.readdirSync(reviewDir)
+        } catch {
+          continue
+        }
+        const assertReview = (target) => assertInsideSkillReview(target, reviewDir)
+        const removedBefore = removed.length
+        for (const name of names) {
+          cleanTmpEntry(path.join(reviewDir, name), tmpLimitMs, now, removed, mainRoot, assertReview)
+        }
+        // An empty folder goes only when this sweep removed something from it:
+        // a folder that was already empty and is younger than the sweep stays.
+        try {
+          if (removed.length > removedBefore && fs.readdirSync(reviewDir).length === 0) {
+            fs.rmdirSync(reviewDir)
+            removed.push({ path: reviewDir, why: 'expired' })
+          }
+        } catch {}
+      }
     }
   }
 
   // 2. Clean seats and delegates folders
-  const workLimitMs = WORK_DAYS * 24 * 3600 * 1000
-  const workParents = [
-    path.join(mainRoot, '.aether', 'work', 'seats'),
-    path.join(mainRoot, '.aether', 'work', 'delegates'),
-    path.join(mainRoot, '.aether', 'seats'),
-    path.join(mainRoot, '.aether', 'delegates'),
-  ]
+  if (registeredList === null) {
+    kept.push({ path: mainRoot, why: 'git worktree list failed' })
+  } else {
+    const workLimitMs = WORK_DAYS * 24 * 3600 * 1000
+    const workParents = [
+      path.join(mainRoot, '.aether', 'work', 'seats'),
+      path.join(mainRoot, '.aether', 'work', 'delegates'),
+      path.join(mainRoot, '.aether', 'seats'),
+      path.join(mainRoot, '.aether', 'delegates'),
+    ]
 
-  for (const parent of workParents) {
-    if (!fs.existsSync(parent)) continue
-    let folders = []
-    try {
-      folders = fs.readdirSync(parent)
-    } catch {
-      continue
-    }
-    for (const name of folders) {
-      const folder = path.join(parent, name)
+    for (const parent of workParents) {
+      if (!fs.existsSync(parent)) continue
+      let folders = []
       try {
-        if (!fs.lstatSync(folder).isDirectory()) continue
+        folders = fs.readdirSync(parent)
       } catch {
         continue
       }
-
-      const newest = getFirstLevelMaxMtime(folder)
-      if ((now - newest) <= workLimitMs) continue
-
-      const matchedWorktrees = registeredList.filter((wt) => containsPath(folder, wt))
-      let hasUnsaved = false
-      for (const wt of matchedWorktrees) {
-        if (!fs.existsSync(wt)) continue
+      for (const name of folders) {
+        const folder = path.join(parent, name)
         try {
-          const status = git(['status', '--porcelain', '--untracked-files=all'], wt, { allowFail: true })
-          if (status.status !== 0 || status.stdout.length > 0) {
+          if (!fs.lstatSync(folder).isDirectory()) continue
+        } catch {
+          continue
+        }
+
+        const newest = getFirstLevelMaxMtime(folder)
+        if ((now - newest) <= workLimitMs) continue
+
+        const matchedWorktrees = registeredList.filter((wt) => containsPath(folder, wt))
+        let hasUnsaved = false
+        for (const wt of matchedWorktrees) {
+          if (!fs.existsSync(wt)) continue
+          try {
+            const status = git(['status', '--porcelain', '--untracked-files=all'], wt, { allowFail: true })
+            if (status.status !== 0 || status.stdout.length > 0) {
+              hasUnsaved = true
+              break
+            }
+          } catch {
             hasUnsaved = true
             break
           }
-        } catch {
-          hasUnsaved = true
-          break
         }
-      }
 
-      if (hasUnsaved) {
-        kept.push({ path: folder, why: 'unsaved changes' })
-        continue
-      }
-
-      for (const wt of matchedWorktrees) {
-        assertSafeToDelete(wt, mainRoot)
-        git(['worktree', 'remove', '--force', wt], mainRoot, { allowFail: true })
-        if (fs.existsSync(wt)) {
-          fs.rmSync(wt, { recursive: true, force: true })
+        if (hasUnsaved) {
+          kept.push({ path: folder, why: 'unsaved changes' })
+          continue
         }
-      }
 
-      assertSafeToDelete(folder, mainRoot)
-      if (fs.existsSync(folder)) {
-        fs.rmSync(folder, { recursive: true, force: true })
+        for (const wt of matchedWorktrees) {
+          assertSafeToDelete(wt, mainRoot)
+          git(['worktree', 'remove', '--force', wt], mainRoot, { allowFail: true })
+          if (fs.existsSync(wt)) {
+            fs.rmSync(wt, { recursive: true, force: true })
+          }
+        }
+
+        assertSafeToDelete(folder, mainRoot)
+        if (fs.existsSync(folder)) {
+          fs.rmSync(folder, { recursive: true, force: true })
+        }
+        git(['worktree', 'prune'], mainRoot, { allowFail: true })
+        removed.push({ path: folder, why: 'expired' })
       }
-      git(['worktree', 'prune'], mainRoot, { allowFail: true })
-      removed.push({ path: folder, why: 'expired' })
     }
   }
 
