@@ -477,7 +477,8 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
         // Up to 3 download attempts per topic and 3 per design, accepted or
         // not. A failed download ends the topic: no more results, no more
         // searches, no pending suggestion. A rejected skill only moves on to
-        // the topic's next result, and the pair is not fetched again.
+        // the next result of the same search, and the pair is not fetched
+        // again; after a search that made an attempt no later search runs.
         if (downloads >= MAX_DOWNLOADS_PER_DESIGN) {
           done = true
           break
@@ -513,6 +514,9 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
         accepted += 1
         done = true
       }
+      // A search that made a download attempt is the topic's last: the
+      // candidate loop above holds the up-to-3 attempts, no later search runs.
+      if (attempted > 0) done = true
     }
     // A suggestion of another author is queued only in a topic that made no
     // download attempt: the single buffered entry is emitted here, once the
