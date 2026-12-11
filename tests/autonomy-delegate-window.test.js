@@ -2,6 +2,8 @@
 
 // Issue 285: a delegate attempt's one-unit run without result.json closes its window
 // at the attempt's result time in delegates/log.jsonl rather than growing with "now".
+// Spec 054 R32: the Lead's own requests outside the runs' windows count against the ceiling too, once each; the
+// runs' figures (swarms.runs) still close where issue 285 says.
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -134,22 +136,24 @@ test('a finished delegate run does not grow between two values of now', (t) => {
   const at90m = autonomy.status(repo.dir, { now: T0 + 90 * MIN, dataDir })
 
   const expected = cents(report(repo.dir, runId, { dataDir, tests: false, now: T0 + 10 * MIN }).lanes.totals.run.totalUsd)
-  assert.equal(at40m.usd.spent, expected)
-  assert.equal(at90m.usd.spent, expected)
+  // R32: the Lead's requests outside the run's window count once each (30m by 40m, then 60m by 90m); the 5m request
+  // of the window is not counted twice.
+  assert.equal(at40m.usd.spent, cents(2 * expected))
+  assert.equal(at90m.usd.spent, cents(3 * expected))
   assert.deepEqual(at40m.swarms, { runs: [{ run: runId, usd: expected }], unreadable: [] })
   assert.deepEqual(at90m.swarms, at40m.swarms)
 })
 
-test('several finished delegate runs plus later native spend of the Lead count only what fell inside their real windows', (t) => {
+test('several finished delegate runs count only what fell inside their real windows, and the Lead\'s requests outside them count once (R32)', (t) => {
   const dataDir = useDataDir(t)
   const repo = makeRepo(t)
   const configDir = ownerConfig(t)
 
   // Requests:
   // - 5m: inside run 1 [0m, 10m]
-  // - 15m: gap between run 1 and run 2 (must NOT count)
+  // - 15m: gap between run 1 and run 2 (in no run's figure; the Lead's spend, R32)
   // - 25m: inside run 2 [20m, 30m]
-  // - 45m: later Lead turn after both finished (must NOT count)
+  // - 45m: later Lead turn after both finished (the Lead's spend, R32)
   writeUsage(dataDir, SESSION, [
     {
       agents: {},
@@ -201,8 +205,10 @@ test('several finished delegate runs plus later native spend of the Lead count o
 
   const u1 = report(repo.dir, r1, { dataDir, tests: false, now: T0 + 10 * MIN }).lanes.totals.run.totalUsd
   const u2 = report(repo.dir, r2, { dataDir, tests: false, now: T0 + 30 * MIN }).lanes.totals.run.totalUsd
-  assert.equal(st1.usd.spent, cents(u1 + u2))
-  assert.equal(st2.usd.spent, st1.usd.spent)
+  // u1 holds one request (5m); the Lead's 15m request counts by 40m and its 45m one by 60m.
+  assert.equal(st1.usd.spent, cents(u1 + u2 + u1))
+  assert.equal(st2.usd.spent, cents(u1 + u2 + 2 * u1))
+  assert.deepEqual(st2.swarms, st1.swarms)
 })
 
 test('an attempt in flight still counts until now', (t) => {
@@ -293,7 +299,9 @@ test('a failed attempt run is closed (with brief match and without brief match)'
   const u1 = report(repo.dir, r1, { dataDir, tests: false, now: T0 + 10 * MIN }).lanes.totals.run.totalUsd
   const u2 = report(repo.dir, r2, { dataDir, tests: false, now: T0 + 30 * MIN }).lanes.totals.run.totalUsd
   assert.equal(at40m.usd.spent, cents(u1 + u2))
-  assert.equal(at70m.usd.spent, at40m.usd.spent)
+  // R32: the Lead's 45m request, after both runs, counts once; the runs' figures stay closed.
+  assert.equal(at70m.usd.spent, cents(u1 + u2 + u1))
+  assert.deepEqual(at70m.swarms, at40m.swarms)
 })
 
 test('a swarm run without result.json that is alive is unchanged', (t) => {
@@ -371,7 +379,9 @@ test('a delegate run swept as abandoned keeps its abandonedEnd rule', (t) => {
 
   const st = autonomy.status(repo.dir, { now: T0 + 27 * HOUR, dataDir })
   const expectedAt10m = cents(report(repo.dir, runId, { dataDir, tests: false, now: T0 + 10 * MIN }).lanes.totals.run.totalUsd)
-  assert.equal(st.usd.spent, expectedAt10m)
+  // The run's figure ends at its last activity (10m); R32: the Lead's 20m and 45m requests count once each.
+  assert.deepEqual(st.swarms.runs, [{ run: runId, usd: expectedAt10m }])
+  assert.equal(st.usd.spent, cents(3 * expectedAt10m))
 })
 
 test('a swarm graph under an id named in the delegate log is not capped at the delegate result', (t) => {
@@ -445,8 +455,10 @@ test('a failed external run closes via time-window fallback despite an overlappi
   const at40m = autonomy.status(repo.dir, { now: T0 + 40 * MIN, dataDir })
   const at70m = autonomy.status(repo.dir, { now: T0 + 70 * MIN, dataDir })
   const expectedAt10m = cents(report(repo.dir, r1, { dataDir, tests: false, now: T0 + 10 * MIN }).lanes.totals.run.totalUsd)
-  assert.equal(at40m.usd.spent, expectedAt10m)
-  assert.equal(at70m.usd.spent, expectedAt10m)
+  // The run's figure stays closed at 10m; R32: the Lead's 30m request counts once.
+  assert.deepEqual(at70m.swarms.runs, [{ run: r1, usd: expectedAt10m }])
+  assert.equal(at40m.usd.spent, cents(2 * expectedAt10m))
+  assert.equal(at70m.usd.spent, cents(2 * expectedAt10m))
 })
 
 test('a delegate run with result.json keeps the end result.json gives even when the log has a result line', (t) => {
@@ -486,5 +498,7 @@ test('a delegate run with result.json keeps the end result.json gives even when 
 
   const st = autonomy.status(repo.dir, { now: T0 + 45 * MIN, dataDir })
   const expected = cents(report(repo.dir, runId, { dataDir, tests: false, now: T0 + 45 * MIN }).lanes.totals.run.totalUsd)
-  assert.equal(st.usd.spent, expected)
+  // The run ends at result.json (25m) and holds two requests (5m, 15m); R32: the Lead's 35m request counts once.
+  assert.deepEqual(st.swarms.runs, [{ run: runId, usd: expected }])
+  assert.equal(st.usd.spent, cents(expected + expected / 2))
 })
