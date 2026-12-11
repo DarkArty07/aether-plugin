@@ -64,14 +64,21 @@ function failureOf(stdout) {
 }
 
 // The reason of a failed call keeps every line of what codex states: the message of its JSON events and the whole
-// stderr, each non-empty line once, one per line and cut to REASON_LIMIT characters. Codex can print its refusal
-// on any line of stderr (codex-cli 0.166.0 prints «Reading additional input from stdin...» before its failure), so
-// the first line alone is not the cause. The base is the exit, or the reason parseRun gave for a run that exited 0.
+// stderr, each non-empty line once (excluding codex-cli's routine «Reading additional input from stdin...» notice), one
+// per line and cut to REASON_LIMIT characters. Codex can print its refusal on any line of stderr, so the first line
+// alone is not the cause. The base is the exit, or the reason parseRun gave for a run that exited 0.
 const REASON_LIMIT = 1000
+const STDIN_NOTICE_RE = /^Reading additional input from stdin\.{0,3}$/i
+function stripStdinNotice(text) {
+  return String(text ?? '')
+    .split('\n')
+    .filter((line) => !STDIN_NOTICE_RE.test(line.trim()))
+    .join('\n')
+}
 function failedReason(parsed, raw, message) {
   const exited = raw?.exitCode !== 0
   const base = exited ? `exit ${Number.isInteger(raw?.exitCode) ? raw.exitCode : 'unknown'}` : parsed.reason
-  const lines = [message, ...String(raw?.stderr ?? '').split('\n')].map((line) => (line ?? '').trim()).filter((line) => line !== '')
+  const lines = [message, ...stripStdinNotice(raw?.stderr).split('\n')].map((line) => (line ?? '').trim()).filter((line) => line !== '')
   const text = [...new Set(lines)].join('\n').slice(0, REASON_LIMIT)
   return text === '' ? base : `${base}: ${text}`
 }
@@ -139,7 +146,7 @@ function createCodex({ command = 'codex', groups = {}, exec = defaultExec, env =
       const message = failureOf(raw?.stdout)
       const reason = failedReason(parsed, raw, null)
       const detail = failedReason(parsed, raw, message)
-      const account = accountIn(detail, message, raw?.stderr, raw?.stdout)
+      const account = accountIn(detail, message, stripStdinNotice(raw?.stderr), stripStdinNotice(raw?.stdout))
       return {
         ...parsed,
         reason,

@@ -61,7 +61,7 @@ test('the Codex adapter carries the message of its stdout into the error of a fa
   const codex = createCodex({ command: 'codex' })
   const parsed = codex.parse({ stdout: CODEX_STDOUT, stderr: CODEX_STDERR, exitCode: 1 }, { required: [] })
   assert.equal(parsed.clean, false)
-  assert.equal(parsed.reason, 'exit 1: Reading additional input from stdin...', 'the reason stays what parseRun gives')
+  assert.equal(parsed.reason, 'exit 1', 'the routine stdin notice is stripped from the reason')
   assert.equal(parsed.error, CODEX_MESSAGE, 'the message of the turn.failed event is the error')
   assert.deepEqual(billingIn(parsed.reason, parsed.error), { message: CODEX_MESSAGE })
   const plain = codex.parse({ stdout: '', stderr: 'boom\n', exitCode: 2 }, { required: [] })
