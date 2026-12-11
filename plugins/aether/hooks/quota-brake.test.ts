@@ -548,3 +548,15 @@ test('R30: a failed brake-settings call at resumeAt is recorded with recordFault
   expect(s.prompts[0].text).toContain(RESUMED_TEXT)
   expect(await faultsOf(s.writes)).toContainEqual({ time: Date.parse(RESUME), source: 'register.brake-settings-recheck', class: 'settings-unreadable' })
 })
+
+test('R30: a restarted Lead session arms its resume at SessionStart without waiting for a turn', async ($, on) => {
+  const s = stubs(on, { settings: PAUSE_SETTINGS })
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
+  await $.classic.SessionStart({ hook_event_name: 'SessionStart', session_id: 's1', source: 'resume', agent_type: 'aether:lead' })
+  expect(s.prompts).toEqual([])
+  s.setLimits(RESET_READING)
+  await s.clock.advance(Date.parse(RESUME) - NOW)
+  expect(s.prompts).toHaveLength(1)
+  expect(s.prompts[0].text).toContain(RESUMED_TEXT)
+  expect(s.prompts[0].text).toContain(RUN)
+})
