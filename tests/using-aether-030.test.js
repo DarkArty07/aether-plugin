@@ -140,3 +140,13 @@ test('the delegate rules cover every #204 case and its consequence (R10)', () =>
   assert.ok(section('The three paths').includes('`${CLAUDE_PLUGIN_ROOT}/config/ladder.json`'))
   assert.ok(section('Skills').includes('passing more than 3 skills, an unknown skill name, or a skill over the line limit in `AETHER-SKILLS:` rejects the whole launch'))
 })
+
+test('the AETHER-OWNS globs are separated by commas, never by spaces, and the brief lines keep their wording (R12, #321 minor 3)', () => {
+  assert.ok(text.includes('`AETHER-OWNS: <globs>`, separated by commas, never by spaces, and `AETHER-TESTS: <command>`, when it edits.'))
+  const delegates = text.split('\n').find((line) => line.startsWith('- **Delegates go through `Agent`:**'))
+  assert.ok(delegates, 'the bootstrap has the Delegates go through Agent rule')
+  assert.ok(delegates.includes('only when none can, unless owner-placed; you launch and judge both the same way'))
+  const task = text.split('\n').find((line) => line.startsWith('- `AETHER-TASK: <id>`:'))
+  assert.ok(task, 'the call names AETHER-TASK')
+  assert.ok(task.includes("the task's name. "), 'the AETHER-TASK line gives the task name')
+})
