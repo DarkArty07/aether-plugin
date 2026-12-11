@@ -683,3 +683,50 @@ exec "$REAL_GIT" "$@"
   assert.equal(r2.json.merged, false)
   assert.match(r2.json.reason, /did not advance/)
 })
+
+// The approve-refused lines of one task, in file order (R16).
+function refusals(dataDir, id) {
+  return log.readEntries(dataDir, { task: id }).filter((entry) => entry.kind === 'approve-refused')
+}
+
+test('R16: an approve refused for a red check leaves one approve-refused line with the reason', async (t) => {
+  const repo = makeRepo(t)
+  const { dataDir, deps } = world(t, repo.dir)
+  await task.begin(call(BRIEF('red', OWNS)), deps)
+  const side = sideWorktree(t, repo, 'src/a.js', 'a\n')
+  commitIn(repo, side, 'docs/x.md', 'x\n', 'outside the owns')
+  const r = approve(repo, dataDir, ['--task', 'red', '--worktree', side])
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.json.approved, false)
+  const lines = refusals(dataDir, 'red')
+  assert.equal(lines.length, 1)
+  assert.deepEqual(lines[0], { kind: 'approve-refused', session: 's1', task: 'red', attempt: 1, reason: r.json.reason })
+  assert.match(lines[0].reason, /checks failed:.*docs\/x\.md/)
+  assert.equal(verdicts(dataDir, 'red').length, 0)
+})
+
+test('R16: an approve refused before the verdict (a stopped(...) reason) leaves one line', async (t) => {
+  const repo = makeRepo(t)
+  const { dataDir, deps } = world(t, repo.dir)
+  await task.begin(call(BRIEF('ro')), deps)
+  const r = approve(repo, dataDir, ['--task', 'ro'])
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.json.approved, false)
+  const lines = refusals(dataDir, 'ro')
+  assert.equal(lines.length, 1)
+  assert.deepEqual(lines[0], { kind: 'approve-refused', session: 's1', task: 'ro', attempt: 1, reason: r.json.reason })
+  assert.match(lines[0].reason, /did not edit/)
+})
+
+test('R16: an approve that passes writes no approve-refused line', async (t) => {
+  const repo = makeRepo(t)
+  commitPackage(repo, true)
+  const { dataDir, deps } = world(t, repo.dir)
+  await task.begin(call(BRIEF('ok', OWNS)), deps)
+  const side = sideWorktree(t, repo, 'src/a.js', 'from the delegate\n')
+  const r = approve(repo, dataDir, ['--task', 'ok', '--worktree', side])
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.json.approved, true)
+  assert.equal(refusals(dataDir, 'ok').length, 0)
+  assert.equal(verdicts(dataDir, 'ok').length, 1)
+})

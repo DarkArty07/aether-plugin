@@ -221,34 +221,39 @@ function stopped(branch, reason) {
 }
 
 // Gives the approve verdict, merges the edit into cwd's current branch, and runs the project's tests.
-// Every refusal before the verdict records nothing.
+// A refusal writes no verdict; it leaves one approve-refused line of its attempt with the reason (R16), which the
+// readers ignore. A task with no launch has no attempt to name, so its refusal writes nothing.
 async function approve(cwd, { task, worktree, ignore = [], env: given = {} } = {}) {
   const env = { ...process.env, ...given }
   const dataDir = run.dataDir(env)
   const branch = gitOrNull(['branch', '--show-current'], cwd)?.stdout ?? ''
   const { launch, result } = typeof task === 'string' ? attemptOf(dataDir, task) : { launch: null }
-  if (!launch) return stopped(branch, 'unknown task')
+  const refuse = (reason) => {
+    if (launch) log.appendEntry(dataDir, { kind: 'approve-refused', session: launch.session ?? null, task, attempt: launch.attempt, reason })
+    return stopped(branch, reason)
+  }
+  if (!launch) return refuse('unknown task')
   // An editing task is one with AETHER-OWNS, as delegate-task.js reads it.
-  if (launch.edits !== true && !(Array.isArray(launch.owns) && launch.owns.length > 0)) return stopped(branch, 'the task did not edit: judge it with aether-delegate verdict')
+  if (launch.edits !== true && !(Array.isArray(launch.owns) && launch.owns.length > 0)) return refuse('the task did not edit: judge it with aether-delegate verdict')
   // A task saved before the AETHER-OWNS space check may hold an entry with a space: refused before any verdict (R11).
   const ownsError = Array.isArray(launch.owns) ? taskLib.ownsProblem(launch.owns) : null
-  if (ownsError) return stopped(branch, ownsError)
+  if (ownsError) return refuse(ownsError)
   const unit = unitOf(result?.branch)
   const hasWorktree = typeof worktree === 'string' && worktree.trim() !== ''
-  if (!unit && !hasWorktree) return stopped(branch, NO_WORKTREE)
+  if (!unit && !hasWorktree) return refuse(NO_WORKTREE)
   const ignored = taskLib.ignoreOf(ignore)
-  if (ignored.error) return stopped(branch, ignored.error)
+  if (ignored.error) return refuse(ignored.error)
   const targetWorktree = hasWorktree ? path.resolve(cwd, worktree) : worktree
   const selfReason = selfMergeReason(cwd, branch, { worktree: targetWorktree, unit, resultBranch: result?.branch, resultWorktree: result?.worktree })
-  if (selfReason) return stopped(branch, selfReason)
+  if (selfReason) return refuse(selfReason)
   if (!unit) {
     const problem = worktreeProblem(targetWorktree, ignored.globs)
-    if (problem) return stopped(branch, problem)
+    if (problem) return refuse(problem)
   }
-  if ((branch === 'main' || branch === 'master') && !mergeMainAllows(cwd, env)) return stopped(branch, MERGE_MAIN)
+  if ((branch === 'main' || branch === 'master') && !mergeMainAllows(cwd, env)) return refuse(MERGE_MAIN)
 
   const judged = await taskLib.verdict({ task, verdict: 'approve', worktree: targetWorktree }, { dataDir })
-  if (!judged.ok) return stopped(branch, judged.error || 'approve was refused')
+  if (!judged.ok) return refuse(judged.error || 'approve was refused')
 
   const merged = unit ? mergeExternal(cwd, env, unit) : mergeWorktree(cwd, targetWorktree, task)
   const landed = currentBranch(cwd)

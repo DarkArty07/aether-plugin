@@ -8,6 +8,8 @@ const { tempDir } = require('./helpers.js')
 const fs = require('node:fs')
 const log = require('../plugins/aether/lib/delegate-log.js')
 const { delegatesReport, unverdictedTasks, unverdictedDelegates } = require('../plugins/aether/lib/delegate-report.js')
+const { spendReport } = require('../plugins/aether/lib/spend.js')
+const { PRICES, outcome } = require('./spend-fixtures.js')
 
 const BIN = path.join(__dirname, '..', 'plugins', 'aether', 'bin', 'aether-report')
 let clock = 0
@@ -318,4 +320,27 @@ test('late results from an earlier attempt do not mark the latest attempt unverd
     log.appendEntry(dataDir, at({ kind, task: 't1', attempt: 2 }))
     assert.equal(unverdictedDelegates({ dataDir, session: 's1' }).length, 1)
   }
+})
+
+test('R16: the report and the spend reader ignore approve-refused: counts and totals are those of the log without it', (t) => {
+  const dataDir = world(t)
+  outcome(dataDir, 's1', 1, 'm-a')
+  const figures = () => ({
+    report: delegatesReport({ dataDir }),
+    spend: spendReport({ dataDir, session: 's1', prices: PRICES }),
+  })
+  const without = figures()
+  log.appendEntry(dataDir, { kind: 'approve-refused', session: 's1', task: 't2', attempt: 2, reason: 'checks failed: docs/x.md' })
+  log.appendEntry(dataDir, { kind: 'approve-refused', session: 's1', task: 't4', attempt: 1, reason: 'unknown task' })
+  assert.deepEqual(figures(), without)
+})
+
+test('R16: an approve-refused line does not widen the span of a session whose log holds a broken line', (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  outcome(dataDir, 's1', 1, 'm-a')
+  fs.appendFileSync(log.logFile(dataDir), '{"kind":"outcome",broken\n')
+  const before = spendReport({ dataDir, session: 's1', prices: PRICES })
+  assert.equal(before.complete, true)
+  log.appendEntry(dataDir, { kind: 'approve-refused', session: 's1', task: 't2', attempt: 2, reason: 'checks failed' })
+  assert.deepEqual(spendReport({ dataDir, session: 's1', prices: PRICES }), before)
 })
