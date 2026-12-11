@@ -57,6 +57,17 @@ test('aether-delegate answer --stop-reason leaves the task pending (CLI)', async
   assert.deepEqual(verdicts(w), [])
 })
 
+test('minor 12: aether-delegate answer --stop-reason "" and --stop-reason "a b" exit 1 and record no answer', async (t) => {
+  for (const stopReason of ['', 'a b']) {
+    const w = await launchReadOnly(t, `ro-bad-${stopReason.length}`)
+    const out = spawnSync(process.execPath, [BIN, 'answer', '--session', w.session, '--stop-reason', stopReason, '--task', w.task, '--attempt', '1', '--text', 'no'], { cwd: w.cwd, encoding: 'utf8', env: w.env })
+    assert.equal(out.status, 1, JSON.stringify(stopReason))
+    assert.match(JSON.parse(out.stdout.trim()).error, /--stop-reason/)
+    assert.deepEqual(log.readEntries(w.dataDir, { task: w.task }).filter((e) => e.kind === 'answer'), [], JSON.stringify(stopReason))
+    assert.deepEqual(verdicts(w), [])
+  }
+})
+
 // agy, codex and muse report no stop reason, so a cut or refusal there is not
 // detected: the hole stays on the owner's list.
 
