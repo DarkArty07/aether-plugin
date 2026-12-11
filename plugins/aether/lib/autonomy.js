@@ -772,6 +772,7 @@ function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now 
     },
   }
   run.ceilingChanges.push({ at: new Date(now).toISOString(), quote, quoteTime: verified.time, asked, from, to })
+  resumeAfterWait(run, now)
   writeJsonFile(paths.runFile, run)
   return { ok: true, run, from, to }
 }
@@ -794,15 +795,44 @@ function lastActivity(run, paths) {
   return latest
 }
 
+// When a pause ends (R31): at `resumed`, the moment the run really resumed, not at resumeAt. A pause
+// written with `resumed: null` has not resumed yet and counts to now. A pause with no `resumed` key was
+// written before the key existed and keeps its old end, resumeAt.
+function pauseEndMs(pause, now) {
+  if (pause.resumed === undefined) return Math.min(Date.parse(pause.resumeAt), now)
+  if (pause.resumed === null) return now
+  return Date.parse(pause.resumed)
+}
+
 function pausedMsOf(run, now) {
   let total = 0
   for (const pause of run.quotaPauses || []) {
-    const started = Date.parse(pause && pause.started)
-    const until = Math.min(Date.parse(pause && pause.resumeAt), now)
+    if (!pause || typeof pause !== 'object') continue
+    const started = Date.parse(pause.started)
+    const until = Math.min(pauseEndMs(pause, now), now)
     if (!Number.isFinite(started) || !Number.isFinite(until) || started > now) continue
     total += Math.max(0, until - started)
   }
   return total
+}
+
+function lastPauseOf(run) {
+  return Array.isArray(run.quotaPauses) && run.quotaPauses.length ? run.quotaPauses[run.quotaPauses.length - 1] : null
+}
+
+// The run's first command after the wait of its last pause ends that pause (R31): the wait is over
+// once resumeAt has passed. A pause that has not been resumed yet is the only one that can be ended.
+function resumeAfterWait(run, now) {
+  const last = lastPauseOf(run)
+  if (last && last.resumed === null && Date.parse(last.resumeAt) <= now) last.resumed = new Date(now).toISOString()
+}
+
+// The owner's continuation resumes the run at once, even before resumeAt (R31). Returns true when it ended a pause.
+function resumeByOwner(run, iso) {
+  const last = lastPauseOf(run)
+  if (!last || last.resumed !== null) return false
+  last.resumed = iso
+  return true
 }
 
 function mergeWindows(intervals) {
@@ -1290,6 +1320,7 @@ function spend(mainRoot, usd, source, { now = Date.now(), dataDir = runDataDir()
   const index = run.spend.findIndex((e) => e.source === source)
   if (index === -1) run.spend.push(entry)
   else run.spend[index] = entry
+  resumeAfterWait(run, now)
   writeJsonFile(paths.runFile, run)
   return statusOfRun(run, paths, now, { mainRoot, dataDir: resolveDataDir(dataDir) })
 }
@@ -1299,6 +1330,7 @@ function end(mainRoot, outcome, { now = Date.now(), session = null, id = null } 
   const sel = selectRun(mainRoot, { session, id })
   if (!sel.ok) throw new Error(sel.message)
   const { run, paths } = sel.item
+  resumeAfterWait(run, now)
   run.ended = new Date(now).toISOString()
   run.outcome = outcome
   writeJsonFile(paths.runFile, run)
@@ -1313,7 +1345,11 @@ function continueRun(mainRoot, id, { session = null, now = Date.now() } = {}) {
   const sel = selectRun(mainRoot, { id: id ?? '' })
   if (!sel.ok) return { ok: false, reason: sel.message }
   const { run, paths } = sel.item
-  if (run.session === session) return { ok: true, run, from: session, unchanged: true }
+  const iso = new Date(now).toISOString()
+  if (run.session === session) {
+    if (resumeByOwner(run, iso)) writeJsonFile(paths.runFile, run)
+    return { ok: true, run, from: session, unchanged: true }
+  }
   const own = openRuns(mainRoot).find((item) => item.run.session === session && item.paths.dir !== paths.dir)
   if (own) {
     return { ok: false, reason: `session ${session} already has run ${own.run.id} open; close it before continuing another` }
@@ -1322,8 +1358,8 @@ function continueRun(mainRoot, id, { session = null, now = Date.now() } = {}) {
   const prev = Array.isArray(run.previousSessions) ? run.previousSessions : []
   run.previousSessions = from ? [...prev, from] : [...prev]
   run.session = session
-  const iso = new Date(now).toISOString()
   if (!from && !run.unattributedBefore) run.unattributedBefore = iso
+  resumeByOwner(run, iso)
   writeJsonFile(paths.runFile, run)
   fs.appendFileSync(
     paths.diary,
@@ -1427,7 +1463,7 @@ function recordCrossingForRun({ run, paths }, { percentUsed, resetsAt, threshold
   }
   const started = new Date(now).toISOString()
   const resumeAt = new Date(Date.parse(resetsAt) + RESUME_MARGIN_MS).toISOString()
-  run.quotaPauses.push({ started, percentUsed, threshold, resetsAt, resumeAt, notify: notice, savedUnits: [] })
+  run.quotaPauses.push({ started, percentUsed, threshold, resetsAt, resumeAt, resumed: null, notify: notice, savedUnits: [] })
   writeJsonFile(paths.runFile, run)
   fs.appendFileSync(
     paths.diary,

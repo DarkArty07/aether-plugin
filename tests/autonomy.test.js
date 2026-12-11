@@ -6,6 +6,7 @@ const fs = require('node:fs')
 const crypto = require('node:crypto')
 const path = require('node:path')
 const { tempDir, makeRepo, useDataDir, PLUGIN } = require('./helpers.js')
+const { quotaWaitOf } = require('../plugins/aether/lib/run-timings.js')
 const autonomy = require('../plugins/aether/lib/autonomy.js')
 
 const SESSION = 'sess-owner-1'
@@ -1501,4 +1502,85 @@ test('start with a ceilings line it cannot read opens with the defaults and says
   assert.equal(noHours.ok, true)
   assert.deepEqual(noHours.run.ceilings, { hours: 8, usd: 300, source: { hours: 'default', usd: 'plan' } })
   assert.deepEqual(noHours.notices, [notice])
+})
+
+// R31: the wait of a quota pause is not run time. A pause ends when the run really resumes
+// (`resumed`), not at resumeAt; a pause not yet resumed counts to now.
+function pausedRun(t) {
+  const { configDir, mainRoot } = setup(t)
+  const dataDir = tempDir(t, 'aether-data-')
+  const started = autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 16 }, { configDir, dataDir, now: T0 })
+  assert.equal(started.ok, true)
+  const pause = (at, resetsAt) =>
+    autonomy.recordCrossing(mainRoot, { kind: 'five_hour', percentUsed: 80, resetsAt: new Date(resetsAt).toISOString(), threshold: 80 }, { now: at, dataDir })
+  const runNow = (now) => autonomy.status(mainRoot, { now, dataDir })
+  return { mainRoot, dataDir, pause, runNow }
+}
+
+test('R31: a pause from 10:00 to 12:00 with the run resumed at 15:00 counts 5 h of pause, and the elapsed hours exclude it', (t) => {
+  const { mainRoot, pause, runNow } = pausedRun(t)
+  pause(T0 + HOUR, T0 + 3 * HOUR)
+  assert.equal(autonomy.continueRun(mainRoot, autonomy.selectRun(mainRoot).item.run.id, { session: OTHER, now: T0 + 6 * HOUR }).ok, true)
+  const st = runNow(T0 + 7 * HOUR)
+  assert.equal(st.hours.paused, 5)
+  assert.equal(st.hours.elapsed, 2)
+  assert.equal(autonomy.selectRun(mainRoot).item.run.quotaPauses[0].resumed, new Date(T0 + 6 * HOUR).toISOString())
+})
+
+test('R31: a pause not yet resumed counts to now', (t) => {
+  const { pause, runNow } = pausedRun(t)
+  pause(T0 + HOUR, T0 + 3 * HOUR)
+  assert.equal(runNow(T0 + 4 * HOUR).hours.paused, 3)
+  assert.equal(runNow(T0 + 5 * HOUR).hours.paused, 4)
+})
+
+test('R31: the first command of the run after resumeAt ends the pause; one before it does not', (t) => {
+  const { mainRoot, dataDir, pause, runNow } = pausedRun(t)
+  pause(T0 + HOUR, T0 + 3 * HOUR)
+  autonomy.spend(mainRoot, 0, 'lead', { now: T0 + 2 * HOUR, dataDir })
+  assert.equal(autonomy.selectRun(mainRoot).item.run.quotaPauses[0].resumed, null)
+  autonomy.spend(mainRoot, 0, 'lead', { now: T0 + 4 * HOUR, dataDir })
+  assert.equal(autonomy.selectRun(mainRoot).item.run.quotaPauses[0].resumed, new Date(T0 + 4 * HOUR).toISOString())
+  assert.equal(runNow(T0 + 8 * HOUR).hours.paused, 3)
+})
+
+test('R31: run-timings and pausedMsOf give the same figure', (t) => {
+  const { mainRoot, pause, runNow } = pausedRun(t)
+  pause(T0 + HOUR, T0 + 3 * HOUR)
+  const runFile = autonomy.selectRun(mainRoot).item.paths.runFile
+  const run = JSON.parse(fs.readFileSync(runFile, 'utf8'))
+  run.quotaPauses[0].savedUnits = [{ swarmRun: 'swarm-r31', task: 'task-1' }]
+  fs.writeFileSync(runFile, JSON.stringify(run))
+  for (const hour of [4, 6]) {
+    const now = T0 + hour * HOUR
+    const wait = quotaWaitOf(mainRoot, 'swarm-r31', now)
+    assert.ok(Math.abs(wait.ms / HOUR - runNow(now).hours.paused) < 0.01, `at ${hour} h`)
+  }
+})
+
+test('R31: the run 12e5 of the issue: 14.15 h counted with 1.5 h of work gives about 1.5 h elapsed', (t) => {
+  const { pause, runNow } = pausedRun(t)
+  pause(T0 + 1.5 * HOUR, T0 + 2 * HOUR)
+  const st = runNow(T0 + 14.15 * HOUR)
+  assert.equal(st.hours.elapsed, 1.5)
+  assert.equal(st.hours.paused, 12.65)
+})
+
+test('R31: a pause written before resumed existed keeps its end at resumeAt', (t) => {
+  const { mainRoot, runNow } = pausedRun(t)
+  const runFile = autonomy.selectRun(mainRoot).item.paths.runFile
+  const run = JSON.parse(fs.readFileSync(runFile, 'utf8'))
+  run.quotaPauses = [{ started: new Date(T0 + HOUR).toISOString(), resumeAt: new Date(T0 + 3 * HOUR).toISOString(), savedUnits: [] }]
+  fs.writeFileSync(runFile, JSON.stringify(run))
+  assert.equal(runNow(T0 + 6 * HOUR).hours.paused, 2)
+})
+
+test('R31: the owner continues the run from the session that already holds it, and that ends the pause too', (t) => {
+  const { mainRoot, pause, runNow } = pausedRun(t)
+  pause(T0 + HOUR, T0 + 3 * HOUR)
+  const id = autonomy.selectRun(mainRoot).item.run.id
+  const again = autonomy.continueRun(mainRoot, id, { session: SESSION, now: T0 + 2 * HOUR })
+  assert.deepEqual([again.ok, again.unchanged], [true, true])
+  assert.equal(autonomy.selectRun(mainRoot).item.run.quotaPauses[0].resumed, new Date(T0 + 2 * HOUR).toISOString())
+  assert.equal(runNow(T0 + 4 * HOUR).hours.paused, 1)
 })

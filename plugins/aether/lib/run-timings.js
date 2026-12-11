@@ -67,16 +67,25 @@ function timingsOf(runDir) {
 
 // The quota wait of one swarm run: the quota pauses of the autonomous runs in
 // <mainRoot>/.aether/autonomy/*/run.json (`quotaPauses`) whose `savedUnits` name the run
-// (`swarmRun === runId`). Each pause counts from `started` to `resumeAt`, or to `now` when
-// `resumeAt` is later. Returns { count: 0, ms: 0 } when none names the run;
+// (`swarmRun === runId`). Each pause counts from `started` to its end, capped at `now` (R31):
+// `resumed` when the run really resumed, now while `resumed` is null, and `resumeAt` for a pause
+// written before `resumed` existed. Returns { count: 0, ms: 0 } when none names the run;
 // a run.json that cannot be read or whose dates are not valid is skipped.
 function quotaWaitOf(mainRoot, runId, now = Date.now()) {
   const intervals = quotaIntervals(mainRoot, runId, now)
   return { count: intervals.length, ms: intervals.reduce((sum, [start, end]) => sum + (end - start), 0) }
 }
 
-// autonomy.js keeps pausedMsOf private. Match its date checks and clamping here;
-// keep the swarm predicate shared by the summed figures and wall-clock union.
+// When a pause ends (R31), as autonomy.js pauseEndMs: `resumed` once the run resumed, now while
+// it is null, and resumeAt for a pause written before `resumed` existed.
+function pauseEndOf(pause, now) {
+  if (pause.resumed === undefined) return Date.parse(pause.resumeAt)
+  if (pause.resumed === null) return now
+  return Date.parse(pause.resumed)
+}
+
+// autonomy.js keeps pausedMsOf private. Match its end rule (pauseEndMs, R31), its date checks
+// and its clamping here; keep the swarm predicate shared by the summed figures and wall-clock union.
 function quotaIntervals(mainRoot, runId, now) {
   let names
   const root = path.join(mainRoot, '.aether', 'autonomy')
@@ -98,7 +107,7 @@ function quotaIntervals(mainRoot, runId, now) {
       if (!pause || typeof pause !== 'object') continue
       if (!Array.isArray(pause.savedUnits) || !pause.savedUnits.some((unit) => unit && unit.swarmRun === runId)) continue
       const started = Date.parse(pause.started)
-      const until = Math.min(Date.parse(pause.resumeAt), now)
+      const until = Math.min(pauseEndOf(pause, now), now)
       if (!Number.isFinite(started) || !Number.isFinite(until) || started > now) continue
       intervals.push([started, Math.max(started, until)])
     }
