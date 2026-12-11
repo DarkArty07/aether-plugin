@@ -62,7 +62,7 @@ function getProjectRoots(cwd) {
 // installed without a commit in a linked worktree therefore reaches a compile
 // in another worktree. For a recorded path `<root>/.agents/skills/<name>` or
 // `<root>/.claude/skills/<name>` the root is `<root>`.
-function projectSkillRoots(cwd, { dataDir = null, home = os.homedir(), gitRoots = null } = {}) {
+function projectSkillRoots(cwd, { dataDir = null, home = os.homedir() } = {}) {
   const roots = []
   const seen = new Set()
   const push = (root) => {
@@ -72,7 +72,7 @@ function projectSkillRoots(cwd, { dataDir = null, home = os.homedir(), gitRoots 
     seen.add(normalized)
     roots.push(normalized)
   }
-  const projectRoots = gitRoots || getProjectRoots(cwd)
+  const projectRoots = getProjectRoots(cwd)
   for (const root of projectRoots) push(root)
   let installs = []
   try {
@@ -112,7 +112,7 @@ function projectSkillRoots(cwd, { dataDir = null, home = os.homedir(), gitRoots 
   return roots
 }
 
-function resolveSkill(name, { cwd, home = os.homedir(), pluginRoot = path.resolve(__dirname, '..'), dataDir = null, gitRoots = null } = {}) {
+function resolveSkill(name, { cwd, home = os.homedir(), pluginRoot = path.resolve(__dirname, '..'), dataDir = null, skillRoots = null } = {}) {
   if (!name || typeof name !== 'string') return null
   const trimmed = name.trim()
   if (!trimmed) return null
@@ -126,7 +126,7 @@ function resolveSkill(name, { cwd, home = os.homedir(), pluginRoot = path.resolv
   if (isAether) {
     candidates.push(path.join(pluginRoot, 'skills', n, 'SKILL.md'))
   } else {
-    const roots = projectSkillRoots(cwd, { dataDir, home, gitRoots })
+    const roots = skillRoots || projectSkillRoots(cwd, { dataDir, home })
     for (const root of roots) {
       candidates.push(path.join(root, '.agents', 'skills', n, 'SKILL.md'))
       candidates.push(path.join(root, '.claude', 'skills', n, 'SKILL.md'))
@@ -334,8 +334,10 @@ function loadSkills(names, options) {
 // is skipped without aborting, so a launch never fails because of one.
 function selectSkills({ cwd, manual = [], text = {}, home = os.homedir(), pluginRoot = path.resolve(__dirname, '..'), dataDir = null } = {}) {
   const names = Array.isArray(manual) ? manual : []
-  const gitRoots = getProjectRoots(cwd)
-  const options = { cwd, home, pluginRoot, dataDir, gitRoots }
+  // The project roots (git's and the install records') are read once per call,
+  // and every lookup below reuses them instead of reading git again.
+  const skillRoots = projectSkillRoots(cwd, { dataDir, home })
+  const options = { cwd, home, pluginRoot, dataDir, skillRoots }
   const manualLoaded = loadSkills(names, options)
   if (!manualLoaded.ok) return manualLoaded
   const skills = [...manualLoaded.skills]
@@ -343,7 +345,7 @@ function selectSkills({ cwd, manual = [], text = {}, home = os.homedir(), plugin
   const { prompt = '', description = '', owns = [] } = text || {}
   let matched = []
   try {
-    matched = matchDelegateSkills(cwd, { prompt, description, owns }, { dataDir, home, gitRoots })
+    matched = matchDelegateSkills(cwd, { prompt, description, owns }, { dataDir, home, skillRoots })
   } catch {
     matched = []
   }
@@ -392,8 +394,8 @@ function readSkillEntry(file, dirName) {
   return { name, description }
 }
 
-function listProjectSkills(cwd, { dataDir = null, home = os.homedir(), gitRoots = null } = {}) {
-  const roots = projectSkillRoots(cwd, { dataDir, home, gitRoots })
+function listProjectSkills(cwd, { dataDir = null, home = os.homedir(), skillRoots = null } = {}) {
+  const roots = skillRoots || projectSkillRoots(cwd, { dataDir, home })
   const byName = new Map()
   for (const root of roots) {
     for (const folder of ['.agents', '.claude']) {
@@ -527,14 +529,14 @@ function matchStrength(signals, words, foldedRaw, ownsFolded) {
   return null
 }
 
-function matchDelegateSkills(cwd, { prompt = '', description = '', owns = [] } = {}, { dataDir = null, home = os.homedir(), gitRoots = null } = {}) {
+function matchDelegateSkills(cwd, { prompt = '', description = '', owns = [] } = {}, { dataDir = null, home = os.homedir(), skillRoots = null } = {}) {
   const owned = Array.isArray(owns) ? owns.join(' ') : ''
   const foldedRaw = foldToken(`${prompt}\n${description}\n${owned}`)
   const words = new Set(foldedWords(foldedRaw))
   const ownsFolded = (Array.isArray(owns) ? owns : []).map((entry) => foldToken(String(entry)))
   const stop = briefStopWords()
   const ranked = []
-  for (const skill of listProjectSkills(cwd, { dataDir, home, gitRoots })) {
+  for (const skill of listProjectSkills(cwd, { dataDir, home, skillRoots })) {
     const strength = matchStrength(skillSignals(skill, stop), words, foldedRaw, ownsFolded)
     if (strength) ranked.push({ name: skill.name, ...strength })
   }
