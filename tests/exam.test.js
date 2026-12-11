@@ -256,6 +256,30 @@ test('R36: an exam of 8 tests followed by a short design that stores the tests o
   assert.equal(exam.list(repo.dir, { dataDir: data }).length, 1, 'the copy is not a second feature')
 })
 
+test('R36: merge refuses, naming the colliding files, when an incoming file listed by a kept test exists with different content', (t) => {
+  const repo = repoWithSpec(t)
+  const data = tempDir(t, 'aether-data-')
+  const first = exam.store(repo.dir, FEATURE, writeExam(path.join(tempDir(t), 'first'), [
+    { id: 'c1-test', criterion: 'C1', command: 'node .aether/exam/c1.js', files: ['c1.js', 'helpers.js'] },
+  ], { 'c1.js': 'process.exit(0)\n', 'helpers.js': 'exports.ok = true\n' }), { dataDir: data })
+
+  const colliding = writeExam(path.join(tempDir(t), 'collide'), [
+    { id: 'c2-test', criterion: 'C2', command: 'node .aether/exam/c2.js', files: ['c2.js', 'helpers.js'] },
+  ], { 'c2.js': 'process.exit(0)\n', 'helpers.js': 'exports.ok = false\n' })
+  assert.throws(
+    () => exam.store(repo.dir, FEATURE, colliding, { dataDir: data, merge: true }),
+    (err) => err.message.includes('helpers.js')
+  )
+  assert.equal(storedExam(first.dir).tests.length, 1, 'stored exam is untouched on refused merge')
+  assert.equal(fs.readFileSync(path.join(first.dir, 'helpers.js'), 'utf8'), 'exports.ok = true\n')
+
+  const identical = writeExam(path.join(tempDir(t), 'same'), [
+    { id: 'c2-test', criterion: 'C2', command: 'node .aether/exam/c2.js', files: ['c2.js', 'helpers.js'] },
+  ], { 'c2.js': 'process.exit(0)\n', 'helpers.js': 'exports.ok = true\n' })
+  const merged = exam.store(repo.dir, FEATURE, identical, { dataDir: data, merge: true })
+  assert.equal(merged.tests, 2, 'identical shared helper merges cleanly')
+})
+
 test('R37: store never deletes a stored exam without leaving <feature>.prev/ with the previous one', (t) => {
   const repo = repoWithSpec(t)
   const data = tempDir(t, 'aether-data-')

@@ -213,6 +213,25 @@ test('seat-start refuses a malformed --exclude, and the flag is refused where it
   for (const command of elsewhere) assert.equal(parseOpsPrompt(prompt(command)), null, command)
 })
 
+test('seat-start examiner accepts --mode full|short before --exclude or --digest, and refuses --mode elsewhere', () => {
+  const valid = [
+    START.examiner.replace('--digest', '--mode short --digest'),
+    START.examiner.replace('--digest', '--mode full --digest'),
+    START.examiner.replace('--digest', `--mode short --exclude ${PAIR} --digest`),
+  ]
+  for (const command of valid) {
+    const [bin, ...args] = command.split(' ')
+    assert.deepEqual(parseOpsPrompt(prompt(command, { payload: MESSAGE })), parsed(bin, args), command)
+  }
+  const invalid = [
+    START.examiner.replace('--digest', '--mode quick --digest'),
+    START.judge.replace('--digest', '--mode short --digest'),
+    START.writer.replace('--digest', '--mode short --digest'),
+    START.examiner.replace('--digest', `--exclude ${PAIR} --mode short --digest`),
+  ]
+  for (const command of invalid) assert.equal(parseOpsPrompt(prompt(command, { payload: MESSAGE })), null, command)
+})
+
 test('a payload is saved only where a lane call or a seat round reads it', () => {
   const run = '/repo/.aether/runs/20261010-093000-ab12/lanes'
   for (const ok of [

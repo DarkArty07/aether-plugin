@@ -75,6 +75,32 @@ function mergeExams(stored, incoming) {
   return { ...incoming, tests }
 }
 
+function normalizeExamFile(file) {
+  return file.replace(/\\/g, '/').replace(/^\.\//, '')
+}
+
+// Returns sorted incoming file paths that collide (differ in content) with a file listed by a kept test.
+function mergeCollisions(stored, incoming, storedDir, incomingDir) {
+  const updatedIds = new Set(incoming.tests.map((t) => t.id))
+  const keptFiles = new Set()
+  for (const t of stored.tests) {
+    if (updatedIds.has(t.id)) continue
+    for (const f of t.files) keptFiles.add(normalizeExamFile(f))
+  }
+  if (keptFiles.size === 0) return []
+  const incomingFiles = new Set(collectFiles(incomingDir))
+  const collisions = []
+  for (const file of keptFiles) {
+    if (!incomingFiles.has(file)) continue
+    const existingPath = path.join(storedDir, file)
+    const nextPath = path.join(incomingDir, file)
+    if (!fs.existsSync(existingPath) || Buffer.compare(fs.readFileSync(existingPath), fs.readFileSync(nextPath)) !== 0) {
+      collisions.push(file)
+    }
+  }
+  return collisions.sort((a, b) => a.localeCompare(b))
+}
+
 // Keeps the exam in from (its exam.json and files) for feature. With merge, its tests are added to the stored
 // ones by id (mergeExams); otherwise they replace the stored exam. Either way the exam replaced is kept, as the one
 // copy in <feature>.prev/, before the new one takes its place. With move, from is removed afterwards, so the exam
@@ -88,7 +114,15 @@ function store(mainRoot, feature, from, { dataDir = run.dataDir(), move = false,
   const previous = `${dir}${PREV_SUFFIX}`
   const next = `${dir}${NEXT_SUFFIX}`
   const stored = fs.existsSync(dir)
-  const exam = merge && stored ? mergeExams(readExam(dir), incoming) : incoming
+  let exam = incoming
+  if (merge && stored) {
+    const existing = readExam(dir)
+    const collisions = mergeCollisions(existing, incoming, dir, from)
+    if (collisions.length > 0) {
+      throw new Error(`cannot merge exam: incoming files collide with kept tests: ${collisions.join(', ')}`)
+    }
+    exam = mergeExams(existing, incoming)
+  }
   fs.rmSync(next, { recursive: true, force: true })
   fs.mkdirSync(path.dirname(dir), { recursive: true })
   if (merge && stored) fs.cpSync(dir, next, { recursive: true })

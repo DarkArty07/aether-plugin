@@ -716,7 +716,10 @@ async function seatRound({ seat, doc, step, text, schema, nativeSchema = schema,
   const record = { document: doc, seat, provider: 'native', id: null, lane: null, note: null }
   rounds.push(record)
   const options = `--superdelegation ${input.superdelegation} --harnesses ${input.harnesses}`
-  const flags = seat === 'writer' ? `--session ${session} --feature ${feature} --doc ${writes} ${options}` : `--session ${session} --author ${author} --feature ${feature} ${options}`
+  const modeFlag = seat === 'examiner' && input.mode === 'short' ? ' --mode short' : ''
+  const flags = seat === 'writer'
+    ? `--session ${session} --feature ${feature} --doc ${writes} ${options}`
+    : `--session ${session} --author ${author} --feature ${feature} ${options}${modeFlag}`
   const excluded = []
   const tries = []
   // The partial a failed Writer left, for the native Writer when no pair is left. Exit 4 replaces it (a missing list
@@ -1248,7 +1251,8 @@ function corrector(doc, path, phase) {
 // and one that does not finish lists what `recover` finds, in the shape of today. There is never a third launch.
 async function examine(author) {
   async function storeExam() {
-    const out = await opsTwice(`aether-exam store ${feature} --replace`, { phase: 'Exam', label: 'exam: store' })
+    const replaceFlag = input.mode === 'short' ? '' : ' --replace'
+    const out = await opsTwice(`aether-exam store ${feature}${replaceFlag}`, { phase: 'Exam', label: 'exam: store' })
     if (out.error) return failedResult('exam-store', `aether-exam store failed: ${out.error}`)
     const dir = typeof out.dir === 'string' ? out.dir : out.stored
     return typeof dir === 'string' ? { status: 'stored', dir } : failedResult('exam-store', `aether-exam store named no directory: ${JSON.stringify(out).slice(0, 300)}`)

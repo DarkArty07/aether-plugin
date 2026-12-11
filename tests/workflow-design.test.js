@@ -598,6 +598,21 @@ test('a short design on plan.md runs only the Judge, the Writer revises in a sea
   assert.equal('exam' in spec.result, false)
 })
 
+test('a short design on tasks.md stores the exam without --replace and passes --mode short to seat-start examiner', async () => {
+  const TASKS_DOC = { ...SHORT, document: `${FEATURE}/tasks.md` }
+  const run = await go(TASKS_DOC)
+  assert.equal(run.error, null, run.error && run.error.stack)
+  assert.equal(run.result.status, 'approved')
+  assert.deepEqual(run.result.exam, { status: 'stored', dir: '/data/exams/007-demo' })
+  const store = opsCalls(run, 'store')
+  assert.equal(store.length, 1)
+  assert.deepEqual(store[0].command.rest, [FEATURE])
+  assert.equal(flag(startOf(run, 'examiner'), '--mode'), 'short')
+  const fullRun = await go(ARGS)
+  assert.deepEqual(opsCalls(fullRun, 'store')[0].command.rest, [FEATURE, '--replace'])
+  assert.equal(startOf(fullRun, 'examiner').command.rest.includes('--mode'), false)
+})
+
 test('every ops prompt is one the mod runs without a model, and every payload goes where the mod saves it', async () => {
   const scout = { 'skill-scout': () => ({ topics: ['godot'] }) }
   const run = await go({ ...ARGS, superdelegation: 'on', harnesses: 'agy,codex' }, scout)
