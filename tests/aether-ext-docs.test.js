@@ -53,7 +53,7 @@ test('the setup skill has the shell lines as a bullet of their own, not under AE
 })
 
 test('the decision range reaches A141 in the index, decisions A140 and A141 quote the owner words, and contributing.md says test:mod also runs aether-ext', () => {
-  assert.ok(read('docs/index.md').includes('A1–A141'))
+  assert.ok(read('docs/index.md').includes('A1–A142'))
   const row = read('docs/decisions.md').split('\n').find((l) => l.startsWith('| A140 |'))
   assert.ok(row, 'A140 is recorded')
   for (const words of ['cambiar los modelos dntro de una conversacion', 'que el selectore de meodleos sea el comando']) assert.ok(row.includes(words), words)

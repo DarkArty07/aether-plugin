@@ -70,7 +70,7 @@ Every piece of the Aether plugin and what it does, and the footprint of Aether i
 | tree | `tree-` | `tree-paths.js`, `tree-check.js`, `tree-map.js`, `tree-clean.js`, `tree-migrate.js` | `none` |
 | skill | `skill-` | `skill-rules.js`, `skill-registry.js`, `skill-brief.js`, `skill-review.js`, `skill-loads.js`, `skill-topics.js`, `skill-repeat.js`, `skill-idle.js`, `skill-design.js`, `skill-install.js` | `none` |
 | tidy | `tidy-` | `tidy-detect.js`, `tidy-report.js`, `tidy-guard.js` | `none` |
-| model | `model-` | `model-listing.js`, `model-watch.js`, `muse-models.js` | `none` |
+| model | `model-` | `model-listing.js`, `model-watch.js` | `none` |
 | muse | `muse-` | `muse-models.js` | `none` |
 
 Loose modules (no family): `account-refusal.js`, `autonomy.js`, `autonomy-command.js`, `baseline.js`, `bash-parse.js`, `billing-refusal.js`, `common.js`, `doctor.js`, `exam.js`, `first-setup.js`, `git.js`, `globs.js`, `guard.js`, `pairs.js`, `pareto.js`, `pending.js`, `pick-data.js`, `prices.js`, `quota-refusal.js`, `report.js`, `run.js`, `run-timings.js`, `superdelegation.js`, `voice.js` and `worktrees.js`; lane-command.js is a member of the lane family. (`autonomy-command.js` is declared loose: its prefix is not a family with more members.)
@@ -78,6 +78,21 @@ Loose modules (no family): `account-refusal.js`, `autonomy.js`, `autonomy-comman
 Configuration data (read by the libraries, not options): `config/design.json`, `config/ladder.json`, `config/lanes.json`, `config/pairs.json`, `config/models/models.json`, `config/model-watch.json`, `config/prices.json`, `config/autonomy.json`, `config/observe.json`, `config/skills.json` and `config/swarm.json`.
 
 The `<dataDir>/router/` directory and `source: 'router'` keep that name, the same as the family.
+
+## The second plugin: `plugins/aether-ext/`
+
+`plugins/aether-ext/` is a second plugin of the same marketplace, aether-ext 0.3.4. It answers the Lead's main thread with another model over the Anthropic Messages protocol (the guide is [aether-ext](../guide/aether-ext.md)). `claude plugin test plugins/aether-ext` runs its own mod tests, `hooks/register.test.ts` among them, and `npm run validate` checks it.
+
+| Folder | What it does |
+|---|---|
+| `launcher/aeth-ext` | The command that starts the session. It needs `AETH_EXT_URL` and `AETH_EXT_MODEL`; `AETH_EXT_KEY`, `AETH_EXT_CTX` (200000), `AETH_EXT_MAX_TOKENS` (16384) and `AETH_EXT_COMPACT_PCT` (80) are optional |
+| `bin/aeth-ext-setup` | Installs the `aeth-ext` stub (`--dir`, `--check`); the work is in `lib/setup.mjs`, which writes only inside the directory it is given and never edits a shell file |
+| `lib/setup.mjs` | The stub: a POSIX sh script that starts the launcher of the newest installed release each time it runs, and replaces only its own stub |
+| `hooks/register.mjs` | The hooks, loaded by `hooks/hooks.json`. They act only in a session that the launcher marked with a URL and a model, and pass every other session through with no output |
+| `hooks/protocol.mjs` and `hooks/schemas.mjs` | The Messages request: its sanitizing, the choice of tools and the decoder of the events (`protocol.mjs`), and the schemas of the built-in and MCP tool types (`schemas.mjs`) |
+| `hooks/stream.mjs` and `hooks/models.mjs` | Children that each run as one process: `stream.mjs` makes one Messages request and writes its events as NDJSON, `models.mjs` reads the endpoint's model list. Neither writes a file or keeps a log |
+| `skills/setup/SKILL.md` | `/aether-ext:setup`, which installs the stub and gives the variables for bash, zsh and fish |
+| `config/sanitize.json` | The per-model trimming of the outbound system prompt, keyed by the exact model id; every other model is untouched |
 
 ## What Aether adds to a normal session
 

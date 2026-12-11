@@ -851,7 +851,7 @@ test('decisions A117 to A120 are recorded with the owner quotes, the index names
     assert.ok(rowOf(id).includes(quote), `${id} quotes the owner: ${quote}`)
   }
   assert.match(decisions, /about five tool calls/)
-  assert.match(read('docs/index.md'), /A1–A141/)
+  assert.match(read('docs/index.md'), /A1–A142/)
 })
 
 test('the canonical countable rule is identical across the six places of R6, AGENTS.md says three parts, and the components page measures PostToolUse on reads (R6, R8, R12)', () => {
@@ -941,4 +941,24 @@ test('spec 043: the guides name what is new, and the components page keeps the a
   assert.match(row, /`run`/)
   assert.match(row, /`recover`/)
   assert.doesNotMatch(row, /`list`/)
+})
+
+test('AGENTS.md names plugins/aether-ext, says that validate runs scripts/validate.js and keeps its build files out of commits (#331)', () => {
+  const agents = read('AGENTS.md')
+  assert.ok(agents.includes('plugins/aether-ext'), 'AGENTS.md names plugins/aether-ext')
+  const validate = agents.split('\n').find((line) => line.includes('npm run validate'))
+  assert.ok(validate, 'AGENTS.md has the validate command')
+  assert.ok(validate.includes('scripts/validate.js'), 'validate runs scripts/validate.js')
+  assert.match(validate, /--strict/)
+  const doNotCommit = agents.split('\n').find((line) => line.startsWith('- **Do not commit:**'))
+  assert.ok(doNotCommit.includes('plugins/aether-ext/tsconfig.json'), 'the rule names the second plugin tsconfig')
+  assert.ok(doNotCommit.includes('plugins/aether-ext/.claude-plugin/types/'), 'the rule names the second plugin types folder')
+})
+
+test('contributing.md says that test:mod and validate cover plugins/aether-ext (#331)', () => {
+  const lines = read('docs/contributing.md').split('\n')
+  const testMod = lines.find((line) => line.includes('npm run test:mod'))
+  const validate = lines.find((line) => line.includes('npm run validate'))
+  assert.ok(testMod && /plugins\/aether-ext/.test(testMod), 'test:mod covers plugins/aether-ext')
+  assert.ok(validate && /plugins\/aether-ext/.test(validate), 'validate covers plugins/aether-ext')
 })

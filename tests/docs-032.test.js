@@ -20,7 +20,7 @@ test('decision A121 is recorded with the owner\'s words, and the index names the
   assert.match(decisions, /^\| A121 \|/m)
   assert.match(decisions, /como lo trasladamos como ley o puntaje o regla o benchmark/)
   assert.match(decisions, /Decided 2026-11-10; spec 032/)
-  assert.match(read('docs/index.md'), /A1–A141/)
+  assert.match(read('docs/index.md'), /A1–A142/)
 })
 
 test('the changelog has the Pareto ladder entry for version 0.37.0 (R16)', () => {
@@ -78,4 +78,22 @@ test('the decision of spec 038 is recorded with the owner\'s words, and the inde
   // The index names the whole range: it reaches this decision, and each later decision moves its end (A127 did).
   const last = Number(read('docs/index.md').match(/A1–A(\d+)\b/)[1])
   assert.ok(last >= Number(number), `the index names A1–A${last}, which reaches A${number}`)
+})
+
+const decisionRow = (id) => read('docs/decisions.md').split('\n').find((line) => line.startsWith(`| ${id} |`))
+
+test('the decisions table has A142 and the range is A1–A142 in docs/index.md (#351)', () => {
+  const row = decisionRow('A142')
+  assert.ok(row, 'A142 is recorded')
+  assert.ok(row.includes('si a las dos recomendaciones'), 'A142 quotes the owner words')
+  assert.match(row, /Decided 2026-12-10/)
+  assert.match(read('docs/index.md'), /A1–A142/)
+})
+
+test('A142 names .aether/worktrees and #351: the cleanup of a worktree of Aether is not delete', () => {
+  const row = decisionRow('A142')
+  assert.ok(row.includes('.aether/worktrees'), 'A142 names the worktrees of Aether')
+  assert.ok(row.includes('#351'), 'A142 names issue #351')
+  assert.ok(row.includes('`git reset --hard`') && row.includes('`git merge --ff-only`'), 'A142 names the two commands')
+  assert.match(row, /when in doubt, `delete`/)
 })

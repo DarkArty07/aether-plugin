@@ -4,7 +4,7 @@ This file is the map of this repository for any coding agent that works in it.
 
 ## What this repository is
 
-The development repository of **Aether**, a Claude Code plugin that adds an opt-in "Aether mode": a Lead agent turns the owner's intent into a reviewed spec and plan, builds it itself, through delegate tasks or with a parallel swarm, and reports in one brief. The plugin is `plugins/aether/`; the root holds the marketplace (`.claude-plugin/marketplace.json`), the tests, `scripts/`, `docs/` and `specs/`. Node.js 22, CommonJS, **no dependencies**: the root `package.json` is private and only has scripts.
+The development repository of **Aether**, a Claude Code plugin that adds an opt-in "Aether mode": a Lead agent turns the owner's intent into a reviewed spec and plan, builds it itself, through delegate tasks or with a parallel swarm, and reports in one brief. The plugins are `plugins/aether/` and the second one, `plugins/aether-ext/` (another model answering the Lead's main thread); the root holds the marketplace (`.claude-plugin/marketplace.json`), the tests, `scripts/`, `docs/` and `specs/`. Node.js 22, CommonJS, **no dependencies**: the root `package.json` is private and only has scripts.
 
 ## Commands
 
@@ -12,8 +12,8 @@ The development repository of **Aether**, a Claude Code plugin that adds an opt-
 npm test                                   # node --test "tests/*.test.js": bins, libs, workflow scenarios, docs facts
 node --test tests/guard.test.js            # one file
 node --test --test-name-pattern="R10" tests/docs-facts.test.js   # one test, by name
-npm run test:mod                           # claude plugin test plugins/aether (the mod: hooks/*.test.ts)
-npm run validate                           # claude plugin validate on the plugin and on the marketplace, --strict
+npm run test:mod                           # claude plugin test plugins/aether and plugins/aether-ext (the mods: hooks/*.test.ts)
+npm run validate                           # node scripts/validate.js: claude plugin validate --strict on both plugins and the marketplace; its two accepted warnings (bin/, icon) pass
 npm run check                              # all three; run before a PR or a release
 ```
 
@@ -44,4 +44,4 @@ Read across files; none of this is in one place.
 - **`aether-guard` shapes what an Aether session may write.** Specs, plans, tasks and the constitution are writable only by the Lead and the Writer, the autonomy registry and run states by no agent, and the Examiner writes only under `.aether-exam/`. An irreversible command (`push`, `merge-main`, `publish`, `deploy`, `delete`, `credentials`, `paid-call`, `skill-install`) with no grant is recorded in `.aether/pending.jsonl`, and refused when `AETHER_IRREVERSIBLE=enforce`, which `scripts/aether-lead` sets by default.
 - **Tests run on throwaway git repos** built by `tests/helpers.js` (`tempDir`, `makeRepo`), which also points `AETHER_LANES_CONFIG` at a missing file so no lane exists unless a test names a table. Workflows are exercised in a harness with stubbed agents and the fake model, so they spend no tokens.
 - **Records.** Decisions are numbered in `docs/decisions.md` (A1 onward); bugs, observations and requests for improvement are **GitHub issues**, the only list (`gh issue list`): when you find one, file an issue with the evidence and work from it later, never as a file in the tree. Older docs say «issue 008» with three digits: those were files of a former `docs/issues/` and are now GitHub issues whose body begins «Formerly `docs/issues/NNN-…`»; session handoffs are `docs/handoff/`, and the newest one holds the current state.
-- **Do not commit:** `.worktrees/` and `.claude/worktrees/` (worktrees), `.aether/`, and `plugins/aether/tsconfig.json` and `plugins/aether/.claude-plugin/types/`, which Claude Code generates when it loads the mod.
+- **Do not commit:** `.worktrees/` and `.claude/worktrees/` (worktrees), `.aether/`, and `plugins/aether/tsconfig.json`, `plugins/aether/.claude-plugin/types/`, `plugins/aether-ext/tsconfig.json` and `plugins/aether-ext/.claude-plugin/types/`, which Claude Code generates when it loads the mod.
