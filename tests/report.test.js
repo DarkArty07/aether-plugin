@@ -1184,6 +1184,54 @@ test('R22: an earlier ceiling run plus a later open run of this session still re
   assert.throws(() => finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true, autonomy }), /finalize refused:/)
 })
 
+test("R22: this session's run ended at its ceiling plus another session's open run gives finalReviewPending: true", (t) => {
+  const { repo, args } = reviewedRun(t, [CRITICAL])
+  const stateFile = path.join(args.runDir, 'state.json')
+  writeJson(stateFile, { ...JSON.parse(fs.readFileSync(stateFile, 'utf8')), session: 'sess-mine' })
+  const realAutonomy = require('../plugins/aether/lib/autonomy.js')
+  writeJson(path.join(realAutonomy.autonomyDir(repo.dir), 'auto-mine', 'run.json'), {
+    id: 'auto-mine',
+    session: 'sess-mine',
+    previousSessions: [],
+    started: iso(T0),
+    ended: iso(T0 + 5 * MIN),
+    outcome: 'ceiling',
+    spend: [],
+  })
+  const autonomyForeign = {
+    status: () => ({ open: true, foreign: true, stop: null }),
+    autonomyDir: realAutonomy.autonomyDir,
+    runSessions: realAutonomy.runSessions,
+  }
+  const { record } = finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true, autonomy: autonomyForeign })
+  assert.equal(record.finalReviewPending, true)
+  assert.match(record.finalReviewReason, /stopped at its ceiling/)
+})
+
+test("R22: this session's run ended at its ceiling with ambiguous open selection (selected: false) gives finalReviewPending: true", (t) => {
+  const { repo, args } = reviewedRun(t, [CRITICAL])
+  const stateFile = path.join(args.runDir, 'state.json')
+  writeJson(stateFile, { ...JSON.parse(fs.readFileSync(stateFile, 'utf8')), session: 'sess-mine' })
+  const realAutonomy = require('../plugins/aether/lib/autonomy.js')
+  writeJson(path.join(realAutonomy.autonomyDir(repo.dir), 'auto-mine', 'run.json'), {
+    id: 'auto-mine',
+    session: 'sess-mine',
+    previousSessions: [],
+    started: iso(T0),
+    ended: iso(T0 + 5 * MIN),
+    outcome: 'ceiling',
+    spend: [],
+  })
+  const autonomyAmbiguous = {
+    status: () => ({ open: true, selected: false, stop: null }),
+    autonomyDir: realAutonomy.autonomyDir,
+    runSessions: realAutonomy.runSessions,
+  }
+  const { record } = finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true, autonomy: autonomyAmbiguous })
+  assert.equal(record.finalReviewPending, true)
+  assert.match(record.finalReviewReason, /stopped at its ceiling/)
+})
+
 test('R22: a fixed minor finding does not ask for another review', (t) => {
   const { repo, args } = reviewedRun(t, [finding('minor', 'a name is unclear')])
   recordFinding(repo.dir, args.runId, { finding: 1, fate: 'fixed' })

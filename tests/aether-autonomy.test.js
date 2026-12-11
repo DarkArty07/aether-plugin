@@ -122,8 +122,9 @@ test("a run starts from the owner's permission, records spend, and ends", (t) =>
 })
 
 test('extend widens the ceilings of the open run without closing it (issue 253)', (t) => {
-  const { cli } = setup(t)
+  const { cli, config } = setup(t)
   assert.equal(cli(['start', '--quote', HOURS]).status, 0)
+  fs.appendFileSync(path.join(config, 'projects', '-repo', `${SESSION}.jsonl`), human(HOURS, new Date(Date.now() + 1000).toISOString()) + '\n')
   const id = cli(['status']).json.id
   const wider = cli(['extend', '--quote', HOURS, '--hours', '16'])
   assert.equal(wider.status, 0, wider.stdout + wider.stderr)
@@ -160,8 +161,8 @@ test('extend refuses a bad quote, no open run, and a bad value (issue 253)', (t)
 test('aether-autonomy extend prints that the quote was already applied (R21)', (t) => {
   const { cli, config } = setup(t)
   const RELATIVE = 'amplío 8 hrs'
-  fs.appendFileSync(path.join(config, 'projects', '-repo', `${SESSION}.jsonl`), human(RELATIVE, '2026-10-09T20:30:00.000Z') + '\n')
   assert.equal(cli(['start', '--quote', HOURS, '--hours', '20']).status, 0)
+  fs.appendFileSync(path.join(config, 'projects', '-repo', `${SESSION}.jsonl`), human(RELATIVE, new Date(Date.now() + 1000).toISOString()) + '\n')
   const first = cli(['extend', '--quote', RELATIVE, '--hours', '8'])
   assert.equal(first.status, 0, first.stdout + first.stderr)
   assert.equal(first.json.extended.ceilings.hours, 28)
