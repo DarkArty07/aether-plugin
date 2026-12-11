@@ -1112,13 +1112,20 @@ async function runRound({ cwd, mainRoot, seat, session, feature, doc, mode = 'fu
       // An explicit refusal in words (agy's individual quota, Muse's subscription 429; quota-refusal.js) needs no reading.
       // A billing refusal (billing-refusal.js) ends the round as a quota round that moves on, and marks the harness as a
       // whole below, not the group.
-      billing = billingIn(parsed.reason, parsed.error, readTextOrEmpty(path.join(dir, 'stderr')), readTextOrEmpty(path.join(dir, 'stdout')))
-      refusal = billing ? null : refusalIn(parsed.reason, parsed.error, readTextOrEmpty(path.join(dir, 'stderr')))
+      const stderrText = readTextOrEmpty(path.join(dir, 'stderr'))
+      const stdoutText = readTextOrEmpty(path.join(dir, 'stdout'))
+      const detail = parsed.detail ?? parsed.reason
+      billing = billingIn(parsed.reason, parsed.error, stderrText, stdoutText)
+      refusal = billing ? null : refusalIn(parsed.reason, parsed.error, stderrText)
       // An account refusal (account-refusal.js) ends the round as `account`, and marks its pair below.
-      account = billing || refusal ? null : accountIn(parsed.reason, parsed.error, readTextOrEmpty(path.join(dir, 'stderr')), readTextOrEmpty(path.join(dir, 'stdout')))
+      // Use the adapter's accountClass when set; otherwise read stderr and stdout as one text so a notice on stderr
+      // never overrides another cause on stdout (spec 054 R38).
+      account = billing || refusal
+        ? null
+        : (parsed.accountClass ? { class: parsed.accountClass } : accountIn(detail, parsed.error, [stderrText, stdoutText].filter(Boolean).join('\n')))
       const quotaGone = billing !== null || refusal !== null || (quotaRead && (!lanes.usable(quotaAfter, config.reserve) || (quotaAfter?.unknown === true && parsed.reason?.startsWith('quota: '))))
-      if (account !== null) outcome = { status: 'account', detail: parsed.reason, accountClass: account.class }
-      else outcome = { status: quotaGone ? 'quota' : 'failed', detail: parsed.reason }
+      if (account !== null) outcome = { status: 'account', detail, accountClass: account.class }
+      else outcome = { status: quotaGone ? 'quota' : 'failed', detail }
     } else {
       const problem = schemas.validate(schema, parsed.structured) ?? answerProblem(seat, parsed.structured)
       if (problem !== null) {
