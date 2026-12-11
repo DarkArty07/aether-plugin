@@ -535,6 +535,14 @@ test('a pair that writes a file and then runs out of quota leaves that file in t
   carryFromFailure(t, 'quota')
 })
 
+test('R11: aether-lane delegate --owns "site/** tests/test_site.py" is refused with the same message', (t) => {
+  const repo = makeRepo(t)
+  const env = agyEnv(t)
+  const r = runDelegate(repo, env, { brief: writeBrief(repo, briefLines()), owns: 'site/** tests/test_site.py', tests: 'true' })
+  assert.equal(r.json?.error, 'AETHER-OWNS entry "site/** tests/test_site.py" has a space: separate the globs with commas.', r.stdout + r.stderr)
+  assert.equal(choicesOf(env).length, 0, 'no pair is picked for a refused charge')
+})
+
 test('a patch that touches a path outside --owns is not applied, and the result says why (issue 68)', (t) => {
   const { choices } = probe(t)
   const model = modelArgOf(choices.find((entry) => entry.role === 'implementer').picked)

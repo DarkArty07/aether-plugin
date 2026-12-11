@@ -230,6 +230,9 @@ async function approve(cwd, { task, worktree, ignore = [], env: given = {} } = {
   if (!launch) return stopped(branch, 'unknown task')
   // An editing task is one with AETHER-OWNS, as delegate-task.js reads it.
   if (launch.edits !== true && !(Array.isArray(launch.owns) && launch.owns.length > 0)) return stopped(branch, 'the task did not edit: judge it with aether-delegate verdict')
+  // A task saved before the AETHER-OWNS space check may hold an entry with a space: refused before any verdict (R11).
+  const ownsError = Array.isArray(launch.owns) ? taskLib.ownsProblem(launch.owns) : null
+  if (ownsError) return stopped(branch, ownsError)
   const unit = unitOf(result?.branch)
   const hasWorktree = typeof worktree === 'string' && worktree.trim() !== ''
   if (!unit && !hasWorktree) return stopped(branch, NO_WORKTREE)
