@@ -980,10 +980,21 @@ function checkErrorsLines(errors) {
   return [`\`aether-plan check ${TASKS}\` failed on the plan with these errors:`, ...errors.map((e) => `- ${e}`)]
 }
 
-function examinerMessage() {
+function examinerMessage(storedTests = null) {
+  if (mode !== 'short') {
+    return lines(`Write the hidden exam of ${feature}, from the spec ${SPEC}, the owner's intent card ${INTENT} and the plan ${PLAN}.`)
+  }
+  const storedLines = Array.isArray(storedTests) && storedTests.length > 0
+    ? ['Stored exam tests:', ...storedTests.map((t) => `- ${t.id} (${t.criterion})`)]
+    : ['Stored exam tests: none (no stored exam for this feature yet).']
   return lines(
-    `Write the hidden exam of ${feature}, from the spec ${SPEC}, the owner's intent card ${INTENT}${mode === 'short' ? ' when there is one' : ''} and the plan ${PLAN}.`,
-    ...(mode === 'short' ? ['', ...intentLines()] : []),
+    `Write the hidden exam of ${feature}, from the spec ${SPEC}, the owner's intent card ${INTENT} when there is one and the plan ${PLAN}.`,
+    '',
+    ...intentLines(),
+    '',
+    'Write tests only for the changed criteria. Reuse an existing id to replace a test.',
+    '',
+    ...storedLines,
   )
 }
 
@@ -1257,7 +1268,20 @@ async function examine(author) {
     const dir = typeof out.dir === 'string' ? out.dir : out.stored
     return typeof dir === 'string' ? { status: 'stored', dir } : failedResult('exam-store', `aether-exam store named no directory: ${JSON.stringify(out).slice(0, 300)}`)
   }
-  const round = await seatRound({ seat: 'examiner', doc: 'exam', step: '', text: examinerMessage(), schema: EXAMINER_SCHEMA, phase: 'Exam', author })
+  let storedTests = null
+  if (mode === 'short') {
+    const idsOut = await opsTwice(`aether-exam ids ${feature}`, { phase: 'Exam', label: 'exam: ids' })
+    if (idsOut.error) {
+      log(`exam: ids: aether-exam ids did not run: ${idsOut.error}`)
+      storedTests = []
+    } else {
+      storedTests = Array.isArray(idsOut.tests)
+        ? idsOut.tests.filter((t) => isObject(t) && typeof t.id === 'string' && typeof t.criterion === 'string')
+        : []
+    }
+  }
+  const message = examinerMessage(storedTests)
+  const round = await seatRound({ seat: 'examiner', doc: 'exam', step: '', text: message, schema: EXAMINER_SCHEMA, phase: 'Exam', author })
   if (round.refused) return failure('examiner', round.failed, round).end
   if (round.failed) {
     const recovered = await opsTwice(`aether-exam recover ${feature}`, { phase: 'Exam', label: 'exam: recover' })
@@ -1270,7 +1294,7 @@ async function examine(author) {
       'examiner',
       native.model,
       native.effort,
-      `${examinerMessage()}\n\n${examinerPartialForNative({ partialDir: `${repoRoot}/.aether/exam`, partialPaths })}\n\n${nativeLines('examiner')}`,
+      `${message}\n\n${examinerPartialForNative({ partialDir: `${repoRoot}/.aether/exam`, partialPaths })}\n\n${nativeLines('examiner')}`,
       { phase: 'Exam', label: 'exam: examiner (relaunch)', schema: EXAMINER_SCHEMA },
     )
     if (relaunch !== null && fits(EXAMINER_SCHEMA, relaunch)) {

@@ -507,3 +507,34 @@ test('aether-exam recover reports checkout .aether/exam/ marks without modifying
   assert.equal(extra.status, 1)
   assert.match(JSON.parse(extra.stdout).error, /^usage:/)
 })
+
+test('aether-exam ids prints stored test ids and criteria, gives [] when missing, and refuses extra flags', (t) => {
+  const repo = repoWithSpec(t)
+  const data = tempDir(t, 'aether-data-')
+  const env = { ...process.env, AETHER_DATA_DIR: data }
+  const runBin = (args) => spawnSync(process.execPath, [EXAM_BIN, ...args], { cwd: repo.dir, env, encoding: 'utf8' })
+
+  const missing = runBin(['ids', FEATURE])
+  assert.equal(missing.status, 0, missing.stderr)
+  assert.deepEqual(JSON.parse(missing.stdout), { feature: FEATURE, tests: [] })
+
+  const from = writeExam(path.join(tempDir(t), 'exam'), [FEATURE_TEST, README_TEST], { 'c1.js': C1_SCRIPT })
+  exam.store(repo.dir, FEATURE, from, { dataDir: data })
+
+  const present = runBin(['ids', FEATURE])
+  assert.equal(present.status, 0, present.stderr)
+  assert.deepEqual(JSON.parse(present.stdout), {
+    feature: FEATURE,
+    tests: [
+      { id: 'c1-feature', criterion: 'C1' },
+      { id: 'c2-readme', criterion: 'C2' },
+    ],
+  })
+
+  const extra = runBin(['ids', FEATURE, '--from', '/tmp'])
+  assert.equal(extra.status, 1)
+  assert.match(JSON.parse(extra.stdout).error, /^usage:/)
+
+  const badFeature = runBin(['ids', 'docs/x'])
+  assert.equal(badFeature.status, 1)
+})
