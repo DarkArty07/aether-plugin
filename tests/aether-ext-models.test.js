@@ -179,3 +179,18 @@ test('refused connection, path without /messages, non-JSON, missing data, and no
   sEmpty.server.close()
   assertFailedCleanly(rEmpty)
 })
+
+test('R45: fetchModels fails at once when a 200 answer is cut before it completes', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json', 'content-length': 4096 })
+    res.write('{"data":[{"id":"m1"')
+    setTimeout(() => req.socket.destroy(), 20)
+  })
+  const started = Date.now()
+  const r = await run({ url: `http://${s.host}/v1/messages`, key: KEY })
+  const elapsed = Date.now() - started
+  s.server.close()
+  const err = assertFailedCleanly(r)
+  assert.ok(elapsed < 5000, `the cut answer took ${elapsed} ms; it should fail at once, not at the timeout`)
+  assert.match(err.message, /cut|closed|connection/i)
+})
