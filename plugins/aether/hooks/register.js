@@ -423,9 +423,10 @@ async function brakeRecorded($, state, crossing, record) {
   }
 }
 
-// The quota brake after one metered step. The first step asks aether-autonomy for the brake's settings (a
-// failure leaves the brake inert for the session, never retried per step); each step then reads the
-// windows and acts on a fresh crossing. Observing only: the body is caught whole.
+// The quota brake after one metered step. The first steps ask aether-autonomy for the brake's settings: a definitive
+// answer of no settings turns the brake off for the session, while a failed ask leaves it undecided and the next step
+// asks again, up to BRAKE_START_ASKS failures. Each step then reads the windows and acts on a fresh crossing.
+// Observing only: the body is caught whole.
 async function brakeStep($, state) {
   // turn.step fires for every agent of the session, so in a swarm steps overlap: one step at a time handles a crossing, and
   // a step that finds another one at work leaves it to that one (the next step reads the windows again).
