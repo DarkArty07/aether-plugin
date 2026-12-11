@@ -5,9 +5,10 @@ const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
-const { PLUGIN } = require('./helpers.js')
+const { tempDir, PLUGIN } = require('./helpers.js')
 
 const c = require(path.join(PLUGIN, 'lib', 'observe-calibrate.js'))
+const digest = require(path.join(PLUGIN, 'lib', 'observe-digest.js'))
 const CFG = {
   approval: { minAttempts: 5, lowRate: 0.2 }, pairSpeed: { minCalls: 5, ratio: 0.5 }, pairFailureRate: { minCalls: 5, maxRate: 0.4 },
   designRounds: { maxRounds: 6 }, cost: { minCalls: 3, ratio: 2 },
@@ -69,6 +70,19 @@ test('a design role with more rounds than the limit in one design is flagged (E6
   const found = c.calibrationSignals({ seats: { 'd1/judge': 7 } }, CFG)
   assert.equal(found[0].id, 'design-rounds:d1/judge')
   assert.deepEqual(found[0].numbers, { rounds: 7, design: 'd1', seat: 'judge' })
+})
+
+test('R24: design-rounds names the feature with a slash and the seat correctly', (t) => {
+  const dir = tempDir(t)
+  const round = (time) => JSON.stringify({ kind: 'seat', time, session: 's-r', seat: 'judge', feature: 'specs/054-x', design: null, status: 'native' })
+  fs.mkdirSync(path.join(dir, 'lanes'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'lanes', 's-r.jsonl'), Array.from({ length: 7 }, (_, i) => round(i + 1)).join('\n') + '\n')
+  const { seats } = digest.digestSession(dir, 's-r')
+  const found = c.calibrationSignals({ seats }, CFG)
+  assert.equal(found.length, 1)
+  assert.equal(found[0].id, 'design-rounds:specs/054-x/judge')
+  assert.equal(found[0].title, 'Too many rounds in the judge role of design specs/054-x')
+  assert.deepEqual(found[0].numbers, { rounds: 7, design: 'specs/054-x', seat: 'judge' })
 })
 
 test('an estimated cost far from the real one is flagged; a null sheet cost is not', () => {

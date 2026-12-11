@@ -158,7 +158,7 @@ function calibrationSignals({ delegateEntries = [], lanes = {}, seats = {}, pair
   if (cfg?.designRounds && seats && typeof seats === 'object') {
     for (const [key, rounds] of Object.entries(seats)) {
       if (typeof rounds === 'number' && rounds > cfg.designRounds.maxRounds) {
-        const slash = key.indexOf('/')
+        const slash = key.lastIndexOf('/')
         const design = slash === -1 ? key : key.slice(0, slash)
         const seat = slash === -1 ? '' : key.slice(slash + 1)
         findings.push({
