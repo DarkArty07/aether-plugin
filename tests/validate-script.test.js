@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { unexpectedWarnings } = require('../scripts/validate.js')
+const { unexpectedWarnings, validateTarget } = require('../scripts/validate.js')
 
 // Trimmed copies of the report of `claude plugin validate <path> --strict --json` (Claude Code 2.1.345).
 const BIN_MESSAGE =
@@ -100,4 +100,44 @@ test('a warning or an error in the directory part is returned', () => {
   const warning = { path: 'README.md', message: 'The README is short.', code: 'README_SHORT' }
   const report = { ...REPORT_WITH_ONLY_THE_TWO, directory: { ...directory, warnings: [warning] } }
   assert.deepEqual(unexpectedWarnings(report), ['No README.', 'The README is short.'])
+})
+
+test('directory.failure is reported as a problem', () => {
+  const report = {
+    ...REPORT_WITH_ONLY_THE_TWO,
+    directory: { ...REPORT_WITH_ONLY_THE_TWO.directory, failure: 'directory check timed out' },
+  }
+  assert.deepEqual(unexpectedWarnings(report), ['directory check timed out'])
+})
+
+test('a top-level error or errors on the report is reported as a problem', () => {
+  const withError = { ...REPORT_WITH_ONLY_THE_TWO, error: 'cannot read target' }
+  assert.deepEqual(unexpectedWarnings(withError), ['cannot read target'])
+
+  const withErrors = {
+    ...REPORT_WITH_ONLY_THE_TWO,
+    errors: [{ message: 'first top-level error' }, 'second top-level error'],
+  }
+  assert.deepEqual(unexpectedWarnings(withErrors), ['first top-level error', 'second top-level error'])
+})
+
+test('non-zero exit with none of the accepted warnings is reported as a problem, while accepted warnings still pass', () => {
+  const emptyReport = {
+    success: false,
+    strict: true,
+    target: PLUGIN_TARGET,
+    manifest: { file: PLUGIN_TARGET, type: 'plugin', errors: [], warnings: [], notes: [] },
+    contents: [],
+    directory: { profile: null, findings: [], undecided: [], incomplete: false, failure: null, notes: [] },
+  }
+  const failed = validateTarget('plugins/aether', {
+    run: { status: 1, stdout: JSON.stringify(emptyReport), stderr: '' },
+  })
+  assert.equal(failed.problems.length, 1)
+  assert.match(failed.problems[0], /exited 1/)
+
+  const acceptedOnly = validateTarget('plugins/aether', {
+    run: { status: 1, stdout: JSON.stringify(REPORT_WITH_ONLY_THE_TWO), stderr: '' },
+  })
+  assert.deepEqual(acceptedOnly.problems, [])
 })

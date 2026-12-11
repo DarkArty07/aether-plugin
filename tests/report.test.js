@@ -1104,6 +1104,69 @@ test('R22: with the autonomous run in a quota pause finalize records finalized w
   assert.match(record.finalReviewReason, /critical finding 1 with no fate/)
 })
 
+test('R22: autonomousStop ignores a foreign open run and finalize refuses', (t) => {
+  const { repo, args } = reviewedRun(t, [CRITICAL])
+  const stateFile = path.join(args.runDir, 'state.json')
+  writeJson(stateFile, { ...JSON.parse(fs.readFileSync(stateFile, 'utf8')), session: 'sess-mine' })
+  const autonomy = {
+    status: () => ({ open: true, foreign: true, stop: 'quota' }),
+    autonomyDir: () => path.join(repo.dir, 'no-autonomy'),
+    runSessions: () => new Set(),
+  }
+  assert.throws(() => finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true, autonomy }), /finalize refused:/)
+})
+
+test('R22: autonomousStop returns null for an open run of this session with no stop and finalize refuses', (t) => {
+  const { repo, args } = reviewedRun(t, [CRITICAL])
+  const stateFile = path.join(args.runDir, 'state.json')
+  writeJson(stateFile, { ...JSON.parse(fs.readFileSync(stateFile, 'utf8')), session: 'sess-open' })
+  const autonomy = {
+    status: () => ({ open: true, stop: null }),
+    autonomyDir: () => path.join(repo.dir, 'no-autonomy'),
+    runSessions: () => new Set(),
+  }
+  assert.throws(() => finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true, autonomy }), /finalize refused:/)
+})
+
+test('R22: an ended ceiling run before the swarm run started does not count and finalize refuses', (t) => {
+  const { repo, args } = reviewedRun(t, [CRITICAL])
+  const stateFile = path.join(args.runDir, 'state.json')
+  writeJson(stateFile, { ...JSON.parse(fs.readFileSync(stateFile, 'utf8')), session: 'sess-old-ceiling' })
+  const autonomy = require('../plugins/aether/lib/autonomy.js')
+  writeJson(path.join(autonomy.autonomyDir(repo.dir), 'auto-old', 'run.json'), {
+    id: 'auto-old',
+    session: 'sess-old-ceiling',
+    previousSessions: [],
+    started: iso(T0 - 60 * MIN),
+    ended: iso(T0 - 10 * MIN),
+    outcome: 'ceiling',
+    spend: [],
+  })
+  assert.throws(() => finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true, autonomy }), /finalize refused:/)
+})
+
+test('R22: an earlier ceiling run plus a later open run of this session still refuses finalize', (t) => {
+  const { repo, args } = reviewedRun(t, [CRITICAL])
+  const stateFile = path.join(args.runDir, 'state.json')
+  writeJson(stateFile, { ...JSON.parse(fs.readFileSync(stateFile, 'utf8')), session: 'sess-both' })
+  const realAutonomy = require('../plugins/aether/lib/autonomy.js')
+  writeJson(path.join(realAutonomy.autonomyDir(repo.dir), 'auto-old', 'run.json'), {
+    id: 'auto-old',
+    session: 'sess-both',
+    previousSessions: [],
+    started: iso(T0 - 60 * MIN),
+    ended: iso(T0 - 10 * MIN),
+    outcome: 'ceiling',
+    spend: [],
+  })
+  const autonomy = {
+    status: () => ({ open: true, stop: null }),
+    autonomyDir: realAutonomy.autonomyDir,
+    runSessions: realAutonomy.runSessions,
+  }
+  assert.throws(() => finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true, autonomy }), /finalize refused:/)
+})
+
 test('R22: a fixed minor finding does not ask for another review', (t) => {
   const { repo, args } = reviewedRun(t, [finding('minor', 'a name is unclear')])
   recordFinding(repo.dir, args.runId, { finding: 1, fate: 'fixed' })
