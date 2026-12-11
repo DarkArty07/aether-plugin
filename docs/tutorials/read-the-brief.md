@@ -50,7 +50,7 @@ These are the things your request did not cover and the Lead decided to assume. 
 
 ### 5. Read «Qué no verifiqué»
 
-This is what the Lead could not check, so it is where to be skeptical. Around it are what the Lead did («Hice») and decided («Decidí»), what it found («Descubrí»), what it did not finish («No terminé»), proposals beyond your intent («Propuestas», which the Lead does not work on) and the time and cost («Tiempo y costo»). The cost figure of a run covers the swarm and the calls on other harnesses, not the Lead's own turns.
+This is what the Lead could not check, so it is where to be skeptical. Around it are what the Lead did («Hice») and decided («Decidí»), what it found («Descubrí»), what it did not finish («No terminé»), proposals beyond your intent («Propuestas», which the Lead does not work on) and the time and cost («Tiempo y costo»). The cost figure of a run covers the swarm, the calls on other harnesses, and the Lead's own turns measured from the usage meter in the run's window.
 
 ### 6. Answer the list
 

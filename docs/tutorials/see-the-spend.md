@@ -58,7 +58,7 @@ Sesión <id>: US$ <total> a precio de lista (Lead US$ <lead>, agentes US$ <agent
 
 The RADAR line **Asequible** of the brief gives the dollars, the quota used, and the model and effort of each delegated task. A task you placed on Sonnet or Opus in your own words is counted there too. Its neighbour **Delegación** gives the calls and tokens that ran on other harnesses, and the quota left at the start and at the end.
 
-A run has a second figure, its ceiling (US$ 50 unless you named another). It covers the swarm, the calls to other harnesses and the external design seats, and it leaves out the Lead's own turns. The line of the session says it is not that figure («y no es la cifra del tope»). For the meaning of each RADAR line, see [Read the brief](read-the-brief.md).
+A run has a second figure, its ceiling (US$ 50 unless you named another). It covers the swarm, the calls to other harnesses, the external design seats, and the Lead's own turns measured from the usage meter in the run's window. The line of the session says it is not that figure («y no es la cifra del tope»). For the meaning of each RADAR line, see [Read the brief](read-the-brief.md).
 
 ## Check that it worked
 

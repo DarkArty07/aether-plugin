@@ -169,7 +169,7 @@ What the Lead does then:
 
 Irreversible actions, such as a push, a merge to `main`, a publish or a deploy, are not covered by the permission to work for hours. They wait on your list in the brief unless you authorized that class of action in general words, which the Lead records as a standing grant.
 
-The dollar figure of a run covers the swarm, the calls on other harnesses and the external seats; the Lead's own turns are not added up, so the time ceiling is the real guard.
+The dollar figure of a run covers the swarm, the calls on other harnesses, the external seats, and the Lead's own turns measured from the usage meter in the run's window; the time ceiling is still the real guard.
 
 A permission prompt of Claude Code stops a run like a question: the session waits at it. Start a session meant for a run with a permission mode or allow rules that cover its tools, or with `aeth`, which by default bypasses permissions and refuses irreversible commands that no grant covers (see [Start](#start)). The plugin itself never turns permissions off.
 

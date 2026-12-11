@@ -50,7 +50,7 @@ Son las cosas que tu petición no cubría y que el Lead decidió asumir. Cada un
 
 ### 5. Lee «Qué no verifiqué»
 
-Es lo que el Lead no pudo comprobar, así que es donde conviene ser escéptico. Alrededor están lo que hizo («Hice») y decidió («Decidí»), lo que encontró («Descubrí»), lo que no terminó («No terminé»), las propuestas más allá de tu intención («Propuestas», en las que el Lead no trabaja) y el tiempo y el costo («Tiempo y costo»). La cifra de costo de una corrida cubre el swarm y las llamadas a otros harnesses, no los turnos del propio Lead.
+Es lo que el Lead no pudo comprobar, así que es donde conviene ser escéptico. Alrededor están lo que hizo («Hice») y decidió («Decidí»), lo que encontró («Descubrí»), lo que no terminó («No terminé»), las propuestas más allá de tu intención («Propuestas», en las que el Lead no trabaja) y el tiempo y el costo («Tiempo y costo»). La cifra de costo de una corrida cubre el swarm, las llamadas a otros harnesses y los turnos del propio Lead medidos desde el medidor de uso en la ventana de la corrida.
 
 ### 6. Contesta la lista
 

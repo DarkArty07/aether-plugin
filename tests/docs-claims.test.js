@@ -134,3 +134,33 @@ test('lanes.md says the dollar ceiling counts the Lead\'s own turns, and no long
   assert.match(lanes, /counts the Lead's own turns measured in the run's window/)
   assert.doesNotMatch(lanes, /still leaves out the Lead's own turns/)
 })
+
+test('tutorials, getting-started and Spanish twins say the dollar ceiling counts the Lead\'s own turns (spec 054 R48)', () => {
+  const enPages = [
+    'docs/tutorials/read-the-brief.md',
+    'docs/tutorials/work-for-hours.md',
+    'docs/tutorials/see-the-spend.md',
+    'docs/getting-started.md',
+  ]
+  for (const rel of enPages) {
+    const text = read(rel)
+    assert.match(text, /the Lead's own turns measured from the usage meter in the run's window/, rel)
+    assert.doesNotMatch(text, /not the Lead's own turns/, rel)
+    assert.doesNotMatch(text, /does not add up the Lead's own turns/, rel)
+    assert.doesNotMatch(text, /leaves out the Lead's own turns/, rel)
+    assert.doesNotMatch(text, /the Lead's own turns are not added up/, rel)
+  }
+
+  const esPages = [
+    'docs/es/guias/leer-el-brief.md',
+    'docs/es/guias/ver-el-gasto.md',
+    'docs/es/guias/trabajar-horas.md',
+  ]
+  for (const rel of esPages) {
+    const text = read(rel)
+    assert.match(text, /los turnos del propio Lead medidos desde el medidor de uso en la ventana de la corrida/, rel)
+    assert.doesNotMatch(text, /no los turnos del propio Lead/, rel)
+    assert.doesNotMatch(text, /deja fuera los turnos del propio Lead/, rel)
+    assert.doesNotMatch(text, /No suma los turnos del propio Lead/, rel)
+  }
+})
