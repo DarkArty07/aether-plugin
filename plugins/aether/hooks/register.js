@@ -393,16 +393,24 @@ async function fiveHourNow($, state) {
 }
 
 // The resume hour of a pause (R30). The reset that the pause waited for is a hint, not a guarantee: when the five-hour
-// reading is still at or over the threshold, the check is made again an hour later. It ends when this session no longer
-// holds the run open (the run ended, or the owner's continue moved it to another session). Otherwise the resume is
-// submitted, which is also what happens when the reading cannot be read. It asks the settings and reads usage: no model call.
+// reading belongs to a window not yet reset and is still at or over the threshold, the check is made again an hour later.
+// A reading whose resetsAt has passed is stale from before the reset and counts as reset. It ends when this session no
+// longer holds the run open (the run ended, or the owner's continue moved it to another session). A failed settings call is
+// treated as unknown and recorded, and the usage check and resume go on. It asks the settings and reads usage: no model call.
 async function resumeDue($, state, run, resumeAt) {
   try {
-    const settings = await autonomyCall($, ['brake-settings', '--session', state.id])
+    let settings = null
+    try {
+      settings = await autonomyCall($, ['brake-settings', '--session', state.id])
+    } catch {
+      void recordFault($, state, 'register.brake-settings-recheck', 'settings-unreadable')
+      settings = null
+    }
     if (settings && settings.openRun !== run) return
     const five = await fiveHourNow($, state)
     const threshold = settings ? settings.threshold : state.brake.settings.threshold
-    if (five && five.percentUsed >= threshold) {
+    const now = await $.clock.now()
+    if (five && Date.parse(five.resetsAt) > now && five.percentUsed >= threshold) {
       $.clock.after(RESUME_RECHECK_MS, () => resumeDue($, state, run, resumeAt))
       return
     }

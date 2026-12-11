@@ -26,6 +26,7 @@ function stubs(on, { marked = true, settings = SETTINGS as any, crossing = PAUSE
   const prompts: any[] = []
   let sessionUsage: any = { rateLimits: [] }
   let usageFails = usageThrows
+  let settingsThrows = false
   on('session.id', () => ({ value: 's1' }))
   on('session.version', () => ({ value: { version: '2.1.296', base: '2.1.296', builtAt: '2026-10-09T00:00:00Z' } }))
   on('fs.list', () => ({ value: [] }))
@@ -41,6 +42,7 @@ function stubs(on, { marked = true, settings = SETTINGS as any, crossing = PAUSE
   on('process.run', ($, e) => {
     runs.push({ argv: [...e.argv] })
     const verb = e.argv[2]
+    if (settingsThrows && verb === 'brake-settings') throw new Error('settings timed out')
     if (crossingFails && verb === 'brake-crossing') return { value: { exitCode: 1, stdout: '', stderr: 'the bin is down' } }
     return { value: { exitCode: 0, stdout: JSON.stringify(verb === 'brake-settings' ? settings : crossing) + '\n', stderr: '' } }
   })
@@ -60,6 +62,7 @@ function stubs(on, { marked = true, settings = SETTINGS as any, crossing = PAUSE
     clock, writes, runs, notes, prompts,
     setLimits(rateLimits: any) { sessionUsage = { rateLimits } },
     setUsageFails(fails: boolean) { usageFails = fails },
+    setSettingsThrows(throws: boolean) { settingsThrows = throws },
     crossingRuns: () => runs.filter((r) => r.argv[2] === 'brake-crossing'),
   }
 }
@@ -476,6 +479,7 @@ test('R30: when the quota is still over the threshold at resumeAt the run re-arm
   const s = stubs(on, { settings: PAUSE_SETTINGS })
   s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
   await step($)
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: '2026-10-21T17:00:00.000Z' }])
   await s.clock.advance(Date.parse(RESUME) - NOW)
   expect(s.prompts).toEqual([])
   await s.clock.advance(HOUR)
@@ -490,6 +494,15 @@ test('R30: when the quota is still over the threshold at resumeAt the run re-arm
   await s.clock.advance(3 * HOUR)
   expect(s.prompts).toHaveLength(1)
   expect(s.runs.length).toBe(calls)
+})
+
+test('R30: an idle session keeping a stale reading whose resetsAt has passed resumes at resumeAt', async ($, on) => {
+  const s = stubs(on, { settings: PAUSE_SETTINGS })
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
+  await step($)
+  await s.clock.advance(Date.parse(RESUME) - NOW)
+  expect(s.prompts).toHaveLength(1)
+  expect(s.prompts[0].text).toContain(RESUMED_TEXT)
 })
 
 test('R30: the re-check stops when the run ends or moves to another session (a pause resumed by hand)', async ($, on) => {
@@ -516,4 +529,22 @@ test('R30: a usage read that fails at resumeAt still resumes the run', async ($,
   await s.clock.advance(Date.parse(RESUME) - NOW)
   expect(s.prompts).toHaveLength(1)
   expect(s.prompts[0].text).toContain(RESUMED_TEXT)
+})
+
+async function faultsOf(writes: { path: string; text: string }[]) {
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const records = writes.filter((w) => w.path.includes('/observe/faults/'))
+  return records.length === 0 ? [] : JSON.parse(records[records.length - 1].text).faults
+}
+
+test('R30: a failed brake-settings call at resumeAt is recorded with recordFault and the usage check and resume go on', async ($, on) => {
+  const s = stubs(on, { settings: PAUSE_SETTINGS })
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
+  await step($)
+  s.setSettingsThrows(true)
+  s.setLimits(RESET_READING)
+  await s.clock.advance(Date.parse(RESUME) - NOW)
+  expect(s.prompts).toHaveLength(1)
+  expect(s.prompts[0].text).toContain(RESUMED_TEXT)
+  expect(await faultsOf(s.writes)).toContainEqual({ time: Date.parse(RESUME), source: 'register.brake-settings-recheck', class: 'settings-unreadable' })
 })
