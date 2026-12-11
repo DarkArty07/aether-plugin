@@ -155,6 +155,20 @@ test('R33: with one session nothing changes', (t) => {
   assert.deepEqual(reported.usage, { session: 'run-session', claudeCode: '2.1.294', runRequests: 4, sessionRequests: 6 })
 })
 
+test('R33, C4: a launching session with no usage file at all keeps its id as launchSession, and the record session is the report one', (t) => {
+  const dataDir = useDataDir(t)
+  sampleUsage(dataDir)
+  const { repo, args } = finishedRun(t)
+  // state.json names a session that has no usage directory; the data dir holds only the run's own session.
+  launchedBy(args, 'ghost-session')
+  assert.equal(fs.existsSync(path.join(dataDir, 'usage', 'ghost-session')), false)
+  const { record } = finalize(repo.dir, args.runId, { tests: false, dataDir })
+  assert.equal(record.report.usage.session, 'run-session')
+  assert.equal(record.session, record.report.usage.session)
+  assert.notEqual(record.session, 'ghost-session')
+  assert.equal(record.launchSession, 'ghost-session')
+})
+
 test('finalize appends the record with versions, then removes the run and its leftovers', (t) => {
   const dataDir = useDataDir(t)
   sampleUsage(dataDir)

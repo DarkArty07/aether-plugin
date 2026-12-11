@@ -1008,7 +1008,8 @@ function finalize(cwd, runId, options = {}) {
   }
   const r = report(cwd, runId, { ...options, dataDir })
   const dir = run.runDir(mainRoot, runId)
-  const session = recordSessionOf(launchingSessionOf(dir), r.usage.session)
+  const launching = launchingSessionOf(dir)
+  const session = recordSessionOf(launching, r.usage.session)
   // A run whose last final review has an open finding is refused (R22), unless the session's autonomous run has stopped
   // at a ceiling or in a quota pause: then the run is recorded with its final review pending, and the reason.
   const gap = options.requireSettledReview ? finalReviewGap(doneReviewsOf(readResults(dir)), readFates(dir)) : null
@@ -1028,6 +1029,9 @@ function finalize(cwd, runId, options = {}) {
     repo: mainRoot,
     plan: r.plan,
     session,
+    // R33 wants one id for the record and the report, so `session` is the report's. The launching session is kept
+    // apart here, so the autonomous run that launched the swarm still counts it (spec 041 C4).
+    ...(launching && launching !== session ? { launchSession: launching } : {}),
     versions,
     report: r,
     ...(pending ? { finalReviewPending: true, finalReviewReason: pending } : {}),

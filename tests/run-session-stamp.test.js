@@ -35,7 +35,7 @@ test('R7, R8: a compile with no session writes null, and a later relaunch by a s
   assert.equal(stateOf(first.json.runDir).session, 'sess-two')
 })
 
-test('R7: finalize copies the session of state.json into the runs.jsonl record, and writes null when there is none', (t) => {
+test('R7: finalize writes the report session as the record session, keeps the launching session of state.json as launchSession, and writes null when there is none', (t) => {
   const dataDir = useDataDir(t)
   sampleUsage(dataDir)
   const stamped = finishedRun(t)
@@ -48,8 +48,12 @@ test('R7: finalize copies the session of state.json into the runs.jsonl record, 
   fs.writeFileSync(path.join(bare.args.runDir, 'state.json'), JSON.stringify(bareState))
   finalize(bare.repo.dir, bare.args.runId, { tests: false, now: T0 + 40 * MIN })
   const records = fs.readFileSync(path.join(dataDir, 'runs.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
-  assert.equal(records.find((r) => r.runId === stamped.args.runId).session, 'sess-one')
-  assert.equal(records.find((r) => r.runId === bare.args.runId).session, null)
+  const stampedRecord = records.find((r) => r.runId === stamped.args.runId)
+  assert.equal(stampedRecord.session, stampedRecord.report.usage.session)
+  assert.equal(stampedRecord.launchSession, 'sess-one')
+  const bareRecord = records.find((r) => r.runId === bare.args.runId)
+  assert.equal(bareRecord.session, null)
+  assert.equal('launchSession' in bareRecord, false)
 })
 
 test('finalize with an unreadable state.json records session: null and does not throw', (t) => {
