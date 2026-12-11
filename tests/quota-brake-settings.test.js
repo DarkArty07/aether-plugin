@@ -85,3 +85,21 @@ test('session start writes the brake file for the Lead and adds no brake export'
   assert.equal(fs.existsSync(path.join(data, 'sessions', 's2.brake.json')), false)
   assert.equal(fs.existsSync(path.join(data, 'sessions', 's2.json')), false)
 })
+
+test('aether-autonomy brake-settings exits 0 and prints the no-settings answer when the settings file is absent, empty or truncated (R9)', (t) => {
+  const repo = makeRepo(t)
+  const data = tempDir(t, 'aether-data-')
+  const bin = path.join(PLUGIN, 'bin', 'aether-autonomy')
+  // Without the session's own Aether variables, which would change the answer this test reads.
+  const own = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(AETHER_|CLAUDE_PLUGIN_OPTION_)/.test(name)))
+  const env = { ...own, AETHER_DATA_DIR: data }
+  fs.mkdirSync(path.join(data, 'sessions'), { recursive: true })
+  for (const [state, text] of [['absent', null], ['empty', ''], ['truncated', '{"threshold": 8']]) {
+    if (text !== null) fs.writeFileSync(session.brakeFile(data, 's1'), text)
+    else fs.rmSync(session.brakeFile(data, 's1'), { force: true })
+    const r = spawnSync(process.execPath, [bin, 'brake-settings', '--session', 's1'], { cwd: repo.dir, encoding: 'utf8', env })
+    assert.equal(r.status, 0, `${state}: ${r.stderr}`)
+    const answer = JSON.parse(r.stdout)
+    assert.deepEqual([answer.threshold, answer.push, answer.paused], [95, false, null], state)
+  }
+})

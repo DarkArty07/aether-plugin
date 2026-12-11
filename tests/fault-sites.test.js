@@ -40,3 +40,19 @@ test('the number of catch lines is the audited one: a new catch needs a new audi
     assert.equal(read(file).split('\n').filter((line) => /\bcatch\b/.test(line)).length, count, file)
   }
 })
+
+test('the record of a spawn-failed fault carries the system code of the error and no message text (R8)', async () => {
+  const { pathToFileURL } = require('node:url')
+  const { recordFault, errorKind } = await import(pathToFileURL(path.join(PLUGIN, 'hooks', 'fault-trace.mjs')).href)
+  const writes = []
+  const $ = {
+    fs: { write: async (file, text) => { writes.push(JSON.parse(text)) } },
+    clock: { now: async () => 5 },
+    env: { get: async () => undefined },
+    plugin: { root: '/cache/aether', name: 'aether' },
+  }
+  const refused = Object.assign(new Error('spawn /home/u/secret-worktree ENOENT'), { code: 'ENOENT' })
+  await recordFault($, { id: 's-1', dataDir: '/d' }, 'register.ops-run', 'spawn-failed', errorKind(refused))
+  assert.deepEqual(writes[0].faults, [{ time: 5, source: 'register.ops-run', class: 'spawn-failed', kind: 'ENOENT' }])
+  assert.equal(JSON.stringify(writes[0]).includes('secret-worktree'), false)
+})

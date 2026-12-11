@@ -107,3 +107,14 @@ test('errorKind names the built-in error classes and nothing else, and never rea
   assert.equal(errorKind(undefined), 'other')
   assert.equal(errorKind({ get constructor() { throw new Error('ZEBRA') } }), 'other')
 })
+
+test('errorKind names a system code of the spawn errors, and never its message (R8)', async () => {
+  const { errorKind } = await load()
+  const refused = Object.assign(new Error('spawn /repo/x ENOENT ZEBRA'), { code: 'ENOENT' })
+  assert.equal(errorKind(refused), 'ENOENT')
+  assert.equal(errorKind(Object.assign(new Error('ZEBRA'), { code: 'EAGAIN' })), 'EAGAIN')
+  assert.equal(errorKind(Object.assign(new Error('ZEBRA'), { code: 'E2BIG' })), 'E2BIG')
+  // A code outside the closed list is no kind: the class of the error is.
+  assert.equal(errorKind(Object.assign(new Error('ZEBRA'), { code: 'ZEBRA' })), 'Error')
+  assert.equal(errorKind({ code: 'ENOENT', constructor: { name: 'ZEBRA' } }), 'ENOENT')
+})

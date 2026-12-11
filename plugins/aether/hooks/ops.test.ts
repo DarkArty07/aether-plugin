@@ -21,25 +21,32 @@ function opsPrompt(command: string, { long = false, cwd = '/repo', payload = nul
 type Run = { argv: string[]; init: Record<string, unknown> }
 // 'timeout' rejects with the engine's message after the clock passed the timeout; 'timeout-clock' and
 // 'timeout-message' give one of the two signs alone.
-type Answer = { exitCode: number; stdout: string; stderr?: string } | { deny: string } | 'timeout' | 'timeout-clock' | 'timeout-message'
+type Answer = { exitCode: number; stdout: string; stderr?: string } | { deny: string } | { fault: { message: string } } | 'timeout' | 'timeout-clock' | 'timeout-message'
 
 // Answers what the mod asks Claude Code for. `answer` is what $.process.run gives; `modelSteps` counts the
 // steps that reached the model; `writes` keeps the files the mod writes.
-function stubs(on, { marked = true, opsOff = false, answer = { exitCode: 0, stdout: '{"merged":true,"commit":"abc"}\n', stderr: '' } as Answer } = {}) {
+// `cwdMissing` names the one directory that does not exist (the engine refuses to start a command in it, as ENOENT);
+// `brakeFailures` is how many of the brake's calls to aether-autonomy fail before the next one answers.
+function stubs(on, { marked = true, opsOff = false, cwdMissing = null as string | null, brakeFailures = 0, answer = { exitCode: 0, stdout: '{"merged":true,"commit":"abc"}\n', stderr: '' } as Answer } = {}) {
   const runs: Run[] = []
   const writes: { path: string; text: string }[] = []
-  const counts = { modelSteps: 0 }
+  const counts = { modelSteps: 0, brakeSettings: 0 }
   const clock = mock.clock(on, { now: 1000 })
-  mock.env(on, { HOME: '/home/u', AETHER_DATA_DIR: '/home/u/aether-data' })
+  mock.env(on, { HOME: '/home/u', AETHER_DATA_DIR: '/home/u/aether-data', CLAUDE_PROJECT_DIR: '/home/u/project' })
   on('session.id', () => ({ value: 's1' }))
   on('session.version', () => ({ value: { version: '2.1.296', base: '2.1.296', builtAt: '2026-10-09T00:00:00Z' } }))
   on('fs.list', () => ({ value: [] }))
-  on('fs.exists', ($, e) => ({ value: (marked && e.path.endsWith('/sessions/s1.json')) || (opsOff && e.path.endsWith('/sessions/s1.ops-off')) }))
+  on('fs.exists', ($, e) => {
+    // The session's own files are as marked; any other path is a directory, which exists unless the test names it missing.
+    if (e.path.endsWith('/sessions/s1.json')) return { value: marked }
+    if (e.path.endsWith('/sessions/s1.ops-off')) return { value: opsOff }
+    return { value: e.path !== cwdMissing }
+  })
   on('fs.write', ($, e) => {
     writes.push({ path: e.path, text: e.text })
     return { value: undefined }
   })
-  on('agent.spawn', () => ({ model: 'claude-haiku-5-5', agentId: 'agent-1' }))
+  on('agent.spawn', (_$, e) => ({ model: 'claude-haiku-5-5', agentId: `agent-${String(e.tool_use_id).slice(2)}` }))
   on('turn.complete', () => ({ text: '' }))
   on('turn.step', async function* ($, e) {
     counts.modelSteps++
@@ -48,19 +55,27 @@ function stubs(on, { marked = true, opsOff = false, answer = { exitCode: 0, stdo
   on('process.run', async ($, e) => {
     // The quota brake's calls to aether-autonomy are not ops commands: they fail here, which leaves
     // the brake inert for these tests (its own are in quota-brake.test.ts).
+    if (e.argv[2] === 'brake-settings') {
+      counts.brakeSettings += 1
+      if (counts.brakeSettings <= brakeFailures) return { deny: '$.process.run(node) aborted: still running after 10000ms' }
+    }
     if (e.argv[2] === 'brake-settings' || e.argv[2] === 'brake-crossing') return { value: { exitCode: 1, stdout: '', stderr: '' } }
     runs.push({ argv: [...e.argv], init: { ...(e.init || {}) } })
+    if (cwdMissing !== null && e.init?.cwd === cwdMissing) return { deny: `spawn ${cwdMissing} ENOENT` }
     if (answer === 'timeout' || answer === 'timeout-clock') await clock.advance(600000)
     if (answer === 'timeout' || answer === 'timeout-message') return { deny: `$.process.run(${e.argv[0]}) aborted: still running after 600000ms` }
     if (answer === 'timeout-clock') return { deny: 'killed' }
     if ('deny' in answer) return { deny: answer.deny }
+    // A refusal of the system's spawn, with the text it carries.
+    if ('fault' in answer) return { deny: answer.fault.message }
     return { value: { stderr: '', ...answer } }
   })
   return { runs, writes, counts }
 }
 
-function spawn($, prompt: string, { subagentType = 'aether:ops', workflow = { runId: 'wf_1', agentIndex: 3 } as object | null } = {}) {
-  return $.agent.spawn({ tool_use_id: 'tu1', prompt, description: 'task-1: merge', subagentType, model: 'haiku', background: false, fork: false, ...(workflow ? { workflow } : {}) })
+// The agent's id is its tool_use_id with the `tu` taken off: tu1 is agent-1, the agent `step` answers by default.
+function spawn($, prompt: string, { subagentType = 'aether:ops', workflow = { runId: 'wf_1', agentIndex: 3 } as object | null, toolUseId = 'tu1' } = {}) {
+  return $.agent.spawn({ tool_use_id: toolUseId, prompt, description: 'task-1: merge', subagentType, model: 'haiku', background: false, fork: false, ...(workflow ? { workflow } : {}) })
 }
 
 // One step of the agent, read to the end: the chunks it yielded and its result.
@@ -220,6 +235,65 @@ test('a command $.process.run refuses goes to the model, which the meter records
   expect(record.faults[0]).toMatchObject({ source: 'register.ops-run', class: 'spawn-failed' })
   expect(typeof record.faults[0].kind).toBe('string')
   expect(fault.text.includes('process.run is not allowed')).toBe(false)
+})
+
+// The faults the mod wrote for this session: the last record holds every fault of its copy.
+async function faultsOf(writes: { path: string; text: string }[]) {
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const records = writes.filter((w) => w.path.includes('/observe/faults/'))
+  return records.length === 0 ? [] : JSON.parse(records[records.length - 1].text).faults
+}
+
+test('an ops command whose cwd no longer exists runs in the project root and records no fault (R8, hypothesis a)', async ($, on) => {
+  const { runs, writes, counts } = stubs(on, { cwdMissing: '/repo' })
+  await spawn($, opsPrompt(`aether-wt merge ${RUN} task-1`))
+  const { chunks } = await step($)
+  expect(runs.length).toBe(1)
+  expect(runs[0].init.cwd).toBe('/home/u/project')
+  expect(answered(chunks).input).toEqual({ exitCode: 0, stdout: '{"merged":true,"commit":"abc"}\n' })
+  expect(counts.modelSteps).toBe(0)
+  expect(await faultsOf(writes)).toEqual([])
+})
+
+test('a command the system refuses goes to the model, and its fault takes its kind from the error, never from the message text (R8, hypothesis c)', async ($, on) => {
+  const { runs, writes, counts } = stubs(on, { answer: { fault: { message: 'spawn /usr/bin/node EAGAIN in /home/u/private' } } })
+  await spawn($, opsPrompt(`aether-wt merge ${RUN} task-1`))
+  const { chunks, result } = await step($)
+  expect(runs.length).toBe(1)
+  expect(chunks.some((c) => c.kind === 'tool')).toBe(false)
+  expect(result.answer).toBe('from the model')
+  expect(counts.modelSteps).toBe(1)
+  // The harness hands the refusal over as a plain error, so its kind is its class; the code of a real error is read in fault-trace.
+  expect(await faultsOf(writes)).toEqual([{ time: 1000, source: 'register.ops-run', class: 'spawn-failed', kind: 'Error' }])
+  expect(JSON.stringify(writes).includes('/home/u/private')).toBe(false)
+  expect(JSON.stringify(writes).includes('EAGAIN in')).toBe(false)
+})
+
+test('N ops commands sent at the same moment all run and are answered without a fault (R8, hypothesis b)', async ($, on) => {
+  const { runs, writes, counts } = stubs(on)
+  const tasks = [2, 3, 4, 5, 6, 7]
+  for (const n of tasks) await spawn($, opsPrompt(`aether-wt merge ${RUN} task-${n}`), { toolUseId: `tu${n}` })
+  const steps = await Promise.all(tasks.map((n) => step($, { agentId: `agent-${n}` })))
+  expect(runs.length).toBe(tasks.length)
+  for (const { chunks } of steps) expect(answered(chunks).input.exitCode).toBe(0)
+  expect(counts.modelSteps).toBe(0)
+  expect(await faultsOf(writes)).toEqual([])
+})
+
+test('a brake-settings call that fails once does not turn the quota brake off: the next step asks again (R9)', async ($, on) => {
+  const { counts, writes } = stubs(on, { brakeFailures: 1 })
+  await step($)
+  expect(counts.brakeSettings).toBe(1)
+  await step($)
+  expect(counts.brakeSettings).toBe(2)
+  expect(await faultsOf(writes)).toEqual([])
+})
+
+test('a brake-settings call that keeps failing is asked three times, then records settings-unreadable once (R9)', async ($, on) => {
+  const { counts, writes } = stubs(on, { brakeFailures: Infinity })
+  for (let i = 0; i < 5; i++) await step($)
+  expect(counts.brakeSettings).toBe(3)
+  expect(await faultsOf(writes)).toEqual([{ time: 1000, source: 'register.brake-settings-start', class: 'settings-unreadable' }])
 })
 
 test('an answered agent that takes another step is ended without the model, which would run the command again', async ($, on) => {
