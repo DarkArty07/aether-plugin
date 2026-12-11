@@ -73,11 +73,11 @@ test('a five-hour crossing pauses the run: status says quota, the diary holds it
   assert.ok(diary(s.mainRoot, r.run.id).includes(`## Pausa de cuota ${new Date(T0).toISOString()}`))
   assert.ok(diary(s.mainRoot, r.run.id).includes(`- Ventana de 5 horas al 96.5% (umbral 95%); reinicia ${RESET}; la corrida se retoma ${RESUME}.`))
   assert.ok(diary(s.mainRoot, r.run.id).includes('- Aviso al dueño: enviado.'))
-  // Past the resume hour the quota stop lifts and the paused stretch never counted.
+  // Past the resume hour the quota stop lifts, but the run has not resumed yet: the wait is still pause (R31).
   const later = autonomy.status(s.mainRoot, { now: Date.parse(RESUME) + 3600000 })
   assert.equal(later.stop, null)
-  assert.equal(later.hours.elapsed, 1)
-  assert.equal(later.hours.paused, 2.03)
+  assert.equal(later.hours.elapsed, 0)
+  assert.equal(later.hours.paused, 3.03)
 })
 
 test('R29: a pause with no channel records { sent:true, reason:"screen" } and the diary says "Aviso al dueño: en pantalla"', (t) => {
