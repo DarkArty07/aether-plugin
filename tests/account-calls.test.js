@@ -8,6 +8,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { tempDir, makeRepo } = require('./helpers.js')
 const fx = require('./lane-fixtures.js')
@@ -193,3 +194,146 @@ function seatRound(repo, env, input) {
   const r = spawnSync(process.execPath, [fx.LANE_BIN, 'seat', 'writer', '--session', 's1', '--feature', FEATURE], { cwd: repo.dir, input, encoding: 'utf8', env: { ...base, ...env } })
   return { status: r.status, json: JSON.parse(r.stdout.trim().split('\n').pop()) }
 }
+
+const FAKE_CODEX = path.join(__dirname, 'fixtures', 'fake-codex.js')
+const CODEX_RATE_LIMITS = path.join(__dirname, 'fixtures', 'codex', 'rate-limits.json')
+const STDIN_NOTICE = 'Reading additional input from stdin...\n'
+const TERRA_PAIR = { id: 'codex/gpt-6.1-terra@low', harness: 'codex', model: 'gpt-6.1-terra', effort: 'low' }
+
+function codexEnv(t, script, mutate = null) {
+  fs.chmodSync(FAKE_CODEX, 0o755)
+  const env = fx.laneEnv(t, { mutate: (config) => { config.harnesses.codex.command = FAKE_CODEX; if (mutate) mutate(config) } })
+  const dir = path.dirname(env.AETHER_DATA_DIR)
+  const limitsFile = path.join(dir, 'rate-limits.json')
+  fs.writeFileSync(limitsFile, fs.readFileSync(CODEX_RATE_LIMITS, 'utf8'))
+  const vars = {
+    AETHER_FAKE_CODEX_SCRIPT: JSON.stringify(script),
+    AETHER_FAKE_CODEX_RATE_LIMITS: limitsFile,
+    AETHER_FAKE_CODEX_STATE: path.join(dir, 'codex-state'),
+    AETHER_FAKE_CODEX_LOG: path.join(dir, 'codex.log'),
+  }
+  for (const [key, value] of Object.entries(vars)) {
+    const saved = process.env[key]
+    process.env[key] = value
+    t.after(() => {
+      if (saved === undefined) delete process.env[key]
+      else process.env[key] = saved
+    })
+  }
+  return { ...env, ...vars }
+}
+
+test('R38/R40: a codex delegate failure with stdin notice on stderr and a non-billing error on stdout is failed with the stdout cause, not account stdin', async (t) => {
+  const env = codexEnv(t, {
+    exit: 1,
+    stderr: STDIN_NOTICE,
+    stdout: `${JSON.stringify({ type: 'error', message: 'stream disconnected before completion' })}\n`,
+  })
+  const repo = makeRepo(t)
+  const config = JSON.parse(fs.readFileSync(env.AETHER_LANES_CONFIG, 'utf8'))
+  const out = await runDelegate({
+    cwd: repo.dir,
+    id: `d-codex-fail-${process.pid}`,
+    harness: 'codex',
+    rung: { model: 'gpt-6.1-terra', effort: 'low', group: 'codex' },
+    task: { description: 'audit', prompt: 'Audit.' },
+    config,
+    dataDir: env.AETHER_DATA_DIR,
+  })
+  assert.equal(out.status, 'failed', out.detail)
+  assert.equal(out.accountClass, undefined, 'no account class when stdout states another error')
+  assert.match(out.detail, /stream disconnected before completion/, 'R40: stdout cause reaches recorded detail')
+  assert.equal(liveAt(env.AETHER_DATA_DIR, TERRA_PAIR, Date.now()), false, 'no account mark is written')
+})
+
+test('R38: a codex delegate failure with only the stdin notice still ends with status account and class stdin', async (t) => {
+  const env = codexEnv(t, {
+    exit: 1,
+    stderr: STDIN_NOTICE,
+    stdout: '',
+  })
+  const repo = makeRepo(t)
+  const config = JSON.parse(fs.readFileSync(env.AETHER_LANES_CONFIG, 'utf8'))
+  const out = await runDelegate({
+    cwd: repo.dir,
+    id: `d-codex-stdin-${process.pid}`,
+    harness: 'codex',
+    rung: { model: 'gpt-6.1-terra', effort: 'low', group: 'codex' },
+    task: { description: 'audit', prompt: 'Audit.' },
+    config,
+    dataDir: env.AETHER_DATA_DIR,
+  })
+  assert.equal(out.status, 'account', out.detail)
+  assert.equal(out.accountClass, 'stdin')
+  assert.match(out.detail, /Reading additional input from stdin/)
+})
+
+test('R38/R40: a codex swarm call with stdin notice on stderr and a non-billing error on stdout is failed with the stdout cause and no account mark', (t) => {
+  const env = {
+    ...codexEnv(t, {
+      exit: 1,
+      stderr: STDIN_NOTICE,
+      stdout: `${JSON.stringify({ type: 'turn.failed', error: { message: 'stream disconnected before completion' } })}\n`,
+    }),
+    AETHER_LANE_HARNESSES: 'codex',
+  }
+  const { args } = fx.laneRun(t)
+  const digest = fx.writePrompt(args, IMPLEMENT, 'You are implementing task-1.')
+  const codexFlags = ['--role', 'implementer', '--task', 'task-1', '--model', 'gpt-6.1-terra', '--effort', 'low', '--digest', digest]
+  assert.equal(fx.lane(args, 'start', [IMPLEMENT, ...codexFlags], env).json.started, true)
+  const done = fx.waitDone(args, IMPLEMENT, env)
+  assert.equal(done.status, 'failed', done.detail)
+  assert.equal(done.accountClass, undefined)
+  assert.match(done.detail, /stream disconnected before completion/, 'R40: stdout cause reaches recorded detail')
+  assert.equal(liveAt(env.AETHER_DATA_DIR, TERRA_PAIR, Date.now()), false, 'no account mark is written')
+})
+
+test('R38: a codex swarm call with only the stdin notice still ends with status account and class stdin', (t) => {
+  const env = {
+    ...codexEnv(t, {
+      exit: 1,
+      stderr: STDIN_NOTICE,
+      stdout: '',
+    }),
+    AETHER_LANE_HARNESSES: 'codex',
+  }
+  const { args } = fx.laneRun(t)
+  const digest = fx.writePrompt(args, IMPLEMENT, 'You are implementing task-1.')
+  const codexFlags = ['--role', 'implementer', '--task', 'task-1', '--model', 'gpt-6.1-terra', '--effort', 'low', '--digest', digest]
+  assert.equal(fx.lane(args, 'start', [IMPLEMENT, ...codexFlags], env).json.started, true)
+  const done = fx.waitDone(args, IMPLEMENT, env)
+  assert.equal(done.status, 'account', done.detail)
+  assert.equal(done.accountClass, 'stdin')
+  assert.equal(liveAt(env.AETHER_DATA_DIR, TERRA_PAIR, Date.now() + 23 * HOUR), true, 'the pair is marked for 24 h')
+})
+
+test('R38/R40: a codex design seat with stdin notice on stderr and a non-billing error on stdout is failed with the stdout cause and no account mark', (t) => {
+  const repo = makeRepo(t)
+  fs.mkdirSync(`${repo.dir}/${FEATURE}`, { recursive: true })
+  fs.writeFileSync(`${repo.dir}/${FEATURE}/spec.md`, '# Demo\n')
+  repo.git('add', '-A')
+  repo.git('commit', '-q', '-m', 'spec')
+  const env = codexEnv(
+    t,
+    {
+      exit: 1,
+      stderr: STDIN_NOTICE,
+      stdout: `${JSON.stringify({ type: 'error', message: 'stream disconnected before completion' })}\n`,
+    },
+    (config) => {
+      config.harnesses.agy.command = '/nowhere/agy'
+      config.harnesses.codex.models['gpt-6.1-terra'].roles.push('writer')
+    },
+  )
+  const r = spawnSync(
+    process.execPath,
+    [fx.LANE_BIN, 'seat', 'writer', '--session', 's1', '--feature', FEATURE],
+    { cwd: repo.dir, input: 'Write.\n', encoding: 'utf8', env: { ...process.env, ...env, AETHER_LANE_HARNESSES: 'codex' } },
+  )
+  const out = JSON.parse(r.stdout.trim().split('\n').pop())
+  assert.equal(r.status, 4, JSON.stringify(out))
+  assert.equal(out.failed, 'failed')
+  assert.equal(out.accountClass, undefined)
+  assert.match(out.detail, /stream disconnected before completion/, 'R40: stdout cause reaches recorded detail')
+  assert.equal(liveAt(env.AETHER_DATA_DIR, TERRA_PAIR, Date.now()), false, 'no account mark is written')
+})

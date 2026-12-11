@@ -366,14 +366,19 @@ async function runDelegate({ cwd, id, harness, rung, task, config, dataDir, adap
       // harness's billing mark (delegate-chain.js), whatever the quota reads.
       const stderrText = readTextOrEmpty(stderrFile)
       const stdoutText = readTextOrEmpty(stdoutFile)
+      const detail = parsed.detail ?? parsed.reason
       const billing = billingIn(parsed.reason, parsed.error, stderrText, stdoutText)
       const quota = refusalIn(parsed.reason)
       // An account refusal (account-refusal.js) ends the call as `account`: its pair is marked for a day (delegate-chain.js).
-      const account = billing || quota ? null : accountIn(parsed.reason, parsed.error, stderrText, stdoutText)
+      // Use the adapter's accountClass when set; otherwise read stderr and stdout as one text so a notice on stderr
+      // never overrides another cause on stdout (spec 054 R38).
+      const account = billing || quota
+        ? null
+        : (parsed.accountClass ? { class: parsed.accountClass } : accountIn(detail, parsed.error, [stderrText, stdoutText].filter(Boolean).join('\n')))
       const quotaGone = (quotaRead && !lanes.usable(quotaAfter, config.reserve)) || String(parsed.reason).startsWith('quota: ') || quota !== null
-      if (billing) result = { status: 'quota', detail: parsed.reason, billing }
-      else if (account) result = { status: 'account', detail: parsed.reason, accountClass: account.class }
-      else result = { status: quotaGone ? 'quota' : 'failed', detail: parsed.reason }
+      if (billing) result = { status: 'quota', detail, billing }
+      else if (account) result = { status: 'account', detail, accountClass: account.class }
+      else result = { status: quotaGone ? 'quota' : 'failed', detail }
     } else if (typeof parsed.structured?.answer !== 'string') {
       result = { status: 'failed', detail: 'invalid answer: answer is not a string' }
     } else {

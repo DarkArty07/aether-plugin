@@ -460,21 +460,26 @@ function judge(cwd, info, before, parsed, { quotaAfter, quotaRead }, reserve, st
     // reading: no reading reports agy's limit, and Muse's 429 carries no allowance of its own.
     // A billing refusal (billing-refusal.js) is no quota: it ends the call as a quota-like failure that moves on, and
     // leaves the harness-wide billing mark, not a group's mark.
+    const detail = parsed.detail ?? parsed.reason
     const billing = billingIn(parsed.reason, parsed.error, stderr, stdout)
-    if (billing) return { status: 'quota', detail: parsed.reason, billing }
+    if (billing) return { status: 'quota', detail, billing }
     const refusal = refusalIn(parsed.reason, parsed.error, stderr)
-    if (refusal) return { status: 'quota', detail: parsed.reason, refusal }
+    if (refusal) return { status: 'quota', detail, refusal }
     // An account refusal (account-refusal.js) is no quota either: it ends the call as `account`, and the pair is marked below.
-    const account = accountIn(parsed.reason, parsed.error, stderr, stdout)
-    if (account) return { status: 'account', detail: parsed.reason, account }
+    // Use the adapter's accountClass when set; otherwise read stderr and stdout as one text so a notice on stderr
+    // never overrides another cause on stdout (spec 054 R38).
+    const account = parsed.accountClass
+      ? { class: parsed.accountClass }
+      : accountIn(detail, parsed.error, [stderr, stdout].filter(Boolean).join('\n'))
+    if (account) return { status: 'account', detail, account }
     // The failure reason is checked before the reading (issue 015).
-    if (isModelOrArgumentError(parsed)) return { status: 'failed', detail: failedDetail(parsed, stderr) }
-    if (quotaRead && !lanes.usable(quotaAfter, reserve)) return { status: 'quota', detail: parsed.reason }
+    if (isModelOrArgumentError(parsed)) return { status: 'failed', detail: failedDetail({ ...parsed, reason: detail }, stderr) }
+    if (quotaRead && !lanes.usable(quotaAfter, reserve)) return { status: 'quota', detail }
     // A harness that reports no quota can only show it ran dry in its output, and so can grok, whose reading comes
     // from a log its headless calls do not update: a quota reason then ends the call as quota. agy's reasons never
     // start with `quota: `, so its reading alone decides.
-    if (quotaRead && parsed.reason?.startsWith('quota: ')) return { status: 'quota', detail: parsed.reason }
-    return { status: 'failed', detail: failedDetail(parsed, stderr) }
+    if (quotaRead && parsed.reason?.startsWith('quota: ')) return { status: 'quota', detail }
+    return { status: 'failed', detail: failedDetail({ ...parsed, reason: detail }, stderr) }
   }
   // Changes outside Owns are a violation whatever the answer says, so they are checked first.
   // A commit the implementer left on a detached HEAD is moved onto the unit's branch first, so
