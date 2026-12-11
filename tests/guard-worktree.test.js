@@ -103,3 +103,55 @@ test('R5: the cleanup in a worktree of Aether adds nothing to the owner list in 
   assert.ok(w.bash('git reset --hard', w.repo.dir))
   assert.deepEqual(readPending(w.repo.dir).map((entry) => entry.class), ['delete'])
 })
+
+test('R6: git options and variables that point git at the main checkout keep delete, run from a worktree of Aether', (t) => {
+  const w = world(t)
+  const main = w.repo.dir
+  const forms = [
+    `git --work-tree=${main} reset --hard`,
+    `git --work-tree ${main} reset --hard`,
+    `git --git-dir=${main}/.git --work-tree=${main} reset --hard`,
+    `git --git-dir ${main}/.git --work-tree ${main} reset --hard`,
+    `git --git-dir=${main}/.git reset --hard`,
+    `git -c core.worktree=${main} reset --hard`,
+    `git -c core.workTree=${main} reset --hard`,
+    `GIT_DIR=${main}/.git GIT_WORK_TREE=${main} git reset --hard`,
+    `GIT_WORK_TREE=${main} git reset --hard`,
+    `env GIT_WORK_TREE=${main} git reset --hard`,
+    `env GIT_DIR=${main}/.git git reset --hard`,
+    `export GIT_WORK_TREE=${main}; git reset --hard`,
+    `GIT_WORK_TREE=${main} bash -c 'git reset --hard'`,
+    `pushd ${main} && git reset --hard`,
+    `pushd ${main} > /dev/null; git reset --hard`,
+  ]
+  for (const command of forms) assert.deepEqual(irreversibleClasses(command, w.aether), ['delete'], command)
+  assert.deepEqual(irreversibleClasses('git reset --hard', w.aether), [])
+  assert.deepEqual(irreversibleClasses('git -c user.name=x reset --hard', w.aether), [])
+})
+
+test('R6: the same redirections keep merge-main for a merge --ff-only run from a copy of Aether on main', (t) => {
+  const w = world(t)
+  const onMain = path.join(w.repo.dir, '.aether', 'worktrees', 'run1', 'main-copy')
+  w.repo.git('worktree', 'add', '-q', onMain, 'main')
+  for (const command of [
+    `git --work-tree=${w.repo.dir} merge --ff-only feature/x`,
+    `GIT_WORK_TREE=${w.repo.dir} git merge --ff-only feature/x`,
+    `pushd ${w.repo.dir} && git merge --ff-only feature/x`,
+  ]) assert.notDeepEqual(irreversibleClasses(command, onMain), [], command)
+  assert.deepEqual(irreversibleClasses('git merge --ff-only feature/x', onMain), [])
+})
+
+test('R6: the redirection is recorded in enforce mode, and the pushd of a copy of Aether is too', (t) => {
+  const w = world(t)
+  assert.ok(w.bash(`git --work-tree=${w.repo.dir} reset --hard`, w.aether))
+  assert.ok(w.bash(`pushd ${w.repo.dir} && git reset --hard`, w.aether))
+  assert.deepEqual(readPending(w.repo.dir).map((entry) => entry.class), ['delete', 'delete'])
+})
+
+test('a .git symlink in a copy is not a linked copy of Aether', (t) => {
+  const w = world(t)
+  const fake = path.join(w.repo.dir, '.aether', 'worktrees', 'run2', 'task-5')
+  fs.mkdirSync(fake, { recursive: true })
+  fs.symlinkSync(path.join(w.aether, '.git'), path.join(fake, '.git'))
+  assert.deepEqual(irreversibleClasses('git reset --hard', fake), ['delete'])
+})

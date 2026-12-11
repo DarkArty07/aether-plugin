@@ -306,7 +306,9 @@ function subcommandOf(words) {
 // (a directory not in branches is read from git once, when a merge needs it); home, the folder that ~ and $HOME
 // name; and targets, the tidy targets named so far (spec 030 R38, read by tidyTargetsIn).
 function sequenceOf(cwd, home = null) {
-  return { here: typeof cwd === 'string' && cwd !== '' ? path.resolve(cwd) : null, branches: new Map(), home, targets: [] }
+  // dirUnknown: the line has moved the directory in a way that is not followed (pushd, popd) or has pointed git
+  // somewhere else with GIT_DIR or GIT_WORK_TREE, so the cwd no longer says where a git command acts.
+  return { here: typeof cwd === 'string' && cwd !== '' ? path.resolve(cwd) : null, branches: new Map(), home, targets: [], dirUnknown: false }
 }
 
 // The word with a leading ~, $HOME or ${HOME} replaced by the home folder, when the home folder is known.
@@ -343,16 +345,28 @@ function branchOf(sequence, dir) {
   return sequence.branches.get(dir)
 }
 
+// Whether a git option before the subcommand points git at another directory than the one it runs in:
+// --git-dir and --work-tree (with "=" or with the value in the next word), and a -c or --config-env that
+// sets core.worktree.
+function redirectsGit(option, value) {
+  if (/^--(git-dir|work-tree)(=|$)/.test(option)) return true
+  if (option === '-c' || option === '--config-env') return /^core\.worktree(=|$)/i.test(value ?? '')
+  return /^--config-env=core\.worktree(=|$)/i.test(option)
+}
+
 // A git command's -C directories, its subcommand and the words after it, or null when the words are not git.
+// redirected tells that an option before the subcommand points git at another directory (redirectsGit).
 function gitCall(words) {
   if (words[0] !== 'git') return null
   const dirs = []
+  let redirected = false
   let i = 1
   while (i < words.length && words[i].startsWith('-')) {
     if (words[i] === '-C') dirs.push(words[i + 1] ?? '')
+    if (redirectsGit(words[i], words[i + 1])) redirected = true
     i += GIT_VALUED.includes(words[i]) ? 2 : 1
   }
-  return { dirs, sub: words[i], args: words.slice(i + 1) }
+  return { dirs, sub: words[i], args: words.slice(i + 1), redirected }
 }
 
 const MAIN_BRANCHES = new Set(['main', 'master'])
@@ -407,7 +421,8 @@ function landsOnMain(git, sequence) {
 // Whether dir is a linked copy of Aether: under <repo>/.aether/worktrees/<runId>/<unit>, where the unit folder
 // holds a .git file (git writes one for a linked worktree, a checkout holds a .git folder). A path with "$" is
 // not read, so it is not one, and the directory is read where it really is: a symlink under .aether/worktrees/
-// that points at another worktree is not a copy of Aether (spec 054 R5).
+// that points at another worktree is not a copy of Aether (spec 054 R5). A repository whose .aether folder is
+// itself a symlink has no .aether part in its real path, so it reads as no copy: the safe side, delete.
 function isAetherWorktreeDir(dir) {
   if (typeof dir !== 'string' || dir.includes('$')) return false
   let real
@@ -421,18 +436,27 @@ function isAetherWorktreeDir(dir) {
     if (parts[i] !== '.aether' || parts[i + 1] !== 'worktrees') continue
     const unit = parts.slice(0, i + 4).join(path.sep)
     try {
-      if (fs.statSync(path.join(unit, '.git')).isFile()) return true
+      if (fs.lstatSync(path.join(unit, '.git')).isFile()) return true
     } catch { /* no .git here: not this copy */ }
   }
   return false
 }
 
 // Whether a git reset --hard or a git merge --ff-only runs in a linked copy of Aether, where it only cleans the
-// copy up: such a command is neither delete nor merge-main (spec 054 R5).
+// copy up: such a command is neither delete nor merge-main (spec 054 R5). It is not read as a cleanup when git
+// is pointed elsewhere, by an option (--git-dir, --work-tree, -c core.worktree) or by the line (GIT_DIR,
+// GIT_WORK_TREE, pushd, popd): then the directory is not known to be the copy, and the class stays.
 function isAetherCleanup(git, sequence) {
   const reset = git.sub === 'reset' && git.args.includes('--hard')
   const merge = git.sub === 'merge' && git.args.includes('--ff-only')
-  return (reset || merge) && isAetherWorktreeDir(gitDirOf(sequence, git.dirs))
+  if (!(reset || merge) || git.redirected || sequence.dirUnknown) return false
+  return isAetherWorktreeDir(gitDirOf(sequence, git.dirs))
+}
+
+// Whether a segment points git elsewhere for the rest of the line: it sets GIT_DIR or GIT_WORK_TREE (as an
+// assignment, after env, or after export), or it moves the directory with pushd or popd, which are not followed.
+function unsettlesDir(words, named) {
+  return words.some((word) => /^(GIT_DIR|GIT_WORK_TREE)=/.test(word)) || named[0] === 'pushd' || named[0] === 'popd'
 }
 
 // The matches of one command's words, appended to out: at most one per class, in reading order. A
@@ -444,6 +468,7 @@ function collectWords(words, depth, wanted, sequence, out, env = process.env, wr
   // A command run by its path, such as /usr/bin/git, is matched by its name.
   const named = unwrapped.length > 0 ? [nameOf(unwrapped[0]), ...unwrapped.slice(1)] : unwrapped
   followSegment(named, sequence)
+  if (unsettlesDir(words, named)) sequence.dirUnknown = true
   const started = Array.isArray(words.heredocs) ? words.heredocs : []
   if (started.length > 0 && SHELLS.has(named[0]) && shellReadsStdin(named.slice(1)) && depth < MAX_NESTING) {
     for (const body of started) collectCommand(body.text, depth + 1, wanted, sequence, out, env)
