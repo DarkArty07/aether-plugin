@@ -73,11 +73,46 @@ test('a five-hour crossing pauses the run: status says quota, the diary holds it
   assert.ok(diary(s.mainRoot, r.run.id).includes(`## Pausa de cuota ${new Date(T0).toISOString()}`))
   assert.ok(diary(s.mainRoot, r.run.id).includes(`- Ventana de 5 horas al 96.5% (umbral 95%); reinicia ${RESET}; la corrida se retoma ${RESUME}.`))
   assert.ok(diary(s.mainRoot, r.run.id).includes('- Aviso al dueño: enviado.'))
-  // Past the resume hour the quota stop lifts, but the run has not resumed yet: the wait is still pause (R31).
-  const later = autonomy.status(s.mainRoot, { now: Date.parse(RESUME) + 3600000 })
+  // Past the resume hour the first status of the run ends the pause (R31), and hours count from then on.
+  const resumeCallAt = Date.parse(RESUME) + 3600000
+  const later = autonomy.status(s.mainRoot, { now: resumeCallAt })
   assert.equal(later.stop, null)
   assert.equal(later.hours.elapsed, 0)
   assert.equal(later.hours.paused, 3.03)
+  assert.equal(runJson(s.mainRoot, r.run.id).quotaPauses[0].resumed, new Date(resumeCallAt).toISOString())
+  const working = autonomy.status(s.mainRoot, { now: resumeCallAt + 3600000 })
+  assert.equal(working.hours.elapsed, 1)
+  assert.equal(working.hours.paused, 3.03)
+})
+
+test('R31: launchRefusal and own-run status end the pause after resumeAt so the hours ceiling fires; foreign status does not', (t) => {
+  const s = setup(t)
+  const repo = makeRepo(t)
+  const r = autonomy.start(repo.dir, { quote: HOURS, session: SESSION, hours: 2 }, { configDir: s.configDir, dataDir: s.dataDir, now: T0 })
+  assert.equal(r.ok, true)
+  fs.mkdirSync(path.join(s.dataDir, 'sessions'), { recursive: true })
+  fs.writeFileSync(path.join(s.dataDir, 'sessions', `${SESSION}.json`), JSON.stringify({ agent: 'aether:lead' }))
+  autonomy.recordCrossing(
+    repo.dir,
+    { kind: 'five_hour', percentUsed: 96.5, resetsAt: RESET, threshold: 95 },
+    { now: T0, dataDir: s.dataDir },
+  )
+  const afterResume = Date.parse(RESUME) + 60000
+  // A foreign session's status (or status <id>) must not end the caller's pause.
+  const foreignSt = autonomy.status(repo.dir, { now: afterResume, dataDir: s.dataDir, session: 'other-session' })
+  assert.equal(foreignSt.foreign, true)
+  assert.equal(runJson(repo.dir, r.run.id).quotaPauses[0].resumed, null)
+  const byIdSt = autonomy.status(repo.dir, { now: afterResume, dataDir: s.dataDir, session: 'other-session', id: r.run.id })
+  assert.equal(byIdSt.open, true)
+  assert.equal(runJson(repo.dir, r.run.id).quotaPauses[0].resumed, null)
+
+  // First launchRefusal after resumeAt ends the pause and writes resumed to run.json.
+  assert.equal(autonomy.launchRefusal(repo.dir, { session: SESSION, dataDir: s.dataDir, now: afterResume }), null)
+  assert.equal(runJson(repo.dir, r.run.id).quotaPauses[0].resumed, new Date(afterResume).toISOString())
+
+  // Two hours later the run hits its 2h ceiling and launchRefusal stops it.
+  const refusal = autonomy.launchRefusal(repo.dir, { session: SESSION, dataDir: s.dataDir, now: afterResume + 2 * 3600000 })
+  assert.equal(refusal && refusal.stop, 'time')
 })
 
 test('R29: a pause with no channel records { sent:true, reason:"screen" } and the diary says "Aviso al dueño: en pantalla"', (t) => {
