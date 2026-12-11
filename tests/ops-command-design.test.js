@@ -45,6 +45,7 @@ test('every command of a design round parses to its argument vector', () => {
   assert.deepEqual(parseOpsPrompt(prompt(`aether-plan check ${FEATURE}/tasks.md`)), parsed('aether-plan', ['check', `${FEATURE}/tasks.md`]))
   assert.deepEqual(parseOpsPrompt(prompt(`aether-plan requirements ${FEATURE}/spec.md`)), parsed('aether-plan', ['requirements', `${FEATURE}/spec.md`]))
   assert.deepEqual(parseOpsPrompt(prompt(`aether-exam store ${FEATURE}`)), parsed('aether-exam', ['store', FEATURE]))
+  assert.deepEqual(parseOpsPrompt(prompt(`aether-exam store ${FEATURE} --replace`)), parsed('aether-exam', ['store', FEATURE, '--replace']), 'the full design flow replaces the stored exam')
   assert.deepEqual(parseOpsPrompt(prompt(`aether-exam recover ${FEATURE}`)), parsed('aether-exam', ['recover', FEATURE]))
 })
 
@@ -89,6 +90,10 @@ test('a token the form does not allow, or a form out of order, is refused', () =
     `aether-plan requirements ${FEATURE}/spec.md --x`,
     `aether-exam run ${FEATURE}`,
     'aether-exam store docs/x',
+    `aether-exam store ${FEATURE} --force`,
+    `aether-exam store ${FEATURE} --replace --replace`,
+    `aether-exam store ${FEATURE} --replace extra`,
+    `aether-exam store ${FEATURE} --from /tmp --replace`,
     'aether-exam recover docs/x',
     `aether-exam recover ${FEATURE} --from /tmp`,
     'aether-exam list',
