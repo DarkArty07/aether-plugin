@@ -21,7 +21,7 @@ function opsPrompt(command: string, { long = false, cwd = '/repo', payload = nul
 type Run = { argv: string[]; init: Record<string, unknown> }
 // 'timeout' rejects with the engine's message after the clock passed the timeout; 'timeout-clock' and
 // 'timeout-message' give one of the two signs alone.
-type Answer = { exitCode: number; stdout: string; stderr?: string } | { deny: string } | 'timeout' | 'timeout-clock' | 'timeout-message'
+type Answer = { exitCode: number; stdout: string; stderr?: string } | { deny: string } | { fault: { message: string } } | 'timeout' | 'timeout-clock' | 'timeout-message'
 
 // Answers what the mod asks Claude Code for. `answer` is what $.process.run gives; `modelSteps` counts the
 // steps that reached the model; `writes` keeps the files the mod writes.
@@ -66,6 +66,8 @@ function stubs(on, { marked = true, opsOff = false, cwdMissing = null as string 
     if (answer === 'timeout' || answer === 'timeout-message') return { deny: `$.process.run(${e.argv[0]}) aborted: still running after 600000ms` }
     if (answer === 'timeout-clock') return { deny: 'killed' }
     if ('deny' in answer) return { deny: answer.deny }
+    // A refusal of the system's spawn, with the text it carries.
+    if ('fault' in answer) return { deny: answer.fault.message }
     return { value: { stderr: '', ...answer } }
   })
   return { runs, writes, counts }
@@ -251,6 +253,20 @@ test('an ops command whose cwd no longer exists runs in the project root and rec
   expect(answered(chunks).input).toEqual({ exitCode: 0, stdout: '{"merged":true,"commit":"abc"}\n' })
   expect(counts.modelSteps).toBe(0)
   expect(await faultsOf(writes)).toEqual([])
+})
+
+test('a command the system refuses goes to the model, and its fault takes its kind from the error, never from the message text (R8, hypothesis c)', async ($, on) => {
+  const { runs, writes, counts } = stubs(on, { answer: { fault: { message: 'spawn /usr/bin/node EAGAIN in /home/u/private' } } })
+  await spawn($, opsPrompt(`aether-wt merge ${RUN} task-1`))
+  const { chunks, result } = await step($)
+  expect(runs.length).toBe(1)
+  expect(chunks.some((c) => c.kind === 'tool')).toBe(false)
+  expect(result.answer).toBe('from the model')
+  expect(counts.modelSteps).toBe(1)
+  // The harness hands the refusal over as a plain error, so its kind is its class; the code of a real error is read in fault-trace.
+  expect(await faultsOf(writes)).toEqual([{ time: 1000, source: 'register.ops-run', class: 'spawn-failed', kind: 'Error' }])
+  expect(JSON.stringify(writes).includes('/home/u/private')).toBe(false)
+  expect(JSON.stringify(writes).includes('EAGAIN in')).toBe(false)
 })
 
 test('N ops commands sent at the same moment all run and are answered without a fault (R8, hypothesis b)', async ($, on) => {

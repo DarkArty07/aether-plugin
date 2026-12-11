@@ -2,8 +2,8 @@
 // delegate ladder never change a request; this file leaves a record of the failures that change what was measured or run.
 // A record is the place of the failure (a fixed source) and its class (a fixed word) with the hour: never the error's
 // message, which can carry paths or text (R10). Both come from the lists below; anything else is stored as a fixed word.
-// Where the mod caught an error, the record also keeps its kind: the name of the error's class when it is one of the
-// built-in classes below, else `other`. Only the word is kept, never the message.
+// Where the mod caught an error, the record also keeps its kind: the system code of the error or the name of its class when
+// it is one of the kinds below, else `other`. Only the word is kept, never the message.
 //
 // <data dir>/observe/faults/<session>-<start>.json is { session, count, faults: [{ time, source, class, kind? }] } with the
 // first 100 faults; `count` goes on counting. <start> is the clock when this copy of the module first wrote, so a reloaded
@@ -38,16 +38,19 @@ export const FAULT_SOURCES = [
 
 export const FAULT_CLASSES = ['write-failed', 'read-failed', 'settings-unreadable', 'handler-threw', 'handler-timeout', 'spawn-failed']
 
-// The kinds of a caught error: the built-in classes of JavaScript's errors, and `other` for any class of its own or any
-// value that is not an error.
-export const FAULT_KINDS = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'other']
+// The kinds of a caught error: the built-in classes of JavaScript's errors, the system codes of a failed spawn (ENOENT, EAGAIN,
+// E2BIG...: the code the system gives the error, never its message), and `other` for any class of its own or any value
+// that is not an error. observe.js keeps a copy of this list, word for word (tests/observe-fault-kind.test.js).
+export const FAULT_KINDS = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'ENOENT', 'EACCES', 'EAGAIN', 'E2BIG', 'EMFILE', 'ENFILE', 'ENOMEM', 'ENOTDIR', 'EPERM', 'ETXTBSY', 'EINVAL', 'other']
 
 const MAX_FAULTS = 100
 
-// The kind of the value a catch caught, from FAULT_KINDS. It reads the class's name only, and never a message; a value
-// whose class cannot be read is `other`.
+// The kind of the value a catch caught, from FAULT_KINDS. It reads the error's system code or else the class's name, never
+// a message; a value whose class cannot be read is `other`.
 export function errorKind(thrown) {
   try {
+    const code = thrown?.code
+    if (typeof code === 'string' && FAULT_KINDS.includes(code)) return code
     const name = thrown?.constructor?.name
     return FAULT_KINDS.includes(name) ? name : 'other'
   } catch {

@@ -16,7 +16,7 @@ const SESSION = /^[A-Za-z0-9-]+$/
 const TEXT_KEYS = ['kind', 'tool', 'class', 'reason', 'trigger']
 // The kinds of a caught error. A copy of FAULT_KINDS in hooks/fault-trace.mjs, which this file cannot import (it is the
 // mod's ESM file); tests/observe-fault-kind.test.js fails if the two lists differ.
-const FAULT_KINDS = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'other']
+const FAULT_KINDS = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'ENOENT', 'EACCES', 'EAGAIN', 'E2BIG', 'EMFILE', 'ENFILE', 'ENOMEM', 'ENOTDIR', 'EPERM', 'ETXTBSY', 'EINVAL', 'other']
 
 const observeDir = (dataDir) => path.join(dataDir, 'observe')
 const eventsFile = (dataDir) => path.join(observeDir(dataDir), 'events.jsonl')

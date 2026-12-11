@@ -104,3 +104,12 @@ test('a kind outside the closed list reaches no file the observation writes (R10
   for (const file of written) assert.equal(fs.readFileSync(file, 'utf8').includes(MARK), false, file)
   for (const session of Object.values(digest.readSummary(dir).sessions)) assert.equal(JSON.stringify(session).includes(MARK), false)
 })
+
+test('readFaults keeps a kind that is a system code of a spawn error, such as ENOENT (R8)', (t) => {
+  const dir = tempDir(t)
+  faultFile(dir, 's-1', [
+    { time: 1, source: 'register.ops-run', class: 'spawn-failed', kind: 'ENOENT' },
+    { time: 2, source: 'register.ops-run', class: 'spawn-failed', kind: 'EAGAIN' },
+  ])
+  assert.deepEqual(observe.readFaults(dir).map((f) => f.kind), ['ENOENT', 'EAGAIN'])
+})
