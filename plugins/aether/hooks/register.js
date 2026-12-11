@@ -57,7 +57,7 @@
 import { PAYLOAD_PATH, parseOpsPrompt } from './ops-command.mjs'
 import { registerPanel } from './panel.jsx'
 import { registerSpend } from './spend-panel.jsx'
-import { brakePromptFor, crossingsOf, initialBrakeState, jsonFrom, notifyFor, resumePromptFor } from './quota-brake.mjs'
+import { brakePromptFor, crossingsOf, initialBrakeState, jsonFrom, noticeFromResult, notifyFor, resumePromptFor } from './quota-brake.mjs'
 import { createDelegates } from './delegate.mjs'
 import { errorKind, readDataDir, recordFault } from './fault-trace.mjs'
 import { withoutSpawnRule } from './agent-text.mjs'
@@ -399,7 +399,7 @@ async function recordCrossing($, state, crossing, threshold, notify) {
   return autonomyCall($, [
     'brake-crossing', '--kind', crossing.kind, '--percent', String(crossing.percentUsed), '--resets-at', crossing.resetsAt,
     '--threshold', String(threshold), '--notify', notify.sent ? 'sent' : 'failed',
-    ...(!notify.sent && notify.reason ? ['--notify-reason', notify.reason] : []),
+    ...(notify.reason ? ['--notify-reason', notify.reason] : []),
     '--session', state.id,
   ])
 }
@@ -500,7 +500,7 @@ async function brakeStepOnce($, state) {
       let notify
       try {
         const result = await $.ui.notify(notice.text, { title: notice.title })
-        notify = result && result.isSent ? { sent: true, reason: null } : { sent: false, reason: (result && result.reason) || 'refused' }
+        notify = noticeFromResult(result)
       } catch {
         notify = { sent: false, reason: 'error' }
       }

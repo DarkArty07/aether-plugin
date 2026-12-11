@@ -57,6 +57,14 @@ export function notifyFor(crossing, threshold) {
   return { title: 'Aether: freno de cuota', text }
 }
 
+// The notice record of a crossing, from the platform's answer to $.ui.notify (R29). A notice with no channel is
+// still on the screen, so it is recorded as sent by 'screen'; any other refusal keeps its own reason.
+export function noticeFromResult(result) {
+  if (result && result.isSent) return { sent: true, reason: null }
+  if (result && result.reason === 'no-channel') return { sent: true, reason: 'screen' }
+  return { sent: false, reason: (result && result.reason) || 'refused' }
+}
+
 // The plugin's own message that stops the run's work at a crossing (never submitted as the owner's words).
 export function brakePromptFor({ percentUsed, threshold, resetsAt, run, resumeAt }) {
   return `Aether quota brake: the five_hour window is at ${percentUsed}% (threshold ${threshold}%) and resets at ${resetsAt}. Autonomous run ${run} is now paused by the quota brake until ${resumeAt}. Stop every running workflow, delegate task and lane call of this run now (TaskStop, aether-lane stop), then run aether-autonomy quota-brake: it saves each in-flight swarm, records the pause and pushes when its permission covers it. Start nothing new. Do not end the run: it resumes by itself after the reset.`
