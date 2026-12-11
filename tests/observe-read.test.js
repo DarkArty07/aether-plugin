@@ -36,7 +36,7 @@ function fixture(t) {
   // A session whose lane log was pruned: only the durable summary remembers it.
   write(path.join(dataDir, 'observe', 'summary.json'), JSON.stringify({ version: 1, sessions: { 's-old': {
     first: 1, last: 2, events: {}, toolFailures: {}, faults: {}, seats: {},
-    lanes: { 'agy/flash@medium': { calls: 8, ok: 2, outputTokens: 100, durationMs: 1000, usd: 0, pricedCalls: 0 } } } } }))
+    lanes: { 'agy/flash@medium': { calls: 8, ok: 2, quota: 0, account: 0, outputTokens: 100, durationMs: 1000, usd: 0, pricedCalls: 0, tasks: 2 } } } } }))
   return { dataDir, repoRoot }
 }
 
@@ -159,4 +159,24 @@ test('a summary with no tasks in its lane figures makes no cost or speed proposa
   const pairs = [{ ...PAIRS[0], outputTokensPerSecond: 100, costPerTaskUsd: 0.1 }]
   const { items } = readObservations({ dataDir, repoRoot: null, now: 5000, pairs, cfg: observe.loadObserveConfig() })
   assert.deepEqual(items.filter((i) => i.kind === 'calibration'), [])
+})
+
+test('a pre-0.50.0 session in the summary does not block cost and speed proposals from newer sessions', (t) => {
+  const dataDir = tempDir(t)
+  const old = { calls: 10, ok: 10, outputTokens: 5000, durationMs: 500000, usd: 50, pricedCalls: 10 }
+  const fresh = { calls: 6, ok: 6, quota: 0, account: 0, outputTokens: 6000, durationMs: 600000, usd: 6, pricedCalls: 6, tasks: 6 }
+  write(path.join(dataDir, 'observe', 'summary.json'), JSON.stringify({
+    version: 1,
+    sessions: {
+      's-old': { first: 1, last: 2, events: {}, toolFailures: {}, faults: {}, seats: {}, lanes: { 'agy/flash@medium': old } },
+      's-new': { first: 10, last: 20, events: {}, toolFailures: {}, faults: {}, seats: {}, lanes: { 'agy/flash@medium': fresh } },
+    },
+  }))
+  const pairs = [{ ...PAIRS[0], outputTokensPerSecond: 100, costPerTaskUsd: 10 }]
+  const { items } = readObservations({ dataDir, repoRoot: null, now: 5000, pairs, cfg: observe.loadObserveConfig() })
+  const calibration = items.filter((i) => i.kind === 'calibration')
+  assert.deepEqual(calibration.map((i) => i.type).sort(), ['cost-mismatch', 'pair-slow'])
+  assert.equal(calibration.find((i) => i.type === 'cost-mismatch').numbers.actual, 1)
+  assert.equal(calibration.find((i) => i.type === 'pair-slow').numbers.observed, 10)
+  for (const item of calibration) assert.deepEqual(item.sessions, ['s-new'])
 })
