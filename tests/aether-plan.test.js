@@ -584,6 +584,7 @@ test('R7: requirements with no argument prints the full shared USAGE like check,
     assert.deepEqual(JSON.parse(out.stdout).errors, [USAGE], argv.join(' '))
   }
   assert.ok(USAGE.includes('aether-plan requirements <spec.md>'))
+  assert.ok(USAGE.includes('aether-plan skills find|install|discard'), USAGE)
 })
 
 test('R7: bin/aether-plan holds no copy of USAGE', () => {

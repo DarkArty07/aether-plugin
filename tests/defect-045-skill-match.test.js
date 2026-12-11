@@ -56,8 +56,8 @@ for (const task of [
 test('R20: a short word of 3 letters (are, one, out, for, how, per) is never a domain word', (t) => {
   const dir = tempDir(t, 'aether-defect-045-short-')
   skill(dir, 'shorty', { description: 'Handle are one out for how per with gim' })
-  // Every word of the description is shorter than 4 letters, so the skill
-  // has no domain word at all and never matches, even on its own words.
+  // Handle is the only domain word and with N<2 the condition does not fire,
+  // so the skill never matches, even on its own words.
   assert.deepEqual(match(dir, { description: 'are one out for how per' }), [])
   assert.deepEqual(match(dir, { description: 'Handle are one out for how per with gim' }), [])
 })

@@ -72,7 +72,8 @@ function projectSkillRoots(cwd, { dataDir = null, home = os.homedir() } = {}) {
     seen.add(normalized)
     roots.push(normalized)
   }
-  for (const root of getProjectRoots(cwd)) push(root)
+  const projectRoots = getProjectRoots(cwd)
+  for (const root of projectRoots) push(root)
   let installs = []
   try {
     installs = dataDir ? readInstalls(dataDir) : []
@@ -82,7 +83,7 @@ function projectSkillRoots(cwd, { dataDir = null, home = os.homedir() } = {}) {
   if (installs.length > 0) {
     let here = null
     try {
-      const first = getProjectRoots(cwd)[0]
+      const first = projectRoots[0]
       here = canonicalRepo({ repo: first, path: first })
     } catch {
       here = null
@@ -111,7 +112,7 @@ function projectSkillRoots(cwd, { dataDir = null, home = os.homedir() } = {}) {
   return roots
 }
 
-function resolveSkill(name, { cwd, home = os.homedir(), pluginRoot = path.resolve(__dirname, '..'), dataDir = null } = {}) {
+function resolveSkill(name, { cwd, home = os.homedir(), pluginRoot = path.resolve(__dirname, '..'), dataDir = null, skillRoots = null } = {}) {
   if (!name || typeof name !== 'string') return null
   const trimmed = name.trim()
   if (!trimmed) return null
@@ -125,7 +126,7 @@ function resolveSkill(name, { cwd, home = os.homedir(), pluginRoot = path.resolv
   if (isAether) {
     candidates.push(path.join(pluginRoot, 'skills', n, 'SKILL.md'))
   } else {
-    const roots = projectSkillRoots(cwd, { dataDir, home })
+    const roots = skillRoots || projectSkillRoots(cwd, { dataDir, home })
     for (const root of roots) {
       candidates.push(path.join(root, '.agents', 'skills', n, 'SKILL.md'))
       candidates.push(path.join(root, '.claude', 'skills', n, 'SKILL.md'))
@@ -305,7 +306,12 @@ function loadSkills(names, options) {
     if (problems.length > 0) {
       return { ok: false, error: `skill "${name}" is invalid: ${problems[0]}` }
     }
-    const text = fs.readFileSync(resolved.file, 'utf8')
+    let text = null
+    try {
+      text = fs.readFileSync(resolved.file, 'utf8')
+    } catch {
+      return { ok: false, error: `skill "${name}" does not exist` }
+    }
     const lines = countLines(text)
     skills.push({ name, file: resolved.file, text, lines })
   }
@@ -328,37 +334,18 @@ function loadSkills(names, options) {
 // is skipped without aborting, so a launch never fails because of one.
 function selectSkills({ cwd, manual = [], text = {}, home = os.homedir(), pluginRoot = path.resolve(__dirname, '..'), dataDir = null } = {}) {
   const names = Array.isArray(manual) ? manual : []
-  if (names.length > MAX_SKILLS) {
-    return { ok: false, error: `too many skills: ${names.length} (at most ${MAX_SKILLS})` }
-  }
-  const options = { cwd, home, pluginRoot, dataDir }
-  const skills = []
-  const chosen = new Set()
-  for (const name of names) {
-    const resolved = resolveSkill(name, options)
-    if (!resolved) {
-      return { ok: false, error: `skill "${name}" does not exist` }
-    }
-    const problems = checkSkillFile(resolved.dir)
-    if (problems.length > 0) {
-      return { ok: false, error: `skill "${name}" is invalid: ${problems[0]}` }
-    }
-    let content = null
-    try {
-      content = fs.readFileSync(resolved.file, 'utf8')
-    } catch {
-      return { ok: false, error: `skill "${name}" does not exist` }
-    }
-    skills.push({ name, file: resolved.file, text: content, lines: countLines(content) })
-    chosen.add(name)
-  }
-  if (countLines(skillsSection(skills)) > MAX_TOTAL_LINES) {
-    return { ok: false, error: `the skills total ${countLines(skillsSection(skills))} lines (at most ${MAX_TOTAL_LINES})` }
-  }
+  // The project roots (git's and the install records') are read once per call,
+  // and every lookup below reuses them instead of reading git again.
+  const skillRoots = projectSkillRoots(cwd, { dataDir, home })
+  const options = { cwd, home, pluginRoot, dataDir, skillRoots }
+  const manualLoaded = loadSkills(names, options)
+  if (!manualLoaded.ok) return manualLoaded
+  const skills = [...manualLoaded.skills]
+  const chosen = new Set(names)
   const { prompt = '', description = '', owns = [] } = text || {}
   let matched = []
   try {
-    matched = matchDelegateSkills(cwd, { prompt, description, owns }, { dataDir, home })
+    matched = matchDelegateSkills(cwd, { prompt, description, owns }, { dataDir, home, skillRoots })
   } catch {
     matched = []
   }
@@ -407,8 +394,8 @@ function readSkillEntry(file, dirName) {
   return { name, description }
 }
 
-function listProjectSkills(cwd, { dataDir = null, home = os.homedir() } = {}) {
-  const roots = projectSkillRoots(cwd, { dataDir, home })
+function listProjectSkills(cwd, { dataDir = null, home = os.homedir(), skillRoots = null } = {}) {
+  const roots = skillRoots || projectSkillRoots(cwd, { dataDir, home })
   const byName = new Map()
   for (const root of roots) {
     for (const folder of ['.agents', '.claude']) {
@@ -522,7 +509,9 @@ function matchStrength(signals, words, foldedRaw, ownsFolded) {
     }
   }
   for (const pattern of signals.patterns) {
-    if (ownsFolded.some((file) => file.endsWith(pattern)) || foldedRaw.includes(pattern)) {
+    // A dot pattern is a whole token in the text: `.js` is not in `package.json`.
+    const literal = new RegExp(`${pattern.replace(/\./g, '\\.')}(?![a-z0-9])`)
+    if (ownsFolded.some((file) => file.endsWith(pattern)) || literal.test(foldedRaw)) {
       return { rank: 1, hits: 0 }
     }
   }
@@ -540,14 +529,14 @@ function matchStrength(signals, words, foldedRaw, ownsFolded) {
   return null
 }
 
-function matchDelegateSkills(cwd, { prompt = '', description = '', owns = [] } = {}, { dataDir = null, home = os.homedir() } = {}) {
+function matchDelegateSkills(cwd, { prompt = '', description = '', owns = [] } = {}, { dataDir = null, home = os.homedir(), skillRoots = null } = {}) {
   const owned = Array.isArray(owns) ? owns.join(' ') : ''
   const foldedRaw = foldToken(`${prompt}\n${description}\n${owned}`)
   const words = new Set(foldedWords(foldedRaw))
   const ownsFolded = (Array.isArray(owns) ? owns : []).map((entry) => foldToken(String(entry)))
   const stop = briefStopWords()
   const ranked = []
-  for (const skill of listProjectSkills(cwd, { dataDir, home })) {
+  for (const skill of listProjectSkills(cwd, { dataDir, home, skillRoots })) {
     const strength = matchStrength(skillSignals(skill, stop), words, foldedRaw, ownsFolded)
     if (strength) ranked.push({ name: skill.name, ...strength })
   }

@@ -43,8 +43,6 @@ function requirementsResult(specText, threshold) {
   return { requirements, threshold, map: requirements >= threshold }
 }
 
-const USAGE = 'usage: aether-plan requirements <spec.md>'
-
 function fail(errors, stdout) {
   stdout.write(JSON.stringify({ ok: false, errors, warnings: [] }) + '\n')
   process.exit(1)
@@ -53,12 +51,9 @@ function fail(errors, stdout) {
 // The `requirements` verb: read-only; prints one JSON line and exits 0, or a JSON
 // error and exits 1 on a missing spec or an unreadable threshold. It writes nothing.
 function main(argv, { cwd = process.cwd(), stdout = process.stdout } = {}) {
+  const { USAGE } = require('./plan-compile.js')
   const specArg = argv[1]
-  if (!specArg) {
-    const { USAGE: SHARED_USAGE } = require('./plan-compile.js')
-    fail([SHARED_USAGE], stdout)
-  }
-  if (argv.length > 2) fail([USAGE], stdout)
+  if (!specArg || argv.length > 2) fail([USAGE], stdout)
   const specPath = path.resolve(cwd, specArg)
   let specText
   try {

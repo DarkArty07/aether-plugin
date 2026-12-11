@@ -3,8 +3,10 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const { spawnSync } = require('node:child_process')
 const { tempDir, makeRepo } = require('./helpers.js')
 const sb = require('../plugins/aether/lib/skill-brief.js')
+const reg = require('../plugins/aether/lib/skill-registry.js')
 
 function skill(root, name, { body = 5, description = 'Use for the work.', frontName = name, where = '.agents/skills' } = {}) {
   const dir = path.join(root, where, name)
@@ -460,4 +462,67 @@ test('checkSkillFile accepts valid multi-line frontmatter and refuses invalid de
 
   const commentOnly = skill(dir, 'comment-only', { description: '# just a comment' })
   assert.deepEqual(sb.checkSkillFile(commentOnly), ['no description'])
+})
+
+test('a dot trigger matches only as a whole token: .js is not in package.json, but is in app.js (minor 34)', (t) => {
+  const w = world(t)
+  skill(w.repo.dir, 'jsfix', { description: 'Use for .js scripts.' })
+  assert.deepEqual(sb.matchDelegateSkills(w.repo.dir, { prompt: 'Bump the version in package.json' }, { home: w.home }), [])
+  assert.deepEqual(sb.matchDelegateSkills(w.repo.dir, { prompt: 'Fix the loop in app.js' }, { home: w.home }), ['jsfix'])
+  assert.deepEqual(sb.matchDelegateSkills(w.repo.dir, { prompt: 'Fix the loop in app.js.' }, { home: w.home }), ['jsfix'])
+})
+
+test('selectSkills validates manual names through loadSkills: the same error for a missing and an invalid one (minor 35)', (t) => {
+  const w = world(t)
+  skill(w.repo.dir, 'broken', { description: null })
+  for (const name of ['nope', 'broken']) {
+    const direct = sb.loadSkills([name], w.opts)
+    const selected = sb.selectSkills({ ...w.opts, manual: [name], text: { prompt: 'unrelated' } })
+    assert.equal(direct.ok, false, name)
+    assert.deepEqual(selected, direct, name)
+  }
+})
+
+// Runs fn with a `git` on PATH that logs each call's arguments, and returns
+// fn's result with the logged lines.
+function gitCalls(t, fn) {
+  const shim = tempDir(t, 'aether-git-shim-')
+  const calls = path.join(shim, 'calls.log')
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  fs.writeFileSync(path.join(shim, 'git'), `#!/bin/sh\necho "$*" >> "${calls}"\nexec "${real}" "$@"\n`, { mode: 0o755 })
+  const pathBefore = process.env.PATH
+  process.env.PATH = `${shim}${path.delimiter}${pathBefore}`
+  let out
+  try {
+    out = fn()
+  } finally {
+    process.env.PATH = pathBefore
+  }
+  const lines = fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n') : []
+  return { out, lines }
+}
+
+test('selectSkills asks git for the project root once per call, not once per lookup (minor 37)', (t) => {
+  const w = world(t)
+  skill(w.repo.dir, 'alpha', { description: 'Use for alpha work.' })
+  const run = gitCalls(t, () => sb.selectSkills({ ...w.opts, manual: ['alpha'], text: { prompt: 'alpha work and more alpha work' } }))
+  assert.equal(run.out.ok, true)
+  assert.deepEqual(run.out.skills.map((s) => s.name), ['alpha'])
+  assert.equal(run.lines.filter((l) => l.startsWith('rev-parse --show-toplevel')).length, 1, run.lines.join('\n'))
+})
+
+test('selectSkills runs the same git calls however many skills it looks up, install records included (minor 37)', (t) => {
+  const w = world(t)
+  const data = tempDir(t, 'aether-data-')
+  for (const name of ['alpha', 'beta', 'gamma']) skill(w.repo.dir, name, { description: `Use for ${name} work.` })
+  reg.recordInstall(data, {
+    time: 1, session: 's1', source: 'local', scope: 'project', repo: w.repo.dir,
+    name: 'alpha', path: path.join(w.repo.dir, '.agents', 'skills', 'alpha'), hash: 'h',
+  })
+  const text = { prompt: 'beta work and gamma work' }
+  const one = gitCalls(t, () => sb.selectSkills({ ...w.opts, dataDir: data, manual: ['alpha'], text }))
+  const three = gitCalls(t, () => sb.selectSkills({ ...w.opts, dataDir: data, manual: ['alpha', 'beta', 'gamma'], text }))
+  assert.equal(one.out.ok, true)
+  assert.deepEqual(three.out.skills.map((s) => s.name), ['alpha', 'beta', 'gamma'])
+  assert.equal(three.lines.length, one.lines.length, `one: ${one.lines.join(' | ')}\nthree: ${three.lines.join(' | ')}`)
 })
