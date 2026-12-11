@@ -58,7 +58,7 @@ Sesión <id>: US$ <total> a precio de lista (Lead US$ <lead>, agentes US$ <agent
 
 La línea RADAR **Asequible** del brief da los dólares, la cuota usada, y el modelo y el esfuerzo de cada tarea delegada. Una tarea que tú colocaste en Sonnet u Opus con tus propias palabras también se cuenta ahí. Su vecina, **Delegación**, da las llamadas y los tokens que corrieron en otros harnesses, y la cuota que quedaba al empezar y al terminar.
 
-Una corrida tiene una segunda cifra, su tope (US$ 50, salvo que nombraras otro). Cubre el swarm, las llamadas a otros harnesses y los asientos externos del diseño, y deja fuera los turnos del propio Lead. La línea de la sesión dice que no es esa cifra («y no es la cifra del tope»). Para el significado de cada línea RADAR, ve [Leer el brief](leer-el-brief.md).
+Una corrida tiene una segunda cifra, su tope (US$ 50, salvo que nombraras otro). Cubre el swarm, las llamadas a otros harnesses, los asientos externos del diseño y los turnos del propio Lead medidos desde el medidor de uso en la ventana de la corrida. La línea de la sesión dice que no es esa cifra («y no es la cifra del tope»). Para el significado de cada línea RADAR, ve [Leer el brief](leer-el-brief.md).
 
 ## Comprueba que funcionó
 
