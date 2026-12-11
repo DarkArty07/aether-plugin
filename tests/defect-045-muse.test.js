@@ -8,7 +8,8 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { tempDir, PLUGIN } = require('./helpers.js')
+const { PLUGIN } = require('./helpers.js')
+const { fakeMuse } = require('./muse-fake.js')
 
 const EVIDENCE = path.join(__dirname, '..', 'specs', '045-defect-issues', 'evidence', 'muse-model-list-2026-11-17.md')
 const FIVE_IDS = ['muse-wonder-1.0', 'muse-wonder-full-1.0', 'muse-ember-1.0', 'muse-spark-1.3', 'muse-spark-1.2']
@@ -18,40 +19,6 @@ function evidenceJson() {
   const block = text.match(/```json\n([\s\S]*?)\n```/)
   assert.ok(block, 'the evidence file holds a fenced json block')
   return JSON.parse(block[1])
-}
-
-function fakeMuseFive(t) {
-  const dir = tempDir(t, 'aether-fake-muse-five-')
-  const bin = path.join(dir, 'bin')
-  fs.mkdirSync(bin, { recursive: true })
-  const file = path.join(bin, 'muse')
-  const script = `#!/usr/bin/env node
-'use strict'
-const fs = require('node:fs')
-const path = require('node:path')
-const dir = process.env.FAKE_MUSE_DIR
-let buf = ''
-process.stdin.setEncoding('utf8')
-process.stdin.on('data', (chunk) => {
-  buf += chunk
-  let idx
-  while ((idx = buf.indexOf('\\n')) >= 0) {
-    const line = buf.slice(0, idx)
-    buf = buf.slice(idx + 1)
-    if (!line.trim()) continue
-    let msg
-    try { msg = JSON.parse(line) } catch { continue }
-    if (msg.method === 'initialize') {
-      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { serverInfo: { name: 'muse' } } }) + '\\n')
-    } else if (msg.method === 'model/list') {
-      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 2, result: { models: [{ modelId: 'muse-wonder-1.0' }, { modelId: 'muse-wonder-full-1.0' }, { modelId: 'muse-ember-1.0' }, { modelId: 'muse-spark-1.3' }, { modelId: 'muse-spark-1.2' }], profileId: null, providerId: 'meta', source: 'providerCatalog' } }) + '\\n')
-    }
-  }
-})
-`
-  fs.writeFileSync(file, script, { mode: 0o755 })
-  fs.chmodSync(file, 0o755)
-  return { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_MUSE_DIR: dir }
 }
 
 test('R13: the evidence file records case (1) with no model call', () => {
@@ -66,8 +33,8 @@ test('R13: the evidence file records case (1) with no model call', () => {
 
 test('R14: the reader returns the five evidence ids in the same order', async (t) => {
   const { listMuseModels } = require(path.join(PLUGIN, 'lib', 'muse-models.js'))
-  const env = fakeMuseFive(t)
-  const res = await listMuseModels({ env, timeoutMs: 5000 })
+  const w = fakeMuse(t, 'five')
+  const res = await listMuseModels({ env: w.env, timeoutMs: 5000 })
   assert.deepEqual(res, { status: 'ok', ids: FIVE_IDS })
 })
 
