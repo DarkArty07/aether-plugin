@@ -453,10 +453,29 @@ function isAetherCleanup(git, sequence) {
   return isAetherWorktreeDir(gitDirOf(sequence, git.dirs))
 }
 
-// Whether a segment points git elsewhere for the rest of the line: it sets GIT_DIR or GIT_WORK_TREE (as an
-// assignment, after env, or after export), or it moves the directory with pushd or popd, which are not followed.
-function unsettlesDir(words, named) {
-  return words.some((word) => /^(GIT_DIR|GIT_WORK_TREE)=/.test(word)) || named[0] === 'pushd' || named[0] === 'popd'
+// Whether a wrapper in front of a command runs it in another directory: env -C or --chdir, sudo -D or --chdir,
+// with the directory attached or in the next word. prefix is the words that dropWrappers took off; a word that
+// is no wrapper name (an assignment, or the value of an option such as sudo -u root) leaves the wrapper as it is.
+const DIR_WRAPPERS = new Set(['sudo', 'env', 'timeout', 'nice', 'exec', 'nohup', 'time', 'command'])
+function wrapperMovesDir(prefix) {
+  let wrapper = null
+  for (const word of prefix) {
+    if (!word.startsWith('-')) wrapper = DIR_WRAPPERS.has(nameOf(word)) ? nameOf(word) : wrapper
+    else if (word.startsWith('--chdir') && (wrapper === 'env' || wrapper === 'sudo')) return true
+    else if (wrapper === 'env' && /^-[^-]*C/.test(word)) return true
+    else if (wrapper === 'sudo' && /^-[^-]*D/.test(word)) return true
+  }
+  return false
+}
+
+// Whether a segment points git elsewhere for the rest of the line: it sets any GIT_ variable (GIT_DIR,
+// GIT_WORK_TREE, or core.worktree through GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n, GIT_CONFIG_VALUE_n or
+// GIT_CONFIG_PARAMETERS; as an assignment, after env, or after export), a wrapper runs it in another directory
+// (wrapperMovesDir), or it moves the directory with pushd or popd, which are not followed. Reading too many as
+// unsettled only keeps a class.
+function unsettlesDir(words, named, prefix) {
+  return words.some((word) => /^GIT_[A-Za-z0-9_]*=/.test(word)) || wrapperMovesDir(prefix) ||
+    named[0] === 'pushd' || named[0] === 'popd'
 }
 
 // The matches of one command's words, appended to out: at most one per class, in reading order. A
@@ -467,8 +486,10 @@ function collectWords(words, depth, wanted, sequence, out, env = process.env, wr
   const unwrapped = dropWrappers(words)
   // A command run by its path, such as /usr/bin/git, is matched by its name.
   const named = unwrapped.length > 0 ? [nameOf(unwrapped[0]), ...unwrapped.slice(1)] : unwrapped
-  followSegment(named, sequence)
-  if (unsettlesDir(words, named)) sequence.dirUnknown = true
+  // builtin cd, builtin pushd and builtin popd move the directory as cd, pushd and popd do.
+  const moving = named[0] === 'builtin' ? named.slice(1) : named
+  followSegment(moving, sequence)
+  if (unsettlesDir(words, moving, words.slice(0, words.length - unwrapped.length))) sequence.dirUnknown = true
   const started = Array.isArray(words.heredocs) ? words.heredocs : []
   if (started.length > 0 && SHELLS.has(named[0]) && shellReadsStdin(named.slice(1)) && depth < MAX_NESTING) {
     for (const body of started) collectCommand(body.text, depth + 1, wanted, sequence, out, env)

@@ -129,6 +129,29 @@ test('R6: git options and variables that point git at the main checkout keep del
   assert.deepEqual(irreversibleClasses('git -c user.name=x reset --hard', w.aether), [])
 })
 
+test('R6: wrapper options and builtins that move the directory, and core.worktree set through GIT_CONFIG_*, keep delete from a worktree of Aether', (t) => {
+  const w = world(t)
+  const main = w.repo.dir
+  const forms = [
+    `env --chdir=${main} git reset --hard`,
+    `env -C${main} git reset --hard`,
+    `sudo -D ${main} git reset --hard`,
+    `sudo -D${main} git reset --hard`,
+    `sudo --chdir=${main} git reset --hard`,
+    `builtin cd ${main} && git reset --hard`,
+    `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.worktree GIT_CONFIG_VALUE_0=${main} git reset --hard`,
+    `GIT_CONFIG_PARAMETERS="'core.worktree=${main}'" git reset --hard`,
+    `sudo -D ${main} bash -c 'git reset --hard'`,
+    `sudo -u root -D ${main} git reset --hard`,
+    `sudo env --chdir=${main} git reset --hard`,
+    `nice env -C${main} git reset --hard`,
+  ]
+  for (const command of forms) assert.deepEqual(irreversibleClasses(command, w.aether), ['delete'], command)
+  assert.deepEqual(irreversibleClasses('git reset --hard', w.aether), [])
+  assert.deepEqual(irreversibleClasses('git -c user.name=x reset --hard', w.aether), [])
+  assert.deepEqual(irreversibleClasses(`builtin cd ${w.aether} && git reset --hard`, main), [])
+})
+
 test('R6: the same redirections keep merge-main for a merge --ff-only run from a copy of Aether on main', (t) => {
   const w = world(t)
   const onMain = path.join(w.repo.dir, '.aether', 'worktrees', 'run1', 'main-copy')
@@ -137,7 +160,7 @@ test('R6: the same redirections keep merge-main for a merge --ff-only run from a
     `git --work-tree=${w.repo.dir} merge --ff-only feature/x`,
     `GIT_WORK_TREE=${w.repo.dir} git merge --ff-only feature/x`,
     `pushd ${w.repo.dir} && git merge --ff-only feature/x`,
-  ]) assert.notDeepEqual(irreversibleClasses(command, onMain), [], command)
+  ]) assert.deepEqual(irreversibleClasses(command, onMain), ['merge-main'], command)
   assert.deepEqual(irreversibleClasses('git merge --ff-only feature/x', onMain), [])
 })
 
