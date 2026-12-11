@@ -406,10 +406,17 @@ function landsOnMain(git, sequence) {
 
 // Whether dir is a linked copy of Aether: under <repo>/.aether/worktrees/<runId>/<unit>, where the unit folder
 // holds a .git file (git writes one for a linked worktree, a checkout holds a .git folder). A path with "$" is
-// not read, so it is not one (spec 054 R5).
+// not read, so it is not one, and the directory is read where it really is: a symlink under .aether/worktrees/
+// that points at another worktree is not a copy of Aether (spec 054 R5).
 function isAetherWorktreeDir(dir) {
   if (typeof dir !== 'string' || dir.includes('$')) return false
-  const parts = dir.split(path.sep)
+  let real
+  try {
+    real = fs.realpathSync(dir)
+  } catch {
+    return false
+  }
+  const parts = real.split(path.sep)
   for (let i = 0; i + 3 < parts.length; i++) {
     if (parts[i] !== '.aether' || parts[i + 1] !== 'worktrees') continue
     const unit = parts.slice(0, i + 4).join(path.sep)

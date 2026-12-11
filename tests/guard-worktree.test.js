@@ -85,6 +85,16 @@ test('a path with $ or an unresolved directory stays delete', (t) => {
   assert.deepEqual(irreversibleClasses('git reset --hard', null), ['delete'])
 })
 
+test('a symlink under .aether/worktrees/ that points at a worktree the owner opened stays delete', (t) => {
+  const w = world(t)
+  const mine = path.join(w.repo.dir, '.worktrees', 'mine')
+  w.repo.git('worktree', 'add', '-q', mine, 'mine')
+  const link = path.join(w.repo.dir, '.aether', 'worktrees', 'run1', 'link-mine')
+  fs.symlinkSync(mine, link)
+  assert.deepEqual(irreversibleClasses('git reset --hard', link), ['delete'])
+  assert.deepEqual(irreversibleClasses(`git -C ${link} reset --hard`, w.repo.dir), ['delete'])
+})
+
 test('R5: the cleanup in a worktree of Aether adds nothing to the owner list in enforce mode; the main checkout still does', (t) => {
   const w = world(t)
   assert.equal(w.bash('git reset --hard', w.aether), null)
