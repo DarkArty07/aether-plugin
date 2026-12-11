@@ -80,6 +80,8 @@ const SESSION_ID = /^[A-Za-z0-9-]+$/
 const BRAKE_TIMEOUT_MS = 10000
 // How often the brake may ask for its settings again while a crossing waits for a run to pause.
 const BRAKE_RECHECK_MS = 60000
+// How many asks of the brake's settings may fail before the brake is given up for the session: a failed ask leaves it undecided.
+const BRAKE_START_ASKS = 3
 
 // session id → { id, aether, dataDir, ready, entries, agents, written, writing, pending, ops, brake }
 // `ops` holds each ops agent's command until its first step, agent id → { cwd, bin, args, timeoutMs },
@@ -344,6 +346,13 @@ async function* meteredStep($, state, e, next) {
   return result
 }
 
+// The directory an ops command runs in: its own while it exists (a worktree an earlier operation removed does not), else the
+// project root from CLAUDE_PROJECT_DIR, else undefined, which is the engine's own directory.
+async function opsCwd($, cwd) {
+  if ((await $.fs.exists(cwd)) === true) return cwd
+  return (await $.env.get('CLAUDE_PROJECT_DIR')) || undefined
+}
+
 // One call to aether-autonomy for the brake: the object it printed, or null when it failed or printed none.
 async function autonomyCall($, args) {
   const out = await $.process.run(['node', `${$.plugin.root}/bin/aether-autonomy`, ...args], { timeoutMs: BRAKE_TIMEOUT_MS })
@@ -438,6 +447,10 @@ async function brakeStepOnce($, state) {
       try {
         settings = await autonomyCall($, ['brake-settings', '--session', state.id])
       } catch {
+        // The ask could not be made or answered: the brake stays undecided and the next step asks again. Only the last
+        // of the asks records the fault, and the brake is then off for the session.
+        state.brakeAsks = (state.brakeAsks ?? 0) + 1
+        if (state.brakeAsks < BRAKE_START_ASKS) return
         void recordFault($, state, 'register.brake-settings-start', 'settings-unreadable')
         settings = null
       }
@@ -662,7 +675,7 @@ export function register(on, options) {
         began = null
       }
       try {
-        out = await $.process.run(['node', `${$.plugin.root}/bin/${command.bin}`, ...command.args], { cwd: command.cwd, timeoutMs: command.timeoutMs })
+        out = await $.process.run(['node', `${$.plugin.root}/bin/${command.bin}`, ...command.args], { cwd: await opsCwd($, command.cwd), timeoutMs: command.timeoutMs })
         // The bins print a JSON line whenever they finish. A failure without it is a bin that failed to load,
         // which changed nothing, so the model runs the prompt through the Bash tool's environment; or one
         // that ended mid-way, killed for instance, which is reported and never run again.
