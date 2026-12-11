@@ -1511,12 +1511,14 @@ function brakeSettings(mainRoot, { session = null, now = Date.now(), dataDir } =
       if (paused) break
     }
   }
+  const last = run ? lastPauseOf(run) : null
   return {
     threshold,
     push,
     openRun: run ? run.id : null,
     brakeOff: Boolean(run && run.brakeOff),
     paused,
+    lastPause: last ? { resumeAt: last.resumeAt, resumed: last.resumed ?? null } : null,
     notified: readNotified(dir),
   }
 }

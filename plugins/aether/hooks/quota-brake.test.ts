@@ -560,3 +560,56 @@ test('R30: a restarted Lead session arms its resume at SessionStart without wait
   expect(s.prompts[0].text).toContain(RESUMED_TEXT)
   expect(s.prompts[0].text).toContain(RUN)
 })
+
+test('R30: the re-check stops when the pause is resumed by hand in the same session', async ($, on) => {
+  const settings: any = { ...PAUSE_SETTINGS, lastPause: { resumeAt: RESUME, resumed: null } }
+  const s = stubs(on, { settings })
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
+  await step($)
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: '2026-10-21T17:00:00.000Z' }])
+  await s.clock.advance(Date.parse(RESUME) - NOW)
+  expect(s.prompts).toEqual([])
+  settings.paused = null
+  settings.lastPause = { resumeAt: RESUME, resumed: '2026-10-21T12:10:00.000Z' }
+  const calls = () => s.runs.filter((r) => r.argv[2] === 'brake-settings').length
+  s.setLimits(RESET_READING)
+  await s.clock.advance(HOUR)
+  const afterStop = calls()
+  await s.clock.advance(3 * HOUR)
+  expect(s.prompts).toEqual([])
+  expect(calls()).toBe(afterStop)
+})
+
+test('R30: the re-check stops when a newer pause replaces its resumeAt', async ($, on) => {
+  const settings: any = { ...PAUSE_SETTINGS, lastPause: { resumeAt: RESUME, resumed: null } }
+  const s = stubs(on, { settings })
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
+  await step($)
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: '2026-10-21T17:00:00.000Z' }])
+  await s.clock.advance(Date.parse(RESUME) - NOW)
+  expect(s.prompts).toEqual([])
+  settings.lastPause = { resumeAt: '2026-10-21T17:02:00.000Z', resumed: null }
+  const calls = () => s.runs.filter((r) => r.argv[2] === 'brake-settings').length
+  s.setLimits(RESET_READING)
+  await s.clock.advance(HOUR)
+  const afterStop = calls()
+  await s.clock.advance(3 * HOUR)
+  expect(s.prompts).toEqual([])
+  expect(calls()).toBe(afterStop)
+})
+
+test('R30: the re-check stops when brakeOff is true', async ($, on) => {
+  const settings: any = { ...PAUSE_SETTINGS, lastPause: { resumeAt: RESUME, resumed: null } }
+  const s = stubs(on, { settings })
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
+  await step($)
+  settings.brakeOff = true
+  settings.paused = null
+  const calls = () => s.runs.filter((r) => r.argv[2] === 'brake-settings').length
+  s.setLimits(RESET_READING)
+  await s.clock.advance(Date.parse(RESUME) - NOW)
+  const afterStop = calls()
+  await s.clock.advance(3 * HOUR)
+  expect(s.prompts).toEqual([])
+  expect(calls()).toBe(afterStop)
+})
