@@ -60,7 +60,7 @@ test('R21: no source of the plugin asks the network the way aa-single-reader for
 
 test('R1: the plugin ships the pieces the plan lists', () => {
   for (const piece of [
-    '.claude-plugin/plugin.json', 'hooks/hooks.json', 'hooks/register.mjs', 'hooks/stream.mjs', 'hooks/protocol.mjs', 'hooks/schemas.mjs',
+    '.claude-plugin/plugin.json', 'hooks/hooks.json', 'hooks/register.mjs', 'hooks/stream.mjs', 'hooks/protocol.mjs', 'hooks/schemas.mjs', 'hooks/mcp.mjs',
     'hooks/register.test.ts', 'launcher/aeth-ext', 'bin/aeth-ext-setup', 'lib/setup.mjs', 'skills/setup/SKILL.md',
   ]) assert.ok(fs.existsSync(path.join(PLUGIN, piece)), piece)
 })
