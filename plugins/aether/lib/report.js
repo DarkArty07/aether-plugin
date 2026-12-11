@@ -98,6 +98,34 @@ function pickSession(sessions, start, end) {
   return best
 }
 
+// The run's session, resolved once (R33): the session that launched it, named by state.json, when it has usage in the
+// window of the run; otherwise the session pickSession gives. The report carries it, and the record too (recordSessionOf).
+function runSession(sessions, launching, start, end) {
+  const named = launching ? sessions.get(launching) : undefined
+  if (named && named.entries.some((entry) => within(entry, start, end))) return named
+  return pickSession(sessions, start, end)
+}
+
+// The session of the run's record (R33): the one the report used, so the record and the report carry one id. The
+// launching session of state.json stays instead when the report found no session, or when the usage meter holds no
+// request of the launching session since the run started: nothing here then says another session is the real one, and
+// the swarm stays with the session that launched it (spec 041 C4). A run whose state.json names none stays null (R8).
+function recordSessionOf(launching, reported, sessions) {
+  if (!launching) return null
+  if (!reported || !sessions.has(launching)) return launching
+  return reported
+}
+
+// The session that launched the run, from its state.json, or null when there is none or it cannot be read.
+function launchingSessionOf(dir) {
+  try {
+    const state = readIfThere(path.join(dir, 'state.json'))
+    return state && typeof state.session === 'string' && state.session !== '' ? state.session : null
+  } catch {
+    return null
+  }
+}
+
 // From the start of the first request to the end of the last.
 function span(entries) {
   if (entries.length === 0) return null
@@ -777,7 +805,7 @@ function report(cwd, runId, { session = null, tests = true, dataDir = run.dataDi
     usage = sessions.get(session) || null
     if (!usage) throw new Error(`usage session ${session} not found in ${path.join(dataDir, 'usage')}`)
   } else {
-    usage = pickSession(sessions, start, end)
+    usage = runSession(sessions, launchingSessionOf(dir), start, end)
   }
   if (!usage) notes.push('no usage recorded during the run: was the session started with claude --agent aether:lead?')
   const inRun = usage ? usage.entries.filter((entry) => within(entry, start, end)) : []
@@ -980,9 +1008,10 @@ function finalize(cwd, runId, options = {}) {
     state = null
   }
   const r = report(cwd, runId, { ...options, dataDir })
+  const dir = run.runDir(mainRoot, runId)
+  const session = recordSessionOf(launchingSessionOf(dir), r.usage.session, readUsage(dataDir, { since: runStartOf(dir) }))
   // A run whose last final review has an open finding is refused (R22), unless the session's autonomous run has stopped
   // at a ceiling or in a quota pause: then the run is recorded with its final review pending, and the reason.
-  const dir = run.runDir(mainRoot, runId)
   const gap = options.requireSettledReview ? finalReviewGap(doneReviewsOf(readResults(dir)), readFates(dir)) : null
   let pending = null
   if (gap) {
@@ -999,7 +1028,7 @@ function finalize(cwd, runId, options = {}) {
     finalizedAt: iso(now),
     repo: mainRoot,
     plan: r.plan,
-    session: (state && state.session) || null,
+    session,
     versions,
     report: r,
     ...(pending ? { finalReviewPending: true, finalReviewReason: pending } : {}),

@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { useDataDir, age } = require('./helpers.js')
 const { T0, MIN, OPUS, SONNET, HAIKU, GEMINI, sampleUsage, writeUsage, finishedRun, sampleLaneLog, laneResult } = require('./report-fixtures.js')
-const { writeJson } = require('../plugins/aether/lib/run.js')
+const { readJson, writeJson } = require('../plugins/aether/lib/run.js')
 const { appendLog } = require('../plugins/aether/lib/lanes.js')
 const { report, finalize, pruneUsage, seatsReport, recordFinding } = require('../plugins/aether/lib/report.js')
 const { ensure, adoptUnit } = require('../plugins/aether/lib/worktrees.js')
@@ -104,6 +104,55 @@ test('report uses the session it is given, and refuses one that does not exist o
   assert.equal(report(repo.dir, args.runId, { session: 'other-session', tests: false }).usage.session, 'other-session')
   assert.throws(() => report(repo.dir, args.runId, { session: 'nope', tests: false }), /usage session nope not found/)
   assert.throws(() => report(repo.dir, '20991231-000000-abcd', { tests: false }), /run 20991231-000000-abcd not found/)
+})
+
+// R33: the launching session of state.json, when it has usage in the window, is the run's session for the report
+// and for the record alike; otherwise pickSession decides and both carry its id.
+const launchedBy = (args, session) => {
+  const stateFile = path.join(args.runDir, 'state.json')
+  writeJson(stateFile, { ...readJson(stateFile), session })
+}
+
+test('R33: with two sessions in the data dir (the case of 71c3) the record and the report carry the same session id', (t) => {
+  const dataDir = useDataDir(t)
+  sampleUsage(dataDir)
+  const { repo, args } = finishedRun(t)
+  // The launching session has requests in the window but no aether agent: pickSession alone would name run-session.
+  launchedBy(args, 'other-session')
+  const reported = report(repo.dir, args.runId, { tests: false, dataDir }).usage.session
+  const { record } = finalize(repo.dir, args.runId, { tests: false, dataDir })
+  assert.equal(reported, 'other-session')
+  assert.equal(record.session, reported)
+  assert.equal(record.report.usage.session, reported)
+})
+
+test('R33: state.json names a session with no usage in the window: pickSession decides and both carry it', (t) => {
+  const dataDir = useDataDir(t)
+  sampleUsage(dataDir)
+  // An idle session whose only request came before the run started.
+  writeUsage(dataDir, 'idle-session', [
+    { agents: {}, entries: [{ t: T0 - 60 * MIN, ms: 1000, agent: null, model: SONNET, effort: null, input: 1e6, output: 0, cacheRead: 0, cacheWrite: 0 }] },
+  ])
+  const { repo, args } = finishedRun(t)
+  launchedBy(args, 'idle-session')
+  const reported = report(repo.dir, args.runId, { tests: false, dataDir }).usage.session
+  const { record } = finalize(repo.dir, args.runId, { tests: false, dataDir })
+  assert.equal(reported, 'run-session')
+  assert.equal(record.session, 'run-session')
+  assert.equal(record.report.usage.session, 'run-session')
+})
+
+test('R33: with one session nothing changes', (t) => {
+  const dataDir = useDataDir(t)
+  sampleUsage(dataDir)
+  fs.rmSync(path.join(dataDir, 'usage', 'other-session'), { recursive: true })
+  const { repo, args } = finishedRun(t)
+  launchedBy(args, 'run-session')
+  const reported = report(repo.dir, args.runId, { tests: false, dataDir })
+  const { record } = finalize(repo.dir, args.runId, { tests: false, dataDir })
+  assert.equal(reported.usage.session, 'run-session')
+  assert.equal(record.session, 'run-session')
+  assert.deepEqual(reported.usage, { session: 'run-session', claudeCode: '2.1.294', runRequests: 4, sessionRequests: 6 })
 })
 
 test('finalize appends the record with versions, then removes the run and its leftovers', (t) => {
