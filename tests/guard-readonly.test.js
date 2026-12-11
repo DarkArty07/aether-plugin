@@ -38,7 +38,9 @@ function lists(repoDir) {
     `git commit -m "see ~/.claude/settings.json and ${A}/run.json"`,
     'git commit -m "document grants.json"',
     'gh issue create --body "grants.json and run.json"',
-    `aether-delegate verdict --task t --text "the file ${A}/run.json is read only"`,
+    `aether-delegate verdict --task t --verdict fix --reason "the file ${A}/run.json is read only"`,
+    `aether-delegate verdict --task t --verdict fix --finding "${A}/run.json: the task must only read it"`,
+    `aether-delegate verdict --task t --verdict fix --finding="${A}/grants.json: read only" --reason "see ~/.claude/settings.json"`,
     'ls .claude',
     'grep -n x ~/.claude/hooks/a.sh',
     `sort ${A}/run.json`,
@@ -186,7 +188,8 @@ test('the mention exemption is narrow: a word that is not the value of a message
     'echo "a" grants.json; git status',
     'git commit -m "ok" grants.json',
     'gh issue create --title "x" --label grants.json',
-    'aether-delegate verdict --task grants.json --text "fine"',
+    'aether-delegate verdict --task grants.json --reason "fine"',
+    'aether-delegate verdict --task t --verdict fix --text "grants.json"',
   ]) {
     assert.ok(bash(command, repo.dir, LEAD), command)
   }

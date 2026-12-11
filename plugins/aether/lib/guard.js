@@ -896,8 +896,8 @@ function authorizedCall(command, cwd) {
 }
 
 // The words of a segment without the text of its message flags: the value of -m or --message of git commit, of
-// --body, -b or --title of gh issue or gh pr create, comment and edit, and of --text of aether-delegate verdict and
-// answer. Nothing else is exempt: a word that names a protected path elsewhere in a command still counts.
+// --body, -b or --title of gh issue or gh pr create, comment and edit, of --reason and --finding of aether-delegate
+// verdict, and of --text of aether-delegate answer. Nothing else is exempt: a word that names a protected path elsewhere in a command still counts.
 function messageTextless(segment) {
   const flags = messageFlagsOf(segment)
   if (flags.length === 0) return segment
@@ -919,7 +919,8 @@ function messageFlagsOf(segment) {
   const git = gitCall(named)
   if (git !== null && git.sub === 'commit') return ['-m', '--message']
   if (named[0] === 'gh' && ['issue', 'pr'].includes(named[1]) && ['create', 'comment', 'edit'].includes(named[2])) return ['--body', '-b', '--title']
-  if (named[0] === 'aether-delegate' && ['verdict', 'answer'].includes(named[1])) return ['--text']
+  if (named[0] === 'aether-delegate' && named[1] === 'verdict') return ['--reason', '--finding']
+  if (named[0] === 'aether-delegate' && named[1] === 'answer') return ['--text']
   return []
 }
 
