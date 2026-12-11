@@ -1139,18 +1139,10 @@ function savePatches(mainRoot, runId, interrupted) {
   const taskOf = (branch) => branch.split('/')[2]
   // Without a trustworthy graph neither a base nor mergedness can be judged.
   if (!graph || graphUnreadable || !graph.integration || !graph.integration.branch || !graph.tasks) {
-    // With no trustworthy base a patch cannot be produced, so a worktree is kept rather than discarding unsaved
-    // files, including directories without a branch. The exception is a unit with nothing uncommitted whose commits
-    // are all in the checkout's HEAD: nothing unsaved or unmerged is lost, so a single delegate's finished unit goes.
-    const cleanAndIntegrated = (taskId) => {
-      const worktree = run.unitWorktree(mainRoot, runId, taskId)
-      return isWorktreeRoot(worktree) && uncommittedFiles(worktree).length === 0 &&
-        git(['merge-base', '--is-ancestor', run.unitBranch(runId, taskId), 'HEAD'], mainRoot, { allowFail: true }).status === 0
-    }
-    for (const worktree of runWorktrees(mainRoot, runId).paths) {
-      if (!cleanAndIntegrated(path.basename(worktree))) kept.add(path.basename(worktree))
-    }
-    const retained = branches.map(({ branch }) => taskOf(branch)).filter((taskId) => !cleanAndIntegrated(taskId)).sort()
+    // With no trustworthy base a patch cannot be produced. Keep every worktree,
+    // including directories without a branch, rather than discarding unsaved files.
+    for (const worktree of runWorktrees(mainRoot, runId).paths) kept.add(path.basename(worktree))
+    const retained = branches.map(({ branch }) => taskOf(branch)).sort()
     return { patches, kept, saved, retained }
   }
 
@@ -1470,8 +1462,10 @@ function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = run.dataDir()
     // A live marker keeps the run directory; the sweep does not remove marker files.
     const live = liveUnverified(mainRoot, id)
     const interrupted = wasInterrupted(mainRoot, id)
-    // Only a swarm run has a graph.json (compile writes it); a single delegate's run is cleaned without a record.
-    const swarm = fs.existsSync(path.join(dir, 'graph.json'))
+    // A delegate run is told by the shape of its graph.json; one with no graph or an unreadable one is neither,
+    // and is not recorded as abandoned either.
+    const graph = orEmpty(() => run.readJson(path.join(dir, 'graph.json')), null)
+    const swarm = graph !== null && !run.isDelegateRunGraph(graph)
     const lastStatus = lastRecordStatus(id, dataDir)
     const sweep = sweepRun(cwd, id)
     const removed = new Set(sweep.removedBranches)

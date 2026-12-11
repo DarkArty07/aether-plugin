@@ -7,7 +7,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const crypto = require('node:crypto')
-const { readJson } = require('./common.js')
+const { readJson, isObject } = require('./common.js')
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{4}$/
 const TASK_ID = /^task-\d+$/
@@ -165,6 +165,19 @@ function extendUnits(dir, tasks) {
 }
 
 
+// A delegate run is told by the shape of its graph.json, as lane-delegate.js writes it: no plan, and one
+// task-1 whose area and tierReason are both 'delegate'. Any other readable graph is a swarm run's.
+function isDelegateRunGraph(graph) {
+  return (
+    isObject(graph) &&
+    graph.plan === null &&
+    isObject(graph.tasks) &&
+    isObject(graph.tasks['task-1']) &&
+    graph.tasks['task-1'].area === 'delegate' &&
+    graph.tasks['task-1'].tierReason === 'delegate'
+  )
+}
+
 function appendRecord(record, dir = dataDir()) {
   fs.mkdirSync(dir, { recursive: true })
   fs.appendFileSync(path.join(dir, 'runs.jsonl'), JSON.stringify(record) + '\n')
@@ -207,6 +220,7 @@ module.exports = {
   writeJson,
   readJson,
   readUnits,
+  isDelegateRunGraph,
   extendUnits,
   appendRecord,
   ensureExcluded,

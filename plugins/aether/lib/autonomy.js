@@ -9,7 +9,7 @@ const fs = require('node:fs')
 const crypto = require('node:crypto')
 const path = require('node:path')
 const { ownerMessages, findTranscript } = require('./voice.js')
-const { newRunId, isRunId, dataDir: runDataDir, aetherDir, runDir, installDirs } = require('./run.js')
+const { newRunId, isRunId, dataDir: runDataDir, aetherDir, runDir, installDirs, isDelegateRunGraph } = require('./run.js')
 const { readBrakeSettings, isAetherSession } = require('./session.js')
 const { repoPaths, isRepository } = require('./git.js')
 const { isObject } = require('./common.js')
@@ -906,17 +906,6 @@ function abandonedEnd(dir, start, sweptAt) {
   }
   if (Number.isFinite(sweptAt) && sweptAt >= start) return sweptAt
   return start
-}
-
-function isDelegateRunGraph(graph) {
-  return (
-    isObject(graph) &&
-    graph.plan === null &&
-    isObject(graph.tasks) &&
-    isObject(graph.tasks['task-1']) &&
-    graph.tasks['task-1'].area === 'delegate' &&
-    graph.tasks['task-1'].tierReason === 'delegate'
-  )
 }
 
 // End of a delegate attempt's one-unit run without result.json: the `result` time in the delegate log.

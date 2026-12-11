@@ -189,7 +189,7 @@ test('after save, sweep keeps the branch and stale records the run once', (t) =>
   assert.equal(fs.existsSync(args.runDir), true)
 })
 
-// A run with no graph.json is a delegate's: its unit worktree and branch are made here, since ensure needs a graph.
+// A delegate run's unit worktree and branch are made here, with the graph.json that lane-delegate.js writes.
 const HOUR_MS = 3600 * 1000
 const DELEGATE_RUN = '20261201-090000-d3e1'
 const SWARM_RUN_WITH_CALLS = '20261129-072603-c8db'
@@ -221,15 +221,63 @@ function records(dataDir) {
   return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
 }
 
-test('R17: the worktree task-1 of a delegate run is cleaned and leaves no abandoned record', (t) => {
-  const { sweepStale } = require('../plugins/aether/lib/worktrees.js')
+// The graph.json of a delegate run as lane-delegate.js writes it (lane-delegate.js:440-459).
+function delegateGraph(repo, runId) {
+  return {
+    runId,
+    repoRoot: repo.dir,
+    runDir: path.join(repo.dir, '.aether', 'runs', runId),
+    plan: null,
+    spec: null,
+    integration: { branch: repo.git('branch', '--show-current'), worktree: repo.dir, base: repo.git('rev-parse', 'HEAD'), firstBase: repo.git('rev-parse', 'HEAD'), watched: false },
+    testCommand: 'true',
+    ladder: { haiku: 2, sonnet: 2, opus: 1 },
+    maxAgents: 1,
+    waves: [['task-1']],
+    tasks: {
+      'task-1': { number: 1, title: 'delegate', tier: 'haiku', tierReason: 'delegate', effort: 'low', review: 'high', area: 'delegate', owns: ['src/**'], dependsOn: [] },
+    },
+  }
+}
+
+function delegateRun(t, graph = delegateGraph) {
   const repo = makeRepo(t)
   const worktree = delegateUnit(repo, DELEGATE_RUN)
+  const runDir = path.join(repo.dir, '.aether', 'runs', DELEGATE_RUN)
+  writeAt(path.join(runDir, 'graph.json'), typeof graph === 'function' ? JSON.stringify(graph(repo, DELEGATE_RUN)) : graph)
+  ageTree(runDir, 30)
   ageTree(path.join(repo.dir, '.aether', 'worktrees', DELEGATE_RUN), 30)
+  return { repo, worktree, runDir }
+}
+
+test('R17: the worktree task-1 of a delegate run is cleaned and leaves no abandoned record', (t) => {
+  const { sweepStale } = require('../plugins/aether/lib/worktrees.js')
+  const { repo, worktree } = delegateRun(t)
   const data = tempDir(t, 'aether-data-')
   sweepStale(repo.dir, { now: Date.now(), dataDir: data })
   assert.equal(fs.existsSync(worktree), false, 'the delegate worktree is cleaned')
   assert.equal(records(data).some((line) => line.runId === DELEGATE_RUN), false, 'runs.jsonl has no line for the delegate run')
+})
+
+test('R17: isDelegateRunGraph is told by shape: a swarm graph, a graph with plan not null, and no graph are not delegate runs', (t) => {
+  const { isDelegateRunGraph } = require('../plugins/aether/lib/run.js')
+  const repo = makeRepo(t)
+  const delegate = delegateGraph(repo, DELEGATE_RUN)
+  assert.equal(isDelegateRunGraph(delegate), true)
+  assert.equal(isDelegateRunGraph({ ...delegate, plan: 'specs/001/tasks.md' }), false, 'a plan that is not null')
+  const swarm = compile(repo, plan([task(1)]))
+  assert.equal(isDelegateRunGraph(JSON.parse(fs.readFileSync(path.join(swarm.runDir, 'graph.json'), 'utf8'))), false, 'a compiled swarm graph')
+  assert.equal(isDelegateRunGraph({ ...delegate, tasks: { 'task-1': { ...delegate.tasks['task-1'], area: 'src' } } }), false, 'a task-1 with no delegate marker')
+  assert.equal(isDelegateRunGraph(null), false)
+  assert.equal(isDelegateRunGraph(undefined), false)
+})
+
+test('R17: a run with an unreadable graph.json is cleaned without an abandoned record and without throwing', (t) => {
+  const { sweepStale } = require('../plugins/aether/lib/worktrees.js')
+  const data = tempDir(t, 'aether-data-')
+  const { repo } = delegateRun(t, '{ not json')
+  assert.doesNotThrow(() => sweepStale(repo.dir, { now: Date.now(), dataDir: data }))
+  assert.equal(records(data).some((line) => line.status === 'abandoned'), false)
 })
 
 test('R18: a swarm run with calls in the window is neither marked nor swept (20261129-072603-c8db)', (t) => {
