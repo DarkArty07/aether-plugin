@@ -141,7 +141,8 @@ function isTrustedTarget(str, cwd, env = process.env) {
   const resolved = path.isAbsolute(clean) ? path.resolve(clean) : path.resolve(base, clean)
   if (expected && resolved === expected) return true
   const normalized = resolved.split(path.sep).join('/')
-  return /(^|\/)skills\/trusted\.json$/.test(normalized)
+  // The autonomy folder's trusted.json is a run state too (spec 054 R1), and so is the skills folder's.
+  return /(^|\/)skills\/trusted\.json$/.test(normalized) || /(^|\/)\.aether\/autonomy\/(?:[^/]+\/)?trusted\.json$/.test(normalized)
 }
 
 // Whether a file-tool target is Claude Code's settings or hooks (spec 030 R21). classifyClaudePath throws on a
@@ -501,6 +502,19 @@ function redactCommand(command, cls) {
 // whole-tree commands without operands, or functions and aliases retained by a shell.
 const READ_COMMANDS = new Set('echo printf cat more head tail grep egrep fgrep ls stat wc diff cmp jq test ['.split(' '))
 const WRITE_COMMANDS = new Set('rm rmdir unlink mv cp rsync install ln chmod chown chgrp truncate shred dd tar unzip patch'.split(' '))
+// The read-only extras of READ_COMMANDS, the git subcommands that only read, and the words of a node -e program that write.
+const READ_ONLY_EXTRA = new Set(['sort'])
+const GIT_READS = new Set('status log show diff grep rev-parse ls-files ls-tree cat-file blame describe shortlog rev-list'.split(' '))
+const GH_READS = new Set(['view', 'list', 'status', 'diff', 'checks'])
+// Whole names only, with an optional Sync: a bare `rm` inside a path (`/home/germ/`) is not a call.
+const NODE_WRITE_APIS = /\b(?:writeFile|appendFile|writeSync|open|rm|rmdir|unlink|rename|copyFile|cp|truncate|ftruncate|symlink|chmod|chown|createWriteStream|mkdir|child_process|spawn|exec|execFile|fork)(?:Sync)?\b/
+// The words that open a command in a shell loop or a condition: the command after them is the one that runs.
+const SHELL_KEYWORDS = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '{', '(', '!'])
+// The wrappers that run the command after them, and the options of the wrappers and of rm-like commands that take a value.
+const COMMAND_WRAPPERS = new Set(['env', 'sudo', 'nice', 'timeout', 'nohup', 'exec', 'command', 'time', 'builtin'])
+const VALUED_OPTIONS = new Set(['-C', '-u', '-S', '-n', '-s', '-P', '-I', '-d', '-t', '-o', '-g', '-D'])
+// The protected names of the autonomy registry and run states (grants.json and run.json; trusted.json is checked by trustedWrite).
+const PROTECTED_NAME = /(^|[^A-Za-z0-9_.-])(grants\.json|run\.json)(?![A-Za-z0-9_.-])/
 
 function lineShape(command) {
   let plain = true
@@ -522,7 +536,10 @@ function lineShape(command) {
       word += ch; active = true; continue
     }
     if (ch === "'" || ch === '"') { quote = ch; active = true; continue }
-    if (ch === '`' || (ch === '$' && next === '(') || ch === ';' || ch === '&' || ch === '>' || (ch === '<' && next === '(')) plain = false
+    // A redirection (`>`, `>&`, `&>`) is read by redirectTargets, not here; a plain `&` (a background job or `&&`) is not
+    // plain, and neither is a process substitution (`<(`, `>(`), which runs a command of its own.
+    // A read-write redirection (`<>`, `n<>`) opens its file for writing too, and redirectTargets does not name it.
+    if (ch === '`' || (ch === '$' && next === '(') || ch === ';' || (ch === '&' && command[i - 1] !== '>' && next !== '>') || ((ch === '<' || ch === '>') && next === '(') || (ch === '<' && next === '>')) plain = false
     if (ch === '\n') { if (command.slice(i + 1).trim()) plain = false; endCommand(); continue }
     if (ch === '|' && next === '|') { plain = false; endCommand(); i++; continue }
     if (ch === '|') { endCommand(); if (next === '&') i++; continue }
@@ -611,26 +628,249 @@ function patternMention(word) {
 }
 
 function protectedMention(command, cwd = process.cwd(), agentType) {
-  const shape = lineShape(command)
-  const single = shape.commands.length === 1 ? shape.commands[0] : []
-  const authorized = single[0] === 'aether-autonomy' || (single[0] === 'node' && single[1] && path.resolve(cwd, single[1]) === path.resolve(__dirname, '../bin/aether-autonomy'))
-  const exempt = shape.plain && (shape.commands.length > 0 && shape.commands.every((c) => READ_COMMANDS.has(c[0])) || (authorized && !command.includes('<<')))
+  const exempt = lineOnlyReads(command) || (authorizedCall(command, cwd) && !command.includes('<<'))
   const segments = commandSegments(command)
-  const words = segments.flat()
-  const name = (w) => /(^|[^A-Za-z0-9_.-])(grants\.json|run\.json)(?![A-Za-z0-9_.-])/.test(w)
   // Output redirections also protect other files and directories beneath autonomy. A `>` inside
   // quotes is text, not a redirection (issue 180): only an unquoted one counts. The text after a
   // `>` read inside an unterminated quote starts with its space, which the matchers must not see.
-  for (const segment of segments) {
-    for (const target of redirectTargets(segment)) {
-      if (name(target) || patternMention(target) || directoryMention(target, agentType)) return target
+  // A target that names a variable is read with the assignments before it (spec 054 R4).
+  for (const targets of resolvedRedirects(segments)) {
+    for (const target of targets) {
+      if (PROTECTED_NAME.test(target) || patternMention(target) || directoryMention(target, agentType)) return target
     }
   }
   if (exempt) return null
-  const direct = words.find((w) => name(w) || patternMention(w))
+  // The words that name a protected path, except the text of a message flag: a commit message or a verdict may name it.
+  const words = segments.flatMap(messageTextless)
+  const direct = words.find((w) => PROTECTED_NAME.test(w) || patternMention(w))
   if (direct) return direct
-  const writer = words.some((w) => WRITE_COMMANDS.has(nameOf(w))) || (words.some((w) => nameOf(w) === 'find') && words.some((w) => ['-delete', '-exec', '-execdir'].includes(w)))
+  const writer = segments.some(runsWriteCommand) || (words.some((w) => nameOf(w) === 'find') && words.some((w) => ['-delete', '-exec', '-execdir'].includes(w)))
   return writer ? words.find((w) => directoryMention(w, agentType)) || null : null
+}
+
+// Whether a command line only reads (spec 054 R1): no chaining, substitution or unquoted background, and every
+// segment is a read (lineOnlyReads is the test of the segments below). A redirection to a file other than
+// /dev/null or a descriptor is a write when the line names a protected path, so a copy of the registry stays refused.
+function lineOnlyReads(command) {
+  if (!lineShape(command).plain) return false
+  const segments = commandSegments(command)
+  if (segments.length === 0 || !segments.every(isReadSegment)) return false
+  const copies = segments.some((segment) => redirectTargets(segment).some((target) => target !== '/dev/null'))
+  return !(copies && segments.flat().some((w) => PROTECTED_NAME.test(w) || patternMention(w) || directoryMention(w)))
+}
+
+// Whether a segment only reads: a read command, a sed whose options only read and whose script does not write, a
+// node -e whose program has no write API, a git subcommand that only reads, or a find or gh read (isReadOnlySegment).
+// The words in front of the command, which dropWrappers takes off, hold no option and no assignment: a wrapper option
+// can write or run a command (`time --output=FILE`, `env -S'sh -c …'`), and so can an assignment that the program
+// runs (`GH_BROWSER=…`, `GIT_PAGER=…`). A bare wrapper, as in `sudo cat x` or `timeout 5 cat x`, still reads.
+function isReadSegment(segment) {
+  const named = namedOf(segment)
+  if (named.length === 0) return false
+  const prefix = segment.slice(0, segment.length - named.length)
+  if (prefix.some((word) => word.startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(word))) return false
+  const [cmd] = named
+  if (READ_COMMANDS.has(cmd)) return true
+  if (READ_ONLY_EXTRA.has(cmd)) return !named.slice(1).some(namesOutputFile)
+  if (cmd === 'sed') return sedReads(named.slice(1))
+  if (cmd === 'node') return named[1] === '-e' && named.length === 3 && !NODE_WRITE_APIS.test(named[2])
+  if (cmd === 'git') {
+    const git = gitCall(named)
+    return git !== null && GIT_READS.has(git.sub) && !gitRuns(named, git)
+  }
+  if (cmd === 'gh') return ['issue', 'pr'].includes(named[1]) && GH_READS.has(named[2])
+  return cmd === 'find' && isReadOnlySegment(named)
+}
+
+// Whether an option of sort writes a file: `-o`, alone or inside a cluster (`-ro`), or `--output` with its value joined
+// or apart, and every shortened spelling of the long option that sort accepts (`--o`, `--out`): `--output` is sort's
+// only long option that starts with `o`. The file is named by the option, not by a redirection, so the segment is a write.
+function namesOutputFile(arg) {
+  return /^--o/.test(arg) || (/^-[^-]/.test(arg) && arg.includes('o'))
+}
+
+// Whether a git call writes a file or runs a command through its options, so that it is not a read: a config set
+// before the subcommand (`-c diff.external=…`, `--config-env`), an output file (`--output`, and its spellings from
+// `--ou`; a git `-o` is no output file, as in `git grep -o`), or a pager command (`-O`, alone or in a cluster, and
+// `--open-files-in-pager`, from `--op`). An assignment before git (`GIT_EXTERNAL_DIFF=…`) is read by isReadSegment.
+function gitRuns(named, git) {
+  const before = named.slice(1, named.length - git.args.length - 1)
+  if (before.some((word) => word.startsWith('-c') || word.startsWith('--config-env'))) return true
+  return git.args.some((arg) => /^--(ou|op)/.test(arg) || /^-[^-]*O/.test(arg))
+}
+
+// The long options of sed that only read. With the short ones of SED_READ_CLUSTER, -e, --expression and -l, they are
+// the only options a sed that reads may have.
+const SED_READ_LONG = new Set(['--quiet', '--silent', '--regexp-extended', '--separate', '--unbuffered', '--null-data', '--zero-terminated', '--posix', '--debug', '--sandbox'])
+// -n, -E, -r, -s, -u and -z, alone or in a cluster.
+const SED_READ_CLUSTER = /^-[nErsuz]+$/
+// -e, or a cluster of the read letters that ends in e: the rest of the word is the script, or the next word when none.
+const SED_ATTACHED_SCRIPT = /^-[nErsuz]*e(.*)$/s
+
+// Whether a sed reads: every option is a read option (sedScripts), and no script writes (sedScriptWrites).
+function sedReads(args) {
+  const scripts = sedScripts(args)
+  return scripts !== null && !scripts.some(sedScriptWrites)
+}
+
+// The scripts of a sed command, or null when one of its words is an option that is not a read option. The read options
+// are an allowlist: -n, -E, -r, -s, -u, -z, alone or in a cluster, and their long names (SED_READ_LONG); -e or
+// --expression with the script as the next word, --expression=SCRIPT, and a script attached to -e or to a cluster
+// that ends in e (`-e'w x'`, `-ne1p`); -l N and --line-length=N. Any other option is not a read: -i and every
+// shortened spelling of --in-place (`--in`, `--i`), -f and its script file, a shortened --expression (`--exp=`)
+// and every option sed may add. Without -e or --expression the first operand is the script.
+function sedScripts(args) {
+  const scripts = []
+  let haveScript = false
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (!a.startsWith('-')) {
+      if (!haveScript) { scripts.push(a); haveScript = true }
+      continue
+    }
+    if (SED_READ_CLUSTER.test(a) || SED_READ_LONG.has(a) || a.startsWith('--line-length=')) continue
+    if (a === '-l') { i++; continue }
+    if (a === '--expression') { scripts.push(args[++i] ?? ''); haveScript = true; continue }
+    if (a.startsWith('--expression=')) { scripts.push(a.slice('--expression='.length)); haveScript = true; continue }
+    const attached = a.match(SED_ATTACHED_SCRIPT)
+    if (!attached) return null
+    scripts.push(attached[1] !== '' ? attached[1] : (args[++i] ?? ''))
+    haveScript = true
+  }
+  return scripts
+}
+
+// Whether a sed script holds a command that writes: w, W or e, or an s command with a w or e flag. Regex addresses
+// and s commands are read first, so their letters are not taken for commands; any other w, W or e counts.
+function sedScriptWrites(script) {
+  let i = 0
+  while (i < script.length) {
+    const c = script[i]
+    if (c === '\\') { i += 2; continue }
+    if (c === '/') { i = skipDelimited(script, i + 1, '/'); continue }
+    const delim = script[i + 1]
+    // A y command is two delimited parts, as an s command is: the text after them is read for commands again.
+    if (c === 'y' && delim !== undefined && !/[A-Za-z0-9\s\\]/.test(delim)) {
+      i = skipDelimited(script, skipDelimited(script, i + 2, delim), delim)
+      continue
+    }
+    if (c === 's' && delim !== undefined && !/[A-Za-z0-9\s\\]/.test(delim)) {
+      let j = skipDelimited(script, i + 2, delim)
+      j = skipDelimited(script, j, delim)
+      let flags = ''
+      while (j < script.length && !';\n}'.includes(script[j])) flags += script[j++]
+      if (/[we]/.test(flags)) return true
+      i = j
+      continue
+    }
+    if ('wWe'.includes(c)) return true
+    i++
+  }
+  return false
+}
+
+// The index just past the next unescaped delim in text from start, or the end of the text.
+function skipDelimited(text, start, delim) {
+  for (let i = start; i < text.length; i++) {
+    if (text[i] === '\\') i++
+    else if (text[i] === delim) return i + 1
+  }
+  return text.length
+}
+
+// Whether the command of a line is a read-only command that the line names with an exemption: the authorized
+// aether-autonomy call (its bare name, or node on the plugin's bin), which names the folders its grants allow.
+function authorizedCall(command, cwd) {
+  const shape = lineShape(command)
+  const single = shape.commands.length === 1 ? shape.commands[0] : []
+  const call = single[0] === 'aether-autonomy' || (single[0] === 'node' && Boolean(single[1]) && path.resolve(cwd, single[1]) === path.resolve(__dirname, '../bin/aether-autonomy'))
+  return shape.plain && call
+}
+
+// The words of a segment without the text of its message flags: the value of -m or --message of git commit, of
+// --body, -b or --title of gh issue or gh pr create, comment and edit, and of --text of aether-delegate verdict and
+// answer. Nothing else is exempt: a word that names a protected path elsewhere in a command still counts.
+function messageTextless(segment) {
+  const flags = messageFlagsOf(segment)
+  if (flags.length === 0) return segment
+  const out = []
+  for (let i = 0; i < segment.length; i++) {
+    const word = segment[i]
+    if (flags.includes(word)) { i++; continue }
+    if (flags.some((flag) => word.startsWith(`${flag}=`))) continue
+    out.push(word)
+  }
+  return out
+}
+
+// The message flags of a segment's command (see messageTextless), or none.
+function messageFlagsOf(segment) {
+  const unwrapped = dropWrappers(segment)
+  if (unwrapped.length === 0) return []
+  const named = [nameOf(unwrapped[0]), ...unwrapped.slice(1)]
+  const git = gitCall(named)
+  if (git !== null && git.sub === 'commit') return ['-m', '--message']
+  if (named[0] === 'gh' && ['issue', 'pr'].includes(named[1]) && ['create', 'comment', 'edit'].includes(named[2])) return ['--body', '-b', '--title']
+  if (named[0] === 'aether-delegate' && ['verdict', 'answer'].includes(named[1])) return ['--text']
+  return []
+}
+
+// Whether a segment runs a write command in its command position: its own name is a WRITE_COMMANDS word, or the
+// command that xargs runs is one. A label that is a write command's name, as in `git commit -m rm`, is not.
+function runsWriteCommand(segment) {
+  const named = namedOf(segment)
+  let first = named
+  while (first.length > 0 && SHELL_KEYWORDS.has(first[0])) first = first.slice(1)
+  if (first.length === 0) return false
+  if (first[0] === 'xargs') {
+    const at = xargsRunsAt(first)
+    return at < first.length && WRITE_COMMANDS.has(nameOf(first[at]))
+  }
+  // git rm and git mv are the git forms of the removal and the move.
+  if (first[0] === 'git') {
+    const git = gitCall(first)
+    if (git !== null && ['rm', 'mv'].includes(git.sub)) return true
+  }
+  return WRITE_COMMANDS.has(first[0]) || WRITE_COMMANDS.has(nameOf(commandPosition(segment)))
+}
+
+// The first word of a segment that runs a command, past its wrappers, assignments, options and the values of the
+// options that take one (as env -C dir mv does, which dropWrappers does not read); '' when there is none.
+function commandPosition(segment) {
+  for (let i = 0; i < segment.length; i++) {
+    const word = segment[i]
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || COMMAND_WRAPPERS.has(nameOf(word))) continue
+    if (word.startsWith('-')) {
+      if (VALUED_OPTIONS.has(word)) i++
+      continue
+    }
+    return word
+  }
+  return ''
+}
+
+// The redirection targets of each segment, in order, with the VAR=value assignments that come before them in the
+// line substituted for $VAR and ${VAR} (spec 054 R4). A name without a value before it stays as it is.
+function resolvedRedirects(segments) {
+  const values = new Map()
+  return segments.map((segment) => {
+    for (const [name, value] of leadingAssignments(segment)) values.set(name, value)
+    return redirectTargets(segment).map((target) => target.replace(/\$\{(\w+)\}|\$(\w+)/g, (match, braced, bare) => {
+      const key = braced ?? bare
+      return values.has(key) ? values.get(key) : match
+    }))
+  })
+}
+
+// The NAME=value words at the start of a segment, in order (no command expansion).
+function leadingAssignments(segment) {
+  const out = []
+  for (const word of segment) {
+    const found = word.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s)
+    if (!found) break
+    out.push([found[1], found[2]])
+  }
+  return out
 }
 
 const CLAUDE_CONFIG = /(?:^|[\s'"`;|&()=,<>])((?:[^\s'"`;|&()=,<>]+\/)?\.claude\/(?:settings\.json|settings\.local\.json|hooks(?:\/[^\s'"`;|&()<>]*)?))(?=$|[\s'"`;|&()=,<>])/
@@ -642,10 +882,10 @@ function claudeConfigPath(str) {
 
 // The words of a segment that a write can name: its redirection targets, then, unless the command is read-only
 // (READ_COMMANDS, by its name after the wrappers), every word of the segment.
-function writeTargets(segment) {
+function writeTargets(segment, redirects = redirectTargets(segment)) {
   const unwrapped = dropWrappers(segment)
   const cmd = unwrapped.length ? nameOf(unwrapped[0]) : ''
-  return READ_COMMANDS.has(cmd) ? redirectTargets(segment) : [...redirectTargets(segment), ...segment]
+  return READ_COMMANDS.has(cmd) ? redirects : [...redirects, ...messageTextless(segment)]
 }
 
 // Limit A14 (spec 030): commands that assemble the path at runtime (e.g. a script building .claude/ dynamically) cannot be detected.
@@ -653,8 +893,10 @@ function claudeConfigWrite(command) {
   if (typeof command !== 'string') return null
   const segments = commandSegments(command)
   const writes = segmentsWrite(segments)
-  for (const segment of segments) {
-    for (const target of segmentTargets(segment, writes, segments)) {
+  const reads = lineOnlyReads(command)
+  const redirects = resolvedRedirects(segments)
+  for (let k = 0; k < segments.length; k++) {
+    for (const target of segmentTargets(segments[k], writes, segments, redirects[k], reads)) {
       const configTarget = claudeConfigPath(target)
       if (configTarget) return configTarget
     }
@@ -733,7 +975,7 @@ function isSedInPlace(word) {
 // nothing in the same line writes (spec 044 R29-R30).
 function segmentsWrite(segments) {
   const words = segments.flat()
-  if (words.some((w) => WRITE_COMMANDS.has(nameOf(w)))) return true
+  if (segments.some(runsWriteCommand)) return true
   if (words.some((w) => nameOf(w) === 'find') && words.some((w) => FIND_WRITE_ACTIONS.has(w))) return true
   return segments.some((segment) => {
     const unwrapped = dropWrappers(segment)
@@ -781,13 +1023,14 @@ function hasUnresolvedRedirect(segments) {
 // and gh pr, read through its wrappers) contributes only its redirection targets, and only when nothing else
 // in the line writes, every other segment of the line only reads, and no redirection of the line points at
 // an empty or variable target; every other segment is read as writeTargets reads it.
-function segmentTargets(segment, writes, segments = []) {
+function segmentTargets(segment, writes, segments = [], redirects = redirectTargets(segment), reads = false) {
+  if (reads) return redirects
   const readOnly = !writes && isReadOnlySegment(namedOf(segment))
   const exempt = readOnly
     && segments.every((other) => other === segment || isKnownReaderSegment(other))
     && !hasUnresolvedRedirect(segments)
-  if (exempt) return redirectTargets(segment)
-  return writeTargets(segment)
+  if (exempt) return redirects
+  return writeTargets(segment, redirects)
 }
 
 // Limit A14 (spec 030): commands that assemble the personal skills path or an install at runtime (e.g. a script building
@@ -996,16 +1239,15 @@ function tidyTargetsIn(command, cwd, env = process.env) {
 
 function trustedWrite(command, cwd = process.cwd(), env = process.env) {
   if (typeof command !== 'string') return null
-  const shape = lineShape(command)
-  const single = shape.commands.length === 1 ? shape.commands[0] : []
-  const authorized = single[0] === 'aether-autonomy' || (single[0] === 'node' && single[1] && path.resolve(cwd, single[1]) === path.resolve(__dirname, '../bin/aether-autonomy'))
-  const exempt = shape.plain && (shape.commands.length > 0 && shape.commands.every((c) => READ_COMMANDS.has(c[0])) || (authorized && !command.includes('<<')))
-  if (exempt) return null
 
+  // A read-only line and an authorized aether-autonomy call still have their redirections examined: the words of the
+  // call may name the list (a quote does), but an output written to the trusted file is a write.
   const segments = commandSegments(command)
   const writes = segmentsWrite(segments)
-  for (const segment of segments) {
-    for (const target of segmentTargets(segment, writes, segments)) {
+  const reads = (authorizedCall(command, cwd) && !command.includes('<<')) || lineOnlyReads(command)
+  const redirects = resolvedRedirects(segments)
+  for (let k = 0; k < segments.length; k++) {
+    for (const target of segmentTargets(segments[k], writes, segments, redirects[k], reads)) {
       if (isTrustedTarget(target, cwd, env)) return target
     }
   }

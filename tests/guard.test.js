@@ -862,8 +862,6 @@ test('Bash cannot name the autonomy registry or a run state unless it only reads
     `cd .aether/autonomy && mv ${id} /tmp/x`,
     'mv .aether/autonomy/grants.json .aether/broken-runs/',
     'echo x > .aether/autonomy/grants.json.bak',
-    'git commit -m "document grants.json"',
-    'gh issue create --body "grants.json and run.json"',
     'ls -d .aether/autonomy/* > /tmp/l; xargs rm -rf < /tmp/l',
     'ls -d .aether/autonomy/* | xargs rm -rf',
     'echo .aether | xargs rm -rf',
@@ -919,6 +917,8 @@ test('Bash cannot name the autonomy registry or a run state unless it only reads
     'cp -r src dst',
     `echo note >> .aether/autonomy/${id}/diary.md`,
     'jq . .aether/autonomy/grants.json',
+    'git commit -m "document grants.json"',
+    'gh issue create --body "grants.json and run.json"',
   ]) {
     assert.equal(guardBash(t, command, { cwd: repo.dir }).stdout, '', command)
   }

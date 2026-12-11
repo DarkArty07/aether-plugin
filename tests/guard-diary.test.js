@@ -105,3 +105,26 @@ test('a run diary and brief stay refused through Bash for the Examiner (#239)', 
     }
   }
 })
+
+test('a diary written through a shell variable is allowed as with Write, and other protected paths stay refused (spec 054 R4)', (t) => {
+  const repo = makeRepo(t)
+  const diary = path.join(repo.dir, '.aether/autonomy/auto-1/diary.md')
+  const bash = (command, who = { agent_type: 'aether:lead' }) => decideBash({ session_id: 's1', hook_event_name: 'PreToolUse', cwd: repo.dir, tool_name: 'Bash', tool_input: { command }, ...who })
+
+  for (const command of [`D=${diary} && cat > $D`, `D=${diary} && cat > \${D}`, `D=${diary} && cat x >> "$D"`]) {
+    assert.equal(bash(command), null, command)
+  }
+  // The Examiner stays refused for the diary, as Write refuses it.
+  assert.ok(bash(`D=${diary} && cat > $D`, { agent_type: 'aether:examiner' }), 'Examiner')
+
+  // A variable that resolves to another protected path is refused, and so is one reassigned before the redirect.
+  for (const command of [
+    `D=.aether/autonomy/auto-1/run.json && cat x > $D`,
+    `D=.aether/autonomy/grants.json && cat x > $D`,
+    `D=${diary} && D=.aether/autonomy/auto-1/run.json && cat x > $D`,
+  ]) {
+    assert.match(bash(command).reason, /written only by aether-autonomy/, command)
+  }
+  // A later assignment that names a run state is a mention in a line that is not a read, so it stays refused.
+  assert.match(bash(`D=${diary} && cat x > $D && D=.aether/autonomy/auto-1/run.json`).reason, /written only by aether-autonomy/)
+})
