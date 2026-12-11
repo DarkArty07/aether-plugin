@@ -178,3 +178,52 @@ test('a .git symlink in a copy is not a linked copy of Aether', (t) => {
   fs.symlinkSync(path.join(w.aether, '.git'), path.join(fake, '.git'))
   assert.deepEqual(irreversibleClasses('git reset --hard', fake), ['delete'])
 })
+
+test('R6: a cd that runs in another shell or may not run does not move the reset of the main checkout into a copy of Aether', (t) => {
+  const w = world(t)
+  const copy = w.aether
+  const forms = [
+    // A subshell, a substitution, a nested shell, a pipe and a background job each run the cd in a shell of their own.
+    `(cd ${copy} && git status); git reset --hard`,
+    `(cd ${copy}) && git reset --hard`,
+    `x=$(cd ${copy} && git rev-parse HEAD) && git reset --hard $x`,
+    `echo "$(cd ${copy} && pwd)"; git reset --hard`,
+    `echo \`cd ${copy}\`; git reset --hard`,
+    `bash -c 'cd ${copy}'; git reset --hard`,
+    `cd ${copy} | true; git reset --hard`,
+    `cd ${copy} & git reset --hard`,
+    // A cd after another command can be skipped, and one in a condition or in a function may never run.
+    `false && cd ${copy}; git reset --hard`,
+    `true || cd ${copy} && git reset --hard`,
+    `if false; then\ncd ${copy}\nfi; git reset --hard`,
+    `function f { cd ${copy}; }; git reset --hard`,
+    // A wrapper runs a cd program of its own, and CDPATH may send a cd elsewhere.
+    `env cd ${copy} && git reset --hard`,
+    `/usr/bin/cd ${copy} && git reset --hard`,
+    `CDPATH=/tmp cd ${copy} && git reset --hard`,
+  ]
+  for (const command of forms) assert.deepEqual(irreversibleClasses(command, w.repo.dir), ['delete'], command)
+  // A cd to a file of the copy fails, and the reset after ";" runs where the line started.
+  fs.writeFileSync(path.join(copy, 'notes.txt'), 'x\n')
+  assert.deepEqual(irreversibleClasses(`cd ${copy}/notes.txt; git reset --hard`, w.repo.dir), ['delete'])
+  // A script read in this shell may move it anywhere.
+  assert.deepEqual(irreversibleClasses('source ./env.sh && git reset --hard', copy), ['delete'])
+  assert.deepEqual(irreversibleClasses('. ./env.sh; git reset --hard', copy), ['delete'])
+})
+
+test('R5: a cd that opens a plain line of the shell still leads into a copy of Aether, and -C needs no cd', (t) => {
+  const w = world(t)
+  const copy = w.aether
+  for (const command of [
+    `cd ${copy} && git reset --hard`,
+    `cd ${copy}; git reset --hard`,
+    `cd ${copy}\ngit reset --hard`,
+    `builtin cd ${copy} && git reset --hard`,
+    `command cd ${copy} && git reset --hard`,
+    `cd ${copy} && git fetch -q && git reset --hard origin/task-1 2>&1 || echo failed`,
+    `git -C ${copy} reset --hard`,
+    `(git -C ${copy} reset --hard)`,
+  ]) assert.deepEqual(irreversibleClasses(command, w.repo.dir), [], command)
+  assert.deepEqual(irreversibleClasses('git reset --hard', copy), [])
+  assert.deepEqual(irreversibleClasses('git reset --hard | tail -1', copy), [])
+})

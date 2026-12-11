@@ -306,8 +306,9 @@ function subcommandOf(words) {
 // (a directory not in branches is read from git once, when a merge needs it); home, the folder that ~ and $HOME
 // name; and targets, the tidy targets named so far (spec 030 R38, read by tidyTargetsIn).
 function sequenceOf(cwd, home = null) {
-  // dirUnknown: the line has moved the directory in a way that is not followed (pushd, popd) or has pointed git
-  // somewhere else with GIT_DIR or GIT_WORK_TREE, so the cwd no longer says where a git command acts.
+  // dirUnknown: the line has moved the directory in a way that is not surely followed (pushd, popd, source, a cd
+  // that may run in another shell or not at all) or has pointed git somewhere else (a GIT_ variable, a wrapper's
+  // directory), so here no longer says where a git command acts (unsettlesDir). It only keeps a class.
   return { here: typeof cwd === 'string' && cwd !== '' ? path.resolve(cwd) : null, branches: new Map(), home, targets: [], dirUnknown: false }
 }
 
@@ -422,12 +423,14 @@ function landsOnMain(git, sequence) {
 // holds a .git file (git writes one for a linked worktree, a checkout holds a .git folder). A path with "$" is
 // not read, so it is not one, and the directory is read where it really is: a symlink under .aether/worktrees/
 // that points at another worktree is not a copy of Aether (spec 054 R5). A repository whose .aether folder is
-// itself a symlink has no .aether part in its real path, so it reads as no copy: the safe side, delete.
+// itself a symlink has no .aether part in its real path, so it reads as no copy: the safe side, delete. A file of
+// a copy is no directory to run in (a cd to it fails, and the line goes on where it was), so it is not one either.
 function isAetherWorktreeDir(dir) {
   if (typeof dir !== 'string' || dir.includes('$')) return false
   let real
   try {
     real = fs.realpathSync(dir)
+    if (!fs.statSync(real).isDirectory()) return false
   } catch {
     return false
   }
@@ -444,8 +447,8 @@ function isAetherWorktreeDir(dir) {
 
 // Whether a git reset --hard or a git merge --ff-only runs in a linked copy of Aether, where it only cleans the
 // copy up: such a command is neither delete nor merge-main (spec 054 R5). It is not read as a cleanup when git
-// is pointed elsewhere, by an option (--git-dir, --work-tree, -c core.worktree) or by the line (GIT_DIR,
-// GIT_WORK_TREE, pushd, popd): then the directory is not known to be the copy, and the class stays.
+// is pointed elsewhere, by an option (--git-dir, --work-tree, -c core.worktree) or by the line (unsettlesDir):
+// then the directory is not known to be the copy, and the class stays.
 function isAetherCleanup(git, sequence) {
   const reset = git.sub === 'reset' && git.args.includes('--hard')
   const merge = git.sub === 'merge' && git.args.includes('--ff-only')
@@ -468,28 +471,52 @@ function wrapperMovesDir(prefix) {
   return false
 }
 
-// Whether a segment points git elsewhere for the rest of the line: it sets any GIT_ variable (GIT_DIR,
-// GIT_WORK_TREE, or core.worktree through GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n, GIT_CONFIG_VALUE_n or
-// GIT_CONFIG_PARAMETERS; as an assignment, after env, or after export), a wrapper runs it in another directory
-// (wrapperMovesDir), or it moves the directory with pushd or popd, which are not followed. Reading too many as
-// unsettled only keeps a class.
-function unsettlesDir(words, named, prefix) {
+// Whether a command line runs some of its commands in a shell of their own, where a cd does not reach the rest of
+// the line: a subshell, a substitution or a backquote ("(", ")", "`"), a pipe ("|" or "|&", not "||"), or a job in
+// the background (an "&" that is not part of "&&", ">&", "<&" or "&>"). Quotes are not read: a line read as one
+// that does only keeps a class.
+function runsInOtherShells(command) {
+  return /[()`]/.test(command) || /(^|[^|])\|(?!\|)/.test(command) || /(^|[^&<>])&(?![&>])/.test(command)
+}
+
+// Whether a segment's cd surely moves the shell that runs the rest of the line: it is the first command of a plain
+// line of the top-level shell (opensLine, from collectCommand), so it runs, and runs in that shell; and it is the
+// shell's own cd, written cd, builtin cd or command cd. A cd after another command can be skipped (false && cd X;
+// or true || cd X &&), one in a condition, a function, a nested shell or a substitution may run elsewhere or never,
+// a wrapper (env cd, /usr/bin/cd) runs a cd program of its own, and an assignment (CDPATH=…) can send it elsewhere.
+function isShellCd(words, opensLine) {
+  if (!opensLine) return false
+  return words[0] === 'cd' || ((words[0] === 'builtin' || words[0] === 'command') && words[1] === 'cd')
+}
+
+// The commands that move the directory of the shell in a way that is not followed: pushd and popd, and source or
+// "." with a script that is not read.
+const UNFOLLOWED_MOVES = new Set(['pushd', 'popd', 'source', '.'])
+
+// Whether a segment leaves the directory, or where git acts, not known for the rest of the line: it sets any GIT_
+// variable (GIT_DIR, GIT_WORK_TREE, or core.worktree through GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n,
+// GIT_CONFIG_VALUE_n or GIT_CONFIG_PARAMETERS; as an assignment, after env, or after export), a wrapper runs it in
+// another directory (wrapperMovesDir), it is a command of UNFOLLOWED_MOVES, or it is a cd that is not surely the
+// shell's (isShellCd). named is the segment's words as followSegment reads them. Reading too many as unsettled
+// only keeps a class.
+function unsettlesDir(words, named, prefix, opensLine) {
   return words.some((word) => /^GIT_[A-Za-z0-9_]*=/.test(word)) || wrapperMovesDir(prefix) ||
-    named[0] === 'pushd' || named[0] === 'popd'
+    UNFOLLOWED_MOVES.has(named[0]) || (named[0] === 'cd' && !isShellCd(words, opensLine))
 }
 
 // The matches of one command's words, appended to out: at most one per class, in reading order. A
 // shell or eval is matched by the script it runs, one level deeper, and a shell that takes its
 // script from a heredoc is matched the same way by each heredoc body it started. A heredoc to any
-// other command stays text. When wanted is given, only that class is appended.
-function collectWords(words, depth, wanted, sequence, out, env = process.env, writes = false) {
+// other command stays text. When wanted is given, only that class is appended. opensLine tells that the segment
+// is the first command of a plain line of the top-level shell (collectCommand).
+function collectWords(words, depth, wanted, sequence, out, env = process.env, writes = false, opensLine = false) {
   const unwrapped = dropWrappers(words)
   // A command run by its path, such as /usr/bin/git, is matched by its name.
   const named = unwrapped.length > 0 ? [nameOf(unwrapped[0]), ...unwrapped.slice(1)] : unwrapped
   // builtin cd, builtin pushd and builtin popd move the directory as cd, pushd and popd do.
   const moving = named[0] === 'builtin' ? named.slice(1) : named
   followSegment(moving, sequence)
-  if (unsettlesDir(words, moving, words.slice(0, words.length - unwrapped.length))) sequence.dirUnknown = true
+  if (unsettlesDir(words, moving, words.slice(0, words.length - unwrapped.length), opensLine)) sequence.dirUnknown = true
   const started = Array.isArray(words.heredocs) ? words.heredocs : []
   if (started.length > 0 && SHELLS.has(named[0]) && shellReadsStdin(named.slice(1)) && depth < MAX_NESTING) {
     for (const body of started) collectCommand(body.text, depth + 1, wanted, sequence, out, env)
@@ -518,11 +545,14 @@ function collectWords(words, depth, wanted, sequence, out, env = process.env, wr
 // The matches among a command's segments, appended to out in reading order. Whether the line writes anywhere
 // (segmentsWrite) is read once per command, so a read-only segment that names the personal skill folder stays
 // read-only only when nothing else in the line writes; a nested script reads its own line when it is collected.
+// Only the first segment of a top-level line with no command in a shell of its own (runsInOtherShells) opens a
+// plain line: a cd there is the one a cleanup of a copy of Aether trusts (isShellCd).
 function collectCommand(command, depth, wanted, sequence, out, env = process.env) {
   if (typeof command !== 'string') return
   const segments = segmentsOf(command)
   const writes = segmentsWrite(segments)
-  for (const words of segments) collectWords(words, depth, wanted, sequence, out, env, writes)
+  const plain = depth === 0 && !runsInOtherShells(command)
+  segments.forEach((words, index) => collectWords(words, depth, wanted, sequence, out, env, writes, plain && index === 0))
 }
 
 // The first match among a command's segments, or the first of class wanted when it is given.
