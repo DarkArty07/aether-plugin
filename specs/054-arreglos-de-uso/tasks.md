@@ -140,14 +140,16 @@ test('R7: notice runs no git fetch', (t) => { /* put a stub `git` first in PATH 
 
 `sweepStale(cwd, { hours = 24, now, dataDir })` (`lib/worktrees.js:1397`) keeps its signature and its return value. Changes:
 
-- R17: a run is a swarm run when `<repo>/.aether/runs/<id>/graph.json` exists (what `compile` writes; `loadGraph`). Without it the run is a single delegate: its worktree is cleaned as today, but no `abandoned` record is written (lines ~1451 and ~1465 of the read position).
+- R17: a run is a delegate run when its `<repo>/.aether/runs/<id>/graph.json` passes `isDelegateRunGraph(graph)` (`plan: null` and one `task-1` whose `area` and `tierReason` are both `'delegate'`; `lane-delegate.js:440-459` writes it so). `isDelegateRunGraph` moves from `lib/autonomy.js:911` to `lib/run.js` (exported there, which requires only `common.js`, so no cycle), and `autonomy.js` and `worktrees.js` both require it from `run.js`. A delegate run's worktree is cleaned as today, but no `abandoned` record is written (lines ~1451 and ~1465 of the read position). A graph that is readable and does not pass it is a swarm run. A run with no `graph.json`, or one that cannot be read or parsed, is neither: it is cleaned and recorded as today (`worktrees.js:1474` treats it as not a swarm run, so no `abandoned` record), and the sweep does not throw on it (read the file without `loadGraph`, which throws when the file is absent).
 - R18: the `active` test (~1426-1432) adds two signs of life besides the directory's mtime: the newest file under `<dataDir>/usage/<session>/` of the run's session (read from the run's `state.json`) is within the window, or that session is the active one (`lib/session.js`: a mark whose `lastActivity` is within the window, or a live process). A live run is neither marked nor swept.
 - R19: a run that was interrupted (`wasInterrupted`: it has `saved.json` or a quota pause names it) or is paused is recorded once with `status: 'paused'` in `runs.jsonl`, never `abandoned`. `paused` is neither `finalized` nor `abandoned`: `lastRecordStatus`, `hasRecordStatus` and `observe-baseline.js` count only what is theirs, so a `paused` line must not be read as either.
 
 **Tests (write first):** build the fixture like `tests/wt-sweep.test.js` does (a throwaway repo, a data dir, `.aether/runs/<id>/` and `.aether/worktrees/<id>/…` with `utimes` set to 30 hours ago), and add:
 
 ```text
-test('R17: the worktree task-1 of a delegate run is cleaned and leaves no abandoned record', ...)   // no graph.json; assert the worktree is gone and runs.jsonl has no line for the id
+test('R17: the worktree task-1 of a delegate run is cleaned and leaves no abandoned record', ...)   // graph.json written as lane-delegate.js writes it (plan: null, tasks['task-1'] with area and tierReason 'delegate'); assert the worktree is gone and runs.jsonl has no line for the id
+test('R17: isDelegateRunGraph is told by shape: a swarm graph, a graph with plan not null, and no graph are not delegate runs', ...)   // the helper, imported from lib/run.js
+test('R17: a run with an unreadable graph.json is cleaned without an abandoned record and without throwing', ...)
 test('R18: a swarm run with calls in the window is neither marked nor swept (20261129-072603-c8db)', ...)
   // graph.json, directory mtime 30 h old, state.json names session s9, usage/s9/<file> mtime now: sweepStale leaves the worktree and writes no record
 test('R18: a swarm run whose session is the active one is not swept', ...)
@@ -157,9 +159,9 @@ test('R19: a paused line is not counted as finalized or abandoned by lastRecordS
 test('a swarm run with no sign of life and no pause is still recorded abandoned', ...)  // the unchanged half
 ```
 
-Change the swarm fixtures of `tests/layout-lanes.test.js:24` and `tests/autonomy-abandoned-run.test.js:224` to create `graph.json`.
+Change the swarm fixtures of `tests/layout-lanes.test.js:24` and `tests/autonomy-abandoned-run.test.js:224` to create a swarm-shaped `graph.json` (a `plan` that is not null, or a `task-1` with no `delegate` marker), so the shape rule reads them as swarm runs.
 
-**Acceptance:** the six tests pass, the first four fail on the unchanged code, the pinned tests pass with their fixtures changed only as said. `npm test` green.
+**Acceptance:** the new tests pass, the first four fail on the unchanged code, the pinned tests pass with their fixtures changed only as said. `tests/guards.test.js` is green (R14: no cycle `autonomy.js` → `report.js` → `worktrees.js`; R15: `isDelegateRunGraph` is defined once, in `lib/run.js`, and required by `autonomy.js` and `worktrees.js`; R18: nothing unused is left, so `autonomy.js` keeps no copy of the helper and keeps `isObject` in its import only while it still uses it, which it does at its other lines). `npm test` green.
 
 ### Task 3: validate script
 
@@ -491,15 +493,15 @@ Also decide the class that really comes out for `merge --ff-only` today (the pla
 
 **Aether:**
 - Area: mod
-- Owns: `plugins/aether/hooks/register.js`, `plugins/aether/hooks/ops.test.ts`, `plugins/aether/hooks/fault-trace.mjs`, `plugins/aether/lib/autonomy-command.js`, `tests/fault-sites.test.js`, `tests/fault-trace.test.js`, `tests/observe-fault-kind.test.js`, `tests/quota-brake-settings.test.js`
+- Owns: `plugins/aether/hooks/register.js`, `plugins/aether/hooks/ops.test.ts`, `plugins/aether/hooks/fault-trace.mjs`, `plugins/aether/lib/observe.js`, `plugins/aether/lib/autonomy-command.js`, `tests/fault-sites.test.js`, `tests/fault-trace.test.js`, `tests/observe-fault-kind.test.js`, `tests/quota-brake-settings.test.js`
 - Depends on: Task 21 — `lib/autonomy-command.js` is owned there too (the `extend` verb)
 - Serves: R8, R9
 
-**Lead's answer to the block of the first launch (2026-12-11):** yes, the system code of a `spawn-failed` fault (ENOENT, EAGAIN, E2BIG) goes in `hooks/fault-trace.mjs` (`errorKind` and `FAULT_KINDS`), now in Owns with the tests that pin `FAULT_KINDS`. Keep the work of commit 327c8ea (the cwd fallback of `opsCwd`, the bounded brake retry, the brake-settings test).
+**Lead's answer to the block of the first launch (2026-12-11):** yes, the system code of a `spawn-failed` fault (ENOENT, EAGAIN, E2BIG) goes in `hooks/fault-trace.mjs` (`errorKind` and `FAULT_KINDS`), now in Owns with the tests that pin `FAULT_KINDS`. `lib/observe.js:19` holds a copy of `FAULT_KINDS` (it filters with it in `readFaults`, :113, and cannot import the mod's ESM file), and `tests/observe-fault-kind.test.js:45-50` fails when the two differ: both lists change together, and `lib/observe.js` is in Owns for that. `observe-digest.js` and `observe-read.js` (Task 33) need no change for the new kinds: the digest's `faultKinds` keys are the words of the list and `kindsText` renders in the order of `FAULT_KINDS`. Keep the work of commit 327c8ea (the cwd fallback of `opsCwd`, the bounded brake retry, the brake-settings test).
 
 **Interfaces:** (see «Reproduce before fixing».)
 
-- R8 (`hooks/register.js:687-693`): an exception of `$.process.run` that is not the time limit is recorded as `spawn-failed` with `errorKind` that now also carries the system code (`ENOENT`, `EAGAIN`, `E2BIG`…, identifiers only, no text). Hypotheses, in order: (a) `command.cwd` no longer exists (a worktree the previous operation cleaned): run in the project root when `cwd` is missing; (b) simultaneous bursts of `$.process.run` (the usage records show bursts in the same millisecond); (c) an argument or variable the process refuses. A real operating-system refusal still goes to the model's fallback and is recorded (test of its own).
+- R8 (`hooks/register.js:687-693`): an exception of `$.process.run` that is not the time limit is recorded as `spawn-failed` with `errorKind` that now also carries the system code (`ENOENT`, `EAGAIN`, `E2BIG`…, identifiers only, no text). The codes are added to `FAULT_KINDS` in `hooks/fault-trace.mjs` and in `lib/observe.js` with the same words in the same order, so `readFaults` does not drop them. Hypotheses, in order: (a) `command.cwd` no longer exists (a worktree the previous operation cleaned): run in the project root when `cwd` is missing; (b) simultaneous bursts of `$.process.run` (the usage records show bursts in the same millisecond); (c) an argument or variable the process refuses. A real operating-system refusal still goes to the model's fallback and is recorded (test of its own).
 - R9 (`hooks/register.js:436-447`): today any exception of `autonomyCall` sets `state.brake = null`, which turns the quota brake off for the whole session for a passing failure. Distinguish «a definitive answer that there is no brake» (`autonomyCall` returns `null`; a file absent, empty or half written, which `brake-settings` treats as no settings) from «could not ask» (an exception): the second leaves `state.brake` undecided and asks again at the next step, with a bound on the attempts, and records `settings-unreadable` only when the bound is spent. `brake-settings` (`lib/autonomy-command.js`) is tested with the settings file absent, empty and truncated: it does not fail and does not exit with an error.
 
 **Tests (write first):**
@@ -509,6 +511,7 @@ Also decide the class that really comes out for `merge --ff-only` today (the pla
 // hooks/ops.test.ts: N simultaneous ops-run calls (fake $.process.run) all succeed
 // hooks/ops.test.ts: a $.process.run that throws an error with code 'EAGAIN' is recorded spawn-failed with errorKind containing EAGAIN and the model fallback still runs
 // tests/fault-sites.test.js: the fault record of spawn-failed carries the code and no message text
+// tests/observe-fault-kind.test.js: readFaults keeps a fault whose kind is a system code (ENOENT) and the two FAULT_KINDS lists stay equal word for word
 // hooks/ops.test.ts: autonomyCall that times out once does not turn the brake off: the next step asks again; after the bound it records settings-unreadable once
 // tests/quota-brake-settings.test.js: aether-autonomy brake-settings with the settings file absent, empty and truncated exits 0 and prints the no-settings answer
 ```
