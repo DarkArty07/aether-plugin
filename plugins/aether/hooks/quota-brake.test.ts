@@ -3,6 +3,8 @@ import { crossingsOf, initialBrakeState } from './quota-brake.mjs'
 
 // Tests for the quota brake in quota-brake.mjs + register.js. Run with `claude plugin test plugins/aether`.
 
+// The five-hour window after its reset: the reading the resume waits for.
+const RESET_READING = [{ kind: 'five_hour', percentUsed: 2, resetsAt: '2026-10-21T17:00:00.000Z' }]
 const USAGE = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100, cache_creation_input_tokens: 50 }
 const NOW = Date.parse('2026-10-21T10:00:00.000Z')
 const RESET = '2026-10-21T12:00:00.000Z'
@@ -23,6 +25,7 @@ function stubs(on, { marked = true, settings = SETTINGS as any, crossing = PAUSE
   const notes: { text: string; opts: any }[] = []
   const prompts: any[] = []
   let sessionUsage: any = { rateLimits: [] }
+  let usageFails = usageThrows
   on('session.id', () => ({ value: 's1' }))
   on('session.version', () => ({ value: { version: '2.1.296', base: '2.1.296', builtAt: '2026-10-09T00:00:00Z' } }))
   on('fs.list', () => ({ value: [] }))
@@ -42,7 +45,7 @@ function stubs(on, { marked = true, settings = SETTINGS as any, crossing = PAUSE
     return { value: { exitCode: 0, stdout: JSON.stringify(verb === 'brake-settings' ? settings : crossing) + '\n', stderr: '' } }
   })
   on('session.usage', () => {
-    if (usageThrows) throw new Error('usage broke')
+    if (usageFails) throw new Error('usage broke')
     return { value: sessionUsage }
   })
   on('ui.notify', ($, e) => { if (notifyThrows) throw new Error('notify broke'); notes.push({ text: e.text, opts: e.opts ?? e.init ?? e }); return { value: noChannel ? { isSent: false, reason: 'no-channel' } : notifyFails ? { isSent: false, reason: 'disabled' } : { isSent: true, channel: 'test' } } })
@@ -56,6 +59,7 @@ function stubs(on, { marked = true, settings = SETTINGS as any, crossing = PAUSE
   return {
     clock, writes, runs, notes, prompts,
     setLimits(rateLimits: any) { sessionUsage = { rateLimits } },
+    setUsageFails(fails: boolean) { usageFails = fails },
     crossingRuns: () => runs.filter((r) => r.argv[2] === 'brake-crossing'),
   }
 }
@@ -72,6 +76,7 @@ test('a pending brake prompt does not hold the step or prevent the wake-up', asy
   s.setLimits([{ kind: 'five_hour', percentUsed: 96.5, resetsAt: RESET }])
   const result = await Promise.race([step($).then(() => 'returned'), new Promise(resolve => setTimeout(() => resolve('blocked'), 10000))])
   expect(result).toBe('returned')
+  s.setLimits(RESET_READING)
   await s.clock.advance(Date.parse(RESUME) - NOW)
   expect(s.prompts).toHaveLength(2)
 })
@@ -80,6 +85,7 @@ test('a rejected prompt does not disrupt the step', async ($, on) => {
   const s = stubs(on, { submitMode: 'reject' })
   s.setLimits([{ kind: 'five_hour', percentUsed: 96.5, resetsAt: RESET }])
   expect((await step($)).answer).toBe('ok')
+  s.setLimits(RESET_READING)
   await s.clock.advance(Date.parse(RESUME) - NOW)
   expect(s.prompts).toHaveLength(2)
 })
@@ -88,6 +94,7 @@ test('a synchronously thrown prompt does not disrupt the step', async ($, on) =>
   const s = stubs(on, { submitMode: 'throw' })
   s.setLimits([{ kind: 'five_hour', percentUsed: 96.5, resetsAt: RESET }])
   expect((await step($)).answer).toBe('ok')
+  s.setLimits(RESET_READING)
   await s.clock.advance(Date.parse(RESUME) - NOW)
   expect(s.prompts).toHaveLength(2)
 })
@@ -123,6 +130,7 @@ test('a five-hour crossing warns once, records the pause and wakes the Lead afte
   expect(s.notes).toHaveLength(1)
   expect(s.crossingRuns()).toHaveLength(1)
   // The resume hour comes: the plugin's own message, once.
+  s.setLimits(RESET_READING)
   await s.clock.advance(Date.parse(RESUME) - NOW)
   expect(s.prompts.map((p) => p.text)).toContain(
     `Aether quota brake: the five_hour window has reset and autonomous run ${RUN} was paused until ${RESUME}. Read the run's diary, run aether-autonomy status, and when its stop is no longer quota, relaunch the same swarm run from the saved branches (aether-plan compile --run with the same id, as the diary's Estado says) and continue the run.`,
@@ -238,6 +246,7 @@ test('a refused notice still records the pause and the resume', async ($, on) =>
   await step($)
   expect(s.crossingRuns()[0].argv.join(' ')).toContain('--notify failed --notify-reason disabled')
   expect(s.prompts).toHaveLength(1)
+  s.setLimits(RESET_READING)
   await s.clock.advance(Date.parse(RESUME) - NOW)
   expect(s.prompts).toHaveLength(2)
 })
@@ -257,6 +266,7 @@ test('a paused run from an earlier session rearms its resume on the first step',
   s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
   await step($)
   expect(s.prompts).toEqual([])
+  s.setLimits(RESET_READING)
   await s.clock.advance(Date.parse(RESUME) - NOW)
   expect(s.prompts).toHaveLength(1)
   expect(s.prompts[0].text).toContain('the five_hour window has reset')
@@ -324,6 +334,7 @@ test('a duplicate answer to a session that had not seen the pause tells its Lead
   expect(s.prompts[0].text).toContain(`Autonomous run ${RUN} is now paused by the quota brake until ${RESUME}`)
   await step($)
   expect(s.prompts).toHaveLength(1)
+  s.setLimits(RESET_READING)
   await s.clock.advance(Date.parse(RESUME) - NOW)
   expect(s.prompts).toHaveLength(2)
   expect(s.prompts[1].text).toContain('the five_hour window has reset')
@@ -334,6 +345,7 @@ test('a duplicate answer to a session that already knows the pause submits no se
   s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
   await step($)
   expect(s.prompts).toEqual([])
+  s.setLimits(RESET_READING)
   await s.clock.advance(Date.parse(RESUME) - NOW)
   expect(s.prompts).toHaveLength(1)
   expect(s.prompts[0].text).toContain('the five_hour window has reset')
@@ -344,6 +356,7 @@ test('an answer for a session with no run of its own arms nothing and prompts no
   s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
   await step($)
   expect(s.prompts).toEqual([])
+  s.setLimits(RESET_READING)
   await s.clock.advance(Date.parse(RESUME) - NOW)
   expect(s.prompts).toEqual([])
 })
@@ -402,6 +415,7 @@ test('a paused run continued in a restarted session arms its resume on recheck w
   await s.clock.advance(60_000)
   await step($)
   expect(s.runs.filter((r) => r.argv[2] === 'brake-settings')).toHaveLength(2)
+  s.setLimits(RESET_READING)
   await s.clock.advance(Date.parse(RESUME) - NOW - 120_000)
   expect(s.prompts).toHaveLength(1)
   expect(s.prompts[0].text).toContain('the five_hour window has reset')
@@ -420,6 +434,7 @@ test('R30: the timer lost by a restart is re-armed from the settings and resumes
   await s.clock.advance(10 * 60 * 1000)
   await step($)
   expect(s.prompts).toEqual([])
+  s.setLimits(RESET_READING)
   await s.clock.advance(Date.parse(RESUME) - NOW - 10 * 60 * 1000)
   expect(s.prompts).toHaveLength(1)
   expect(s.prompts[0].text).toContain(RESUMED_TEXT)
@@ -482,13 +497,23 @@ test('R30: the re-check stops when the run ends or moves to another session (a p
   const s = stubs(on, { settings })
   s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
   await step($)
-  await s.clock.advance(Date.parse(RESUME) - NOW)
   // The owner's continue in another session moves the run there: this session no longer holds an open run.
   settings.openRun = null
-  s.setLimits([{ kind: 'five_hour', percentUsed: 40, resetsAt: '2026-10-21T17:00:00.000Z' }])
+  await s.clock.advance(Date.parse(RESUME) - NOW)
   const calls = () => s.runs.filter((r) => r.argv[2] === 'brake-settings').length
   const before = calls()
+  s.setLimits([{ kind: 'five_hour', percentUsed: 40, resetsAt: '2026-10-21T17:00:00.000Z' }])
   await s.clock.advance(3 * HOUR)
   expect(s.prompts).toEqual([])
   expect(calls()).toBe(before)
+})
+
+test('R30: a usage read that fails at resumeAt still resumes the run', async ($, on) => {
+  const s = stubs(on, { settings: PAUSE_SETTINGS })
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
+  await step($)
+  s.setUsageFails(true)
+  await s.clock.advance(Date.parse(RESUME) - NOW)
+  expect(s.prompts).toHaveLength(1)
+  expect(s.prompts[0].text).toContain(RESUMED_TEXT)
 })

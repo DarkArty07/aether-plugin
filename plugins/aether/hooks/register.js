@@ -80,6 +80,8 @@ const SESSION_ID = /^[A-Za-z0-9-]+$/
 const BRAKE_TIMEOUT_MS = 10000
 // How often the brake may ask for its settings again while a crossing waits for a run to pause.
 const BRAKE_RECHECK_MS = 60000
+// The check of a pause whose reading is still over the threshold at its resume hour, made again this much later (R30).
+const RESUME_RECHECK_MS = 60 * 60 * 1000
 // How many asks of the brake's settings may fail before the brake is given up for the session: a failed ask leaves it undecided.
 const BRAKE_START_ASKS = 3
 
@@ -360,13 +362,13 @@ async function autonomyCall($, args) {
 }
 
 // Arms the wake-up for one pause, once per pause: at its resume hour the plugin's own message asks the Lead
-// to continue the run. A resume hour already past submits it at once.
-async function armResume($, brake, run, resumeAt) {
+// to continue the run (resumeDue). A resume hour already past submits it at once.
+async function armResume($, state, run, resumeAt) {
   const at = Date.parse(resumeAt)
   if (!run || !Number.isFinite(at)) return
   const armedFor = `${run}:${resumeAt}`
-  if (brake.armedFor === armedFor) return
-  brake.armedFor = armedFor
+  if (state.brake.armedFor === armedFor) return
+  state.brake.armedFor = armedFor
   const ms = at - (await $.clock.now())
   if (ms <= 0) {
     try {
@@ -376,13 +378,38 @@ async function armResume($, brake, run, resumeAt) {
     }
     return
   }
-  $.clock.after(ms, async () => {
-    try {
-      await $.prompt.submit({ text: resumePromptFor({ run, resumeAt }) })
-    } catch {
-      // The session ended first; the next one rearms from its settings.
+  $.clock.after(ms, () => resumeDue($, state, run, resumeAt))
+}
+
+// The five-hour reading now, or null when usage cannot be read: the failure is recorded and the resume goes on.
+async function fiveHourNow($, state) {
+  const usage = await Promise.resolve()
+    .then(() => $.session.usage())
+    .then((value) => value, (err) => {
+      void recordFault($, state, 'register.brake-step', 'handler-threw', errorKind(err))
+      return null
+    })
+  return fiveHourReading(usage && usage.rateLimits)
+}
+
+// The resume hour of a pause (R30). The reset that the pause waited for is a hint, not a guarantee: when the five-hour
+// reading is still at or over the threshold, the check is made again an hour later. It ends when this session no longer
+// holds the run open (the run ended, or the owner's continue moved it to another session). Otherwise the resume is
+// submitted, which is also what happens when the reading cannot be read. It asks the settings and reads usage: no model call.
+async function resumeDue($, state, run, resumeAt) {
+  try {
+    const settings = await autonomyCall($, ['brake-settings', '--session', state.id])
+    if (settings && settings.openRun !== run) return
+    const five = await fiveHourNow($, state)
+    const threshold = settings ? settings.threshold : state.brake.settings.threshold
+    if (five && five.percentUsed >= threshold) {
+      $.clock.after(RESUME_RECHECK_MS, () => resumeDue($, state, run, resumeAt))
+      return
     }
-  })
+    await $.prompt.submit({ text: resumePromptFor({ run, resumeAt }) })
+  } catch {
+    // The session ended first; the next one arms the resume from its settings.
+  }
 }
 
 // The five-hour reading among the windows, in the shape crossingsOf accepts, or null.
@@ -413,7 +440,7 @@ async function brakeRecorded($, state, crossing, record) {
   const wasPaused = brake.pausedResetsAt === crossing.resetsAt
   if (record && crossing.kind === 'five_hour' && record.reason !== 'no-run') brake.pausedResetsAt = crossing.resetsAt
   if (!record || crossing.kind !== 'five_hour' || record.paused !== true || !record.run || !record.resumeAt) return
-  await armResume($, brake, record.run, record.resumeAt)
+  await armResume($, state, record.run, record.resumeAt)
   if (!wasPaused) {
     try {
       void Promise.resolve($.prompt.submit({ text: brakePromptFor({ ...crossing, threshold: brake.settings.threshold, run: record.run, resumeAt: record.resumeAt }) })).catch(() => {})
@@ -466,7 +493,7 @@ async function brakeStepOnce($, state) {
         pausedResetsAt: settings.paused ? settings.paused.resetsAt : null,
         settingsCheckedAt: now,
       }
-      if (settings.paused) await armResume($, state.brake, settings.paused.run, settings.paused.resumeAt)
+      if (settings.paused) await armResume($, state, settings.paused.run, settings.paused.resumeAt)
     }
     const brake = state.brake
     const usage = await $.session.usage()
@@ -487,7 +514,7 @@ async function brakeStepOnce($, state) {
         brake.settings = settings
         if (settings.paused && brake.pausedResetsAt !== settings.paused.resetsAt) {
           brake.pausedResetsAt = settings.paused.resetsAt
-          await armResume($, brake, settings.paused.run, settings.paused.resumeAt)
+          await armResume($, state, settings.paused.run, settings.paused.resumeAt)
         }
       }
       brake.settingsCheckedAt = now
