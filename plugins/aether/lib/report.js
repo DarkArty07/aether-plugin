@@ -269,15 +269,17 @@ function finalReviewGap(reviews, fates) {
 // option) and this file never requires it: the two do not close a cycle.
 const STOP_PHRASE = { quota: 'was in a quota pause', time: 'stopped at its time ceiling', cost: 'stopped at its spend ceiling', ceiling: 'stopped at its ceiling' }
 
-function autonomousStop(autonomy, mainRoot, session, dataDir) {
+function autonomousStop(autonomy, mainRoot, session, dataDir, runStart) {
   if (!autonomy || !session) return null
   const open = autonomy.status(mainRoot, { session, dataDir })
-  if (open.open && open.stop) return open.stop
+  if (open.open) return open.foreign ? null : open.stop || null
   const root = autonomy.autonomyDir(mainRoot)
   if (!fs.existsSync(root)) return null
   const ended = fs.readdirSync(root).some((id) => {
     const runFile = readIfThere(path.join(root, id, 'run.json'))
-    return Boolean(runFile && runFile.outcome === 'ceiling' && autonomy.runSessions(runFile).has(session))
+    if (!runFile || runFile.outcome !== 'ceiling' || !autonomy.runSessions(runFile).has(session)) return false
+    const endedAt = runFile.ended ? Date.parse(runFile.ended) : NaN
+    return Number.isFinite(endedAt) && endedAt >= runStart
   })
   return ended ? 'ceiling' : null
 }
@@ -1015,7 +1017,7 @@ function finalize(cwd, runId, options = {}) {
   const gap = options.requireSettledReview ? finalReviewGap(doneReviewsOf(readResults(dir)), readFates(dir)) : null
   let pending = null
   if (gap) {
-    const stop = autonomousStop(options.autonomy, mainRoot, (state && state.session) || null, dataDir)
+    const stop = autonomousStop(options.autonomy, mainRoot, (state && state.session) || null, dataDir, runStartOf(dir))
     if (stop === null) throw new Error(`finalize refused: ${gap}`)
     pending = `the autonomous run ${STOP_PHRASE[stop]} before the final review was settled: ${gap}`
   }
