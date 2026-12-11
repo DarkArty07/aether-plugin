@@ -2,11 +2,10 @@
 
 // The account refusals a harness states in words when the owner's account, not a quota or a payment, cannot make the
 // call: agy's «This service has been disabled in this account for violation of Terms of Service», Codex's 401 with
-// `token_expired` and its «Reading additional input from stdin» (the wording of a stdin that a call did not close), and
-// Muse's «model `x` does not exist or you lack access». Every path that calls a harness reads them here, next to
-// quota-refusal.js and billing-refusal.js; the caller marks the pair for ACCOUNT_MARK_MINUTES (lib/router-slow.js).
-// Not an account refusal: a quota text, a bare 429, a billing 402 (billing-refusal.js). The message is the matching line
-// cut to MESSAGE_CHARS, and a JSON line event gives the class of its inner string.
+// `token_expired`, and Muse's «model `x` does not exist or you lack access». Every path that calls a harness reads them
+// here, next to quota-refusal.js and billing-refusal.js; the caller marks the pair for ACCOUNT_MARK_MINUTES (lib/router-slow.js).
+// Not an account refusal: a quota text, a bare 429, a billing 402 (billing-refusal.js), or Codex's routine stdin notice.
+// The message is the matching line cut to MESSAGE_CHARS, and a JSON line event gives the class of its inner string.
 // Family: none.
 
 const { MESSAGE_CHARS } = require('./billing-refusal.js')
@@ -14,7 +13,6 @@ const { MESSAGE_CHARS } = require('./billing-refusal.js')
 const PATTERNS = [
   ['disabled', (text) => /this service has been disabled in this account for violation of terms of service/i.test(text)],
   ['auth', (text) => /\b401\b/.test(text) && /token_expired/i.test(text)],
-  ['stdin', (text) => /reading additional input from stdin/i.test(text)],
   ['model-access', (text) => /does not exist or you lack access/i.test(text)],
 ]
 
