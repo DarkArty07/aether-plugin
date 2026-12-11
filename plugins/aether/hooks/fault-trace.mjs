@@ -38,7 +38,7 @@ export const FAULT_SOURCES = [
 
 export const FAULT_CLASSES = ['write-failed', 'read-failed', 'settings-unreadable', 'handler-threw', 'handler-timeout', 'spawn-failed']
 
-// The kinds of a caught error: the built-in classes of JavaScript's errors, the system codes of a failed spawn (ENOENT, EAGAIN,
+// The kinds of a caught error: the built-in classes of JavaScript's errors, the system codes of a failed start of a process (ENOENT, EAGAIN,
 // E2BIG...: the code the system gives the error, never its message), and `other` for any class of its own or any value
 // that is not an error. observe.js keeps a copy of this list, word for word (tests/observe-fault-kind.test.js).
 export const FAULT_KINDS = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'ENOENT', 'EACCES', 'EAGAIN', 'E2BIG', 'EMFILE', 'ENFILE', 'ENOMEM', 'ENOTDIR', 'EPERM', 'ETXTBSY', 'EINVAL', 'other']
