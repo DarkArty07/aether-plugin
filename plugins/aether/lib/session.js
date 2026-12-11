@@ -220,7 +220,14 @@ function oldStyleMarks(dataDir, { now = Date.now(), maxAgeMs = OLD_MARK_MS } = {
   return ids
 }
 
+// The startedAt of the marker a session already has, or null when it has none or it is not a number (a missing or damaged file).
+function firstStartedAt(dataDir, sessionId) {
+  const mark = readMark(dataDir, sessionId)
+  return mark && Number.isFinite(mark.startedAt) ? mark.startedAt : null
+}
+
 // Writes {"session": sessionId, "startedAt": now} to the marker file, creating its directory. Throws on a bad id (before writing anything) or a failed write.
+// A resumed session keeps the startedAt of its first start (R35); only a first start, or a damaged marker, takes now.
 // With repo (a text) or claude ({ pid, start }) given, the marker also holds { repo, claude, lastActivity: now } (spec 030 R19).
 // With opsInMod false it also writes the ops-off file, and with it true it removes a stale one, so a session
 // resumed with the option changed follows the option it has now. With delegate given it writes the delegate file,
@@ -230,9 +237,10 @@ function markSession(dataDir, sessionId, now = Date.now(), { opsInMod = true, de
   const file = markerFile(dataDir, sessionId)
   const dir = path.dirname(file)
   fs.mkdirSync(dir, { recursive: true })
+  const startedAt = firstStartedAt(dataDir, sessionId) ?? now
   const mark = repo !== null || claude !== null
-    ? { session: sessionId, startedAt: now, repo, claude, lastActivity: now }
-    : { session: sessionId, startedAt: now }
+    ? { session: sessionId, startedAt, repo, claude, lastActivity: now }
+    : { session: sessionId, startedAt }
   if (plugin !== null) mark.plugin = plugin
   if (bootstrap !== null) mark.bootstrap = bootstrap
   fs.writeFileSync(file, JSON.stringify(mark) + '\n')
