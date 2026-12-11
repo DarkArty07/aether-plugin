@@ -26,7 +26,7 @@ const wt = require('./worktrees.js')
 const { normalizePattern } = require('./globs.js')
 const { failureSignatures } = require('./baseline.js')
 const { DELEGATE_HARNESS_NAMES } = require('./harness-names.js')
-const { findingsSection } = require('./delegate-task.js')
+const { findingsSection, ownsProblem } = require('./delegate-task.js')
 
 const ALLOWED_HARNESSES = [...DELEGATE_HARNESS_NAMES]
 const DELEGATE_USAGE = 'delegate --brief <file> --model <haiku|sonnet|opus> --effort <low|medium|high|xhigh|max> --owns <glob>[,<glob>...] [--tests <command>] [--pair <pair id>] [--carry <patch file>] [--findings <file>] [--session <id>] [--task <id>]'
@@ -74,6 +74,8 @@ function checkFlags(cwd, flags) {
   if (!pairs.EFFORTS.includes(effort)) throw usageError()
   if (typeof owns !== 'string' || owns === '') throw usageError()
   const entries = owns.split(',').map(normalizePattern).filter(Boolean)
+  const ownsError = ownsProblem(entries)
+  if (ownsError) throw new Error(ownsError)
   if (entries.length === 0 || !entries.every(isOwnsEntry)) throw usageError()
   if (tests !== undefined && (typeof tests !== 'string' || tests === '')) throw usageError()
   if (pair !== undefined && (typeof pair !== 'string' || pair === '')) throw usageError()

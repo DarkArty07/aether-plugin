@@ -90,10 +90,27 @@ function claudeModelOf(step) {
 
 // ---- start ----
 
+// The pid of the run file of `id` when that run is alive, else null. Alive is what `wait` takes (pidAlive), and not a
+// zombie, and a process that started no later than the run file says: `stop` makes the same start check, so a reused
+// pid is not mistaken for the run (R14). Without /proc the pid answer alone decides.
+function liveRunPid(dataDir, id, session) {
+  const run = readJson(runFile(dataDir, id, session)).value
+  if (!isObject(run) || !Number.isInteger(run.pid) || run.pid <= 0 || !pidAlive(run.pid)) return null
+  const { fields } = readProcStat(run.pid)
+  if (fields !== null && fields[0] === 'Z') return null
+  const started = procStartMs(fields)
+  if (started !== null && typeof run.startedAt === 'number' && started > run.startedAt + START_SLACK_MS) return null
+  return run.pid
+}
+
 // Launches `node <binPath> run --id <id>` in cwd, detached, with its output in run/<session-task-key>.log, and records its pid in
-// run/<session-task-key>.json. The earlier result of the id is removed first, so that `wait` never reads it as this one's.
+// run/<session-task-key>.json. A run of the id that is alive and has no result yet is not launched again: the pid is returned
+// with `alive: true` and nothing is removed (R14). Otherwise the earlier result of the id is removed first, so that `wait`
+// never reads it as this one's.
 function start({ id, session = null, cwd, dataDir }, { spawn = childProcess.spawn, binPath = BIN } = {}) {
   assertId(id)
+  const alive = liveRunPid(dataDir, id, session)
+  if (alive !== null && !isObject(readJson(resultFile(dataDir, id, session)).value)) return { started: false, alive: true, id, pid: alive }
   fs.rmSync(resultFile(dataDir, id, session), { force: true })
   const logPath = runLog(dataDir, id, session)
   fs.mkdirSync(path.dirname(logPath), { recursive: true })
@@ -367,11 +384,12 @@ async function runTask({ id, session = null, cwd, dataDir, now = Date.now }, { d
   // A pause is not an attempt, failed or otherwise: no `result` is logged, so no verdict judges it and the ladder does
   // not climb. The result file below still carries it, so `wait` hands the pause to the mod.
   if (result.status !== 'paused') {
-    log.appendEntry(dataDir, { kind: 'result', time: now(), session, task: id, attempt, ok: result.ok, status: result.status, ...empty, ...outcome.entry, checks: result.checks, reason: result.reason })
+    // A second run of the same attempt writes no second result line (R15): the first one already closed the attempt.
+    const wrote = log.appendOnce(dataDir, { kind: 'result', time: now(), session, task: id, attempt, ok: result.ok, status: result.status, ...empty, ...outcome.entry, checks: result.checks, reason: result.reason })
     // A read-only delegate whose checks pass is closed by the system, without the Lead's verdict (spec 044, R23).
     // An editing attempt, a red check, or a read-only result the turn cut off or refused is left pending for
     // `aether-delegate verdict`, as today.
-    if (result.ok === true && !held(result.stopReason)) delegateTask.closeReadOnly({ task: id, session, cwd: workDir, dataDir, now })
+    if (wrote && result.ok === true && !held(result.stopReason)) delegateTask.closeReadOnly({ task: id, session, cwd: workDir, dataDir, now })
   }
   try {
     if (typeof id === 'string' && ID.test(id)) writeAtomic(resultFile(dataDir, id, pathSession), `${JSON.stringify(result)}\n`)
@@ -390,7 +408,8 @@ function recordAnswer({ task, attempt, text, session, cwd = process.cwd(), dataD
     const launch = log.readEntries(dataDir, { task, session: session ?? null }).filter((entry) => log.isLaunch(entry) && entry.attempt === attempt).at(-1)
     const entry = { kind: launch?.edits === true ? 'ended' : 'answer', time: now(), session: session ?? null, task, attempt }
     if (entry.kind === 'answer') entry.text = typeof text === 'string' ? text : ''
-    const recorded = log.appendEntry(dataDir, entry)
+    // An answer is kept each time; a closing (`ended`) of an attempt is written once (R15).
+    const recorded = entry.kind === 'answer' ? log.appendEntry(dataDir, entry) : log.appendOnce(dataDir, entry)
     if (recorded && entry.kind === 'answer' && !held(stopReason)) delegateTask.closeReadOnly({ task, session: entry.session, cwd, dataDir, now })
     return { recorded }
   } catch {

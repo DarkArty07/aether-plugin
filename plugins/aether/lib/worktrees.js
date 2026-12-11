@@ -17,6 +17,8 @@ const common = require('./common.js')
 const { exists, nulEntries, pidAlive: processAlive, sleepSync, walkNoFollow } = common
 const { stampDue, writeStamp, STAMP_INTERVAL_MS: SWEEP_STALE_INTERVAL_MS } = require('./tree-clean.js')
 const { recordTiming } = require('./run-timings.js')
+const { readMark } = require('./session.js')
+const { processState } = require('./continuity-store.js')
 
 // Commit shape accepted by adoptUnit and deliverFix: a hex id or branch-like name, never a leading dash.
 const COMMIT_SHAPE = /^[0-9A-Za-z][0-9A-Za-z._/-]*$/
@@ -1137,10 +1139,18 @@ function savePatches(mainRoot, runId, interrupted) {
   const taskOf = (branch) => branch.split('/')[2]
   // Without a trustworthy graph neither a base nor mergedness can be judged.
   if (!graph || graphUnreadable || !graph.integration || !graph.integration.branch || !graph.tasks) {
-    // With no trustworthy base a patch cannot be produced. Keep every worktree,
-    // including directories without a branch, rather than discarding unsaved files.
-    for (const worktree of runWorktrees(mainRoot, runId).paths) kept.add(path.basename(worktree))
-    const retained = branches.map(({ branch }) => taskOf(branch)).sort()
+    // With no trustworthy base a patch cannot be produced, so a worktree is kept rather than discarding unsaved
+    // files, including directories without a branch. The exception is a unit with nothing uncommitted whose commits
+    // are all in the checkout's HEAD: nothing unsaved or unmerged is lost, so a single delegate's finished unit goes.
+    const cleanAndIntegrated = (taskId) => {
+      const worktree = run.unitWorktree(mainRoot, runId, taskId)
+      return isWorktreeRoot(worktree) && uncommittedFiles(worktree).length === 0 &&
+        git(['merge-base', '--is-ancestor', run.unitBranch(runId, taskId), 'HEAD'], mainRoot, { allowFail: true }).status === 0
+    }
+    for (const worktree of runWorktrees(mainRoot, runId).paths) {
+      if (!cleanAndIntegrated(path.basename(worktree))) kept.add(path.basename(worktree))
+    }
+    const retained = branches.map(({ branch }) => taskOf(branch)).filter((taskId) => !cleanAndIntegrated(taskId)).sort()
     return { patches, kept, saved, retained }
   }
 
@@ -1385,6 +1395,27 @@ function hasRecordStatus(runId, status, dir = run.dataDir()) {
   })
 }
 
+// The session that launched a swarm run, from its state.json (compile writes it), or null.
+function runSessionOf(mainRoot, runId) {
+  const state = orEmpty(() => run.readJson(path.join(run.runDir(mainRoot, runId), 'state.json')), null)
+  return state && typeof state.session === 'string' && state.session !== '' ? state.session : null
+}
+
+// True when the session's usage meter wrote a file at or after `cutoff`: the run made calls in the window.
+function callsWithin(dataDir, session, cutoff) {
+  if (!session || !/^[A-Za-z0-9-]+$/.test(session)) return false
+  return modifiedSince(path.join(dataDir, 'usage', session), cutoff)
+}
+
+// True when the session is the active one: its marker was active at or after `cutoff`, or its claude process is alive.
+function sessionActive(dataDir, session, cutoff) {
+  if (!session) return false
+  const mark = readMark(dataDir, session)
+  if (!mark) return false
+  const lastActivity = typeof mark.lastActivity === 'number' ? mark.lastActivity : Number(mark.startedAt) || 0
+  return lastActivity >= cutoff || processState(mark.claude ?? null) === 'alive'
+}
+
 // Removes runs that were never finalized and have had no activity for `hours`, plus leftovers
 // whose run directory is already gone (only the unit worktrees and the branches whose work is integrated: a branch with
 // work that is not integrated, or a patch of a task not integrated, is kept). Activity is any change in the run directory or in the
@@ -1428,13 +1459,19 @@ function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = run.dataDir()
   for (const id of [...ids].sort()) {
     const dir = run.runDir(mainRoot, id)
     const worktreesDir = run.worktreesDir(mainRoot, id)
-    const active = fs.existsSync(dir) && (modifiedSince(dir, cutoff) || modifiedSince(worktreesDir, cutoff))
+    const session = runSessionOf(mainRoot, id)
+    const active = fs.existsSync(dir) && (
+      modifiedSince(dir, cutoff) || modifiedSince(worktreesDir, cutoff) ||
+      callsWithin(dataDir, session, cutoff) || sessionActive(dataDir, session, cutoff)
+    )
     if (active) continue
     const sweptAt = new Date(now).toISOString()
     const branches = aetherBranches(mainRoot, id)
     // A live marker keeps the run directory; the sweep does not remove marker files.
     const live = liveUnverified(mainRoot, id)
     const interrupted = wasInterrupted(mainRoot, id)
+    // Only a swarm run has a graph.json (compile writes it); a single delegate's run is cleaned without a record.
+    const swarm = fs.existsSync(path.join(dir, 'graph.json'))
     const lastStatus = lastRecordStatus(id, dataDir)
     const sweep = sweepRun(cwd, id)
     const removed = new Set(sweep.removedBranches)
@@ -1448,7 +1485,7 @@ function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = run.dataDir()
       branches: branches.filter(({ branch }) => removed.has(branch)),
     }
     const alreadyAbandoned = hasRecordStatus(id, 'abandoned', dataDir)
-    if (!interrupted && !alreadyAbandoned && lastStatus !== 'finalized') run.appendRecord(abandoned, dataDir)
+    if (swarm && !interrupted && !alreadyAbandoned && lastStatus !== 'finalized') run.appendRecord(abandoned, dataDir)
     const { savedBranches } = sweep
     if (savedBranches.length > 0) {
       // Its branches wait for the relaunch: the run is recorded once, and its directory stays.
@@ -1462,7 +1499,10 @@ function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = run.dataDir()
     const hasPatches = pendingPatches(mainRoot, id, patchesDir).length > 0
     if ((sweep.retainedBranches && sweep.retainedBranches.length > 0) || hasPatches) continue
     if (sweep.remaining.worktrees.length > 0 || sweep.remaining.branches.length > 0) continue
-    if (interrupted && lastStatus !== 'finalized' && !alreadyAbandoned) run.appendRecord(abandoned, dataDir)
+    // An interrupted or paused run is recorded once as paused, never as abandoned.
+    if (interrupted && lastStatus !== 'finalized' && !alreadyAbandoned && !hasRecordStatus(id, 'paused', dataDir)) {
+      run.appendRecord({ runId: id, status: 'paused', sweptAt, repo: mainRoot }, dataDir)
+    }
     assertInside(dir, path.join(run.aetherDir(mainRoot), 'runs'))
     fs.rmSync(dir, { recursive: true, force: true })
     swept.push(id)
@@ -1487,6 +1527,8 @@ module.exports = {
   removeUnit,
   sweepRun,
   sweepStale,
+  lastRecordStatus,
+  hasRecordStatus,
   SWEEP_STALE_INTERVAL_MS,
   loadGraph,
   loadRunGraph,

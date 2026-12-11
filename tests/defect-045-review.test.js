@@ -90,6 +90,42 @@ test('R8: with ten minors or fewer minorsOmitted is absent', async (t) => {
   assert.equal(f.summary, 'Slice 1 (task-1): slice 1\nSlice 2 (task-2): slice 2')
 })
 
+test('R8 minor 21: exactly ten minors omit nothing and print no note', async (t) => {
+  const ten = Array.from({ length: 10 }, (_, i) => minor(1, i))
+  const f = (await runSlicedReview(t, [ten, []])).finalReview
+  assert.equal(f.findings.filter((x) => x.severity === 'minor').length, 10)
+  assert.ok(!('minorsOmitted' in f), 'minorsOmitted must be absent at the cap')
+  assert.ok(!f.summary.includes('minor findings were omitted'))
+})
+
+test('R8 minor 21: eleven minors keep ten, omit one, and the note names the cap', async (t) => {
+  const eleven = Array.from({ length: 11 }, (_, i) => minor(1, i))
+  const f = (await runSlicedReview(t, [eleven, []])).finalReview
+  assert.equal(f.findings.filter((x) => x.severity === 'minor').length, 10)
+  assert.equal(f.minorsOmitted, 1)
+  assert.ok(f.summary.includes('1 minor findings were omitted (the cap is 10 for the whole review).'))
+})
+
+test('R8 minor 21: a critical after the tenth minor is kept', async (t) => {
+  const critical = { severity: 'critical', title: 's1-critical', file: 'a.js', evidence: 'e', fix: 'f' }
+  const findings = [...Array.from({ length: 10 }, (_, i) => minor(1, i)), critical]
+  const f = (await runSlicedReview(t, [findings, []])).finalReview
+  assert.deepEqual(
+    f.findings.filter((x) => x.severity === 'critical').map((x) => x.title),
+    ['s1-critical'],
+  )
+  assert.equal(f.findings.filter((x) => x.severity === 'minor').length, 10)
+  assert.ok(!('minorsOmitted' in f))
+})
+
+test('R8 minor 20: the number in the note is MINOR_CAP, read from the workflow source', async (t) => {
+  const source = fs.readFileSync(path.join(PLUGIN, 'workflows', 'run.workflow.js'), 'utf8')
+  const cap = Number(/^const MINOR_CAP = (\d+)$/m.exec(source)[1])
+  const eleven = Array.from({ length: 11 }, (_, i) => minor(1, i))
+  const f = (await runSlicedReview(t, [eleven, []])).finalReview
+  assert.ok(f.summary.includes(`(the cap is ${cap} for the whole review).`), f.summary)
+})
+
 test('R8: REVIEW_FINDINGS is FINDINGS plus fix, in both files', () => {
   const workflowSource = fs.readFileSync(path.join(PLUGIN, 'workflows', 'run.workflow.js'), 'utf8')
   const laneSource = fs.readFileSync(path.join(PLUGIN, 'lib', 'lane-schemas.js'), 'utf8')

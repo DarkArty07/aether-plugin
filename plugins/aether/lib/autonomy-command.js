@@ -222,16 +222,17 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     ensureExcluded(gitCommonDir)
     const res = autonomy.extend(mainRoot, { hours, usd, quote, session })
     if (!res.ok) return quoteFailure(res)
-    return {
-      code: 0,
-      out: {
-        extended: {
-          id: res.run.id,
-          ceilings: res.run.ceilings,
-          changes: res.run.ceilingChanges,
-        },
+    // An unchanged extend applied this quote before: the run is read again to show its ceilings.
+    const run = res.unchanged ? autonomy.selectRun(mainRoot, { session }).item.run : res.run
+    const out = {
+      extended: {
+        id: run.id,
+        ceilings: run.ceilings,
+        changes: run.ceilingChanges,
       },
     }
+    if (res.unchanged) out.alreadyApplied = true
+    return { code: 0, out }
   }
 
   if (sub === 'spend') {

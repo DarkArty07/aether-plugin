@@ -1945,7 +1945,7 @@ function reviewSlices(merged) {
 }
 
 const READINESS = { ready: 0, 'ready-with-fixes': 1, 'not-ready': 2 }
-// At most this many minor findings for the whole sliced review (issue 044): every
+// At most this many minor findings for the whole sliced review (#316, hallazgo 8, spec 045 R8): every
 // critical and important finding is kept, and the minors beyond the cap are dropped.
 const MINOR_CAP = 10
 
@@ -2025,17 +2025,17 @@ async function reviewRunSliced(pkg, slices, { model, effort, chosen }) {
     const reason = blocked ? `slice ${missing} of ${slices.length} was blocked: ${blocked}` : `slice ${missing} of ${slices.length} ended without its answer; it may have run out of turns`
     return { status: 'failed', reason, findings: kept, declined, slices: slices.length, slicesBy, ...(minorsOmitted > 0 ? { minorsOmitted } : {}), ...chosen }
   }
-  const summary = summaries.join('\n')
+  const omittedNote = minorsOmitted > 0 ? `\n${minorsOmitted} minor findings were omitted (the cap is ${MINOR_CAP} for the whole review).` : ''
+  const summary = `${summaries.join('\n')}${omittedNote}`
   const provider = slicesBy.every((by) => by === 'native') ? 'native' : slicesBy.includes('native') || new Set(slicesBy).size > 1 ? 'mixed' : slicesBy[0]
-  if (minorsOmitted === 0) return { status: 'done', provider, verdict, findings: kept, declined, summary, slices: slices.length, slicesBy, ...chosen }
   return {
     status: 'done',
     provider,
     verdict,
     findings: kept,
     declined,
-    summary: `${summary}\n${minorsOmitted} minor findings were omitted (the cap is 10 for the whole review).`,
-    minorsOmitted,
+    summary,
+    ...(minorsOmitted > 0 ? { minorsOmitted } : {}),
     slices: slices.length,
     slicesBy,
     ...chosen,

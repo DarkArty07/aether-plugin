@@ -79,3 +79,27 @@ test('no directory, odd files and unreadable ones are ignored, and never throw',
   fs.writeFileSync(fileOf(dataDir, 'grok__grok-4.7__high.json'), 'garbage')
   assert.equal(slow.markSlow(dataDir, GROK_HIGH, { now: NOW }).until, NOW + 60 * MIN)
 })
+
+test('an account mark lasts ACCOUNT_MARK_MINUTES: live at +23 h and not at +25 h, and its cause stays in the file', (t) => {
+  assert.equal(slow.ACCOUNT_MARK_MINUTES, 24 * 60)
+  const dataDir = tempDir(t)
+  const mark = slow.markSlow(dataDir, GROK_HIGH, { now: NOW, minutes: slow.ACCOUNT_MARK_MINUTES, cause: 'account disabled' })
+  assert.equal(mark.until, NOW + 24 * 60 * MIN)
+  assert.equal(JSON.parse(fs.readFileSync(fileOf(dataDir, 'grok__grok-4.7__high.json'), 'utf8')).cause, 'account disabled')
+  assert.deepEqual(slow.slowPairIds(dataDir, PAIRS, NOW + 23 * 60 * MIN), ['grok/grok-4.7@high'])
+  assert.deepEqual(slow.slowPairIds(dataDir, PAIRS, NOW + 25 * 60 * MIN), [])
+})
+
+test('a shorter later mark does not shorten a live account mark', (t) => {
+  const dataDir = tempDir(t)
+  slow.markSlow(dataDir, GROK_HIGH, { now: NOW, minutes: slow.ACCOUNT_MARK_MINUTES })
+  const later = slow.markSlow(dataDir, GROK_HIGH, { now: NOW + 60 * MIN })
+  assert.equal(later.until, NOW + 24 * 60 * MIN, 'the 60-minute mark does not replace the live 24-hour one')
+  assert.deepEqual(slow.slowPairIds(dataDir, PAIRS, NOW + 23 * 60 * MIN), ['grok/grok-4.7@high'])
+})
+
+test('a mark of 3 days is not live', (t) => {
+  const dataDir = tempDir(t)
+  slow.markSlow(dataDir, GROK_HIGH, { now: NOW, minutes: 3 * 24 * 60 })
+  assert.deepEqual(slow.slowPairIds(dataDir, PAIRS, NOW), [], 'beyond twice ACCOUNT_MARK_MINUTES it is no mark')
+})

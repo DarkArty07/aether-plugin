@@ -2,6 +2,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const { execFileSync } = require('node:child_process')
 const path = require('node:path')
 const { tempDir, makeRepo } = require('./helpers.js')
 const store = require('../plugins/aether/lib/continuity-store.js')
@@ -117,4 +118,66 @@ test('a compact adds no notice (A11)', (t) => {
   const w = world(t)
   w.put({})
   assert.deepEqual(w.run({ source: 'compact' }).lines, [])
+})
+
+const git = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' })
+const commitFile = (repo, name) => { fs.writeFileSync(path.join(repo.dir, name), name); repo.git('add', name); repo.git('commit', '-q', '-m', name) }
+const bareOrigin = (t) => { const dir = tempDir(t, 'origin-'); git(dir, 'init', '-q', '--bare', '-b', 'main'); return dir }
+const workLine = (w) => w.run().lines.find((l) => l.startsWith('Unmerged work:')) || ''
+
+test('R7: a branch merged into origin/main is not listed when the local main is behind', (t) => {
+  const w = world(t)
+  w.repo.git('remote', 'add', 'origin', bareOrigin(t))
+  w.repo.git('push', '-q', 'origin', 'main')               // a push leaves no refs/remotes/origin/HEAD
+  const behind = w.repo.git('rev-parse', 'main')
+  w.repo.git('switch', '-q', '-c', 'feat/done'); commitFile(w.repo, 'done.txt')
+  w.repo.git('switch', '-q', 'main'); w.repo.git('merge', '-q', '--no-ff', 'feat/done', '-m', 'merge done'); w.repo.git('push', '-q', 'origin', 'main')
+  w.repo.git('switch', '-q', '-c', 'feat/open'); commitFile(w.repo, 'open.txt')
+  w.repo.git('branch', '-f', 'main', behind)               // nobody pulls in the main checkout: the local main goes back
+  w.put({ branch: 'feature/x' })
+  const work = workLine(w)
+  assert.ok(work.includes('feat/open'), work)
+  assert.ok(!work.includes('feat/done'), work)
+  assert.ok(!/\bmain\b/.test(work), work)
+})
+
+test('R7: with no remote the comparison is with the local main, as before', (t) => {
+  const w = world(t)                                        // no origin
+  w.repo.git('switch', '-q', '-c', 'feat/done'); commitFile(w.repo, 'done.txt')
+  w.repo.git('switch', '-q', 'main'); w.repo.git('merge', '-q', '--ff-only', 'feat/done')
+  w.repo.git('switch', '-q', '-c', 'feat/open'); commitFile(w.repo, 'open.txt')
+  w.put({ branch: 'feature/x' })
+  const work = workLine(w)
+  assert.ok(work.includes('feat/open') && !work.includes('feat/done'), work)
+})
+
+test('R7: a local main ahead of origin/main is not listed as unmerged work', (t) => {
+  const w = world(t)
+  w.repo.git('remote', 'add', 'origin', bareOrigin(t))
+  w.repo.git('push', '-q', 'origin', 'main')
+  w.repo.git('switch', '-q', 'main'); commitFile(w.repo, 'local.txt')   // main has a commit that is not pushed
+  w.repo.git('switch', '-q', '-c', 'feat/open'); commitFile(w.repo, 'open.txt')
+  w.put({ branch: 'feature/x' })
+  const work = workLine(w)
+  assert.ok(work.includes('feat/open'), work)
+  assert.ok(!/\bmain\b/.test(work), work)
+})
+
+test('R7: notice runs no git fetch', (t) => {
+  const w = world(t)
+  w.repo.git('remote', 'add', 'origin', bareOrigin(t))
+  w.repo.git('push', '-q', 'origin', 'main')
+  w.put({ branch: 'feature/x' })
+  // A stub `git` first in PATH records every call and then runs the real one.
+  const savedPath = process.env.PATH
+  const realGit = savedPath.split(path.delimiter).map((dir) => path.join(dir, 'git')).find((file) => fs.existsSync(file))
+  const stubDir = tempDir(t, 'aether-git-stub-')
+  const calls = path.join(stubDir, 'calls.log')
+  fs.writeFileSync(path.join(stubDir, 'git'), `#!/bin/sh\necho "$*" >> "${calls}"\nexec "${realGit}" "$@"\n`, { mode: 0o755 })
+  process.env.PATH = `${stubDir}${path.delimiter}${savedPath}`
+  t.after(() => { process.env.PATH = savedPath })
+  w.run()
+  const log = fs.readFileSync(calls, 'utf8')
+  assert.ok(log.includes('rev-parse'), log)
+  assert.ok(!/\bfetch\b/.test(log), log)
 })
