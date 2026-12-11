@@ -738,20 +738,15 @@ function relativeQuote(quote, amount) {
   })
 }
 
-// Two change requests are the same when they ask for the same amounts: a missing key is not asked.
-function sameAsked(a = {}, b) {
-  return ['hours', 'usd'].every((key) => (a[key] === undefined) === (b[key] === undefined) && a[key] === b[key])
-}
-
 // Widens the ceilings of the open run without closing it (issue 253): the new
 // values are totals since the run started, and the hours and dollars already
 // spent keep counting. A null usd is unlimited and removes the dollar ceiling.
 // The quote is verified with the same verifyQuote as start; no new plan
 // approval is needed, the owner's own words are the authorization. Every
 // change is appended to run.ceilingChanges with its old and new values. A relative
-// quote (R20) adds the amount to the current ceiling; a null usd stays unlimited. The
-// same quote with the same amounts asked is applied once (R21): then nothing changes
-// and the result is { ok: true, unchanged: true }.
+// quote (R20) adds the amount to the current ceiling; a null usd stays unlimited. One
+// owner message widens each ceiling once, whatever amount is passed again (R21):
+// already-changed keys are dropped, and if none remain the result is { ok: true, unchanged: true }.
 function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now = Date.now() } = {}) {
   if (hours === undefined && usd === undefined) throw new Error('extend needs --hours or --usd')
   if (hours !== undefined && !isPositive(hours)) throw new Error(`invalid ceiling: ${hours}`)
@@ -765,14 +760,18 @@ function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now 
   const asked = {}
   if (hours !== undefined) asked.hours = hours
   if (usd !== undefined) asked.usd = usd
-  // The most recent owner message with the quote, applied once (R21): a retry, or a reread on a resume, finds the same
-  // message and changes nothing; a later message with the same words widens once more. A message from before the run
-  // started still counts: the spec, and its exam, read the owner's words wherever they are in the session.
+  // The most recent owner message with the quote, applied once per ceiling (R21): a retry, or a reread on a resume,
+  // drops any ceiling already changed by that message; a later message with the same words widens once more. A message
+  // from before the run started still counts: the spec, and its exam, read the owner's words wherever they are in the session.
   const quoteTime = verified.times
     .reduce((latest, time) => (!latest || Date.parse(time) >= Date.parse(latest) ? time : latest), undefined)
-  if (quoteTime === undefined || run.ceilingChanges.some((c) => c.quoteTime === quoteTime && sameAsked(c.asked, asked))) {
-    return { ok: true, unchanged: true }
-  }
+  if (quoteTime === undefined) return { ok: true, unchanged: true }
+  const seenKeys = new Set(
+    run.ceilingChanges.filter((c) => c.quoteTime === quoteTime).flatMap((c) => Object.keys(c.asked || {})),
+  )
+  if (seenKeys.has('hours')) { hours = undefined; delete asked.hours }
+  if (seenKeys.has('usd')) { usd = undefined; delete asked.usd }
+  if (Object.keys(asked).length === 0) return { ok: true, unchanged: true }
   const from = { hours: run.ceilings.hours, usd: run.ceilings.usd }
   const addsHours = hours !== undefined && relativeQuote(quote, hours)
   const addsUsd = usd !== undefined && usd !== null && relativeQuote(quote, usd)
