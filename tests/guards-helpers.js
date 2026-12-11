@@ -1031,6 +1031,9 @@ function adapterProblems(rel, { root = ROOT } = {}) {
   const matches = code.matchAll(/require\s*\(\s*['"]([^'"]+)['"]\s*\)/g)
 
   const allowedParents = new Set([
+    // The account-refusal classifier reads texts only and requires no adapter (spec 054 R40).
+    '../account-refusal.js',
+    '../account-refusal',
     '../common.js',
     '../common',
     '../lane-process.js',
