@@ -128,3 +128,9 @@ test('troubleshooting.md keeps the worktree cleanup of Aether out of delete and 
   assert.match(guide, /a `git merge --ff-only` inside a worktree of Aether \(a linked copy under `\.aether\/worktrees\/`\) is not `merge-main`/)
   assert.match(guide, /Commands that only read the registry, the run states or Claude Code's settings and hooks, or only name them in a text, pass the guard; writes stay refused\./)
 })
+
+test('lanes.md says the dollar ceiling counts the Lead\'s own turns, and no longer says it leaves them out', () => {
+  const lanes = read('docs/guide/lanes.md')
+  assert.match(lanes, /counts the Lead's own turns measured in the run's window/)
+  assert.doesNotMatch(lanes, /still leaves out the Lead's own turns/)
+})
