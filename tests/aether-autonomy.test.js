@@ -123,8 +123,10 @@ test("a run starts from the owner's permission, records spend, and ends", (t) =>
 
 test('extend widens the ceilings of the open run without closing it (issue 253)', (t) => {
   const { cli, config } = setup(t)
+  const transcriptPath = path.join(config, 'projects', '-repo', `${SESSION}.jsonl`)
+  const baseMs = Date.now()
   assert.equal(cli(['start', '--quote', HOURS]).status, 0)
-  fs.appendFileSync(path.join(config, 'projects', '-repo', `${SESSION}.jsonl`), human(HOURS, new Date(Date.now() + 1000).toISOString()) + '\n')
+  fs.appendFileSync(transcriptPath, human(HOURS, new Date(baseMs + 1000).toISOString()) + '\n')
   const id = cli(['status']).json.id
   const wider = cli(['extend', '--quote', HOURS, '--hours', '16'])
   assert.equal(wider.status, 0, wider.stdout + wider.stderr)
@@ -133,9 +135,11 @@ test('extend widens the ceilings of the open run without closing it (issue 253)'
   assert.equal(wider.json.extended.changes.length, 1)
   assert.deepEqual([wider.json.extended.changes[0].from, wider.json.extended.changes[0].to], [{ hours: 8, usd: 50 }, { hours: 16, usd: 50 }])
   assert.equal(cli(['status']).json.hours.ceiling, 16)
+  fs.appendFileSync(transcriptPath, human(HOURS, new Date(baseMs + 2000).toISOString()) + '\n')
   const dollars = cli(['extend', '--quote', HOURS, '--usd', '200'])
   assert.equal(dollars.status, 0, dollars.stdout + dollars.stderr)
   assert.deepEqual(dollars.json.extended.ceilings.usd, 200)
+  fs.appendFileSync(transcriptPath, human(HOURS, new Date(baseMs + 3000).toISOString()) + '\n')
   const free = cli(['extend', '--quote', HOURS, '--usd', 'unlimited'])
   assert.equal(free.status, 0, free.stdout + free.stderr)
   assert.deepEqual(free.json.extended.ceilings, { hours: 16, usd: null, source: { hours: 'owner', usd: 'owner' } })

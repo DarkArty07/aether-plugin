@@ -962,11 +962,12 @@ test('extend widens the hours ceiling of the open run, keeping the dollars and i
 })
 
 test('extend widens the dollar ceiling, and unlimited removes it so the run never stops for cost (issue 253)', (t) => {
-  const { configDir, mainRoot } = setupExtend(t)
+  const { configDir, mainRoot, transcript } = setupExtend(t)
   assert.equal(autonomy.start(mainRoot, { quote: HOURS, session: SESSION }, { configDir, now: T0 }).ok, true)
   const d = autonomy.extend(mainRoot, { usd: 200, quote: EXTEND, session: SESSION }, { configDir, now: T0 + HOUR })
   assert.equal(d.ok, true)
   assert.deepEqual(d.run.ceilings, { hours: 8, usd: 200, source: { hours: 'default', usd: 'owner' } })
+  fs.appendFileSync(transcript(SESSION), human(EXTEND, '2026-10-09T23:00:00.000Z') + '\n')
   const u = autonomy.extend(mainRoot, { usd: null, quote: EXTEND, session: SESSION }, { configDir, now: T0 + 2 * HOUR })
   assert.equal(u.ok, true)
   assert.deepEqual(u.run.ceilings, { hours: 8, usd: null, source: { hours: 'default', usd: 'owner' } })
@@ -1155,6 +1156,36 @@ test('R21: hours and then dollars with the same quote apply both', (t) => {
   assert.notEqual(dollars.unchanged, true)
   assert.deepEqual([dollars.run.ceilings.hours, dollars.run.ceilings.usd], [18, 58])
   assert.deepEqual(dollars.run.ceilingChanges.map((c) => c.asked), [{ hours: 8 }, { usd: 8 }])
+})
+
+test('R21: one message widens each ceiling once, whatever amount is passed again', (t) => {
+  const { configDir, mainRoot } = setupRelative(t)
+  assert.equal(autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 10, usd: 50 }, { configDir, now: T0 }).ok, true)
+  const first = autonomy.extend(mainRoot, { hours: 48, quote: MORE_48, session: SESSION }, { configDir, now: T0 + HOUR })
+  assert.equal(first.ok, true)
+  assert.equal(first.run.ceilings.hours, 58)
+  const reread = autonomy.extend(mainRoot, { hours: 106, quote: MORE_48, session: SESSION }, { configDir, now: T0 + 2 * HOUR })
+  assert.deepEqual(reread, { ok: true, unchanged: true })
+  assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 58)
+  const both = autonomy.extend(mainRoot, { hours: 8, usd: 8, quote: BOTH, session: SESSION }, { configDir, now: T0 + 3 * HOUR })
+  assert.equal(both.ok, true)
+  assert.deepEqual([both.run.ceilings.hours, both.run.ceilings.usd], [66, 58])
+  const retry = autonomy.extend(mainRoot, { hours: 8, quote: BOTH, session: SESSION }, { configDir, now: T0 + 4 * HOUR })
+  assert.deepEqual(retry, { ok: true, unchanged: true })
+  assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 66)
+  assert.equal(autonomy.selectRun(mainRoot).item.run.ceilingChanges.length, 2)
+})
+
+test('R21: a second call with both ceilings applies only the one the message has not changed yet', (t) => {
+  const { configDir, mainRoot } = setupRelative(t)
+  assert.equal(autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 10, usd: 50 }, { configDir, now: T0 }).ok, true)
+  const first = autonomy.extend(mainRoot, { hours: 8, quote: BOTH, session: SESSION }, { configDir, now: T0 + HOUR })
+  assert.equal(first.run.ceilings.hours, 18)
+  const second = autonomy.extend(mainRoot, { hours: 8, usd: 8, quote: BOTH, session: SESSION }, { configDir, now: T0 + 2 * HOUR })
+  assert.equal(second.ok, true)
+  assert.notEqual(second.unchanged, true)
+  assert.deepEqual([second.run.ceilings.hours, second.run.ceilings.usd], [18, 58])
+  assert.deepEqual(second.run.ceilingChanges.map((c) => c.asked), [{ hours: 8 }, { usd: 8 }])
 })
 
 test('relativeQuote: table of 12 phrases (relative and absolute, Spanish and English)', () => {
