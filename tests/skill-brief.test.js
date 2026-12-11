@@ -492,8 +492,12 @@ function gitCalls(t, fn) {
   fs.writeFileSync(path.join(shim, 'git'), `#!/bin/sh\necho "$*" >> "${calls}"\nexec "${real}" "$@"\n`, { mode: 0o755 })
   const pathBefore = process.env.PATH
   process.env.PATH = `${shim}${path.delimiter}${pathBefore}`
-  t.after(() => { process.env.PATH = pathBefore })
-  const out = fn()
+  let out
+  try {
+    out = fn()
+  } finally {
+    process.env.PATH = pathBefore
+  }
   const lines = fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n') : []
   return { out, lines }
 }
