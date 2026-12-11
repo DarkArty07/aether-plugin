@@ -32,6 +32,9 @@ test('aether-report finalize records the run and deletes its directory', (t) => 
   const dataDir = useDataDir(t)
   sampleUsage(dataDir)
   const { repo, args } = finishedRun(t)
+  // The sample final review has an important finding: the owner settles it before finalize (R22).
+  assert.equal(runBin(REPORT_BIN, ['finalize', '--run', args.runId, '--no-tests'], repo.dir).status, 1)
+  assert.equal(runBin(REPORT_BIN, ['finding', '--run', args.runId, '--finding', '1', '--fate', 'discarded', '--reason', 'sample finding'], repo.dir).status, 0)
   const r = runBin(REPORT_BIN, ['finalize', '--run', args.runId, '--no-tests'], repo.dir)
   assert.equal(r.status, 0, r.stdout)
   assert.equal(r.json.record.status, 'finalized')

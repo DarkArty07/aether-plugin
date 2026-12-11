@@ -53,7 +53,7 @@ function finding(argv) {
   })
 }
 
-const DELEGATES_USAGE ='usage: aether-report --delegates [--session <id>] [--since <ms>]'
+const DELEGATES_USAGE = 'usage: aether-report --delegates [--session <id>] [--since <ms>]'
 
 // --delegates takes only --session and --since, each with a value; anything else is a misuse.
 function delegates(argv) {

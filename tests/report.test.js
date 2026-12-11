@@ -12,6 +12,8 @@ const { report, finalize, pruneUsage, seatsReport, recordFinding } = require('..
 const { ensure, adoptUnit } = require('../plugins/aether/lib/worktrees.js')
 
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} is not ${expected}`)
+// finalize refuses an important finding with no fate (R22): the sample final review has one, so the owner settles it first.
+const settleSampleFinding = (repo, args) => recordFinding(repo.dir, args.runId, { finding: 1, fate: 'discarded', reason: 'sample finding' })
 const iso = (ms) => new Date(ms).toISOString()
 
 test('report times the run, the swarm and the session, and picks the session that ran aether agents', (t) => {
@@ -111,6 +113,7 @@ test('finalize appends the record with versions, then removes the run and its le
   sampleUsage(dataDir)
   const { repo, args } = finishedRun(t)
   const unit = ensure(repo.dir, args.runId, 'task-2')
+  settleSampleFinding(repo, args)
   const out = finalize(repo.dir, args.runId, { tests: false, now: T0 + 40 * MIN })
   const lines = fs.readFileSync(path.join(dataDir, 'runs.jsonl'), 'utf8').trim().split('\n')
   const record = JSON.parse(lines[lines.length - 1])
@@ -440,6 +443,7 @@ test('finalize records the agy version the lane log saw', (t) => {
   sampleUsage(dataDir)
   const { repo, args } = finishedRun(t)
   sampleLaneLog(dataDir, args.runId)
+  settleSampleFinding(repo, args)
   const { record } = finalize(repo.dir, args.runId, { dataDir, tests: false })
   assert.equal(record.versions.agy, '1.3.2')
 })
@@ -617,6 +621,7 @@ test('finalize records the version of each lane harness the log saw, agy as befo
   const { repo, args } = finishedRun(t)
   sampleLaneLog(dataDir, args.runId)
   appendLog(dataDir, 'run-session', { kind: 'reading', time: T0 + 2 * MIN, run: args.runId, design: null, harness: 'codex', version: '0.41.0', groups: {} })
+  settleSampleFinding(repo, args)
   const { record } = finalize(repo.dir, args.runId, { dataDir, tests: false })
   assert.equal(record.versions.agy, '1.3.2')
   assert.equal(record.versions.codex, '0.41.0')
