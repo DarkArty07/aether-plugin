@@ -448,12 +448,15 @@ function isAetherWorktreeDir(dir) {
 // Whether a git reset --hard or a git merge --ff-only runs in a linked copy of Aether, where it only cleans the
 // copy up: such a command is neither delete nor merge-main (spec 054 R5). It is not read as a cleanup when git
 // is pointed elsewhere, by an option (--git-dir, --work-tree, -c core.worktree) or by the line (unsettlesDir):
-// then the directory is not known to be the copy, and the class stays.
+// then the directory is not known to be the copy, and the class stays. A copy that has main or master checked
+// out is not exempt either, because a merge or reset there moves main or master.
 function isAetherCleanup(git, sequence) {
   const reset = git.sub === 'reset' && git.args.includes('--hard')
   const merge = git.sub === 'merge' && git.args.includes('--ff-only')
   if (!(reset || merge) || git.redirected || sequence.dirUnknown) return false
-  return isAetherWorktreeDir(gitDirOf(sequence, git.dirs))
+  const dir = gitDirOf(sequence, git.dirs)
+  if (!isAetherWorktreeDir(dir)) return false
+  return !MAIN_BRANCHES.has(branchOf(sequence, dir))
 }
 
 // Whether a wrapper in front of a command runs it in another directory: env -C or --chdir, sudo -D or --chdir,

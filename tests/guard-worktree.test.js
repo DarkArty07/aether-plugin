@@ -32,10 +32,10 @@ test('R5: git reset --hard in a worktree of Aether is not delete, also from a fo
 
 test('R5: git merge --ff-only in a worktree of Aether is neither delete nor merge-main', (t) => {
   const w = world(t)
-  // A copy on main: the class of a merge that lands on main is merge-main outside a copy of Aether.
+  // A copy on main: a merge there moves main and keeps merge-main.
   const onMain = path.join(w.repo.dir, '.aether', 'worktrees', 'run1', 'main-copy')
   w.repo.git('worktree', 'add', '-q', onMain, 'main')
-  assert.deepEqual(irreversibleClasses('git merge --ff-only feature/x', onMain), [])
+  assert.deepEqual(irreversibleClasses('git merge --ff-only feature/x', onMain), ['merge-main'])
   assert.deepEqual(irreversibleClasses('git merge --ff-only feature/x', w.aether), [])
 })
 
@@ -161,7 +161,19 @@ test('R6: the same redirections keep merge-main for a merge --ff-only run from a
     `GIT_WORK_TREE=${w.repo.dir} git merge --ff-only feature/x`,
     `pushd ${w.repo.dir} && git merge --ff-only feature/x`,
   ]) assert.deepEqual(irreversibleClasses(command, onMain), ['merge-main'], command)
-  assert.deepEqual(irreversibleClasses('git merge --ff-only feature/x', onMain), [])
+  assert.deepEqual(irreversibleClasses('git merge --ff-only feature/x', onMain), ['merge-main'])
+})
+
+test('R6: git reset --hard in a copy of Aether on main or master keeps delete', (t) => {
+  const w = world(t)
+  const onMain = path.join(w.repo.dir, '.aether', 'worktrees', 'run1', 'main-copy')
+  w.repo.git('worktree', 'add', '-q', onMain, 'main')
+  assert.deepEqual(irreversibleClasses('git reset --hard', onMain), ['delete'])
+  assert.deepEqual(irreversibleClasses('git reset --hard HEAD~1', onMain), ['delete'])
+  w.repo.git('branch', 'master', 'main')
+  const onMaster = path.join(w.repo.dir, '.aether', 'worktrees', 'run1', 'master-copy')
+  w.repo.git('worktree', 'add', '-q', onMaster, 'master')
+  assert.deepEqual(irreversibleClasses('git reset --hard', onMaster), ['delete'])
 })
 
 test('R6: the redirection is recorded in enforce mode, and the pushd of a copy of Aether is too', (t) => {
