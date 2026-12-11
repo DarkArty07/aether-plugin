@@ -17,10 +17,13 @@ const { trustedFile } = require('./skill-rules.js')
 const { report: reportRun, runStartOf, finalizedRecords, readUsage } = require('./report.js')
 const { loadPrices, priceEntry } = require('./prices.js')
 const { delegateAttemptWindows, attemptBriefText } = require('./delegate-log.js')
+const { leadSpendIn } = require('./spend.js')
 
 const CLASSES = ['merge-main', 'push', 'publish', 'deploy', 'delete', 'credentials', 'paid-call', 'skill-install']
 const SCOPES = ['repo', 'session']
 const OUTCOMES = ['done', 'ceiling', 'incomplete']
+// The `spend` source that a seat-less manual figure of the Lead carries (R32).
+const LEAD_SOURCE = 'lead'
 const MIN_QUOTE = 12
 const RESUME_MARGIN_MS = 120000
 const WINDOW_KINDS = ['five_hour', 'seven_day']
@@ -1109,7 +1112,7 @@ function swarmSpend(mainRoot, run, { dataDir, now }) {
   } else if (runsInfo.size > 1) {
     // Lanes count once per run; each native request counts once over the union of the
     // runs' windows (issue 252). readUsage and loadPrices throw on unreadable files, and
-    // status must never throw: on failure every run keeps its standalone figure (spentOf
+    // status must never throw: on failure every run keeps its standalone figure (spendSplitOf
     // counts those with the issue-191 rule when totalUsd is null) and every run is named.
     try {
       let totalLanesUsd = 0
@@ -1197,28 +1200,47 @@ function swarmSpend(mainRoot, run, { dataDir, now }) {
   }
 }
 
-// The spend of the open run in USD: each recorded figure, except that a swarm run's own figure is read here and the
-// larger of it and its recorded figure counts once (issue 191). Overlapping swarm runs deduplicate native requests (issue 252).
-function spentOf(run, swarms, dedupedSwarmUsd = null) {
+// The spend of the open run in USD, split (R32): the seats, which are each recorded figure except that a swarm run's
+// own figure is read here and the larger of it and its recorded figure counts once (issue 191), and the Lead, which is
+// the larger of its measured figure and any recorded under the `lead` source, so it is never counted twice. Overlapping
+// swarm runs deduplicate native requests (issue 252).
+function spendSplitOf(run, swarms, dedupedSwarmUsd, leadMeasuredUsd) {
   const counted = new Map(swarms.runs.map((entry) => [entry.run, entry.usd]))
-  let total = 0
-  for (const entry of run.spend) if (!counted.has(entry.source)) total += entry.usd
+  let seats = 0
+  for (const entry of run.spend) if (entry.source !== LEAD_SOURCE && !counted.has(entry.source)) seats += entry.usd
   if (dedupedSwarmUsd === null || counted.size <= 1) {
     for (const [id, usd] of counted) {
       const recorded = run.spend.filter((entry) => entry.source === id).map((entry) => entry.usd)
-      total += Math.max(usd, ...recorded)
+      seats += Math.max(usd, ...recorded)
     }
   } else {
-    total += dedupedSwarmUsd
+    seats += dedupedSwarmUsd
     for (const [id, usd] of counted) {
       const recorded = run.spend.filter((entry) => entry.source === id).map((entry) => entry.usd)
       const maxRecorded = Math.max(0, ...recorded)
       if (maxRecorded > usd) {
-        total += maxRecorded - usd
+        seats += maxRecorded - usd
       }
     }
   }
-  return round2(total)
+  const recordedLead = run.spend.filter((entry) => entry.source === LEAD_SOURCE).map((entry) => entry.usd)
+  const lead = Math.max(0, leadMeasuredUsd, ...recordedLead)
+  return { seats: round2(seats), lead: round2(lead), spent: round2(seats + lead) }
+}
+
+// The Lead's measured spend of the run (R32): the list-price figure of the requests the Lead made in the run's session
+// from the start of the run to its end, or to now while it is open. No session, no figure.
+function leadMeasuredUsd(run, dataDir, now) {
+  if (!run.session) return 0
+  const to = run.ended ? Date.parse(run.ended) : now
+  return leadSpendIn(dataDir, run.session, { from: Date.parse(run.started), to })
+}
+
+// The split of the spend of the run at `now` (see spendSplitOf), with the swarm runs it counted.
+function spendOfRun(run, now, { mainRoot = null, dataDir = runDataDir() } = {}) {
+  const swarmData = mainRoot ? swarmSpend(mainRoot, run, { dataDir, now }) : { runs: [], unreadable: [], totalUsd: 0 }
+  const swarms = { runs: swarmData.runs, unreadable: swarmData.unreadable }
+  return { swarms, ...spendSplitOf(run, swarms, swarmData.totalUsd, leadMeasuredUsd(run, dataDir, now)) }
 }
 
 function statusOfRun(run, paths, now, { mainRoot = null, dataDir = runDataDir() } = {}) {
@@ -1226,9 +1248,7 @@ function statusOfRun(run, paths, now, { mainRoot = null, dataDir = runDataDir() 
   const pausedMs = pausedMsOf(run, now)
   const elapsed = round2((now - Date.parse(run.started) - pausedMs) / 3600000)
   const paused = round2(pausedMs / 3600000)
-  const swarmData = mainRoot ? swarmSpend(mainRoot, run, { dataDir, now }) : { runs: [], unreadable: [], totalUsd: 0 }
-  const swarms = { runs: swarmData.runs, unreadable: swarmData.unreadable }
-  const spent = spentOf(run, swarms, swarmData.totalUsd)
+  const { swarms, spent } = spendOfRun(run, now, { mainRoot, dataDir })
   const idleMinutes = Math.max(0, Math.floor((now - lastActivity(run, paths)) / 60000))
   const quotaPaused = !run.brakeOff && run.quotaPauses.some((pause) => Date.parse(pause.resumeAt) > now)
   let stop = null
@@ -1325,16 +1345,33 @@ function spend(mainRoot, usd, source, { now = Date.now(), dataDir = runDataDir()
   return statusOfRun(run, paths, now, { mainRoot, dataDir: resolveDataDir(dataDir) })
 }
 
-function end(mainRoot, outcome, { now = Date.now(), session = null, id = null } = {}) {
+// Closing the run records its spend split and, for a `ceiling` outcome, the ceiling that cut it (R32), in run.json
+// (spendTotals, stop) and in the diary. `stop` is 'hours' or 'usd' when the run was over that ceiling at the close.
+function end(mainRoot, outcome, { now = Date.now(), session = null, id = null, dataDir = runDataDir() } = {}) {
   assertOutcome(outcome)
   const sel = selectRun(mainRoot, { session, id })
   if (!sel.ok) throw new Error(sel.message)
   const { run, paths } = sel.item
   resumeAfterWait(run, now)
+  const resolvedDataDir = resolveDataDir(dataDir)
+  const st = statusOfRun(run, paths, now, { mainRoot, dataDir: resolvedDataDir })
+  const split = spendOfRun(run, now, { mainRoot, dataDir: resolvedDataDir })
+  const cut = st.stop === 'time' ? 'hours' : st.stop === 'cost' ? 'usd' : null
   run.ended = new Date(now).toISOString()
   run.outcome = outcome
+  run.spendTotals = { seats: split.seats, lead: split.lead }
+  run.stop = outcome === 'ceiling' ? cut : null
+  if (outcome === 'ceiling') fs.appendFileSync(paths.diary, ceilingDiaryLine(run.ended, st, split, cut))
   writeJsonFile(paths.runFile, run)
   return run
+}
+
+// The diary line that says whether a `ceiling` close came from the hours or the dollars (R32).
+function ceilingDiaryLine(iso, st, split, cut) {
+  const head = `\n## Fin ${iso}\n\n- Terminó en ceiling`
+  if (cut === 'hours') return `${head} por tope de horas (${st.hours.elapsed} h de ${st.hours.ceiling} h).\n`
+  if (cut === 'usd') return `${head} por tope de dólares (US$ ${split.spent} de US$ ${st.usd.ceiling}; Lead US$ ${split.lead}, asientos US$ ${split.seats}).\n`
+  return `${head} sin tope alcanzado al cerrar.\n`
 }
 
 // Hands an open run to a new session after a restart without reading a transcript or asking for a quote.
