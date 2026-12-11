@@ -1643,6 +1643,24 @@ test('R31: a second crossing closes any earlier open pause, and overlapping paus
   assert.equal(quotaWaitOf(mainRoot, 'swarm-overlap', T0 + 7 * HOUR).ms, 5 * HOUR)
 })
 
+// Finding 4 (review 2, group K): a run closed during a quota pause keeps that pause's wait bounded by its end. The pause
+// starts at T0+1h, the run is ended at T0+2h while the pause runs to T0+6h, and the wait is read at T0+10h: it must be
+// the hour the run lived in the pause, not the eight hours up to the read.
+test('R31: a run ended during a quota pause, read hours later, has a quota wait bounded by its end', (t) => {
+  const { mainRoot, dataDir, pause } = pausedRun(t)
+  pause(T0 + HOUR, T0 + 6 * HOUR)
+  const id = autonomy.selectRun(mainRoot).item.run.id
+  const runFile = path.join(autonomy.autonomyDir(mainRoot), id, 'run.json')
+  const run = JSON.parse(fs.readFileSync(runFile, 'utf8'))
+  run.quotaPauses[0].savedUnits = [{ swarmRun: 'swarm-ended', task: 'task-1' }]
+  fs.writeFileSync(runFile, JSON.stringify(run))
+  autonomy.end(mainRoot, 'incomplete', { now: T0 + 2 * HOUR, session: SESSION, dataDir })
+  const closed = JSON.parse(fs.readFileSync(runFile, 'utf8'))
+  assert.equal(closed.quotaPauses[0].resumed, new Date(T0 + 2 * HOUR).toISOString())
+  assert.equal(quotaWaitOf(mainRoot, 'swarm-ended', T0 + 10 * HOUR).ms, HOUR)
+  assert.equal(quotaWaitOf(mainRoot, 'swarm-ended', T0 + 10 * HOUR).count, 1)
+})
+
 // R32: the Lead's spend counts against the dollar ceiling. The Lead's requests are measured from the usage meter at
 // the list price of aether-report --spend; a seat's spend is recorded with `spend`.
 const LEAD_MODEL = 'claude-opus-5-5'

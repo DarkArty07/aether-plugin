@@ -1083,7 +1083,9 @@ test('R22: with the autonomous run at its ceiling finalize records finalized wit
   assert.match(record.finalReviewReason, /critical finding 1 with no fate/)
 })
 
-test('R22: with the autonomous run in a quota pause finalize records finalized with finalReviewPending and the reason', (t) => {
+// A quota pause is no honest stop: the run resumes by itself (R30), so finalize refuses and must not sweep the run
+// (its findings.json goes with the run directory). The reason says to finalize after it resumes.
+test('R22: with the autonomous run in a quota pause finalize refuses, says to finalize after it resumes, and sweeps nothing', (t) => {
   const { repo, args } = reviewedRun(t, [CRITICAL])
   const stateFile = path.join(args.runDir, 'state.json')
   writeJson(stateFile, { ...JSON.parse(fs.readFileSync(stateFile, 'utf8')), session: 'sess-paused' })
@@ -1096,12 +1098,27 @@ test('R22: with the autonomous run in a quota pause finalize records finalized w
     autonomyDir: () => path.join(repo.dir, 'no-autonomy'),
     runSessions: () => new Set(),
   }
+  assert.throws(
+    () => finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true, autonomy }),
+    (error) => /finalize refused:/.test(error.message) && /paused by quota/.test(error.message) && /finalize after it resumes/.test(error.message),
+  )
+  assert.deepEqual(asked, ['sess-paused', 'sess-paused'])
+  assert.equal(fs.existsSync(args.runDir), true)
+})
+
+test('R22: with the autonomous run at its time ceiling finalize records finalized with finalReviewPending and the reason', (t) => {
+  const { repo, args } = reviewedRun(t, [CRITICAL])
+  const stateFile = path.join(args.runDir, 'state.json')
+  writeJson(stateFile, { ...JSON.parse(fs.readFileSync(stateFile, 'utf8')), session: 'sess-time' })
+  const autonomy = {
+    status: () => ({ open: true, stop: 'time' }),
+    autonomyDir: () => path.join(repo.dir, 'no-autonomy'),
+    runSessions: () => new Set(),
+  }
   const { record } = finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true, autonomy })
-  assert.deepEqual(asked, ['sess-paused'])
   assert.equal(record.status, 'finalized')
   assert.equal(record.finalReviewPending, true)
-  assert.match(record.finalReviewReason, /quota pause/)
-  assert.match(record.finalReviewReason, /critical finding 1 with no fate/)
+  assert.match(record.finalReviewReason, /stopped at its time ceiling/)
 })
 
 test('R22: autonomousStop ignores a foreign open run and finalize refuses', (t) => {

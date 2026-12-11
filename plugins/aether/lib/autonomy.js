@@ -810,20 +810,22 @@ function lastActivity(run, paths) {
 }
 
 // When a pause ends (R31): at `resumed`, the moment the run really resumed, not at resumeAt. A pause
-// written with `resumed: null` has not resumed yet and counts to now. A pause with no `resumed` key was
-// written before the key existed and keeps its old end, resumeAt.
-function pauseEndMs(pause, now) {
+// written with `resumed: null` has not resumed yet and counts to now, or to the close of a run that has
+// ended (finding 4, review 2). A pause with no `resumed` key was written before the key existed and keeps
+// its old end, resumeAt.
+function pauseEndMs(pause, now, endedMs = NaN) {
   if (pause.resumed === undefined) return Math.min(Date.parse(pause.resumeAt), now)
-  if (pause.resumed === null) return now
+  if (pause.resumed === null) return Number.isFinite(endedMs) ? endedMs : now
   return Date.parse(pause.resumed)
 }
 
 function pausedMsOf(run, now) {
   const intervals = []
+  const endedMs = run.ended ? Date.parse(run.ended) : NaN
   for (const pause of run.quotaPauses || []) {
     if (!pause || typeof pause !== 'object') continue
     const started = Date.parse(pause.started)
-    const until = Math.min(pauseEndMs(pause, now), now)
+    const until = Math.min(pauseEndMs(pause, now, endedMs), now)
     if (!Number.isFinite(started) || !Number.isFinite(until) || started > now) continue
     intervals.push([started, Math.max(started, until)])
   }
@@ -1387,6 +1389,9 @@ function end(mainRoot, outcome, { now = Date.now(), session = null, id = null, d
   const split = spendOfRun(run, now, { mainRoot, dataDir: resolvedDataDir })
   const cut = st.stop === 'time' ? 'hours' : st.stop === 'cost' ? 'usd' : null
   run.ended = new Date(now).toISOString()
+  // A pause still open at the close ends with the run (finding 4, review 2): its wait is bounded by the close,
+  // not by the moment someone reads the report.
+  for (const pause of run.quotaPauses || []) if (pause && typeof pause === 'object' && pause.resumed === null) pause.resumed = run.ended
   run.outcome = outcome
   run.spendTotals = { seats: split.seats, lead: split.lead }
   run.stop = outcome === 'ceiling' ? cut : null

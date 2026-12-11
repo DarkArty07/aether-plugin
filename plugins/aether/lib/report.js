@@ -264,15 +264,17 @@ function finalReviewGap(reviews, fates) {
   return null
 }
 
-// Why the session's autonomous run stopped, or null: an open run's stop (time, cost or quota), or a run the session ended
-// at its ceiling. autonomy.js requires this file, so the caller hands the autonomy module in (finalize's `autonomy`
-// option) and this file never requires it: the two do not close a cycle.
-const STOP_PHRASE = { quota: 'was in a quota pause', time: 'stopped at its time ceiling', cost: 'stopped at its spend ceiling', ceiling: 'stopped at its ceiling' }
+// Why the session's autonomous run stopped at a ceiling, or null: an open run of this session at its time or cost
+// ceiling, or a run the session ended at its ceiling. A quota pause is not a stop (R30: the run resumes by itself),
+// so it returns null here and finalize refuses (R22; see quotaPausedRun). autonomy.js requires this file, so the
+// caller hands the autonomy module in (finalize's `autonomy` option) and this file never requires it: the two do not
+// close a cycle.
+const STOP_PHRASE = { time: 'stopped at its time ceiling', cost: 'stopped at its spend ceiling', ceiling: 'stopped at its ceiling' }
 
 function autonomousStop(autonomy, mainRoot, session, dataDir, runStart) {
   if (!autonomy || !session) return null
   const open = autonomy.status(mainRoot, { session, dataDir })
-  if (open.open) return open.foreign ? null : open.stop || null
+  if (open.open) return !open.foreign && (open.stop === 'time' || open.stop === 'cost') ? open.stop : null
   const root = autonomy.autonomyDir(mainRoot)
   if (!fs.existsSync(root)) return null
   const ended = fs.readdirSync(root).some((id) => {
@@ -282,6 +284,14 @@ function autonomousStop(autonomy, mainRoot, session, dataDir, runStart) {
     return Number.isFinite(endedAt) && endedAt >= runStart
   })
   return ended ? 'ceiling' : null
+}
+
+// Whether the session's own open autonomous run is in a quota pause (R30): finalize then refuses and says to finalize
+// after the run resumes, instead of recording a stop that would sweep the run.
+function quotaPausedRun(autonomy, mainRoot, session, dataDir) {
+  if (!autonomy || !session) return false
+  const open = autonomy.status(mainRoot, { session, dataDir })
+  return Boolean(open.open && !open.foreign && open.stop === 'quota')
 }
 
 function countFindings(findings) {
@@ -1013,11 +1023,16 @@ function finalize(cwd, runId, options = {}) {
   const launching = launchingSessionOf(dir)
   const session = recordSessionOf(launching, r.usage.session)
   // A run whose last final review has an open finding is refused (R22), unless the session's autonomous run has stopped
-  // at a ceiling or in a quota pause: then the run is recorded with its final review pending, and the reason.
+  // at a ceiling: then the run is recorded with its final review pending, and the reason. A quota pause is no stop (R30):
+  // the run resumes by itself, so finalize refuses until it has resumed.
   const gap = options.requireSettledReview ? finalReviewGap(doneReviewsOf(readResults(dir)), readFates(dir)) : null
   let pending = null
   if (gap) {
-    const stop = autonomousStop(options.autonomy, mainRoot, (state && state.session) || null, dataDir, runStartOf(dir))
+    const sessionOfRun = (state && state.session) || null
+    const stop = autonomousStop(options.autonomy, mainRoot, sessionOfRun, dataDir, runStartOf(dir))
+    if (stop === null && quotaPausedRun(options.autonomy, mainRoot, sessionOfRun, dataDir)) {
+      throw new Error(`finalize refused: the autonomous run is paused by quota; finalize after it resumes. Until then: ${gap}`)
+    }
     if (stop === null) throw new Error(`finalize refused: ${gap}`)
     pending = `the autonomous run ${STOP_PHRASE[stop]} before the final review was settled: ${gap}`
   }

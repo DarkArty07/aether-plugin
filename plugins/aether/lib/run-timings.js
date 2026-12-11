@@ -77,10 +77,11 @@ function quotaWaitOf(mainRoot, runId, now = Date.now()) {
 }
 
 // When a pause ends (R31), as autonomy.js pauseEndMs: `resumed` once the run resumed, now while
-// it is null, and resumeAt for a pause written before `resumed` existed.
-function pauseEndOf(pause, now) {
+// it is null, and resumeAt for a pause written before `resumed` existed. A run that has ended caps
+// an open pause at its close (`endedMs`, finding 4, review 2), so a read hours later does not grow it.
+function pauseEndOf(pause, now, endedMs = NaN) {
   if (pause.resumed === undefined) return Date.parse(pause.resumeAt)
-  if (pause.resumed === null) return now
+  if (pause.resumed === null) return Number.isFinite(endedMs) ? endedMs : now
   return Date.parse(pause.resumed)
 }
 
@@ -103,11 +104,12 @@ function quotaIntervals(mainRoot, runId, now) {
       continue
     }
     if (!run || typeof run !== 'object' || !Array.isArray(run.quotaPauses)) continue
+    const endedMs = run.ended ? Date.parse(run.ended) : NaN
     for (const pause of run.quotaPauses) {
       if (!pause || typeof pause !== 'object') continue
       if (!Array.isArray(pause.savedUnits) || !pause.savedUnits.some((unit) => unit && unit.swarmRun === runId)) continue
       const started = Date.parse(pause.started)
-      const until = Math.min(pauseEndOf(pause, now), now)
+      const until = Math.min(pauseEndOf(pause, now, endedMs), now)
       if (!Number.isFinite(started) || !Number.isFinite(until) || started > now) continue
       intervals.push([started, Math.max(started, until)])
     }
