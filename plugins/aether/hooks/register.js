@@ -418,7 +418,10 @@ async function resumeDue($, state, run, resumeAt) {
       void recordFault($, state, 'register.brake-settings-recheck', 'settings-unreadable')
       settings = null
     }
-    if (settings && settings.openRun !== run) return
+    if (settings) {
+      if (settings.openRun !== run || settings.brakeOff) return
+      if (settings.lastPause && (settings.lastPause.resumed || settings.lastPause.resumeAt !== resumeAt)) return
+    }
     const five = await fiveHourNow($, state)
     const threshold = settings ? settings.threshold : state.brake.settings.threshold
     const now = await $.clock.now()

@@ -103,3 +103,41 @@ test('aether-autonomy brake-settings exits 0 and prints the no-settings answer w
     assert.deepEqual([answer.threshold, answer.push, answer.paused], [95, false, null], state)
   }
 })
+
+test('brake-settings reports lastPause with resumed set after a resume by hand', (t) => {
+  const autonomy = require('../plugins/aether/lib/autonomy.js')
+  const configDir = tempDir(t, 'aether-claude-')
+  const folder = path.join(configDir, 'projects', '-repo')
+  const sid = 'sess-settings-resume'
+  const quote = 'trabaja por horas en esto, no cuentes conmigo hasta acabar'
+  const T0 = Date.parse('2026-10-21T10:00:00.000Z')
+  const RESET = '2026-10-21T12:00:00.000Z'
+  const RESUME = '2026-10-21T12:02:00.000Z'
+  fs.mkdirSync(folder, { recursive: true })
+  fs.writeFileSync(path.join(folder, `${sid}.jsonl`), JSON.stringify({
+    type: 'user',
+    isSidechain: false,
+    origin: { kind: 'human' },
+    entrypoint: 'sdk-cli',
+    timestamp: '2026-10-21T09:00:00.000Z',
+    message: { role: 'user', content: quote },
+  }) + '\n')
+  const mainRoot = tempDir(t, 'aether-repo-')
+  const dataDir = tempDir(t, 'aether-data-')
+  const started = autonomy.start(mainRoot, { quote, session: sid }, { configDir, now: T0 })
+  assert.equal(started.ok, true, started.reason)
+  const crossing = autonomy.recordCrossing(
+    mainRoot,
+    { kind: 'five_hour', percentUsed: 97, resetsAt: RESET, threshold: 95, notify: { sent: true, reason: null } },
+    { now: T0, dataDir },
+  )
+  assert.equal(crossing.paused, true)
+  const before = autonomy.brakeSettings(mainRoot, { session: sid, now: T0, dataDir })
+  assert.deepEqual(before.lastPause, { resumeAt: RESUME, resumed: null })
+  const afterResumeAt = Date.parse(RESUME) + 5 * 60 * 1000
+  const continued = autonomy.continueRun(mainRoot, started.run.id, { session: sid, now: afterResumeAt })
+  assert.equal(continued.ok, true, continued.reason)
+  const after = autonomy.brakeSettings(mainRoot, { session: sid, now: afterResumeAt, dataDir })
+  assert.equal(after.paused, null)
+  assert.deepEqual(after.lastPause, { resumeAt: RESUME, resumed: new Date(afterResumeAt).toISOString() })
+})

@@ -161,7 +161,7 @@ test('a weekly crossing and a crossing with no open run write no pause', (t) => 
   assert.deepEqual(runJson(s.mainRoot, r.run.id).quotaPauses, [])
   assert.equal(autonomy.status(s.mainRoot, { now: T0 }).stop, null)
   const settings = autonomy.brakeSettings(s.mainRoot, { session: SESSION, now: T0, dataDir: s.dataDir })
-  assert.deepEqual(settings, { threshold: 90, push: true, openRun: r.run.id, brakeOff: false, paused: null, notified: { five_hour: RESET, seven_day: RESET } })
+  assert.deepEqual(settings, { threshold: 90, push: true, openRun: r.run.id, brakeOff: false, paused: null, lastPause: null, notified: { five_hour: RESET, seven_day: RESET } })
 })
 
 test('brakeOff takes only the owner words the transcript verifies, and a later crossing is only recorded', (t) => {
