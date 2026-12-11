@@ -407,3 +407,88 @@ test('a paused run continued in a restarted session arms its resume on recheck w
   expect(s.prompts[0].text).toContain('the five_hour window has reset')
   expect(s.prompts[0].text).toContain(RUN)
 })
+
+// R30: the resume of a paused run comes by itself when the quota is back. Each hypothesis of the plan has its test first.
+const HOUR = 60 * 60 * 1000
+const PAUSE_SETTINGS = { ...SETTINGS, paused: { run: RUN, resetsAt: RESET, resumeAt: RESUME, percentUsed: 97 } }
+const RESUMED_TEXT = 'the five_hour window has reset'
+
+test('R30: the timer lost by a restart is re-armed from the settings and resumes at resumeAt', async ($, on) => {
+  // A session that starts after the pause was recorded (the first one's timer is gone) asks the settings and arms the resume.
+  const s = stubs(on, { settings: PAUSE_SETTINGS })
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
+  await s.clock.advance(10 * 60 * 1000)
+  await step($)
+  expect(s.prompts).toEqual([])
+  await s.clock.advance(Date.parse(RESUME) - NOW - 10 * 60 * 1000)
+  expect(s.prompts).toHaveLength(1)
+  expect(s.prompts[0].text).toContain(RESUMED_TEXT)
+  expect(s.prompts[0].text).toContain(RUN)
+})
+
+test('R30: three pauses at once each get their resume', async ($, on) => {
+  const crossing: any = { ...PAUSED }
+  const s = stubs(on, { settings: { ...SETTINGS, openRun: RUN }, crossing })
+  const windows = [
+    { resetsAt: '2026-10-21T12:00:00.000Z', resumeAt: '2026-10-21T12:02:00.000Z' },
+    { resetsAt: '2026-10-21T17:00:00.000Z', resumeAt: '2026-10-21T17:02:00.000Z' },
+    { resetsAt: '2026-10-21T22:00:00.000Z', resumeAt: '2026-10-21T22:02:00.000Z' },
+  ]
+  for (const window of windows) {
+    s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: window.resetsAt }])
+    Object.assign(crossing, { resetsAt: window.resetsAt, resumeAt: window.resumeAt })
+    await step($)
+  }
+  expect(s.crossingRuns()).toHaveLength(3)
+  s.setLimits([])
+  for (const [index, window] of windows.entries()) {
+    await s.clock.advance(Date.parse(window.resumeAt) - (index === 0 ? NOW : Date.parse(windows[index - 1].resumeAt)))
+    expect(s.prompts.filter((p) => p.text.includes(RESUMED_TEXT))).toHaveLength(index + 1)
+    expect(s.prompts.at(-1).text).toContain(window.resumeAt)
+  }
+})
+
+test('R30: a resumeAt already past resumes at once', async ($, on) => {
+  const past = '2026-10-21T09:00:00.000Z'
+  const s = stubs(on, { crossing: { ...PAUSED, resumeAt: past } })
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
+  await step($)
+  // The resume is armed before the brake's prompt is submitted (issue 124), so the resume line comes first.
+  expect(s.prompts.map((p) => p.text.includes(RESUMED_TEXT))).toEqual([true, false])
+})
+
+test('R30: when the quota is still over the threshold at resumeAt the run re-arms one hour later and resumes when the reading drops', async ($, on) => {
+  const s = stubs(on, { settings: PAUSE_SETTINGS })
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
+  await step($)
+  await s.clock.advance(Date.parse(RESUME) - NOW)
+  expect(s.prompts).toEqual([])
+  await s.clock.advance(HOUR)
+  expect(s.prompts).toEqual([])
+  await s.clock.advance(HOUR)
+  s.setLimits([{ kind: 'five_hour', percentUsed: 40, resetsAt: '2026-10-21T17:00:00.000Z' }])
+  await s.clock.advance(HOUR)
+  expect(s.prompts).toHaveLength(1)
+  expect(s.prompts[0].text).toContain(RESUMED_TEXT)
+  // Once resumed, no further check and no further prompt.
+  const calls = s.runs.length
+  await s.clock.advance(3 * HOUR)
+  expect(s.prompts).toHaveLength(1)
+  expect(s.runs.length).toBe(calls)
+})
+
+test('R30: the re-check stops when the run ends or moves to another session (a pause resumed by hand)', async ($, on) => {
+  const settings: any = { ...PAUSE_SETTINGS }
+  const s = stubs(on, { settings })
+  s.setLimits([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }])
+  await step($)
+  await s.clock.advance(Date.parse(RESUME) - NOW)
+  // The owner's continue in another session moves the run there: this session no longer holds an open run.
+  settings.openRun = null
+  s.setLimits([{ kind: 'five_hour', percentUsed: 40, resetsAt: '2026-10-21T17:00:00.000Z' }])
+  const calls = () => s.runs.filter((r) => r.argv[2] === 'brake-settings').length
+  const before = calls()
+  await s.clock.advance(3 * HOUR)
+  expect(s.prompts).toEqual([])
+  expect(calls()).toBe(before)
+})
