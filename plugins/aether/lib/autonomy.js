@@ -1085,7 +1085,11 @@ function swarmSpend(mainRoot, run, { dataDir, now }) {
   }
   for (const record of finalizedRecords(dataDir)) {
     if (record.repo !== mainRoot || !isRunId(record.runId)) continue
-    const launchSession = typeof record.session === 'string' && record.session ? record.session : null
+    // The session that launched the swarm (spec 041 C4): record.launchSession when the record keeps it apart from
+    // the report's session (spec 054 R33), else the record's session.
+    const launchSession =
+      typeof record.launchSession === 'string' && record.launchSession ? record.launchSession
+        : typeof record.session === 'string' && record.session ? record.session : null
     const report = record.report || {}
     const recordStart = Date.parse(report.speed && report.speed.run && report.speed.run.start)
     if (!inWindow(recordStart)) {
