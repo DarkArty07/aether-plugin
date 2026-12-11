@@ -159,7 +159,7 @@ async function* runExternal($, e, next, ctx, route, answerOf, seen) {
   let end = START_FAILED
   try {
     const started = await delegate($, ctx, ['start', '--id', external.id, '--session', ctx.session], START_TIMEOUT_MS)
-    if (started.started === true) {
+    if (started.started === true || started.alive === true) {
       end = { status: 'failed', reason: '' }
       const steps = waitSteps($, { root: ctx.root, id: external.id, session: ctx.session })
       for (;;) {
@@ -202,6 +202,7 @@ async function* runAnswering($, e, next, ctx, answerOf, route = null, seen = { t
   const stream = next(e)
   let result
   let line = null
+  let endingStop = null
   let finished = false
   try {
     for (;;) {
@@ -213,10 +214,16 @@ async function* runAnswering($, e, next, ctx, answerOf, route = null, seen = { t
       }
       const chunk = item.value
       if (isObject(chunk) && typeof chunk.index === 'number') seen.top = Math.max(seen.top, chunk.index)
-      if (route !== null && route.rescue !== null && isEndingStop(chunk)) {
-        line = route.rescue
-        route.rescue = null
-        yield { kind: 'text', index: seen.top + 1, text: line }
+      if (isEndingStop(chunk)) {
+        if (route !== null && route.rescue !== null) {
+          line = route.rescue
+          route.rescue = null
+          seen.top += 1
+          yield { kind: 'text', index: seen.top, text: line }
+        }
+        // Hold the ending stop until after answer recording so write-failed can be yielded as a text chunk before it.
+        endingStop = chunk
+        continue
       }
       yield chunk
     }
@@ -254,6 +261,11 @@ async function* runAnswering($, e, next, ctx, answerOf, route = null, seen = { t
       // The verdict finds no answer for this attempt; the notice tells the Lead so, on the answer it gets.
     }
   }
+  if (writeFailed) {
+    seen.top += 1
+    yield { kind: 'text', index: seen.top, text: ANSWER_WRITE_FAILED }
+  }
+  if (endingStop !== null) yield endingStop
   const extra = [line, writeFailed ? ANSWER_WRITE_FAILED : null].filter((text) => text !== null)
   if (extra.length === 0) return result
   const body = typeof result.answer === 'string' ? result.answer : ''

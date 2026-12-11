@@ -157,6 +157,26 @@ test('an external delegate that does not deliver is left to the model, at the mo
   assert.equal(asked, 1)
 })
 
+test('a start answered { started: false, alive: true } waits on the live run and never asks the model (R14)', async () => {
+  const { $, calls } = make({
+    begin: [{ ...PLAN, external: EXTERNAL }],
+    start: [{ started: false, alive: true, id: 't1', pid: 1 }],
+    wait: [{ done: true, ok: true, status: 'ok', text: 'branch aether/r/task-1' }],
+  })
+  const delegates = createDelegates()
+  await delegates.toolCall($, EV, recorder().next, CTX)
+  delegates.bind($, { ...EV, model: 'haiku', effort: 'high' }, 'agent-1', CTX)
+  let asked = 0
+  const { chunks, result } = await collect(delegates.step($, { index: 0, agentId: 'agent-1', turnId: 't' }, async function* () { asked += 1; return { answer: 'from the model' } }, CTX))
+  assert.equal(asked, 0, 'the model is never asked')
+  assert.deepEqual(calls.runs.map((r) => r.argv[2]), ['begin', 'start', 'wait'])
+  assert.equal(result.answer, 'branch aether/r/task-1')
+  assert.deepEqual(chunks, [
+    { kind: 'text', index: 0, text: 'branch aether/r/task-1' },
+    { kind: 'stop', stopReason: 'end_turn', usage: null },
+  ])
+})
+
 const READ_ONLY_EXTERNAL = { ...EXTERNAL, edits: false }
 const answersOf = (calls) => calls.runs.filter((r) => r.argv[2] === 'answer')
 // The text of an answer the mod sent: the JSON file the answer verb reads, named last (--input).

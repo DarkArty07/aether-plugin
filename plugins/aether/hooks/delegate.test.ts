@@ -544,9 +544,30 @@ test('an answer that cannot be written for real appears in the result text the L
   expect(last.result.answer).toBe(`found it\n\n${ANSWER_WRITE_FAILED}`)
   expect(last.chunks).toEqual([
     { kind: 'text', index: 0, text: 'found it' },
+    { kind: 'text', index: 1, text: ANSWER_WRITE_FAILED },
     { kind: 'stop', stopReason: 'end_turn', usage: null },
   ])
   await new Promise((resolve) => setTimeout(resolve, 0))
   const fault = writes.find((w) => w.path.includes('/observe/faults/'))
   expect(JSON.parse(fault!.text).faults).toEqual([{ time: 1000, source: 'delegate.answer', class: 'write-failed' }])
+})
+
+test('a start answered { started: false, alive: true } waits on the live run and never asks the model (R14)', async ($, on) => {
+  const { runs, toolCalls, counts } = stubs(on, {
+    verbs: {
+      begin: [{ ...PLAN, external: EXTERNAL_PAIR }],
+      start: [{ started: false, alive: true, id: 't1', pid: 1 }],
+      wait: [{ done: true, ok: true, status: 'ok', text: 'branch aether/r/task-1' }],
+    },
+  })
+  await call($, 'AETHER-TASK: t1\nAETHER-OWNS: src/**\nDo it.')
+  const spawned = await spawn($, toolCalls[0].prompt)
+  const out = await step($, { index: 0, agentId: spawned.agentId })
+  expect(out.chunks).toEqual([
+    { kind: 'text', index: 0, text: 'branch aether/r/task-1' },
+    { kind: 'stop', stopReason: 'end_turn', usage: null },
+  ])
+  expect(out.result.answer).toBe('branch aether/r/task-1')
+  expect(counts.modelSteps).toBe(0)
+  expect(runs.map((r) => r.argv[2])).toEqual(['begin', 'start', 'wait'])
 })
