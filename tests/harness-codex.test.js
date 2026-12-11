@@ -156,24 +156,32 @@ test('R40: 401 token_expired gives accountClass "auth" and the text in detail', 
   assert.equal(parsed.detail, parsed.reason)
 })
 
-test('R40: a failure whose stderr starts with the stdin notice and fails for another cause is not an account refusal', () => {
+test('R40: a failure whose stderr is the stdin notice then another cause keeps the notice and is no account refusal', () => {
   const codex = createCodex({ groups: GROUPS })
   const plain = codex.parse({ stdout: '', stderr: 'Reading additional input from stdin...\nerror: sandbox denied\n', exitCode: 2 })
   assert.equal(plain.clean, false)
   assert.equal(Object.hasOwn(plain, 'accountClass'), false)
-  assert.equal(plain.reason, 'exit 2: error: sandbox denied')
-  assert.equal(plain.detail, 'exit 2: error: sandbox denied')
+  assert.equal(plain.reason, 'exit 2: Reading additional input from stdin...\nerror: sandbox denied', 'the whole stderr, notice included (R40)')
+  assert.equal(plain.detail, plain.reason)
+})
+
+test('R40: the stdin notice then a 401 token_expired keeps both lines in reason and detail and gives accountClass "auth"', () => {
+  const codex = createCodex({ groups: GROUPS })
   const auth = codex.parse({ stdout: '', stderr: 'Reading additional input from stdin...\nERROR: unexpected status 401 Unauthorized: token_expired\n', exitCode: 1 })
   assert.equal(auth.clean, false)
   assert.equal(auth.accountClass, 'auth')
+  for (const text of [auth.reason, auth.detail]) {
+    assert.match(text, /Reading additional input from stdin\.\.\./)
+    assert.match(text, /token_expired/)
+  }
 })
 
-test('R40: "Reading additional input from stdin" alone is not an account refusal and is stripped from reason and detail', () => {
+test('R40: a failure whose stderr is the stdin notice alone gives accountClass "stdin" and keeps the notice', () => {
   const codex = createCodex({ groups: GROUPS })
   const parsed = codex.parse({ stdout: '', stderr: 'Reading additional input from stdin...\n', exitCode: 1 })
-  assert.equal(Object.hasOwn(parsed, 'accountClass'), false)
-  assert.equal(parsed.reason, 'exit 1')
-  assert.equal(parsed.detail, 'exit 1')
+  assert.equal(parsed.accountClass, 'stdin')
+  assert.equal(parsed.reason, 'exit 1: Reading additional input from stdin...')
+  assert.equal(parsed.detail, parsed.reason)
 })
 
 test('R40: a failure with no account text has no accountClass', () => {

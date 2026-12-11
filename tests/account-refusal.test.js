@@ -1,8 +1,8 @@
 'use strict'
 
 // The account refusals a harness states in words when the owner's account, not the quota or the payment, cannot make the
-// call (lib/account-refusal.js): agy's disabled account, Codex's expired token, Muse's retired model access. The texts
-// are the issues' own, as data. No harness is called and no file is read.
+// call (lib/account-refusal.js): agy's disabled account, Codex's expired token and its stdin notice, Muse's retired model
+// access. The texts are the issues' own, as data. No harness is called and no file is read.
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -15,6 +15,7 @@ const { quotaRefusal } = require('../plugins/aether/lib/quota-refusal.js')
 const CASES = [
   ['disabled', 'This service has been disabled in this account for violation of Terms of Service'],
   ['auth', '{"type":"error","status":401,"code":"token_expired"}'],
+  ['stdin', 'Reading additional input from stdin...'],
   ['model-access', 'model `x` does not exist or you lack access'],
 ]
 const STDIN_NOTICE = 'Reading additional input from stdin...'
@@ -27,6 +28,13 @@ test('each account refusal gives its class and its line as the message, plain an
     assert.deepEqual(accountRefusal(text), { class: klass, message: text }, klass)
     assert.deepEqual(accountRefusal(`exit 1: ${text}`), { class: klass, message: text }, `${klass} after the exit prefix`)
   }
+})
+
+test('the stdin notice is a refusal only when it is the whole text: notice lines are skipped when another line decides', () => {
+  assert.deepEqual(accountRefusal('Reading additional input from stdin'), { class: 'stdin', message: 'Reading additional input from stdin' }, 'the trailing dots are optional')
+  assert.deepEqual(accountRefusal(`${STDIN_NOTICE}\n${STDIN_NOTICE}\n`), { class: 'stdin', message: STDIN_NOTICE }, 'a notice repeated is still the whole text')
+  assert.equal(accountRefusal(`${STDIN_NOTICE}\nerror: sandbox denied`), null, 'the notice and a sandbox error are no account refusal')
+  assert.deepEqual(accountRefusal(`${STDIN_NOTICE}\n${CASES[1][1]}`), { class: 'auth', message: CASES[1][1] }, 'the notice and a 401 token_expired are auth')
 })
 
 test('a JSON line event gives the class of its inner string, and the message is that string', () => {
@@ -42,8 +50,8 @@ test('the message is cut to the 300 characters billing refusals use', () => {
   assert.equal(accountRefusal(long).class, 'disabled')
 })
 
-test('a quota text, a bare 429, a billing 402, Codex\'s routine stdin notice and a non-string are not account refusals', () => {
-  for (const text of [AGY_QUOTA, MUSE_QUOTA, 'API error 429 [request_id=r]: rate limited', 'API error 401: invalid key', MUSE_402, STDIN_NOTICE, JSON.stringify({ type: 'error', message: STDIN_NOTICE })]) {
+test('a quota text, a bare 429, a billing 402 and a non-string are not account refusals', () => {
+  for (const text of [AGY_QUOTA, MUSE_QUOTA, 'API error 429 [request_id=r]: rate limited', 'API error 401: invalid key', MUSE_402]) {
     assert.equal(accountRefusal(text), null, text)
   }
   assert.equal(accountRefusal(''), null)
@@ -56,9 +64,9 @@ test('a quota text, a bare 429, a billing 402, Codex\'s routine stdin notice and
 })
 
 test('accountIn returns the first refusal among texts', () => {
-  assert.deepEqual(accountIn(AGY_QUOTA, null, STDIN_NOTICE, CASES[1][1], CASES[2][1]), { class: 'auth', message: CASES[1][1] })
-  assert.deepEqual(accountIn(MUSE_402, CASES[2][1]), { class: 'model-access', message: CASES[2][1] })
-  assert.equal(accountIn(AGY_QUOTA, MUSE_402, STDIN_NOTICE, undefined), null)
+  assert.deepEqual(accountIn(AGY_QUOTA, null, CASES[2][1], CASES[3][1]), { class: 'stdin', message: CASES[2][1] })
+  assert.deepEqual(accountIn(MUSE_402, CASES[3][1]), { class: 'model-access', message: CASES[3][1] })
+  assert.equal(accountIn(AGY_QUOTA, MUSE_402, undefined), null)
   assert.equal(accountIn(), null)
 })
 
