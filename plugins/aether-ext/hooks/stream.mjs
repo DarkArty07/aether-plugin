@@ -35,16 +35,16 @@ function positiveInteger(value, fallback) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 1 ? Math.floor(value) : fallback
 }
 
-// Removes the key and the endpoint's path and query from a text, so that no message carries them.
+// Removes the key and the endpoint's path and query from a text, so that no message carries them. The host is kept
+// whole: a short query piece (such as "1") is cut out of the text around the host, never out of the host itself.
 function scrub(text, key, url) {
-  let out = redact(text, key)
-  const pieces = []
-  if (url.search.length > 0) pieces.push(url.search, url.search.slice(1))
-  if (url.pathname !== '/') pieces.push(url.pathname)
-  for (const piece of pieces) {
-    if (piece.length > 0) out = out.split(piece).join('***')
-  }
-  return out
+  const secrets = [key]
+  if (url.search.length > 0) secrets.push(url.search, url.search.slice(1))
+  if (url.pathname !== '/') secrets.push(url.pathname)
+  return String(text)
+    .split(url.host)
+    .map((part) => secrets.reduce((out, secret) => redact(out, secret), part))
+    .join(url.host)
 }
 
 // One POST of the request. Resolves once, with { ok: true, final } or { ok: false, message, contextExceeded }.
@@ -90,7 +90,7 @@ function sendRequest(url, key, bodyStr, emitLine) {
       res.on('data', (chunk) => decoder.feed(chunk))
       res.on('end', () => {
         const result = decoder.finish()
-        if (result && result.error) done({ ok: false, message: clean(`${host}: ${result.error}`) })
+        if (result && result.error) done({ ok: false, message: clean(`${host}: ${result.error}`), contextExceeded: isContextExceeded(res.statusCode, result.error) })
         else done({ ok: true, final: result })
       })
     })
@@ -142,6 +142,9 @@ async function main() {
     fail('the url of the request must be http or https')
     return
   }
+  // A user and a password in the url are never sent: the key travels in x-api-key only.
+  url.username = ''
+  url.password = ''
 
   const schemas = loadToolSchemas(input.pluginRoot || '', input.configDir || '')
   const tools = selectTools(input.tools, input.messages).map((t) => ({
