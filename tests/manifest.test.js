@@ -108,7 +108,7 @@ test('validate and test:mod cover both plugins and the marketplace', () => {
   assert.match(pkg.description, /plugins\/aether\b.*plugins\/aether-ext/)
   assert.doesNotMatch(pkg.description, /plugin itself/)
   const scripts = pkg.scripts
-  assert.equal(scripts.validate, 'claude plugin validate plugins/aether --strict && claude plugin validate plugins/aether-ext --strict && claude plugin validate . --strict')
+  assert.equal(scripts.validate, 'node scripts/validate.js')
   assert.equal(scripts['test:mod'], 'claude plugin test plugins/aether && claude plugin test plugins/aether-ext')
   assert.equal(scripts.check, 'npm test --silent && npm run --silent test:mod && npm run --silent validate')
 })

@@ -61,6 +61,15 @@ const isId = (value) => typeof value === 'string' && ID_RE.test(value)
 
 // ---- the brief ----
 
+// The owned entries of a task, checked: a space inside an entry means the owner separated the globs with spaces, which
+// the comma split does not read, so the entry is refused and not split (R11). Null when every entry is fine.
+function ownsProblem(entries) {
+  for (const entry of entries) {
+    if (/\s/.test(entry)) return `AETHER-OWNS entry "${entry}" has a space: separate the globs with commas.`
+  }
+  return null
+}
+
 function parseBrief(prompt) {
   const brief = { task: null, owns: [], tests: null, skills: [], tree: null }
   if (typeof prompt !== 'string') return brief
@@ -380,6 +389,13 @@ function treeRefusedPlan(r, ctx, error) {
   return refusedLaunchPlan(r, ctx, prompt, prompt)
 }
 
+// A task whose AETHER-OWNS does not hold: nothing is started, and the call is told why.
+function ownsRefusedPlan(r, ctx, problem) {
+  const deny = `Aether delegate task ${ctx.id} was not launched: ${problem} Nothing was started.`
+  logRefusedLaunch(r, ctx, { effort: null, requested: null, ignored: false })
+  return emptyPlan({ id: ctx.id, kind: 'refused', attempt: ctx.launchAttempt, notes: [...ctx.notes], deny })
+}
+
 function autonomyRefusedPlan(r, ctx, refusal) {
   const deny = `Aether delegate task ${ctx.id} was not launched: ${refusal.message}. Nothing was started.`
   const model = isText(ctx.event.model) ? ctx.event.model : null
@@ -637,6 +653,8 @@ async function begin(input, deps = {}) {
     const edits = brief.owns.length > 0
     const description = typeof event.description === 'string' ? event.description : ''
     const ctx = { id, session, event, brief, edits, description, notes, launchAttempt: next.launchAttempt }
+    const ownsError = ownsProblem(brief.owns)
+    if (ownsError) return ownsRefusedPlan(r, ctx, ownsError)
     const refusal = autonomy.launchRefusal(r.cwd, { session, dataDir: r.dataDir, now: r.now() })
     if (refusal) return autonomyRefusedPlan(r, ctx, refusal)
     if (next.status !== 'open') return refusedPlan(r, ctx, next.status)
@@ -983,4 +1001,4 @@ async function verdict(input, deps = {}) {
   }
 }
 
-module.exports = { parseBrief, begin, verdict, closeReadOnly, ignoreOf, findingsSection }
+module.exports = { parseBrief, ownsProblem, begin, verdict, closeReadOnly, ignoreOf, findingsSection }

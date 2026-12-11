@@ -980,8 +980,8 @@ test('extend records every change in run.json with its old and new values, the q
   autonomy.extend(mainRoot, { usd: null, quote: EXTEND, session: SESSION }, { configDir, now: T0 + 2 * HOUR })
   const stored = JSON.parse(fs.readFileSync(autonomy.runPaths(mainRoot, run.id).runFile, 'utf8')).ceilingChanges
   assert.deepEqual(stored, [
-    { at: '2026-10-09T21:00:00.000Z', quote: EXTEND, quoteTime: '2026-10-09T22:00:00.000Z', from: { hours: 8, usd: 50 }, to: { hours: 16, usd: 50 } },
-    { at: '2026-10-09T22:00:00.000Z', quote: EXTEND, quoteTime: '2026-10-09T22:00:00.000Z', from: { hours: 16, usd: 50 }, to: { hours: 16, usd: null } },
+    { at: '2026-10-09T21:00:00.000Z', quote: EXTEND, quoteTime: '2026-10-09T22:00:00.000Z', asked: { hours: 16 }, from: { hours: 8, usd: 50 }, to: { hours: 16, usd: 50 } },
+    { at: '2026-10-09T22:00:00.000Z', quote: EXTEND, quoteTime: '2026-10-09T22:00:00.000Z', asked: { usd: null }, from: { hours: 16, usd: 50 }, to: { hours: 16, usd: null } },
   ])
 })
 
@@ -1029,6 +1029,106 @@ test('extend needs a positive number, or unlimited for dollars', (t) => {
     assert.throws(() => autonomy.extend(mainRoot, { usd: bad, quote: EXTEND, session: SESSION }, { configDir, now: T0 }), /invalid ceiling/, String(bad))
   }
   assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.usd, 50)
+})
+
+// R20 and R21: a relative quote adds to the current ceiling, and the same quote applies once.
+const RELATIVE_8 = 'amplío 8 hrs'
+const MORE_48 = '48 horas más'
+const ABSOLUTE_40 = 'el techo es de 40 h'
+const SET_40 = 'amplía a 40 h'
+const BOTH = 'amplío 8 horas y 8 dólares más'
+
+function setupRelative(t, extra = []) {
+  const lines = [
+    ...OWNER_LINES,
+    human(RELATIVE_8, '2026-10-09T21:30:00.000Z'),
+    human(MORE_48, '2026-10-09T21:40:00.000Z'),
+    human(ABSOLUTE_40, '2026-10-09T21:50:00.000Z'),
+    human(SET_40, '2026-10-09T21:55:00.000Z'),
+    human(BOTH, '2026-10-09T22:00:00.000Z'),
+    ...extra,
+  ]
+  return setup(t, { [SESSION]: lines })
+}
+
+test('R20: «amplío 8 hrs» on a ceiling of 20 h gives 28', (t) => {
+  const { configDir, mainRoot } = setupRelative(t)
+  assert.equal(autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 20 }, { configDir, now: T0 }).ok, true)
+  const r = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + HOUR })
+  assert.equal(r.ok, true)
+  assert.deepEqual([r.from, r.to], [{ hours: 20, usd: 50 }, { hours: 28, usd: 50 }])
+  assert.equal(autonomy.status(mainRoot, { now: T0 + HOUR }).hours.ceiling, 28)
+})
+
+test('R20: «48 horas más» adds 48 h', (t) => {
+  const { configDir, mainRoot } = setupRelative(t)
+  assert.equal(autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 10 }, { configDir, now: T0 }).ok, true)
+  const r = autonomy.extend(mainRoot, { hours: 48, quote: MORE_48, session: SESSION }, { configDir, now: T0 + HOUR })
+  assert.equal(r.ok, true)
+  assert.deepEqual(r.run.ceilings, { hours: 58, usd: 50, source: { hours: 'owner', usd: 'default' } })
+})
+
+test('R20: «el techo es de 40 h» and «amplía a 40 h» set 40 as today', (t) => {
+  const { configDir, mainRoot } = setupRelative(t)
+  assert.equal(autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 20 }, { configDir, now: T0 }).ok, true)
+  const first = autonomy.extend(mainRoot, { hours: 40, quote: ABSOLUTE_40, session: SESSION }, { configDir, now: T0 + HOUR })
+  assert.equal(first.run.ceilings.hours, 40)
+  const second = autonomy.extend(mainRoot, { hours: 40, quote: SET_40, session: SESSION }, { configDir, now: T0 + 2 * HOUR })
+  assert.equal(second.ok, true)
+  assert.deepEqual([second.from, second.to], [{ hours: 40, usd: 50 }, { hours: 40, usd: 50 }])
+})
+
+test('R21: the same quote presented twice adds once', (t) => {
+  const { configDir, mainRoot } = setupRelative(t)
+  assert.equal(autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 10 }, { configDir, now: T0 }).ok, true)
+  assert.equal(autonomy.extend(mainRoot, { hours: 48, quote: MORE_48, session: SESSION }, { configDir, now: T0 + HOUR }).ok, true)
+  const again = autonomy.extend(mainRoot, { hours: 48, quote: MORE_48, session: SESSION }, { configDir, now: T0 + 2 * HOUR })
+  assert.deepEqual(again, { ok: true, unchanged: true })
+  assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 58)
+  assert.equal(autonomy.selectRun(mainRoot).item.run.ceilingChanges.length, 1)
+})
+
+test('R21: re-reading the quote at resume does not change the ceiling', (t) => {
+  const { configDir, mainRoot } = setupRelative(t)
+  const { run } = autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 10 }, { configDir, now: T0 })
+  autonomy.extend(mainRoot, { hours: 48, quote: MORE_48, session: SESSION }, { configDir, now: T0 + HOUR })
+  const resumed = autonomy.extend(mainRoot, { hours: 48, quote: MORE_48, session: SESSION }, { configDir, now: T0 + 5 * HOUR })
+  assert.deepEqual(resumed, { ok: true, unchanged: true })
+  assert.equal(autonomy.status(mainRoot, { now: T0 + 5 * HOUR }).hours.ceiling, 58)
+  assert.equal(autonomy.selectRun(mainRoot).item.run.id, run.id)
+})
+
+test('R21: hours and then dollars with the same quote apply both', (t) => {
+  const { configDir, mainRoot } = setupRelative(t)
+  assert.equal(autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 10, usd: 50 }, { configDir, now: T0 }).ok, true)
+  const hours = autonomy.extend(mainRoot, { hours: 8, quote: BOTH, session: SESSION }, { configDir, now: T0 + HOUR })
+  assert.equal(hours.run.ceilings.hours, 18)
+  const dollars = autonomy.extend(mainRoot, { usd: 8, quote: BOTH, session: SESSION }, { configDir, now: T0 + HOUR })
+  assert.equal(dollars.ok, true)
+  assert.notEqual(dollars.unchanged, true)
+  assert.deepEqual([dollars.run.ceilings.hours, dollars.run.ceilings.usd], [18, 58])
+  assert.deepEqual(dollars.run.ceilingChanges.map((c) => c.asked), [{ hours: 8 }, { usd: 8 }])
+})
+
+test('relativeQuote: table of 12 phrases (relative and absolute, Spanish and English)', () => {
+  const table = [
+    ['amplío 8 hrs', 8, true],
+    ['aumenta 8 horas', 8, true],
+    ['48 horas más', 48, true],
+    ['48 horas extra', 48, true],
+    ['48 horas adicionales', 48, true],
+    ['extend by 8 hours', 8, true],
+    ['add 8 more hours', 8, true],
+    ['amplío 50 dólares', 50, true],
+    ['el techo es de 40 h', 40, false],
+    ['amplía a 40 h', 40, false],
+    ['extend to 40 hours', 40, false],
+    ['fija el techo en 40 h', 40, false],
+  ]
+  assert.equal(table.length, 12)
+  for (const [quote, amount, expected] of table) {
+    assert.equal(autonomy.relativeQuote(quote, amount), expected, `${quote} with ${amount}`)
+  }
 })
 
 test('launchRefusal recognizes non-repository errors in a localized Git environment', (t) => {

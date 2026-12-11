@@ -1,6 +1,7 @@
 'use strict'
 
-// Tracks pairs whose delegate timed out, stored under <dataDir>/router/slow/ with source 'router'.
+// Tracks pairs whose delegate timed out, or whose account refused the call for ACCOUNT_MARK_MINUTES (lib/account-refusal.js),
+// stored under <dataDir>/router/slow/ with source 'router'.
 // Excludes slow model-effort pairs from delegate candidate selection without marking the whole quota group.
 // Family: router.
 
@@ -9,9 +10,11 @@ const path = require('node:path')
 const { writeAtomic } = require('./common.js')
 
 const SLOW_MINUTES = 60
+// The mark of an account refusal (lib/account-refusal.js): a disabled or unauthorized account stays out for a day.
+const ACCOUNT_MARK_MINUTES = 24 * 60
 const MINUTE_MS = 60 * 1000
-// A mark that outlasts this is damaged, or was written under a clock far ahead: it is no mark.
-const MAX_SLOW_MS = 2 * SLOW_MINUTES * MINUTE_MS
+// A mark that outlasts twice the longest mark is damaged, or was written under a clock far ahead: it is no mark.
+const MAX_SLOW_MS = 2 * ACCOUNT_MARK_MINUTES * MINUTE_MS
 
 function slowDir(dataDir) {
   return path.join(dataDir, 'router', 'slow')
@@ -37,14 +40,14 @@ function readMark(file) {
 
 const isLive = (mark, now) => mark.until > now && mark.until - now <= MAX_SLOW_MS
 
-// Writes the pair's mark for SLOW_MINUTES and returns it. A live mark of the same pair that ends later is kept as it is:
-// a mark never shortens.
-function markSlow(dataDir, { harness, model, effort }, { now = Date.now() } = {}) {
+// Writes the pair's mark for `minutes` (SLOW_MINUTES by default), with `cause` kept in the file when given, and returns
+// it. A live mark of the same pair that ends later is kept as it is: a mark never shortens.
+function markSlow(dataDir, { harness, model, effort }, { now = Date.now(), minutes = SLOW_MINUTES, cause } = {}) {
   const file = slowFile(dataDir, { harness, model, effort })
   const existing = readMark(file)
-  const until = now + SLOW_MINUTES * MINUTE_MS
+  const until = now + minutes * MINUTE_MS
   if (existing && isLive(existing, now) && existing.until >= until) return existing
-  const mark = { harness, model, effort, at: now, until }
+  const mark = { harness, model, effort, at: now, until, ...(cause === undefined ? {} : { cause }) }
   writeAtomic(file, JSON.stringify(mark, null, 2) + '\n')
   return mark
 }
@@ -65,4 +68,4 @@ function slowPairIds(dataDir, pairs, now = Date.now()) {
     .map((pair) => pair.id)
 }
 
-module.exports = { SLOW_MINUTES, slowDir, markSlow, slowPairIds }
+module.exports = { SLOW_MINUTES, ACCOUNT_MARK_MINUTES, slowDir, markSlow, slowPairIds }

@@ -16,6 +16,9 @@ test('R26: the skills pages describe the automatic delivery and the install in /
     const text = read(file)
     for (const t of ['up to 3', 'trusted', 'not committed']) assert.ok(text.includes(t), `${file}: ${t}`)
   }
+  const guide = read('docs/guide/project-files-and-skills.md')
+  assert.ok(guide.includes('reach delegates and the units of a plan by themselves'))
+  assert.equal(guide.includes("leaving the delegate's brief unaltered"), false)
   assert.ok(read('plugins/aether/skills/designing/SKILL.md').includes('skill-install'))
   assert.ok(read('docs/guide/design-seats.md').includes('aether-plan skills'))
 })

@@ -4,6 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const { tempDir } = require('./helpers.js')
 
 const ROOT = path.join(__dirname, '..')
 const SKILL = path.join(ROOT, '.agents', 'skills', 'artificial-analysis')
@@ -13,7 +14,7 @@ const KEY_HEADER = ['x', 'api', 'key'].join('-')
 function sources(dir, out = []) {
   if (!fs.existsSync(dir)) return out
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (['node_modules', '.git', '.worktrees', 'worktrees', 'tests'].includes(entry.name)) continue
+    if (['node_modules', '.git', '.worktrees', 'worktrees', 'tests', 'types'].includes(entry.name)) continue
     const full = path.join(dir, entry.name)
     if (entry.isDirectory()) sources(full, out)
     else if (/\.(js|mjs|ts|tsx)$/.test(entry.name) && !/\.test\.(js|ts|tsx)$/.test(entry.name)) out.push(path.relative(ROOT, full).split(path.sep).join('/'))
@@ -44,4 +45,16 @@ test('the skill and its brief send the reader to scripts/aa-pages.js and name no
   assert.match(read('.claude', 'skills', 'artificial-analysis', 'SKILL.md'), /only source|única fuente/i)
   assert.match(read('.claude', 'skills', 'new-harness', 'SKILL.md'), /scripts\/aa-pages\.js read/)
   assert.doesNotMatch(read('.claude', 'skills', 'new-harness', 'SKILL.md'), /aa-api\.js|The API does not give it/)
+})
+
+test('the walk does not read the types folder that Claude Code generates for the mod', (t) => {
+  const root = tempDir(t)
+  const types = path.join(root, 'plugins', 'aether', '.claude-plugin', 'types')
+  fs.mkdirSync(types, { recursive: true })
+  fs.writeFileSync(path.join(types, 'x.d.ts'), 'const x = fetch("https://example.test")\n')
+  fs.mkdirSync(path.join(root, 'scripts'))
+  fs.writeFileSync(path.join(root, 'scripts', 'y.js'), 'fetch("https://example.test")\n')
+  const found = sources(root)
+  assert.ok(found.some((file) => file.endsWith('/scripts/y.js')), 'a control file outside types is read')
+  assert.equal(found.some((file) => file.endsWith('/types/x.d.ts')), false)
 })
