@@ -3,8 +3,9 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const path = require('node:path')
 const autonomy = require('../plugins/aether/lib/autonomy.js')
-const { A, B, C, QUOTE, OFF_QUOTE, MIN, HOUR, T0, setupRuns } = require('./run-session-fixture.js')
+const { A, B, C, QUOTE, OFF_QUOTE, MIN, HOUR, T0, human, setupRuns } = require('./run-session-fixture.js')
 
 const LATER = T0 + 2 * HOUR
 const sorted = (list) => [...list].sort()
@@ -51,6 +52,10 @@ test('R4: status, spend, extend, brake-off and end act on the run of the session
   assert.equal(autonomy.status(repo.dir, { session: B, dataDir, now: T0 + MIN }).id, b.run.id)
   assert.equal(autonomy.spend(repo.dir, 4, 'seat/x', { session: B, dataDir, now: T0 + MIN }).id, b.run.id)
   assert.deepEqual(read(b.run.id).spend.map((e) => e.usd), [4])
+  fs.appendFileSync(
+    path.join(configDir, 'projects', '-home-owner-project', `${B}.jsonl`),
+    human(QUOTE, new Date(T0 + 30 * 1000).toISOString()) + '\n',
+  )
   assert.equal(autonomy.extend(repo.dir, { hours: 20, quote: QUOTE, session: B }, { configDir, now: T0 + MIN }).ok, true)
   assert.equal(read(b.run.id).ceilings.hours, 20)
   assert.equal(autonomy.brakeOff(repo.dir, { quote: OFF_QUOTE, session: B }, { configDir, now: T0 + MIN }).ok, true)

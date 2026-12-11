@@ -765,10 +765,13 @@ function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now 
   const asked = {}
   if (hours !== undefined) asked.hours = hours
   if (usd !== undefined) asked.usd = usd
-  const quoteTime = verified.times.find(
-    (time) => !run.ceilingChanges.some((c) => c.quoteTime === time && sameAsked(c.asked, asked)),
-  )
-  if (quoteTime === undefined) return { ok: true, unchanged: true }
+  const runStartMs = Date.parse(run.started)
+  const quoteTime = verified.times
+    .filter((time) => Date.parse(time) > runStartMs)
+    .reduce((latest, time) => (!latest || Date.parse(time) >= Date.parse(latest) ? time : latest), undefined)
+  if (quoteTime === undefined || run.ceilingChanges.some((c) => c.quoteTime === quoteTime && sameAsked(c.asked, asked))) {
+    return { ok: true, unchanged: true }
+  }
   const from = { hours: run.ceilings.hours, usd: run.ceilings.usd }
   const addsHours = hours !== undefined && relativeQuote(quote, hours)
   const addsUsd = usd !== undefined && usd !== null && relativeQuote(quote, usd)

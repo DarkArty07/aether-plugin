@@ -274,7 +274,9 @@ const STOP_PHRASE = { time: 'stopped at its time ceiling', cost: 'stopped at its
 function autonomousStop(autonomy, mainRoot, session, dataDir, runStart) {
   if (!autonomy || !session) return null
   const open = autonomy.status(mainRoot, { session, dataDir })
-  if (open.open) return !open.foreign && (open.stop === 'time' || open.stop === 'cost') ? open.stop : null
+  if (open.open && !open.foreign && open.selected !== false) {
+    return open.stop === 'time' || open.stop === 'cost' ? open.stop : null
+  }
   const root = autonomy.autonomyDir(mainRoot)
   if (!fs.existsSync(root)) return null
   const ended = fs.readdirSync(root).some((id) => {
