@@ -1197,6 +1197,9 @@ function swarmSpend(mainRoot, run, { dataDir, now }) {
     runs: [...runsInfo.keys()].sort().map((id) => ({ run: id, usd: round2(runsInfo.get(id).totalUsd) })),
     unreadable: [...new Set([...unreadable, ...estimated])].sort(),
     totalUsd,
+    // The windows whose requests the swarm figures count (each run's own window, R32): the Lead's requests in them
+    // are already in those figures, so the Lead's measured spend leaves them out.
+    windows: [...runsInfo.values()].filter((r) => Number.isFinite(r.start) && Number.isFinite(r.end)).map((r) => [r.start, r.end]),
   }
 }
 
@@ -1229,18 +1232,19 @@ function spendSplitOf(run, swarms, dedupedSwarmUsd, leadMeasuredUsd) {
 }
 
 // The Lead's measured spend of the run (R32): the list-price figure of the requests the Lead made in the run's session
-// from the start of the run to its end, or to now while it is open. No session, no figure.
-function leadMeasuredUsd(run, dataDir, now) {
+// from the start of the run to its end, or to now while it is open, outside the windows of the swarm runs (their figures
+// already hold the requests of their windows). No session, no figure.
+function leadMeasuredUsd(run, dataDir, now, swarmWindows) {
   if (!run.session) return 0
   const to = run.ended ? Date.parse(run.ended) : now
-  return leadSpendIn(dataDir, run.session, { from: Date.parse(run.started), to })
+  return leadSpendIn(dataDir, run.session, { from: Date.parse(run.started), to, covered: swarmWindows })
 }
 
 // The split of the spend of the run at `now` (see spendSplitOf), with the swarm runs it counted.
 function spendOfRun(run, now, { mainRoot = null, dataDir = runDataDir() } = {}) {
-  const swarmData = mainRoot ? swarmSpend(mainRoot, run, { dataDir, now }) : { runs: [], unreadable: [], totalUsd: 0 }
+  const swarmData = mainRoot ? swarmSpend(mainRoot, run, { dataDir, now }) : { runs: [], unreadable: [], totalUsd: 0, windows: [] }
   const swarms = { runs: swarmData.runs, unreadable: swarmData.unreadable }
-  return { swarms, ...spendSplitOf(run, swarms, swarmData.totalUsd, leadMeasuredUsd(run, dataDir, now)) }
+  return { swarms, ...spendSplitOf(run, swarms, swarmData.totalUsd, leadMeasuredUsd(run, dataDir, now, swarmData.windows)) }
 }
 
 function statusOfRun(run, paths, now, { mainRoot = null, dataDir = runDataDir() } = {}) {
