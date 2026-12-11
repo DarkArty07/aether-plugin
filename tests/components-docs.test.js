@@ -131,3 +131,11 @@ test('components.md declares the library families, the orchestrator of each and 
   assert.match(section, /^\| router \| `router-` \|.*\| `none` \|/m)
   assert.match(section, /^Loose modules \(no family\):.*`common\.js`/m)
 })
+
+test('components.md lists account-refusal.js among the loose modules, and the module is declared with none family (R39)', () => {
+  const components = read('docs', 'reference', 'components.md')
+  const loose = components.split('\n').find((line) => line.startsWith('Loose modules (no family):'))
+  assert.ok(loose, 'the page lists the loose modules')
+  assert.ok(loose.includes('`account-refusal.js`'), 'the loose list names account-refusal.js')
+  assert.ok(fs.existsSync(path.join(__dirname, '..', 'plugins', 'aether', 'lib', 'account-refusal.js')))
+})
