@@ -1,6 +1,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { tempDir, makeRepo } = require('./helpers.js')
@@ -122,6 +123,8 @@ test('a runTask whose chain stopped short keeps the judge line and stays pending
   assert.doesNotMatch(cut.text, /Closed by the system/)
   assert.deepEqual(unverdictedDelegates({ dataDir, session: 's1' }).map((x) => x.task), ['ro-chain'])
   assert.deepEqual(log.readEntries(dataDir, { task: 'ro-chain' }).filter((e) => e.kind === 'verdict'), [])
+  const cutFile = JSON.parse(fs.readFileSync(path.join(dataDir, 'delegates', 'results', `${log.fileKey('s1', 'ro-chain')}.json`), 'utf8'))
+  assert.equal(cutFile.stopReason, 'length')
 
   const repo2 = makeRepo(t)
   const dataDir2 = tempDir(t, 'aether-data-')
@@ -131,6 +134,8 @@ test('a runTask whose chain stopped short keeps the judge line and stays pending
   const whole = await run.runTask({ id: 'ro-whole', session: 's1', cwd: repo2.dir, dataDir: dataDir2 }, { runChain: async () => ({ ok: true, status: 'ok', text: 'the answer', attribution: 'a', attempts: [], changed: [] }) })
   assert.match(whole.text, /Closed by the system as approved: the read-only checks passed/)
   assert.deepEqual(unverdictedDelegates({ dataDir: dataDir2, session: 's1' }), [])
+  const wholeFile = JSON.parse(fs.readFileSync(path.join(dataDir2, 'delegates', 'results', `${log.fileKey('s1', 'ro-whole')}.json`), 'utf8'))
+  assert.equal(Object.hasOwn(wholeFile, 'stopReason'), false)
 })
 
 test('a runTask the grok turn cut off or refused stays pending, and end_turn closes it', async (t) => {

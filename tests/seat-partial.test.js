@@ -517,12 +517,12 @@ test('a stale partial from an earlier round is not loaded when the next round is
   assert.equal(started.status, 0, started.stdout + started.stderr)
   const id = started.json.id
   const dir = seatDirOf(repo, id)
+  let seatPid = 0
+  try { seatPid = Number.parseInt(fs.readFileSync(path.join(dir, 'pid'), 'utf8'), 10) } catch { /* no pid file yet */ }
   // A failed assertion below must not leave the parked runner alive: kill its group whatever happened.
   t.after(() => {
-    let pid = 0
-    try { pid = Number.parseInt(fs.readFileSync(path.join(dir, 'pid'), 'utf8'), 10) } catch { /* no pid file yet */ }
-    if (pid > 0) {
-      try { process.kill(-pid, 'SIGKILL') } catch { /* the group is already gone */ }
+    if (seatPid > 0) {
+      try { process.kill(-seatPid, 'SIGKILL') } catch { /* the group is already gone */ }
     }
   })
   const markerDeadline = Date.now() + 20000

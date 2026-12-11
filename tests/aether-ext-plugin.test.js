@@ -73,8 +73,11 @@ test('R18: the import scan sees a side-effect import, an absolute path and a fil
   assert.deepEqual(escapingSpecifiers(path.join(PLUGIN, 'hooks', 'x.mjs'), "import './plugin-local.mjs'\nimport 'node:fs'\n"), [])
 })
 
-// The network rule of R21 (no fetch and no https.get outside scripts/aa-pages.js) is checked over the whole plugins tree
-// by tests/aa-single-reader.test.js, which covers plugins/aether-ext too: the duplicate scan that stood here is removed (#331, minor 2).
+// R21 (no fetch and no https.get outside scripts/aa-pages.js): tests/aa-single-reader.test.js only walks .js/.mjs/.ts/.tsx,
+// so this scan covers plugins/aether-ext's extensionless Node bin (bin/aeth-ext-setup) as well.
+test('R21: no source of the plugin calls fetch or https.get', () => {
+  assert.deepEqual(SOURCES.filter((file) => /\bfetch\s*\(|globalThis\.fetch|https?\.get\(/.test(read(file))).map(rel), [])
+})
 
 test('R1: the plugin ships the pieces the plan lists', () => {
   for (const piece of [
