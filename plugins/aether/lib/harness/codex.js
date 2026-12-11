@@ -80,9 +80,6 @@ function createCodex({ command = 'codex', groups = {}, exec = defaultExec, env =
   return {
     name: 'codex',
 
-    // codex's events report no stop reason, so a cut-off answer is not told apart from a whole one.
-    reportsStopReason: false,
-
     // A reading starts codex app-server, so a saved reading stands in for its life.
     quotaCost: 'process',
 
