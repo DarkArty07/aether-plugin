@@ -199,23 +199,28 @@ function doneReviewsOf(results) {
   return results.filter((result) => result.finalReview && result.finalReview.status === 'done').map((result) => result.finalReview)
 }
 
-// One line per finding of every review that ran (R23): its review, severity, title and fate. A minor finding with no fate
-// is deferred, as the swarm defers minors; a critical or important one with no fate has a null fate, and finalize refuses it.
+// One line per finding of every review that ran (R23): its review, severity, title and fate, with the issue of a deferred
+// fate and the reason of a discarded one, since findings.json goes with the run directory. A minor finding with no fate is
+// deferred, with no issue, as the swarm defers minors; a critical or important one with no fate has a null fate, and
+// finalize refuses it.
 function dispositionsOf(reviews, fates) {
   const lines = []
   reviews.forEach((review, i) =>
     (review.findings || []).forEach((item, j) => {
       const entry = fateOf(fates, i + 1, j + 1)
       const fate = entry ? entry.fate : item.severity === 'minor' ? 'deferred' : null
-      lines.push({ review: i + 1, severity: item.severity, title: item.title, fate })
+      const line = { review: i + 1, severity: item.severity, title: item.title, fate }
+      if (entry && entry.fate === 'deferred' && entry.issue !== undefined) line.issue = entry.issue
+      if (entry && entry.fate === 'discarded' && entry.reason !== undefined) line.reason = entry.reason
+      lines.push(line)
     }),
   )
   return lines
 }
 
 // Why finalize refuses the run, or null (R22): the last final review that ran has a critical or important finding with no
-// fate, or a finding was fixed and no final review ran after the fix. A fix carries the done reviews there were when it was
-// written, so a fix whose count is the latest review's has no review after it.
+// fate, or a critical or important finding was fixed and no final review ran after the fix. A fix carries the done reviews
+// there were when it was written, so a fix whose count is the latest review's has no review after it.
 function finalReviewGap(reviews, fates) {
   const k = reviews.length
   if (k === 0) return null
@@ -224,7 +229,8 @@ function finalReviewGap(reviews, fates) {
       return `final review ${k} has ${item.severity} finding ${j + 1} with no fate: "${item.title}". Record its fate with aether-report finding --run <id> --finding ${j + 1} --fate fixed|deferred|discarded`
     }
   }
-  const unanswered = fates.find((entry) => entry.fate === 'fixed' && entry.reviews === k)
+  const severityOf = (entry) => ((reviews[entry.review - 1] || {}).findings || [])[entry.finding - 1]?.severity
+  const unanswered = fates.find((entry) => entry.fate === 'fixed' && entry.reviews === k && BLOCKING.includes(severityOf(entry)))
   if (unanswered) {
     return `finding ${unanswered.finding} of final review ${unanswered.review} was fixed, and no final review ran after the fix: launch the run again with review set to true`
   }

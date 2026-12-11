@@ -1020,6 +1020,35 @@ test('R22: with the autonomous run at its ceiling finalize records finalized wit
   assert.match(record.finalReviewReason, /critical finding 1 with no fate/)
 })
 
+test('R22: with the autonomous run in a quota pause finalize records finalized with finalReviewPending and the reason', (t) => {
+  const { repo, args } = reviewedRun(t, [CRITICAL])
+  const stateFile = path.join(args.runDir, 'state.json')
+  writeJson(stateFile, { ...JSON.parse(fs.readFileSync(stateFile, 'utf8')), session: 'sess-paused' })
+  const asked = []
+  const autonomy = {
+    status: (mainRoot, options) => {
+      asked.push(options.session)
+      return { open: true, stop: 'quota' }
+    },
+    autonomyDir: () => path.join(repo.dir, 'no-autonomy'),
+    runSessions: () => new Set(),
+  }
+  const { record } = finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true, autonomy })
+  assert.deepEqual(asked, ['sess-paused'])
+  assert.equal(record.status, 'finalized')
+  assert.equal(record.finalReviewPending, true)
+  assert.match(record.finalReviewReason, /quota pause/)
+  assert.match(record.finalReviewReason, /critical finding 1 with no fate/)
+})
+
+test('R22: a fixed minor finding does not ask for another review', (t) => {
+  const { repo, args } = reviewedRun(t, [finding('minor', 'a name is unclear')])
+  recordFinding(repo.dir, args.runId, { finding: 1, fate: 'fixed' })
+  const { record } = finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true })
+  assert.equal(record.status, 'finalized')
+  assert.deepEqual(record.report.quality.finalReview.dispositions, [{ review: 1, severity: 'minor', title: 'a name is unclear', fate: 'fixed' }])
+})
+
 test('R23: runs.jsonl holds severity, title and fate of each finding; a minor with no fate is deferred', (t) => {
   const dataDir = useDataDir(t)
   const { repo, args } = finishedRun(t, { result: false })
@@ -1031,6 +1060,23 @@ test('R23: runs.jsonl holds severity, title and fate of each finding; a minor wi
   const record = JSON.parse(lines[lines.length - 1])
   assert.deepEqual(record.report.quality.finalReview.dispositions, [
     { review: 1, severity: 'critical', title: CRITICAL.title, fate: 'fixed' },
+    { review: 1, severity: 'minor', title: 'a name is unclear', fate: 'deferred' },
+  ])
+})
+
+test('R23: runs.jsonl keeps the issue of a deferred finding and the reason of a discarded one', (t) => {
+  const dataDir = useDataDir(t)
+  const { repo, args } = finishedRun(t, { result: false })
+  launch(args, reviewDone([CRITICAL, SECOND_CRITICAL, finding('minor', 'a name is unclear')]))
+  recordFinding(repo.dir, args.runId, { finding: 1, fate: 'deferred', issue: 96 })
+  recordFinding(repo.dir, args.runId, { finding: 2, fate: 'discarded', reason: 'the input cannot be empty' })
+  finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true })
+  assert.equal(fs.existsSync(args.runDir), false, 'finalize removes the run directory, and with it findings.json')
+  const lines = fs.readFileSync(path.join(dataDir, 'runs.jsonl'), 'utf8').trim().split('\n')
+  const record = JSON.parse(lines[lines.length - 1])
+  assert.deepEqual(record.report.quality.finalReview.dispositions, [
+    { review: 1, severity: 'critical', title: CRITICAL.title, fate: 'deferred', issue: 96 },
+    { review: 1, severity: 'critical', title: SECOND_CRITICAL.title, fate: 'discarded', reason: 'the input cannot be empty' },
     { review: 1, severity: 'minor', title: 'a name is unclear', fate: 'deferred' },
   ])
 })
