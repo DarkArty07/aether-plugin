@@ -13,8 +13,10 @@ const run = require('./run.js')
 const lanes = require('./lanes.js')
 const schemas = require('./lane-schemas.js')
 const laneMarks = require('./lane-marks.js')
+const { markSlow, ACCOUNT_MARK_MINUTES } = require('./router-slow.js')
 const { refusalIn } = require('./quota-refusal.js')
 const { billingIn } = require('./billing-refusal.js')
+const { accountIn } = require('./account-refusal.js')
 const { createAdapter } = require('./harness/index.js')
 const { roleBody, claudeMdSections, WORKDIR_RULE } = require('./lane-calls.js')
 const { priceEntry, loadPrices } = require('./prices.js')
@@ -1050,6 +1052,7 @@ async function runRound({ cwd, mainRoot, seat, session, feature, doc, id: givenI
   let quotaRead = false
   let refusal = null
   let billing = null
+  let account = null
   let roundMessage = message
   try {
     if (seat === 'writer' || seat === 'examiner') {
@@ -1111,8 +1114,11 @@ async function runRound({ cwd, mainRoot, seat, session, feature, doc, id: givenI
       // whole below, not the group.
       billing = billingIn(parsed.reason, parsed.error, readTextOrEmpty(path.join(dir, 'stderr')), readTextOrEmpty(path.join(dir, 'stdout')))
       refusal = billing ? null : refusalIn(parsed.reason, parsed.error, readTextOrEmpty(path.join(dir, 'stderr')))
+      // An account refusal (account-refusal.js) ends the round as `account`, and marks its pair below.
+      account = billing || refusal ? null : accountIn(parsed.reason, parsed.error, readTextOrEmpty(path.join(dir, 'stderr')), readTextOrEmpty(path.join(dir, 'stdout')))
       const quotaGone = billing !== null || refusal !== null || (quotaRead && (!lanes.usable(quotaAfter, config.reserve) || (quotaAfter?.unknown === true && parsed.reason?.startsWith('quota: '))))
-      outcome = { status: quotaGone ? 'quota' : 'failed', detail: parsed.reason }
+      if (account !== null) outcome = { status: 'account', detail: parsed.reason, accountClass: account.class }
+      else outcome = { status: quotaGone ? 'quota' : 'failed', detail: parsed.reason }
     } else {
       const problem = schemas.validate(schema, parsed.structured) ?? answerProblem(seat, parsed.structured)
       if (problem !== null) {
@@ -1149,6 +1155,13 @@ async function runRound({ cwd, mainRoot, seat, session, feature, doc, id: givenI
       // The next round that is refused again writes it.
     }
   }
+  if (account !== null) {
+    try {
+      markSlow(dataDir, { harness: external.harness, model: external.model, effort: external.effort }, { now: time, minutes: ACCOUNT_MARK_MINUTES, cause: account.class })
+    } catch {
+      // A mark that cannot be written costs the next pick its memory, not this round its outcome.
+    }
+  }
   if (refusal !== null) {
     try {
       laneMarks.markDry(dataDir, { harness: external.harness, group: external.group, reading: quotaAfter, reserve: config.reserve, now: time, minutes: config.dryMarkMinutes, refusal })
@@ -1183,12 +1196,14 @@ async function runRound({ cwd, mainRoot, seat, session, feature, doc, id: givenI
     quotaBefore: external.quotaBefore,
     quotaAfter,
     detail: outcome.detail ?? '',
+    ...(outcome.accountClass ? { accountClass: outcome.accountClass } : {}),
   })
 
   // The native agent that redoes a failed round comes from the decision, so that a Judge or an Examiner is not the author's model.
   const native = { agent: NATIVE[seat].agent, ...decision.native }
   if (outcome.status !== 'ok') {
     const failed = { failed: outcome.status, seat, id, harness: external.harness, model: external.model, detail: outcome.detail, undone: true, native, decision }
+    if (outcome.accountClass) failed.accountClass = outcome.accountClass
     if (outcome.files) failed.files = outcome.files
     if (outcome.backup) failed.backup = outcome.backup
     if (seat === 'writer') {
