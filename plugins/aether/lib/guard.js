@@ -404,6 +404,30 @@ function landsOnMain(git, sequence) {
   return MAIN_BRANCHES.has(branchOf(sequence, gitDirOf(sequence, git.dirs)))
 }
 
+// Whether dir is a linked copy of Aether: under <repo>/.aether/worktrees/<runId>/<unit>, where the unit folder
+// holds a .git file (git writes one for a linked worktree, a checkout holds a .git folder). A path with "$" is
+// not read, so it is not one (spec 054 R5).
+function isAetherWorktreeDir(dir) {
+  if (typeof dir !== 'string' || dir.includes('$')) return false
+  const parts = dir.split(path.sep)
+  for (let i = 0; i + 3 < parts.length; i++) {
+    if (parts[i] !== '.aether' || parts[i + 1] !== 'worktrees') continue
+    const unit = parts.slice(0, i + 4).join(path.sep)
+    try {
+      if (fs.statSync(path.join(unit, '.git')).isFile()) return true
+    } catch { /* no .git here: not this copy */ }
+  }
+  return false
+}
+
+// Whether a git reset --hard or a git merge --ff-only runs in a linked copy of Aether, where it only cleans the
+// copy up: such a command is neither delete nor merge-main (spec 054 R5).
+function isAetherCleanup(git, sequence) {
+  const reset = git.sub === 'reset' && git.args.includes('--hard')
+  const merge = git.sub === 'merge' && git.args.includes('--ff-only')
+  return (reset || merge) && isAetherWorktreeDir(gitDirOf(sequence, git.dirs))
+}
+
 // The matches of one command's words, appended to out: at most one per class, in reading order. A
 // shell or eval is matched by the script it runs, one level deeper, and a shell that takes its
 // script from a heredoc is matched the same way by each heredoc body it started. A heredoc to any
@@ -425,7 +449,8 @@ function collectWords(words, depth, wanted, sequence, out, env = process.env, wr
   }
   const git = gitCall(named)
   const mergesToMain = git !== null && landsOnMain(git, sequence)
-  const found = mergesToMain ? { cls: 'merge-main', head: ['git', 'merge'] } : subcommandOf(command)
+  const cleanup = git !== null && isAetherCleanup(git, sequence)
+  const found = cleanup ? null : mergesToMain ? { cls: 'merge-main', head: ['git', 'merge'] } : subcommandOf(command)
   const install = isSkillInstallSegment(words, named, sequence.here, env, writes) ? { cls: 'skill-install', head: named.slice(0, 2) } : null
   // The tidy targets of this segment, read in the directory it runs in (spec 030 R38). Its first one makes the delete class.
   const tidy = tidyTargetsOf(command, git !== null ? gitDirOf(sequence, git.dirs) : sequence.here, sequence.home)

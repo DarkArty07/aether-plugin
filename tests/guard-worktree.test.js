@@ -1,0 +1,95 @@
+'use strict'
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { makeRepo, useDataDir } = require('./helpers.js')
+const { decideBash, irreversibleClasses } = require('../plugins/aether/lib/guard.js')
+const { readPending } = require('../plugins/aether/lib/pending.js')
+
+// A repository with a linked worktree of Aether (<repo>/.aether/worktrees/<runId>/<unit>, on branch task-1) and
+// a branch named mine for a worktree the owner opens under .worktrees/. The main checkout stays on feature/x.
+function world(t) {
+  const repo = makeRepo(t)
+  useDataDir(t)
+  const enforce = { ...process.env, AETHER_IRREVERSIBLE: 'enforce' }
+  repo.git('branch', 'task-1')
+  repo.git('branch', 'mine')
+  const aether = path.join(repo.dir, '.aether', 'worktrees', 'run1', 'task-1')
+  repo.git('worktree', 'add', '-q', aether, 'task-1')
+  const bash = (command, cwd) => decideBash({ cwd, session_id: 's1', tool_name: 'Bash', tool_input: { command } }, enforce)
+  return { repo, enforce, aether, bash }
+}
+
+test('R5: git reset --hard in a worktree of Aether is not delete, also from a folder inside it', (t) => {
+  const w = world(t)
+  assert.deepEqual(irreversibleClasses('git reset --hard', w.aether), [])
+  assert.deepEqual(irreversibleClasses('git reset --hard HEAD~1', w.aether), [])
+  const inside = path.join(w.aether, 'src')
+  fs.mkdirSync(inside, { recursive: true })
+  assert.deepEqual(irreversibleClasses('git reset --hard', inside), [])
+})
+
+test('R5: git merge --ff-only in a worktree of Aether is neither delete nor merge-main', (t) => {
+  const w = world(t)
+  // A copy on main: the class of a merge that lands on main is merge-main outside a copy of Aether.
+  const onMain = path.join(w.repo.dir, '.aether', 'worktrees', 'run1', 'main-copy')
+  w.repo.git('worktree', 'add', '-q', onMain, 'main')
+  assert.deepEqual(irreversibleClasses('git merge --ff-only feature/x', onMain), [])
+  assert.deepEqual(irreversibleClasses('git merge --ff-only feature/x', w.aether), [])
+})
+
+test('R6: the same commands in the main checkout stay delete and merge-main', (t) => {
+  const w = world(t)
+  assert.deepEqual(irreversibleClasses('git reset --hard', w.repo.dir), ['delete'])
+  assert.deepEqual(irreversibleClasses('git switch -q main && git merge --ff-only feature/x', w.repo.dir), ['merge-main'])
+})
+
+test('R6: the same commands in a worktree the owner opened under .worktrees/ stay delete and merge-main', (t) => {
+  const w = world(t)
+  const mine = path.join(w.repo.dir, '.worktrees', 'mine')
+  w.repo.git('worktree', 'add', '-q', mine, 'mine')
+  assert.deepEqual(irreversibleClasses('git reset --hard', mine), ['delete'])
+  const ownerMain = path.join(w.repo.dir, '.worktrees', 'main-owner')
+  w.repo.git('worktree', 'add', '-q', ownerMain, 'main')
+  assert.deepEqual(irreversibleClasses('git merge --ff-only feature/x', ownerMain), ['merge-main'])
+})
+
+test('R6: git -C to another path, run from a worktree of Aether, keeps the class of that path', (t) => {
+  const w = world(t)
+  assert.deepEqual(irreversibleClasses(`git -C ${w.repo.dir} reset --hard`, w.aether), ['delete'])
+  assert.deepEqual(irreversibleClasses(`git -C ${w.aether} reset --hard`, w.repo.dir), [])
+})
+
+test('R6: rm -rf, git clean -fd and git branch -D keep their class inside a worktree of Aether', (t) => {
+  const w = world(t)
+  assert.deepEqual(irreversibleClasses('rm -rf ~', w.aether), ['delete'])
+  assert.deepEqual(irreversibleClasses('git clean -fd', w.aether), ['delete'])
+  assert.deepEqual(irreversibleClasses('git branch -D old', w.aether), ['delete'])
+})
+
+test('a directory under .aether/worktrees/ with no .git file, or with a .git folder, is not a worktree of Aether', (t) => {
+  const w = world(t)
+  const plain = path.join(w.repo.dir, '.aether', 'worktrees', 'run2', 'task-3')
+  fs.mkdirSync(plain, { recursive: true })
+  assert.deepEqual(irreversibleClasses('git reset --hard', plain), ['delete'])
+  const checkout = path.join(w.repo.dir, '.aether', 'worktrees', 'run2', 'task-4')
+  fs.mkdirSync(path.join(checkout, '.git'), { recursive: true })
+  assert.deepEqual(irreversibleClasses('git reset --hard', checkout), ['delete'])
+})
+
+test('a path with $ or an unresolved directory stays delete', (t) => {
+  const w = world(t)
+  assert.deepEqual(irreversibleClasses(`git -C ${w.aether}/$X reset --hard`, w.repo.dir), ['delete'])
+  assert.deepEqual(irreversibleClasses('git -C $AETHER reset --hard', w.repo.dir), ['delete'])
+  assert.deepEqual(irreversibleClasses('git reset --hard', null), ['delete'])
+})
+
+test('R5: the cleanup in a worktree of Aether adds nothing to the owner list in enforce mode; the main checkout still does', (t) => {
+  const w = world(t)
+  assert.equal(w.bash('git reset --hard', w.aether), null)
+  assert.equal(w.bash('git -C ' + w.aether + ' reset --hard', w.repo.dir), null)
+  assert.deepEqual(readPending(w.repo.dir), [])
+  assert.ok(w.bash('git reset --hard', w.repo.dir))
+  assert.deepEqual(readPending(w.repo.dir).map((entry) => entry.class), ['delete'])
+})
