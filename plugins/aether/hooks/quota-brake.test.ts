@@ -427,7 +427,7 @@ test('a paused run continued in a restarted session arms its resume on recheck w
 
 // R30: the resume of a paused run comes by itself when the quota is back. Each hypothesis of the plan has its test first.
 const HOUR = 60 * 60 * 1000
-const PAUSE_SETTINGS = { ...SETTINGS, paused: { run: RUN, resetsAt: RESET, resumeAt: RESUME, percentUsed: 97 } }
+const PAUSE_SETTINGS = { ...SETTINGS, paused: { run: RUN, resetsAt: RESET, resumeAt: RESUME, percentUsed: 97 }, lastPause: { resumeAt: RESUME, resumed: null } }
 const RESUMED_TEXT = 'the five_hour window has reset'
 
 test('R30: the timer lost by a restart is re-armed from the settings and resumes at resumeAt', async ($, on) => {
