@@ -142,3 +142,13 @@ test('an implementer report with its four required fields is valid without conce
   assert.equal(schemas.validate(schemas.IMPLEMENTER_SCHEMA, { ...report, concerns: 3 }), 'concerns must be a string')
   assert.equal(schemas.validate(schemas.IMPLEMENTER_SCHEMA, { status: 'DONE', summary: 'x', tests: '3/3 pass' }), 'missing head')
 })
+
+test('the Writer schema in lib/lane-schemas.js has the same text as the design workflow WRITER_SCHEMA (spec 054 minor 28)', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const { PLUGIN } = require('./helpers.js')
+  const writerSchema = (text) => text.match(/^const WRITER_SCHEMA = \{\n[\s\S]*?^\}$/m)[0]
+  const lib = fs.readFileSync(path.join(PLUGIN, 'lib', 'lane-schemas.js'), 'utf8')
+  const flow = fs.readFileSync(path.join(PLUGIN, 'workflows', 'design.workflow.js'), 'utf8')
+  assert.equal(writerSchema(lib), writerSchema(flow))
+})

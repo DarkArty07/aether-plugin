@@ -415,6 +415,8 @@ test('the scout runs before find, and its topics reach the command', async () =>
     properties: { topics: { type: 'array', items: { type: 'string' }, maxItems: 3 } },
   })
   assert.equal(findOf(run), `aether-plan skills find ${FEATURE} --topic godot`)
+  const findCall = run.calls.find((c) => c.command && c.command.verb === 'skills' && c.command.rest[0] === 'find')
+  assert.ok(findCall.prompt.includes("timeout set to 600000"), 'find is asked for the long timeout (spec 054 minor 23)')
   const lines = run.calls.filter((c) => c.command).map((c) => c.command.line)
   assert.ok(lines.indexOf(findOf(run)) < lines.indexOf(`aether-plan requirements ${FEATURE}/spec.md`))
   assert.equal(run.result.status, 'approved')
@@ -441,7 +443,7 @@ test('a topic outside the six reaches find when the scout returns it', async () 
 test('the flow discards invalid and repeated topics and keeps 3', async () => {
   const seen = []
   const run = await go(ARGS, {
-    'skill-scout': () => ({ topics: ['ok-one', 'Bad', 'ok-one', 'a/b', 'second-topic', 'third-one', 'fourth', 'abcdefghijklmnopqrstuvwxy'] }),
+    'skill-scout': () => ({ topics: ['ok-one', 'Bad', 'abcdefghijklmnopqrstuvwxy', 'ok-one', 'a/b', 'second-topic', 'third-one', 'fourth'] }),
     ops: (call, fallback) => {
       if (call.command.verb === 'skills' && call.command.rest[0] === 'find') {
         seen.push(call.command.rest)
@@ -454,6 +456,12 @@ test('the flow discards invalid and repeated topics and keeps 3', async () => {
   assert.deepEqual(seen, [[
     'find', FEATURE, '--topic', 'ok-one', '--topic', 'second-topic', '--topic', 'third-one',
   ]])
+})
+
+test('the scout answers with one instruction: one JSON object, and no line count (spec 046 comment 2)', () => {
+  const { body } = scout()
+  assert.equal((body.match(/JSON object/g) || []).length, 1, 'one JSON object instruction')
+  assert.equal(/one line per/i.test(body), false, 'no line count')
 })
 
 for (const [name, scout] of [

@@ -1040,11 +1040,21 @@ function skillReviewMessage(candidate) {
     (file) => typeof file === 'string' && file !== '' && !file.includes('..') && !file.startsWith('/'),
   )
   return lines(
-    `Review the skill downloaded for review in ${candidate.dir}, found for the topic "${candidate.topic}".`,
+    `Review the skill downloaded for review in ${candidate.dir}/.agents/skills/${candidate.name}, found for the topic "${candidate.topic}".`,
     '',
     'Read every file of this list with Read:',
     ...files.map((file) => `- ${file}`),
   )
+}
+
+// Drops a candidate's folder. A failed discard is logged and its failure is added to the candidate's reasons.
+async function discardCandidate(candidate, name, reasons) {
+  const dropped = await ops(`aether-plan skills discard ${candidate.id}`, { phase: 'Plan', label: `skills: discard ${name}` })
+  if (dropped.error || dropped.ok === false) {
+    const reason = dropped.error || listOf(dropped.errors).join(' ') || 'the discard failed'
+    log(`skills: the discard of ${name} failed: ${reason}; the design goes on`)
+    reasons.push(reason)
+  }
 }
 
 // The skills step (R22 to R25): after the spec is approved and before the
@@ -1091,7 +1101,7 @@ async function skillsStep() {
     return
   }
   const command = `aether-plan skills find ${feature}${topics.map((topic) => ` --topic ${topic}`).join('')}`
-  const found = await ops(command, { phase: 'Plan', label: 'skills: find' })
+  const found = await ops(command, { phase: 'Plan', label: 'skills: find', long: true })
   if (found.error) {
     log(`skills: ${found.error}; the design goes on`)
     empty()
@@ -1136,19 +1146,16 @@ async function skillsStep() {
       } else {
         const reason = done.error || listOf(done.errors).join(' ') || 'the install failed'
         log(`skills: the install of ${name} failed: ${reason}; the design goes on`)
-        rejected.push({ name, reasons: [reason] })
+        const reasons = [reason]
+        await discardCandidate(candidate, name, reasons)
+        rejected.push({ name, reasons })
       }
     } else {
-      const dropped = await ops(`aether-plan skills discard ${candidate.id}`, { phase: 'Plan', label: `skills: discard ${name}` })
       const reasons =
         answer !== null && fits(SKILL_REVIEW_SCHEMA, answer)
           ? listOf(answer.reasons)
           : [answer === null ? 'the reviewer ended without an answer' : 'the reviewer answered without an approved verdict']
-      if (dropped.error || dropped.ok === false) {
-        const reason = dropped.error || listOf(dropped.errors).join(' ') || 'the discard failed'
-        log(`skills: the discard of ${name} failed: ${reason}; the design goes on`)
-        reasons.push(reason)
-      }
+      await discardCandidate(candidate, name, reasons)
       rejected.push({ name, reasons })
       log(`skills: ${name} rejected: ${reasons.join(' ')}`)
     }

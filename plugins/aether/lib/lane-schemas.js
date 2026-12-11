@@ -102,7 +102,7 @@ const WRITER_SCHEMA = {
   properties: {
     plan: { type: 'string', description: 'the path of plan.md' },
     tasks: { type: 'string', description: 'the path of tasks.md' },
-    commit: { type: 'string', description: 'your commit of plan.md and tasks.md' },
+    commit: { type: 'string', description: 'your commit holding plan.md and tasks.md' },
     check: { type: 'string', description: 'what aether-plan check printed' },
     assumptions: { type: 'array', items: { type: 'string' } },
     questions: { type: 'array', items: { type: 'string' } },
