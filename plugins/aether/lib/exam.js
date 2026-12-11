@@ -16,6 +16,9 @@ const EXAM_FILE = 'exam.json'
 const FEATURE = /^specs\/\d{3}-[A-Za-z0-9][A-Za-z0-9._-]*$/
 const TEST_TIMEOUT_SECONDS = 600
 const OUTPUT_CHARS = 2000
+// The copy of the exam a store replaces, and the folder a store fills before it takes the feature's place.
+const PREV_SUFFIX = '.prev'
+const NEXT_SUFFIX = '.next'
 
 function assertFeature(feature) {
   if (typeof feature !== 'string' || !FEATURE.test(feature)) throw new Error(`the feature must be specs/NNN-<topic>, not ${feature}`)
@@ -62,30 +65,55 @@ function readExam(dir) {
   }
 }
 
-// Keeps the exam in from (its exam.json and files) for feature, in place of any earlier one. With move,
-// from is removed afterwards, so the exam leaves the checkout it was written in.
-function store(mainRoot, feature, from, { dataDir = run.dataDir(), move = false } = {}) {
-  const exam = readExam(from)
-  const problem = examProblem(exam, from)
+// The tests of stored with those of incoming added by id: a test with the same id takes incoming's version in its
+// place, the others are kept, and the notes are incoming's. The files are copied by the caller.
+function mergeExams(stored, incoming) {
+  const updated = new Map(incoming.tests.map((t) => [t.id, t]))
+  const tests = stored.tests.map((t) => updated.get(t.id) ?? t)
+  const known = new Set(stored.tests.map((t) => t.id))
+  for (const t of incoming.tests) if (!known.has(t.id)) tests.push(t)
+  return { ...incoming, tests }
+}
+
+// Keeps the exam in from (its exam.json and files) for feature. With merge, its tests are added to the stored
+// ones by id (mergeExams); otherwise they replace the stored exam. Either way the exam replaced is kept, as the one
+// copy in <feature>.prev/, before the new one takes its place. With move, from is removed afterwards, so the exam
+// leaves the checkout it was written in.
+function store(mainRoot, feature, from, { dataDir = run.dataDir(), move = false, merge = false, replace = false } = {}) {
+  if (merge && replace) throw new Error('merge and replace cannot be used together')
+  const incoming = readExam(from)
+  const problem = examProblem(incoming, from)
   if (problem !== null) throw new Error(problem)
   const dir = examDir(dataDir, mainRoot, feature)
-  fs.rmSync(dir, { recursive: true, force: true })
+  const previous = `${dir}${PREV_SUFFIX}`
+  const next = `${dir}${NEXT_SUFFIX}`
+  const stored = fs.existsSync(dir)
+  const exam = merge && stored ? mergeExams(readExam(dir), incoming) : incoming
+  fs.rmSync(next, { recursive: true, force: true })
   fs.mkdirSync(path.dirname(dir), { recursive: true })
-  fs.cpSync(from, dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'stored.json'), `${JSON.stringify({ feature, storedAt: Date.now(), repo: run.safeRealpath(mainRoot) })}\n`)
+  if (merge && stored) fs.cpSync(dir, next, { recursive: true })
+  fs.cpSync(from, next, { recursive: true, force: true })
+  fs.writeFileSync(path.join(next, EXAM_FILE), `${JSON.stringify(exam, null, 2)}\n`)
+  fs.writeFileSync(path.join(next, 'stored.json'), `${JSON.stringify({ feature, storedAt: Date.now(), repo: run.safeRealpath(mainRoot) })}\n`)
+  if (stored) {
+    fs.rmSync(previous, { recursive: true, force: true })
+    fs.renameSync(dir, previous)
+  }
+  fs.renameSync(next, dir)
   clearExamCarry(dataDir, mainRoot, feature)
   if (move) fs.rmSync(from, { recursive: true, force: true })
   return { feature, dir, tests: exam.tests.length }
 }
 
-// Resolves the checkout's exam source, retaining the old folder as a fallback.
-function storeCheckout(cwd, feature, from = null) {
+// Resolves the checkout's exam source, retaining the old folder as a fallback. It adds to a stored exam unless
+// replace is set.
+function storeCheckout(cwd, feature, from = null, { replace = false } = {}) {
   const { worktree, mainRoot } = repoPaths(cwd)
   const current = path.join(worktree, EXAM_DIR)
   const source = from === null
     ? (fs.existsSync(current) ? current : path.join(worktree, '.aether-exam'))
     : path.resolve(cwd, from)
-  return store(mainRoot, feature, source, { move: from === null })
+  return store(mainRoot, feature, source, { move: from === null, merge: !replace, replace })
 }
 
 function collectFiles(root, prefix = '') {
@@ -144,7 +172,7 @@ function list(mainRoot, { dataDir = run.dataDir() } = {}) {
   if (!fs.existsSync(root)) return []
   return fs
     .readdirSync(root, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => entry.isDirectory() && !entry.name.endsWith(PREV_SUFFIX) && !entry.name.endsWith(NEXT_SUFFIX))
     .map((entry) => {
       const dir = path.join(root, entry.name)
       let tests = null

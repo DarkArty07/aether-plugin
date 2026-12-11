@@ -933,7 +933,7 @@ function finishExaminer(mainRoot, worktree, feature, result, dataDir) {
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, 'exam.json'), `${JSON.stringify(result, null, 2)}\n`)
   try {
-    const stored = require('./exam.js').store(mainRoot, feature, dir, { dataDir })
+    const stored = require('./exam.js').store(mainRoot, feature, dir, { dataDir, replace: true })
     return { ok: true, stored: stored.dir }
   } catch (err) {
     return { ok: false, detail: `the exam cannot be stored: ${err.message}` }
@@ -1344,4 +1344,4 @@ async function seatCommand(argv, { input = '', env = process.env, cwd: callerCwd
   }))
 }
 
-module.exports = { REFERENCE, NATIVE, EXAM_DIR, USAGE, MAX_PROJECT_SKILLS, boundedProjectSkillsBlock, wantsProjectSkills, authorModel, excludeList, chooseSeat, offeredByListing, changedPaths, allowedFor, fileInside, changedAge, judgeText, windowUsed, findingTouch, revisionBrief, seatPrompt, seatCommand }
+module.exports = { REFERENCE, NATIVE, EXAM_DIR, USAGE, MAX_PROJECT_SKILLS, boundedProjectSkillsBlock, wantsProjectSkills, authorModel, excludeList, chooseSeat, offeredByListing, changedPaths, allowedFor, fileInside, changedAge, judgeText, windowUsed, findingTouch, revisionBrief, seatPrompt, seatCommand, finishExaminer }

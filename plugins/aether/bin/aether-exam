@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 'use strict'
 
-// aether-exam store <specs/NNN-topic> [--from <dir>]   keeps an exam (default: .aether/exam/ of this
-//                                                        checkout, which is removed once it is kept)
+// aether-exam store <specs/NNN-topic> [--from <dir>] [--replace]   keeps an exam (default: .aether/exam/ of this
+//                                                        checkout, which is removed once it is kept). It adds to a
+//                                                        stored exam, by id, unless --replace; the exam replaced stays
+//                                                        in <feature>.prev/
 // aether-exam run <specs/NNN-topic> [--ref <commit>]    runs it on a commit (default: HEAD) in a disposable
 //                                                        worktree; ok is false when a test failed twice
 // aether-exam recover <specs/NNN-topic>                 lists checkout .aether/exam/ tests and index marks
@@ -13,7 +15,7 @@ const path = require('node:path')
 const lib = path.join(__dirname, '..', 'lib')
 const exam = require(path.join(lib, 'exam.js'))
 
-const USAGE = 'usage: aether-exam store <specs/NNN-topic> [--from <dir> (default: .aether/exam/)] | run <specs/NNN-topic> [--ref <commit>] | recover <specs/NNN-topic>'
+const USAGE = 'usage: aether-exam store <specs/NNN-topic> [--from <dir> (default: .aether/exam/)] [--replace] | run <specs/NNN-topic> [--ref <commit>] | recover <specs/NNN-topic>'
 
 function value(args, flag) {
   const i = args.indexOf(flag)
@@ -30,7 +32,7 @@ function main(argv) {
   const normalized = feature.replace(/\/+$/, '')
   if (verb === 'store') {
     const from = value(rest, '--from')
-    return exam.storeCheckout(cwd, normalized, from)
+    return exam.storeCheckout(cwd, normalized, from, { replace: rest.includes('--replace') })
   }
   if (verb === 'recover') {
     if (rest.length > 0) throw new Error(USAGE)
