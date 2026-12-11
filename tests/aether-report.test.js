@@ -8,6 +8,7 @@ const { PLUGIN, runBin, useDataDir, tempDir, makeRepo } = require('./helpers.js'
 const { T0, MIN, sampleUsage, finishedRun } = require('./report-fixtures.js')
 const { appendLog } = require('../plugins/aether/lib/lanes.js')
 const reg = require('../plugins/aether/lib/skill-registry.js')
+const { writeJson } = require('../plugins/aether/lib/run.js')
 
 const REPORT_BIN = path.join(PLUGIN, 'bin', 'aether-report')
 
@@ -31,12 +32,21 @@ test('aether-report finalize records the run and deletes its directory', (t) => 
   const dataDir = useDataDir(t)
   sampleUsage(dataDir)
   const { repo, args } = finishedRun(t)
-  const r = runBin(REPORT_BIN, ['finalize', '--run', args.runId, '--no-tests'], repo.dir)
+  // The sample final review has an important finding: finalize refuses it until its fate is recorded (R22).
+  let r = runBin(REPORT_BIN, ['finalize', '--run', args.runId, '--no-tests'], repo.dir)
+  assert.equal(r.status, 1)
+  assert.match(r.json.error, /final review 1 has important finding 1 with no fate/)
+  r = runBin(REPORT_BIN, ['finding', '--run', args.runId, '--finding', '1', '--fate', 'discarded', '--reason', 'a sample finding'], repo.dir)
+  assert.equal(r.status, 0, r.stdout)
+  r = runBin(REPORT_BIN, ['finalize', '--run', args.runId, '--no-tests'], repo.dir)
   assert.equal(r.status, 0, r.stdout)
   assert.equal(r.json.record.status, 'finalized')
   assert.equal(fs.existsSync(args.runDir), false)
   const lines = fs.readFileSync(path.join(dataDir, 'runs.jsonl'), 'utf8').trim().split('\n')
-  assert.equal(JSON.parse(lines[lines.length - 1]).runId, args.runId)
+  const record = JSON.parse(lines[lines.length - 1])
+  assert.equal(record.runId, args.runId)
+  // The reason of the discarded finding outlives findings.json, which went with the run directory (R23).
+  assert.deepEqual(record.report.quality.finalReview.dispositions[0], { review: 1, severity: 'important', title: 'important finding', fate: 'discarded', reason: 'a sample finding' })
 })
 
 test('aether-report price prices a claude -p output at OpenRouter prices', (t) => {
@@ -276,4 +286,29 @@ test('aether-report general usage lists --skills, and --repo / --until handle tr
   // Future --until includes all past records without dropping anything.
   const futureUntil = fx.run(['--until', '2099-01-01'])
   assert.deepEqual(futureUntil.created.map((s) => s.name), ['alpha', 'beta', 'gamma', 'local-skill'])
+})
+
+test('aether-report finding saves the fate of a final-review finding in findings.json (R22)', (t) => {
+  useDataDir(t)
+  const { repo, args } = finishedRun(t, { result: false })
+  const critical = { severity: 'critical', title: 'the parser drops the last line', file: 'src/parse.js:3', evidence: 'e', fix: 'f' }
+  writeJson(path.join(args.runDir, 'result.json'), { units: [], finalReview: { status: 'done', verdict: 'not-ready', findings: [critical], declined: [], summary: '' }, agents: { total: 1 } })
+  const fates = path.join(args.runDir, 'findings.json')
+  const base = ['finding', '--run', args.runId]
+
+  let r = runBin(REPORT_BIN, [...base, '--finding', '1', '--fate', 'deferred'], repo.dir)
+  assert.equal(r.status, 1)
+  assert.match(r.json.error, /needs --issue/)
+  r = runBin(REPORT_BIN, [...base, '--finding', '1', '--fate', 'discarded'], repo.dir)
+  assert.equal(r.status, 1)
+  assert.match(r.json.error, /needs --reason/)
+  r = runBin(REPORT_BIN, [...base, '--finding', '2', '--fate', 'fixed'], repo.dir)
+  assert.equal(r.status, 1)
+  assert.match(r.json.error, /finding 2 is not in final review 1, which has 1/)
+  assert.equal(fs.existsSync(fates), false)
+
+  r = runBin(REPORT_BIN, [...base, '--finding', '1', '--fate', 'deferred', '--issue', '96'], repo.dir)
+  assert.equal(r.status, 0, r.stdout)
+  assert.deepEqual(r.json, { review: 1, finding: 1, fate: 'deferred', issue: 96, reviews: 1 })
+  assert.deepEqual(JSON.parse(fs.readFileSync(fates, 'utf8')), [{ review: 1, finding: 1, fate: 'deferred', issue: 96, reviews: 1 }])
 })

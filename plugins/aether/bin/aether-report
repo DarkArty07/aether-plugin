@@ -3,6 +3,7 @@
 
 // aether-report --run <id> [--session <id>] [--no-tests]
 // aether-report finalize --run <id> [--session <id>] [--no-tests]
+// aether-report finding --run <id> --finding <n> --fate fixed|deferred|discarded [--issue <n>] [--reason <text>] [--review <k>]
 // aether-report price <claude -p json output> [--main-model <id>]
 // aether-report --seats [--session <id>] [--since <ms>]
 // aether-report --delegates [--session <id>] [--since <ms>]
@@ -12,14 +13,14 @@
 const path = require('node:path')
 const lib = path.join(__dirname, '..', 'lib')
 const { readJson } = require(path.join(lib, 'common.js'))
-const { report, finalize, seatsReport, skillsReport } = require(path.join(lib, 'report.js'))
+const { report, finalize, recordFinding, seatsReport, skillsReport } = require(path.join(lib, 'report.js'))
 const { dataDir } = require(path.join(lib, 'run.js'))
 const { delegatesReport } = require(path.join(lib, 'delegate-report.js'))
 const { loadPrices, priceModelUsage } = require(path.join(lib, 'prices.js'))
 const { spendReport, spendLine, isSessionId } = require(path.join(lib, 'spend.js'))
 
 const USAGE =
-  'usage: aether-report [finalize] --run <id> [--session <id>] [--no-tests] | aether-report --seats [--session <id>] [--since <ms>] | aether-report price <claude-json> [--main-model <id>] | aether-report --spend [--session <id>] [--line [--run]] | aether-report --skills [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]'
+  'usage: aether-report [finalize] --run <id> [--session <id>] [--no-tests] | aether-report finding --run <id> --finding <n> --fate fixed|deferred|discarded [--issue <n>] [--reason <text>] [--review <k>] | aether-report --seats [--session <id>] [--since <ms>] | aether-report price <claude-json> [--main-model <id>] | aether-report --spend [--session <id>] [--line [--run]] | aether-report --skills [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]'
 
 // The value after a flag, or null when the flag is absent.
 function value(args, flag) {
@@ -28,6 +29,28 @@ function value(args, flag) {
   const next = args[i + 1]
   if (next === undefined || next.startsWith('--')) throw new Error(`${flag} needs a value`)
   return next
+}
+
+const FINDING_USAGE =
+  'usage: aether-report finding --run <id> --finding <n> --fate fixed|deferred|discarded [--issue <n>] [--reason <text>] [--review <k>]'
+
+// finding takes --run, --finding and --fate, and optionally --issue, --reason and --review, each with a value (R22).
+function finding(argv) {
+  const allowed = new Set(['--run', '--finding', '--fate', '--issue', '--reason', '--review'])
+  for (let i = 0; i < argv.length; i += 2) {
+    if (!allowed.has(argv[i]) || argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(FINDING_USAGE)
+  }
+  const runId = value(argv, '--run')
+  const number = value(argv, '--finding')
+  const fate = value(argv, '--fate')
+  if (!runId || number === null || fate === null) throw new Error(FINDING_USAGE)
+  return recordFinding(process.cwd(), runId, {
+    finding: number,
+    fate,
+    issue: value(argv, '--issue'),
+    reason: value(argv, '--reason'),
+    review: value(argv, '--review'),
+  })
 }
 
 const DELEGATES_USAGE = 'usage: aether-report --delegates [--session <id>] [--since <ms>]'
@@ -99,6 +122,7 @@ function skills(argv) {
 }
 
 function main(argv) {
+  if (argv[0] === 'finding') return finding(argv.slice(1))
   if (argv.includes('--skills')) return skills(argv)
   if (argv.includes('--spend')) return spend(argv)
   if (argv[0] === 'price') {
@@ -117,7 +141,10 @@ function main(argv) {
   const runId = value(rest, '--run')
   if (!runId) throw new Error(USAGE)
   const options = { session: value(rest, '--session'), tests: !rest.includes('--no-tests') }
-  return finalizing ? finalize(process.cwd(), runId, options) : report(process.cwd(), runId, options)
+  if (!finalizing) return report(process.cwd(), runId, options)
+  // The Lead's finalize holds the run to its final review (R22); it reads the session's autonomous run through the module
+  // it is handed, so report.js does not require autonomy.js.
+  return finalize(process.cwd(), runId, { ...options, requireSettledReview: true, autonomy: require(path.join(lib, 'autonomy.js')) })
 }
 
 try {
