@@ -308,8 +308,8 @@ function timeOfBroken(line) {
 // The `outcome` entries of session `id` in one JSON-lines file, one event each (a delegation writes one per attempt, and
 // attempts share its id). Reads delegates/log.jsonl or spend/<id>.outcomes.jsonl. A line that cannot be read
 // makes this session incomplete only when it falls inside the session's span: the readable lines that are the
-// session's, of any kind but approve-refused. By its time when the broken line shows one, by its place in the file when not. An outcome
-// whose line is in `earlier` is left out, and each newly counted line is added to it immediately.
+// session's, of any kind but approve-refused. By its time when the broken line shows one, by its place in the file
+// when not. An outcome whose line is in `earlier` is left out, and each newly counted line is added to it immediately.
 function readOutcomesIn(file, id, prices, earlier = new Set()) {
   const out = { events: [], complete: true }
   let text
