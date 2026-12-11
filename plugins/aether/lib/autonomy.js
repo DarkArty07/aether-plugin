@@ -827,6 +827,14 @@ function resumeAfterWait(run, now) {
   if (last && last.resumed === null && Date.parse(last.resumeAt) <= now) last.resumed = new Date(now).toISOString()
 }
 
+// The owner's continuation resumes the run at once, even before resumeAt (R31). Returns true when it ended a pause.
+function resumeByOwner(run, iso) {
+  const last = lastPauseOf(run)
+  if (!last || last.resumed !== null) return false
+  last.resumed = iso
+  return true
+}
+
 function mergeWindows(intervals) {
   if (intervals.length === 0) return []
   const sorted = [...intervals].sort((a, b) => a[0] - b[0])
@@ -1337,7 +1345,11 @@ function continueRun(mainRoot, id, { session = null, now = Date.now() } = {}) {
   const sel = selectRun(mainRoot, { id: id ?? '' })
   if (!sel.ok) return { ok: false, reason: sel.message }
   const { run, paths } = sel.item
-  if (run.session === session) return { ok: true, run, from: session, unchanged: true }
+  const iso = new Date(now).toISOString()
+  if (run.session === session) {
+    if (resumeByOwner(run, iso)) writeJsonFile(paths.runFile, run)
+    return { ok: true, run, from: session, unchanged: true }
+  }
   const own = openRuns(mainRoot).find((item) => item.run.session === session && item.paths.dir !== paths.dir)
   if (own) {
     return { ok: false, reason: `session ${session} already has run ${own.run.id} open; close it before continuing another` }
@@ -1346,11 +1358,8 @@ function continueRun(mainRoot, id, { session = null, now = Date.now() } = {}) {
   const prev = Array.isArray(run.previousSessions) ? run.previousSessions : []
   run.previousSessions = from ? [...prev, from] : [...prev]
   run.session = session
-  const iso = new Date(now).toISOString()
   if (!from && !run.unattributedBefore) run.unattributedBefore = iso
-  // The owner's continuation resumes the run at once, even before resumeAt (R31).
-  const last = lastPauseOf(run)
-  if (last && last.resumed === null) last.resumed = iso
+  resumeByOwner(run, iso)
   writeJsonFile(paths.runFile, run)
   fs.appendFileSync(
     paths.diary,

@@ -1574,3 +1574,13 @@ test('R31: a pause written before resumed existed keeps its end at resumeAt', (t
   fs.writeFileSync(runFile, JSON.stringify(run))
   assert.equal(runNow(T0 + 6 * HOUR).hours.paused, 2)
 })
+
+test('R31: the owner continues the run from the session that already holds it, and that ends the pause too', (t) => {
+  const { mainRoot, pause, runNow } = pausedRun(t)
+  pause(T0 + HOUR, T0 + 3 * HOUR)
+  const id = autonomy.selectRun(mainRoot).item.run.id
+  const again = autonomy.continueRun(mainRoot, id, { session: SESSION, now: T0 + 2 * HOUR })
+  assert.deepEqual([again.ok, again.unchanged], [true, true])
+  assert.equal(autonomy.selectRun(mainRoot).item.run.quotaPauses[0].resumed, new Date(T0 + 2 * HOUR).toISOString())
+  assert.equal(runNow(T0 + 4 * HOUR).hours.paused, 1)
+})
