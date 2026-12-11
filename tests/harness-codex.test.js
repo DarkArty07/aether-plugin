@@ -184,6 +184,13 @@ test('R40: a failure whose stderr is the stdin notice alone gives accountClass "
   assert.equal(parsed.detail, parsed.reason)
 })
 
+test('R40: a failure stated on stdout with the stdin notice alone on stderr is not class stdin', () => {
+  const codex = createCodex({ groups: GROUPS })
+  const stdout = '{"type":"error","message":"The model is not supported when using Codex with a ChatGPT account."}\n'
+  const parsed = codex.parse({ stdout, stderr: 'Reading additional input from stdin...\n', exitCode: 1 })
+  assert.equal(Object.hasOwn(parsed, 'accountClass'), false, JSON.stringify(parsed))
+})
+
 test('R40: a failure with no account text has no accountClass', () => {
   const codex = createCodex({ groups: GROUPS })
   const parsed = codex.parse({ stdout: '', stderr: 'error: sandbox denied\n', exitCode: 2 })
