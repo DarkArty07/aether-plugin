@@ -122,7 +122,7 @@ test('a lane call is priced as /spend prices it, with the thinking tokens that a
   const dir = tempDir(t)
   const usage = { input: 5, output: 1000, thinking: 4000, cacheRead: 0, total: 5005 }
   const model = 'gemini-3.8-flash-medium'
-  const entry = { kind: 'call', time: 7000, session: 's-think', harness: 'agy', group: 'flash', effort: 'medium', model, status: 'ok', durationMs: 10000, usage }
+  const entry = { kind: 'call', time: 7000, session: 's-think', task: 't-1', harness: 'agy', group: 'flash', effort: 'medium', model, status: 'ok', durationMs: 10000, usage }
   fs.mkdirSync(path.join(dir, 'lanes'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'lanes', 's-think.jsonl'), `${JSON.stringify(entry)}\n`)
   const expected = priceEntry({ model, ...lanes.laneTokens(usage), agent: 'lane' }, loadPrices())
@@ -300,4 +300,23 @@ test('merge and the prune tally keep tasks and the quota and account counts', (t
   const pair = digest.readSummary(dir).sessions['s-m'].lanes['agy/flash@medium']
   assert.deepEqual({ calls: pair.calls, ok: pair.ok, quota: pair.quota, account: pair.account, tasks: pair.tasks }, { calls: 3, ok: 1, quota: 1, account: 1, tasks: 1 })
   assert.equal(digest.readSummary(dir).sessions['s-m'].events.PreCompact, 2)
+})
+
+test('R25: good calls without a task (such as design rounds) add no usd or pricedCalls to the per-task cost', (t) => {
+  const dir = tempDir(t)
+  const model = 'gemini-3.8-flash-medium'
+  const taskUsage = { input: 5, output: 1000, thinking: 0, cacheRead: 0, total: 1005 }
+  const seatUsage = { input: 5000, output: 10000, thinking: 0, cacheRead: 0, total: 15000 }
+  const taskCall = (time, task) => ({ kind: 'call', time, session: 's-mix', run: 'r-1', task, harness: 'agy', group: 'flash', effort: 'medium', model, status: 'ok', durationMs: 10000, usage: taskUsage })
+  const seatCall = (time) => ({ kind: 'call', time, session: 's-mix', run: null, task: null, harness: 'agy', group: 'flash', effort: 'medium', model, status: 'ok', durationMs: 20000, usage: seatUsage })
+  fs.mkdirSync(path.join(dir, 'lanes'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'lanes', 's-mix.jsonl'), [taskCall(1, 't-1'), taskCall(2, 't-2'), seatCall(3), seatCall(4), seatCall(5)].map((e) => JSON.stringify(e)).join('\n') + '\n')
+  const pair = digest.digestSession(dir, 's-mix').lanes['agy/flash@medium']
+  const taskUsd = priceEntry({ model, ...lanes.laneTokens(taskUsage), agent: 'lane' }, loadPrices())
+  assert.equal(typeof taskUsd, 'number')
+  assert.deepEqual(
+    { calls: pair.calls, ok: pair.ok, outputTokens: pair.outputTokens, durationMs: pair.durationMs, pricedCalls: pair.pricedCalls, tasks: pair.tasks },
+    { calls: 5, ok: 5, outputTokens: 32000, durationMs: 80000, pricedCalls: 2, tasks: 2 },
+  )
+  assert.ok(Math.abs(pair.usd - 2 * taskUsd) < 1e-12)
 })

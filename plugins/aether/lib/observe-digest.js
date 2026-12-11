@@ -105,13 +105,16 @@ function entryOf(events, faults, laneEntries, prices) {
           lane.ok += 1
           lane.outputTokens += finite(usage.output)
           lane.durationMs += finite(item.durationMs)
-          // Priced as /spend and aether-report price a lane call: laneTokens adds the thinking tokens that agy counts.
-          const usd = priceEntry({ model: item.model, ...laneTokens(usage), agent: 'lane' }, prices)
-          if (usd !== null) {
-            lane.usd += usd
-            lane.pricedCalls += 1
+          // Only good calls with a task belong to the per-task cost (R25); taskless calls (e.g. design rounds) are not tasks.
+          if (typeof item.task === 'string' && item.task !== '') {
+            // Priced as /spend and aether-report price a lane call: laneTokens adds the thinking tokens that agy counts.
+            const usd = priceEntry({ model: item.model, ...laneTokens(usage), agent: 'lane' }, prices)
+            if (usd !== null) {
+              lane.usd += usd
+              lane.pricedCalls += 1
+            }
+            taskSets.get(key).add(`${ownerOf(item)}/${item.task}`)
           }
-          if (typeof item.task === 'string' && item.task !== '') taskSets.get(key).add(`${ownerOf(item)}/${item.task}`)
         }
       }
       if ((item.kind === 'call' || item.kind === 'seat') && typeof item.seat === 'string') bump(seats, `${ownerOf(item)}/${item.seat}`)

@@ -89,20 +89,20 @@ function readGrants(repoRoot) {
 }
 
 // The counts of the summary's sessions added up, with the sessions each key came from and their span.
-// A lane total's tasks are null when one of its sessions has no tasks in its summary (written before the good-call figures):
-// a cost and a speed of such a total mix in failed calls, so the calibration judges neither (R25).
+// A lane entry with no numeric tasks comes from a summary written before the good-call figures (pre-0.50.0), which mixed
+// in failed calls and lacked quota/account counts: skip it so old sessions do not poison newer ones (R25, R27).
 function totalsOf(sessions, pick) {
   const totals = new Map()
   for (const [id, entry] of Object.entries(sessions)) {
     if (!isObject(entry) || !isObject(entry[pick])) continue
     for (const [key, value] of Object.entries(entry[pick])) {
+      if (pick === 'lanes' && (!isObject(value) || !isNumber(value.tasks))) continue
       if (!totals.has(key)) totals.set(key, { value: pick === 'lanes' ? { calls: 0, ok: 0, quota: 0, account: 0, outputTokens: 0, durationMs: 0, usd: 0, pricedCalls: 0, tasks: 0 } : 0, sessions: [], first: null, last: null })
       const total = totals.get(key)
       if (pick === 'lanes') {
         for (const field of Object.keys(total.value)) {
-          if (field !== 'tasks') total.value[field] += count(value && value[field])
+          total.value[field] += count(value[field])
         }
-        total.value.tasks = total.value.tasks !== null && isNumber(value && value.tasks) ? total.value.tasks + value.tasks : null
       } else {
         total.value += count(value)
       }
