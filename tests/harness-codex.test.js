@@ -291,3 +291,15 @@ test('no code of the adapter opens the owner\'s credentials or uses an API key, 
   assert.equal(/auth\.json|OPENAI_API_KEY|CODEX_HOME/.test(code), false)
   assert.equal(/not yet checked against the installed codex/.test(source), false)
 })
+
+test('R42: codex declares reportsStopReason false, since its output reports no stop reason', () => {
+  assert.equal(createCodex({ groups: GROUPS }).reportsStopReason, false)
+})
+
+test('minor 11: a clean codex run whose turn carries stopReason "max_tokens" keeps the key out of the result', () => {
+  const codex = createCodex({ groups: GROUPS })
+  const stdout = jsonl(message(APPROVE), { ...turn(CODEX_USAGE), stopReason: 'max_tokens' })
+  const parsed = codex.parse({ stdout, stderr: '', exitCode: 0 }, { required: ['verdict'] })
+  assert.equal(parsed.clean, true)
+  assert.equal(Object.hasOwn(parsed, 'stopReason'), false)
+})

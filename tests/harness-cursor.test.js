@@ -179,3 +179,14 @@ test('installed follows the PATH for cursor-agent', (t) => {
   assert.equal(createCursor({ groups: GROUPS, env: { PATH: dir } }).installed(), true)
   assert.equal(createCursor({ groups: GROUPS, env: { PATH: '/nowhere' } }).installed(), false)
 })
+
+test('R42: cursor declares reportsStopReason false, since its output reports no stop reason', () => {
+  assert.equal(createCursor({ groups: GROUPS }).reportsStopReason, false)
+})
+
+test('minor 11: a clean cursor run whose output carries stopReason "max_tokens" keeps the key out of the result', () => {
+  const cursor = createCursor({ groups: GROUPS })
+  const parsed = cursor.parse({ stdout: printed({ result: APPROVE, stopReason: 'max_tokens' }), stderr: '', exitCode: 0 }, { required: ['verdict'] })
+  assert.equal(parsed.clean, true)
+  assert.equal(Object.hasOwn(parsed, 'stopReason'), false)
+})

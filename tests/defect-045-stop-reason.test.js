@@ -148,3 +148,32 @@ test('a runTask the grok turn cut off or refused stays pending, and end_turn clo
   assert.match(whole.text, /Closed by the system as approved: the read-only checks passed/)
   assert.deepEqual(unverdictedDelegates({ dataDir, session: 's1' }), [])
 })
+
+test('R41: grok with stop_reason "max_tokens" gives stopReason "max_tokens" in the result', () => {
+  const { createGrok } = require('../plugins/aether/lib/harness/grok.js')
+  const grok = createGrok({ groups: { grok: 'Grok models' } })
+  const stdout = JSON.stringify({ result: JSON.stringify({ answer: 'x' }), stop_reason: 'max_tokens' })
+  const parsed = grok.parse({ stdout, stderr: '', exitCode: 0 }, { required: ['answer'] })
+  assert.equal(parsed.clean, true)
+  assert.equal(parsed.stopReason, 'max_tokens')
+})
+
+test('minor 10: grok reads its output once, as parseRun alone does, and keeps stopReason', () => {
+  const { createGrok } = require('../plugins/aether/lib/harness/grok.js')
+  const { parseRun, usageOf } = require('../plugins/aether/lib/harness/structured.js')
+  const grok = createGrok({ groups: { grok: 'Grok models' } })
+  const stdout = JSON.stringify({ result: JSON.stringify({ answer: 'x' }), stopReason: 'max_tokens' })
+  // Counts the reads of raw.stdout: parseRun reads it in its own checks, so a parse that reads it again shows more.
+  const countedRaw = () => {
+    const counter = { reads: 0 }
+    const raw = { stderr: '', exitCode: 0 }
+    Object.defineProperty(raw, 'stdout', { get() { counter.reads += 1; return stdout } })
+    return { raw, counter }
+  }
+  const baseline = countedRaw()
+  parseRun(baseline.raw, (text) => ({ answer: '', usage: usageOf({}), outside: text }))
+  const grokRun = countedRaw()
+  const parsed = grok.parse(grokRun.raw, { required: ['answer'] })
+  assert.equal(parsed.stopReason, 'max_tokens')
+  assert.equal(grokRun.counter.reads, baseline.counter.reads)
+})

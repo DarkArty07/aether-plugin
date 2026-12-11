@@ -12,10 +12,11 @@ const { defaultLogFile, readGrokQuota } = require('./grok-quota.js')
 const ANSWER_FIELDS = ['result', 'response', 'text', 'output']
 
 // The stop reason grok's JSON output reports, or null when the output holds none
-// worth carrying: only a non-empty string other than `end_turn` counts.
+// worth carrying: only a non-empty string other than `end_turn` counts. The field is read as stopReason or, in
+// the API's spelling, as stop_reason.
 function stopReasonOf(data) {
   if (data === null) return null
-  const reason = data.stopReason
+  const reason = data.stopReason ?? data.stop_reason
   return typeof reason === 'string' && reason !== '' && reason !== 'end_turn' ? reason : null
 }
 
@@ -51,6 +52,9 @@ function createGrok({ command = 'grok', groups = {}, exec = defaultExec, env = p
   return {
     name: 'grok',
 
+    // grok's output reports the stop reason of a turn, which parse keeps when it is not end_turn.
+    reportsStopReason: true,
+
     // The CLI takes no JSON schema on its command line, so the lane runner states the schema in the prompt.
     schemaInPrompt: true,
 
@@ -79,9 +83,14 @@ function createGrok({ command = 'grok', groups = {}, exec = defaultExec, env = p
       return [command, '-p', prompt, '--always-approve', '--model', model, ...effort, '--output-format', 'json']
     },
 
+    // parseRun reads the output once, through this extractor, which also keeps the stop reason of that reading.
     parse(raw, { required = [] } = {}) {
-      const parsed = parseRun(raw, readGrok, required)
-      const { stopReason } = readGrok(typeof raw?.stdout === 'string' ? raw.stdout : '')
+      let stopReason = null
+      const parsed = parseRun(raw, (stdout) => {
+        const read = readGrok(stdout)
+        stopReason = read.stopReason
+        return read
+      }, required)
       if (stopReason !== null) parsed.stopReason = stopReason
       return parsed
     },
