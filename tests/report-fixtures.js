@@ -76,6 +76,12 @@ function sampleUsage(dataDir) {
   writeUsage(dataDir, 'other-session', [{ agents: {}, entries: [entry(2, SONNET, null, 'input'), entry(3, SONNET, null, 'input'), entry(4, SONNET, null, 'input')] }])
 }
 
+// finalize refuses a critical or important final-review finding with no fate (R22): this settles the important finding of
+// sampleResult in a run directory.
+function settleSampleFinding(runDir) {
+  writeJson(path.join(runDir, 'findings.json'), [{ review: 1, finding: 1, fate: 'discarded', reason: 'sample finding', reviews: 1 }])
+}
+
 function finishedRun(t, { result = true, testCommand = 'true' } = {}) {
   const repo = makeRepo(t)
   const args = compile(
@@ -88,6 +94,7 @@ function finishedRun(t, { result = true, testCommand = 'true' } = {}) {
     const file = path.join(args.runDir, 'result.json')
     writeJson(file, sampleResult(args.runId))
     fs.utimesSync(file, new Date(T0 + 30 * MIN), new Date(T0 + 30 * MIN))
+    settleSampleFinding(args.runDir)
   }
   return { repo, args }
 }
@@ -167,6 +174,7 @@ module.exports = {
   AGY_SONNET,
   AGY_OPUS,
   sampleResult,
+  settleSampleFinding,
   sampleUsage,
   writeUsage,
   finishedRun,

@@ -20,7 +20,7 @@ const { loadPrices, priceModelUsage } = require(path.join(lib, 'prices.js'))
 const { spendReport, spendLine, isSessionId } = require(path.join(lib, 'spend.js'))
 
 const USAGE =
-  'usage: aether-report [finalize] --run <id> [--session <id>] [--no-tests] | aether-report --seats [--session <id>] [--since <ms>] | aether-report price <claude-json> [--main-model <id>] | aether-report --spend [--session <id>] [--line [--run]] | aether-report --skills [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]'
+  'usage: aether-report [finalize] --run <id> [--session <id>] [--no-tests] | aether-report finding --run <id> --finding <n> --fate fixed|deferred|discarded [--issue <n>] [--reason <text>] [--review <k>] | aether-report --seats [--session <id>] [--since <ms>] | aether-report price <claude-json> [--main-model <id>] | aether-report --spend [--session <id>] [--line [--run]] | aether-report --skills [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]'
 
 // The value after a flag, or null when the flag is absent.
 function value(args, flag) {
@@ -141,7 +141,8 @@ function main(argv) {
   const runId = value(rest, '--run')
   if (!runId) throw new Error(USAGE)
   const options = { session: value(rest, '--session'), tests: !rest.includes('--no-tests') }
-  return finalizing ? finalize(process.cwd(), runId, options) : report(process.cwd(), runId, options)
+  // finalize reads the session's autonomous run through the module it is handed: report.js does not require autonomy.js.
+  return finalizing ? finalize(process.cwd(), runId, { ...options, autonomy: require(path.join(lib, 'autonomy.js')) }) : report(process.cwd(), runId, options)
 }
 
 try {

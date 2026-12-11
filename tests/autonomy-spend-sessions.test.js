@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { useDataDir, compile } = require('./helpers.js')
 const { task, plan } = require('./plan-fixtures.js')
-const { T0, MIN, AGY_SONNET, sampleUsage, finishedRun, sampleLaneLog, sampleResult } = require('./report-fixtures.js')
+const { T0, MIN, AGY_SONNET, sampleUsage, finishedRun, sampleLaneLog, sampleResult, settleSampleFinding } = require('./report-fixtures.js')
 const autonomy = require('../plugins/aether/lib/autonomy.js')
 const { report, finalize } = require('../plugins/aether/lib/report.js')
 const { appendLog } = require('../plugins/aether/lib/lanes.js')
@@ -103,6 +103,7 @@ test('R7, R8, R12: continuing an old-format run with no session keeps counting e
     fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n')
     const resultFile = path.join(swarm.runDir, 'result.json')
     fs.writeFileSync(resultFile, JSON.stringify(sampleResult(swarm.runId), null, 2) + '\n')
+    settleSampleFinding(swarm.runDir)
     fs.utimesSync(resultFile, new Date(T0 + endMin * MIN), new Date(T0 + endMin * MIN))
     appendLog(s.dataDir, session, {
       kind: 'call',

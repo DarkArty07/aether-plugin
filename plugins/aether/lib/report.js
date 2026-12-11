@@ -232,12 +232,12 @@ function finalReviewGap(reviews, fates) {
 }
 
 // Why the session's autonomous run stopped, or null: an open run's stop (time, cost or quota), or a run the session ended
-// at its ceiling. autonomy.js requires this file, so it is required here, lazily, and not at the top.
+// at its ceiling. autonomy.js requires this file, so the caller hands the autonomy module in (finalize's `autonomy`
+// option) and this file never requires it: the two do not close a cycle.
 const STOP_PHRASE = { quota: 'was in a quota pause', time: 'stopped at its time ceiling', cost: 'stopped at its spend ceiling', ceiling: 'stopped at its ceiling' }
 
-function autonomousStop(mainRoot, session, dataDir) {
-  if (!session) return null
-  const autonomy = require('./autonomy.js')
+function autonomousStop(autonomy, mainRoot, session, dataDir) {
+  if (!autonomy || !session) return null
   const open = autonomy.status(mainRoot, { session, dataDir })
   if (open.open && open.stop) return open.stop
   const root = autonomy.autonomyDir(mainRoot)
@@ -978,7 +978,7 @@ function finalize(cwd, runId, options = {}) {
   const gap = finalReviewGap(doneReviewsOf(readResults(dir)), readFates(dir))
   let pending = null
   if (gap) {
-    const stop = autonomousStop(mainRoot, (state && state.session) || null, dataDir)
+    const stop = autonomousStop(options.autonomy, mainRoot, (state && state.session) || null, dataDir)
     if (stop === null) throw new Error(`finalize refused: ${gap}`)
     pending = `the autonomous run ${STOP_PHRASE[stop]} before the final review was settled: ${gap}`
   }
