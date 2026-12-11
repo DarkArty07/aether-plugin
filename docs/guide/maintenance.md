@@ -53,7 +53,7 @@ Project state lives in the repository itself under `.aether/` in its main checko
 - `pending.jsonl`: the owner's list of irreversible commands waiting for authorization;
 - `runs/`: state directories for active and completed runs;
 - `broken-runs/`: quarantined corrupted or interrupted runs;
-- `worktrees/`: unit worktrees (`worktrees/<run>/<task>`), lane worktrees (`worktrees/lanes/`), and exam worktrees (`worktrees/exams/`);
+- `worktrees/`: unit worktrees (`worktrees/<run>/<task>`), lane worktrees (`worktrees/lanes/`), and exam worktrees (`worktrees/exams/`). Git-ignored files do not count as changes and are removed with the worktree.
 - `work/`: design seat rounds (`work/seats/`) and harness delegates (`work/delegates/`), kept for 7 days;
 - `tmp/`: temporary briefs, packages and seat messages, kept for 24 hours;
 - `exam/`: hidden acceptance exam while drafted by the Examiner.

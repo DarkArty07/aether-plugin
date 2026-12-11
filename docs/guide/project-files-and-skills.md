@@ -115,6 +115,8 @@ When starting a new Lead session, Aether reads the most recent session note and 
 
 Session notes do not accumulate indefinitely. On each startup, notes older than 30 days and notes corresponding to git branches that have already been merged into the default branch are automatically deleted, while always preserving the project's latest note.
 
+The notice's «Unmerged work» line compares each branch with the remote's default branch: the first of `origin/HEAD`, `origin/main`, `origin/master`, `main` and `master` that exists is the reference, and branches named `main` or `master` are never listed. A local `main` that is ahead of the remote does not appear there.
+
 ## Tidying with /aether:tidy
 
 Over time, projects accumulate stale configuration files, duplicated skills, and disorganized root directories. The `/aether:tidy` skill audits and cleans up this clutter safely.
