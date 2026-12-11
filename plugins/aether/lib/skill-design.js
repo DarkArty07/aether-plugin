@@ -24,11 +24,12 @@ const MAX_PER_DESIGN = 3
 // One topic first asks each trusted author, then the general search: at most
 // 5 authors per topic, in alphabetical order. The rest are not searched and
 // land in the result's skipped list, never in its errors.
-// One download attempt per topic and 3 per design, accepted or not: after
-// its attempt a topic ends, whatever the attempt's outcome.
+// Up to 3 download attempts per topic and 3 per design, accepted or not: a
+// rejected skill moves the topic on to its next result, a failed download
+// ends the topic, and an accepted skill ends it too.
 const OWNER_PATTERN = /^[a-z0-9][a-z0-9-]{0,38}$/
 const MAX_OWNERS_PER_TOPIC = 5
-const MAX_DOWNLOADS_PER_TOPIC = 1
+const MAX_DOWNLOADS_PER_TOPIC = 3
 const MAX_DOWNLOADS_PER_DESIGN = 3
 const SKILL_ID = installLib.ID_PATTERN
 // One search topic: a lowercase hyphenated id of 1 to 3 words, so a scout
@@ -444,8 +445,8 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
         if (!matchesKeys(item.name, item.description, keys)) continue
         if (runNames.has(item.name) || runPairs.has(`${item.source}@${item.name}`)) continue
         if (matchesKeys(item.name, item.description, [...acceptedKeys])) continue
-        // A pair already buffered or errored in this topic is skipped. A pair an
-        // earlier search only looked at is not: an owner search counts just
+        // A pair already buffered, attempted or errored in this topic is skipped.
+        // A pair an earlier search only looked at is not: an owner search counts just
         // its own author, so the general search may still take it.
         const pairKey = `${item.source}@${item.name}`
         if (seenPairs.has(pairKey)) continue
@@ -473,15 +474,17 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
           }
           continue
         }
-        // One download attempt per topic and 3 per design, accepted or not.
-        // After its attempt the topic ends: no more results, no more
-        // searches, no pending suggestion.
+        // Up to 3 download attempts per topic and 3 per design, accepted or
+        // not. A failed download ends the topic: no more results, no more
+        // searches, no pending suggestion. A rejected skill only moves on to
+        // the topic's next result, and the pair is not fetched again.
         if (downloads >= MAX_DOWNLOADS_PER_DESIGN) {
           done = true
           break
         }
         attempted += 1
         downloads += 1
+        seenPairs.add(pairKey)
         const downloaded = installLib.fetchForReview({ source: item.source, name: item.name, env, runner, root: projectRoot })
         if (!downloaded.ok) {
           result.errors.push(`topic ${topic.id}: download failed: ${downloaded.errors.join('; ')}`)
@@ -499,8 +502,7 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
           installLib.removeDir(downloaded.dir)
           installLib.removeReviewRootIfEmpty(projectRoot)
           result.rejected.push({ name: item.name, source: item.source, topic: topic.id, reasons: review.problems })
-          done = true
-          break
+          continue
         }
         fs.writeFileSync(path.join(downloaded.dir, 'review.json'), JSON.stringify({ feature, topic: topic.id, name: item.name, source: item.source, author, hash: downloaded.hash }, null, 2) + '\n')
         const files = installLib.listEntries(skillDir).filter((entry) => entry.kind === 'file').map((entry) => entry.rel).sort()
