@@ -447,7 +447,7 @@ function isModelOrArgumentError(parsed) {
 
 // The status, result and detail of a finished call, from the checks and agy's output, in that order.
 // quotaRead says whether /usage could be read after the call: only a reading can find the group dry.
-function judge(cwd, info, before, parsed, { quotaAfter, quotaRead }, reserve, stderr, stdout = '') {
+function judge(cwd, info, before, parsed, { quotaAfter, quotaRead }, reserve, stderr, stdout = '', { killed = false } = {}) {
   const { runId, role, task } = info
   const integration = work.checkIntegration(cwd, runId, before)
   if (!integration.ok) return { status: 'blocked', detail: integration.detail }
@@ -466,11 +466,13 @@ function judge(cwd, info, before, parsed, { quotaAfter, quotaRead }, reserve, st
     const refusal = refusalIn(parsed.reason, parsed.error, stderr)
     if (refusal) return { status: 'quota', detail, refusal }
     // An account refusal (account-refusal.js) is no quota either: it ends the call as `account`, and the pair is marked below.
-    // Use the adapter's accountClass when set; otherwise read stderr and stdout as one text so a notice on stderr
-    // never overrides another cause on stdout (spec 054 R38).
-    const account = parsed.accountClass
-      ? { class: parsed.accountClass }
-      : accountIn(detail, parsed.error, [stderr, stdout].filter(Boolean).join('\n'))
+    // A call killed at its time limit is never an account refusal. Otherwise use the adapter's accountClass when set, or
+    // read detail, error, stderr and stdout as one text so a notice on stderr never overrides another cause (spec 054 R38).
+    const account = killed
+      ? null
+      : (parsed.accountClass
+        ? { class: parsed.accountClass }
+        : accountIn([detail, parsed.error, stderr, stdout].filter(Boolean).join('\n')))
     if (account) return { status: 'account', detail, account }
     // The failure reason is checked before the reading (issue 015).
     if (isModelOrArgumentError(parsed)) return { status: 'failed', detail: failedDetail({ ...parsed, reason: detail }, stderr) }
@@ -598,7 +600,7 @@ async function runCall(cwd, runId, call, { graceSeconds = KILL_GRACE_SECONDS } =
       // An unreadable /usage is an infrastructure failure, not a verdict on the quota.
       quotaAfter = null
     }
-    outcome = judge(cwd, info, before, parsed, { quotaAfter, quotaRead }, config.reserve, stderr, stdout)
+    outcome = judge(cwd, info, before, parsed, { quotaAfter, quotaRead }, config.reserve, stderr, stdout, { killed: limit.killed })
   } catch (err) {
     outcome = { status: 'failed', detail: `runner: ${err.message}` }
   } finally {

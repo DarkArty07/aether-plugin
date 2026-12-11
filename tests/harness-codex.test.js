@@ -191,6 +191,24 @@ test('R40: a failure stated on stdout with the stdin notice alone on stderr is n
   assert.equal(Object.hasOwn(parsed, 'accountClass'), false, JSON.stringify(parsed))
 })
 
+test('R38: stderr notice-only plus stdout thread/turn events with no error event has no accountClass', () => {
+  const codex = createCodex({ groups: GROUPS })
+  const stdout = jsonl({ type: 'thread.started', thread_id: 't1' }, { type: 'turn.started' })
+  const parsed = codex.parse({ stdout, stderr: 'Reading additional input from stdin...\n', exitCode: 1 })
+  assert.equal(parsed.clean, false)
+  assert.equal(Object.hasOwn(parsed, 'accountClass'), false, JSON.stringify(parsed))
+})
+
+test('R38: stderr and stdout only the stdin notice is still class stdin', () => {
+  const codex = createCodex({ groups: GROUPS })
+  const parsed = codex.parse({
+    stdout: 'Reading additional input from stdin...\n',
+    stderr: 'Reading additional input from stdin...\n',
+    exitCode: 1,
+  })
+  assert.equal(parsed.accountClass, 'stdin')
+})
+
 test('R40: a failure with no account text has no accountClass', () => {
   const codex = createCodex({ groups: GROUPS })
   const parsed = codex.parse({ stdout: '', stderr: 'error: sandbox denied\n', exitCode: 2 })

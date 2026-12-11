@@ -136,10 +136,10 @@ function createCodex({ command = 'codex', groups = {}, exec = defaultExec, env =
       const message = failureOf(raw?.stdout)
       const reason = failedReason(parsed, raw, null)
       const detail = failedReason(parsed, raw, message)
-      // stderr and stdout are read as one text, so the stdin notice is class stdin only when neither stream says
-      // anything else (spec 054 R38, final review finding 29): a failure stated on stdout is not taken for it.
-      const streams = [raw?.stderr, raw?.stdout].filter((text) => typeof text === 'string' && text !== '').join('\n')
-      const account = accountIn(detail, message, streams)
+      // detail, error, stderr and stdout are read as one text, so the stdin notice is class stdin only when nothing
+      // else was said anywhere (spec 054 R38, review 3): any other line skips the notice.
+      const combined = [detail, message, raw?.stderr, raw?.stdout].filter((text) => typeof text === 'string' && text !== '').join('\n')
+      const account = accountIn(combined)
       return {
         ...parsed,
         reason,
