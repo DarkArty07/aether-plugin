@@ -685,6 +685,65 @@ test('R14: start launches when the attempt already has a result, and clears that
   assert.equal(fs.existsSync(resultFile), false)
 })
 
+test('R14: start records the external attempt in run/<key>.json and returns alive when the same attempt is running', (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const extFile = path.join(dataDir, 'delegates', 'external', `${log.fileKey('s1', 't1')}.json`)
+  const runFile = path.join(dataDir, 'delegates', 'run', `${log.fileKey('s1', 't1')}.json`)
+  fs.mkdirSync(path.dirname(extFile), { recursive: true })
+  fs.writeFileSync(extFile, JSON.stringify({ id: 't1', session: 's1', attempt: 2 }))
+  const launched = []
+  const fakeSpawn = (command, args) => (launched.push(args), { pid: process.pid, unref() {} })
+  const first = dr.start({ id: 't1', session: 's1', cwd: dataDir, dataDir }, { spawn: fakeSpawn, binPath: BIN })
+  assert.deepEqual(first, { started: true, id: 't1', pid: process.pid })
+  const recorded = JSON.parse(fs.readFileSync(runFile, 'utf8'))
+  assert.equal(recorded.pid, process.pid)
+  assert.equal(typeof recorded.startedAt, 'number')
+  assert.equal(recorded.attempt, 2)
+
+  const second = dr.start({ id: 't1', session: 's1', cwd: dataDir, dataDir }, { spawn: fakeSpawn, binPath: BIN })
+  assert.deepEqual(second, { started: false, alive: true, id: 't1', pid: process.pid })
+  assert.equal(launched.length, 1)
+})
+
+test('R14: start stops a live run of an earlier attempt and launches the new attempt', (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const readyFile = path.join(dataDir, 'ready')
+  const oldPid = spawnSleeper(t, { readyFile })
+  const extFile = path.join(dataDir, 'delegates', 'external', `${log.fileKey('s1', 't1')}.json`)
+  const runFile = path.join(dataDir, 'delegates', 'run', `${log.fileKey('s1', 't1')}.json`)
+  fs.mkdirSync(path.dirname(extFile), { recursive: true })
+  fs.mkdirSync(path.dirname(runFile), { recursive: true })
+  fs.writeFileSync(runFile, JSON.stringify({ pid: oldPid, startedAt: Date.now(), attempt: 1 }))
+  fs.writeFileSync(extFile, JSON.stringify({ id: 't1', session: 's1', attempt: 2 }))
+
+  const launched = []
+  const fakeSpawn = (command, args) => (launched.push(args), { pid: 4242, unref() {} })
+  const out = dr.start({ id: 't1', session: 's1', cwd: dataDir, dataDir }, { spawn: fakeSpawn, binPath: BIN })
+  assert.deepEqual(out, { started: true, id: 't1', pid: 4242 })
+  assert.equal(launched.length, 1)
+  assert.equal(isAlive(oldPid), false)
+  const recorded = JSON.parse(fs.readFileSync(runFile, 'utf8'))
+  assert.deepEqual([recorded.pid, recorded.attempt], [4242, 2])
+})
+
+test('R14: start treats a run file with no attempt as the current attempt and keeps it alive', (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const extFile = path.join(dataDir, 'delegates', 'external', `${log.fileKey('s1', 't1')}.json`)
+  const runFile = path.join(dataDir, 'delegates', 'run', `${log.fileKey('s1', 't1')}.json`)
+  fs.mkdirSync(path.dirname(extFile), { recursive: true })
+  fs.mkdirSync(path.dirname(runFile), { recursive: true })
+  fs.writeFileSync(extFile, JSON.stringify({ id: 't1', session: 's1', attempt: 2 }))
+  const before = `${JSON.stringify({ pid: process.pid, startedAt: Date.now() })}\n`
+  fs.writeFileSync(runFile, before)
+
+  const launched = []
+  const fakeSpawn = (command, args) => (launched.push(args), { pid: 4242, unref() {} })
+  const out = dr.start({ id: 't1', session: 's1', cwd: dataDir, dataDir }, { spawn: fakeSpawn, binPath: BIN })
+  assert.deepEqual(out, { started: false, alive: true, id: 't1', pid: process.pid })
+  assert.deepEqual(launched, [])
+  assert.equal(fs.readFileSync(runFile, 'utf8'), before)
+})
+
 test('R15: two results of one attempt leave one result line', async (t) => {
   const { repo, dataDir, done } = world(t)
   const delegateCommand = async () => done

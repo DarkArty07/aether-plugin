@@ -90,27 +90,34 @@ function claudeModelOf(step) {
 
 // ---- start ----
 
-// The pid of the run file of `id` when that run is alive, else null. Alive is what `wait` takes (pidAlive), and not a
-// zombie, and a process that started no later than the run file says: `stop` makes the same start check, so a reused
-// pid is not mistaken for the run (R14). Without /proc the pid answer alone decides.
-function liveRunPid(dataDir, id, session) {
+// The pid and recorded attempt of the run file of `id` when that run is alive, else null. Alive is what `wait` takes
+// (pidAlive), and not a zombie, and a process that started no later than the run file says: `stop` makes the same
+// start check, so a reused pid is not mistaken for the run (R14). Without /proc the pid answer alone decides.
+function liveRun(dataDir, id, session) {
   const run = readJson(runFile(dataDir, id, session)).value
   if (!isObject(run) || !Number.isInteger(run.pid) || run.pid <= 0 || !pidAlive(run.pid)) return null
   const { fields } = readProcStat(run.pid)
   if (fields !== null && fields[0] === 'Z') return null
   const started = procStartMs(fields)
   if (started !== null && typeof run.startedAt === 'number' && started > run.startedAt + START_SLACK_MS) return null
-  return run.pid
+  return { pid: run.pid, attempt: Number.isInteger(run.attempt) ? run.attempt : null }
 }
 
-// Launches `node <binPath> run --id <id>` in cwd, detached, with its output in run/<session-task-key>.log, and records its pid in
-// run/<session-task-key>.json. A run of the id that is alive and has no result yet is not launched again: the pid is returned
-// with `alive: true` and nothing is removed (R14). Otherwise the earlier result of the id is removed first, so that `wait`
-// never reads it as this one's.
+// Launches `node <binPath> run --id <id>` in cwd, detached, with its output in run/<session-task-key>.log, and records its pid,
+// startedAt and external attempt in run/<session-task-key>.json. A run of the same attempt (or a pre-upgrade run file with no
+// attempt) that is alive and has no result yet is not launched again: the pid is returned with `alive: true` and nothing is
+// removed (R14). A live run of an earlier attempt is stopped first, and any earlier result is removed before launching.
 function start({ id, session = null, cwd, dataDir }, { spawn = childProcess.spawn, binPath = BIN } = {}) {
   assertId(id)
-  const alive = liveRunPid(dataDir, id, session)
-  if (alive !== null && !isObject(readJson(resultFile(dataDir, id, session)).value)) return { started: false, alive: true, id, pid: alive }
+  const ext = readJson(externalFile(dataDir, id, session)).value
+  const attempt = isObject(ext) && Number.isInteger(ext.attempt) ? ext.attempt : null
+  const rFile = runFile(dataDir, id, session)
+  const alive = liveRun(dataDir, id, session)
+  if (alive !== null && !isObject(readJson(resultFile(dataDir, id, session)).value)) {
+    const sameAttempt = alive.attempt === null || attempt === null || alive.attempt === attempt
+    if (sameAttempt) return { started: false, alive: true, id, pid: alive.pid }
+    stopRunFile(rFile)
+  }
   fs.rmSync(resultFile(dataDir, id, session), { force: true })
   const logPath = runLog(dataDir, id, session)
   fs.mkdirSync(path.dirname(logPath), { recursive: true })
@@ -129,7 +136,9 @@ function start({ id, session = null, cwd, dataDir }, { spawn = childProcess.spaw
   if (typeof child.on === 'function') child.on('error', () => {})
   child.unref()
   if (!Number.isInteger(child.pid)) throw new Error(`the run of delegate ${id} did not start`)
-  writeAtomic(runFile(dataDir, id, session), `${JSON.stringify({ pid: child.pid, startedAt: Date.now() })}\n`)
+  const record = { pid: child.pid, startedAt: Date.now() }
+  if (attempt !== null) record.attempt = attempt
+  writeAtomic(rFile, `${JSON.stringify(record)}\n`)
   return { started: true, id, pid: child.pid }
 }
 
