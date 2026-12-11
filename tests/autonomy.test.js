@@ -1100,6 +1100,21 @@ test('R21: re-reading the quote at resume does not change the ceiling', (t) => {
   assert.equal(autonomy.selectRun(mainRoot).item.run.id, run.id)
 })
 
+test('R21: two identical owner messages apply both extensions in order, and a third call is unchanged', (t) => {
+  const { configDir, mainRoot } = setupRelative(t, [human(RELATIVE_8, '2026-10-10T01:30:00.000Z')])
+  assert.equal(autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 20 }, { configDir, now: T0 }).ok, true)
+  const first = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + HOUR })
+  assert.equal(first.ok, true)
+  assert.equal(first.to.hours, 28)
+  const second = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + 2 * HOUR })
+  assert.equal(second.ok, true)
+  assert.notEqual(second.unchanged, true)
+  assert.equal(second.to.hours, 36)
+  const third = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + 3 * HOUR })
+  assert.deepEqual(third, { ok: true, unchanged: true })
+  assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 36)
+})
+
 test('R21: hours and then dollars with the same quote apply both', (t) => {
   const { configDir, mainRoot } = setupRelative(t)
   assert.equal(autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 10, usd: 50 }, { configDir, now: T0 }).ok, true)
@@ -1530,7 +1545,7 @@ test('R31: a pause from 10:00 to 12:00 with the run resumed at 15:00 counts 5 h 
 
 test('R31: a pause not yet resumed counts to now', (t) => {
   const { pause, runNow } = pausedRun(t)
-  pause(T0 + HOUR, T0 + 3 * HOUR)
+  pause(T0 + HOUR, T0 + 6 * HOUR)
   assert.equal(runNow(T0 + 4 * HOUR).hours.paused, 3)
   assert.equal(runNow(T0 + 5 * HOUR).hours.paused, 4)
 })
@@ -1576,14 +1591,56 @@ test('R31: a pause written before resumed existed keeps its end at resumeAt', (t
   assert.equal(runNow(T0 + 6 * HOUR).hours.paused, 2)
 })
 
-test('R31: the owner continues the run from the session that already holds it, and that ends the pause too', (t) => {
+test('R31: the owner continues the run from the session that already holds it; only after resumeAt does it end the pause', (t) => {
   const { mainRoot, pause, runNow } = pausedRun(t)
   pause(T0 + HOUR, T0 + 3 * HOUR)
   const id = autonomy.selectRun(mainRoot).item.run.id
-  const again = autonomy.continueRun(mainRoot, id, { session: SESSION, now: T0 + 2 * HOUR })
-  assert.deepEqual([again.ok, again.unchanged], [true, true])
-  assert.equal(autonomy.selectRun(mainRoot).item.run.quotaPauses[0].resumed, new Date(T0 + 2 * HOUR).toISOString())
-  assert.equal(runNow(T0 + 4 * HOUR).hours.paused, 1)
+  const early = autonomy.continueRun(mainRoot, id, { session: SESSION, now: T0 + 2 * HOUR })
+  assert.deepEqual([early.ok, early.unchanged], [true, true])
+  assert.equal(autonomy.selectRun(mainRoot).item.run.quotaPauses[0].resumed, null)
+  const after = autonomy.continueRun(mainRoot, id, { session: SESSION, now: T0 + 4 * HOUR })
+  assert.deepEqual([after.ok, after.unchanged], [true, true])
+  assert.equal(autonomy.selectRun(mainRoot).item.run.quotaPauses[0].resumed, new Date(T0 + 4 * HOUR).toISOString())
+  assert.equal(runNow(T0 + 5 * HOUR).hours.paused, 3)
+})
+
+test('R31: continueRun from a new session before resumeAt keeps the pause open until resumeAt', (t) => {
+  const { mainRoot, pause, runNow } = pausedRun(t)
+  pause(T0 + HOUR, T0 + 3 * HOUR)
+  const id = autonomy.selectRun(mainRoot).item.run.id
+  const early = autonomy.continueRun(mainRoot, id, { session: OTHER, now: T0 + 2 * HOUR })
+  assert.equal(early.ok, true)
+  assert.equal(autonomy.selectRun(mainRoot).item.run.quotaPauses[0].resumed, null)
+  const st = runNow(T0 + 2 * HOUR)
+  assert.equal(st.stop, 'quota')
+  assert.equal(st.hours.elapsed, 1)
+  assert.equal(st.hours.paused, 1)
+})
+
+test('R31: a second crossing closes any earlier open pause, and overlapping pauses merge without negative elapsed', (t) => {
+  const { mainRoot, pause, runNow } = pausedRun(t)
+  pause(T0 + HOUR, T0 + 3 * HOUR)
+  // Second crossing at T0 + 6h closes pause 1 at its resumeAt (~T0 + 3h + 2m) instead of leaving it open.
+  pause(T0 + 6 * HOUR, T0 + 8 * HOUR)
+  const run = autonomy.selectRun(mainRoot).item.run
+  assert.equal(run.quotaPauses.length, 2)
+  assert.equal(run.quotaPauses[0].resumed, run.quotaPauses[0].resumeAt)
+  assert.equal(run.quotaPauses[1].resumed, null)
+  const st = runNow(T0 + 8 * HOUR)
+  assert.ok(st.hours.elapsed > 0, `expected positive elapsed, got ${st.hours.elapsed}`)
+
+  // Even if two pauses in run.json overlap, pausedMsOf and quotaWaitOf merge them instead of summing twice.
+  const runFile = autonomy.selectRun(mainRoot).item.paths.runFile
+  const raw = JSON.parse(fs.readFileSync(runFile, 'utf8'))
+  raw.quotaPauses = [
+    { started: new Date(T0 + HOUR).toISOString(), resumeAt: new Date(T0 + 5 * HOUR).toISOString(), resumed: new Date(T0 + 5 * HOUR).toISOString(), savedUnits: [{ swarmRun: 'swarm-overlap', task: 't1' }] },
+    { started: new Date(T0 + 2 * HOUR).toISOString(), resumeAt: new Date(T0 + 6 * HOUR).toISOString(), resumed: new Date(T0 + 6 * HOUR).toISOString(), savedUnits: [{ swarmRun: 'swarm-overlap', task: 't2' }] },
+  ]
+  fs.writeFileSync(runFile, JSON.stringify(raw))
+  const mergedSt = runNow(T0 + 7 * HOUR)
+  assert.equal(mergedSt.hours.paused, 5)
+  assert.equal(mergedSt.hours.elapsed, 2)
+  assert.equal(quotaWaitOf(mainRoot, 'swarm-overlap', T0 + 7 * HOUR).ms, 5 * HOUR)
 })
 
 // R32: the Lead's spend counts against the dollar ceiling. The Lead's requests are measured from the usage meter at
@@ -1665,4 +1722,17 @@ test('R32: with no usage of the Lead the spend is the seats as before', (t) => {
   autonomy.end(mainRoot, 'done', { session: SESSION, dataDir, now: T0 + 2 * HOUR })
   const run = JSON.parse(fs.readFileSync(autonomy.runPaths(mainRoot, id).runFile, 'utf8'))
   assert.deepEqual(run.spendTotals, { seats: 6, lead: 0 })
+})
+
+test('R32: after continueRun, Lead spend from previousSessions counts against the dollar ceiling and spendTotals.lead', (t) => {
+  const { mainRoot, dataDir, id, runNow } = leadRun(t, { usd: 10 })
+  leadUsage(dataDir, SESSION, 6, T0 + HOUR)
+  assert.equal(autonomy.continueRun(mainRoot, id, { session: OTHER, now: T0 + 2 * HOUR }).ok, true)
+  leadUsage(dataDir, OTHER, 5, T0 + 3 * HOUR)
+  const st = runNow(T0 + 4 * HOUR)
+  assert.deepEqual([st.usd.spent, st.stop], [11, 'cost'])
+  autonomy.end(mainRoot, 'ceiling', { session: OTHER, dataDir, now: T0 + 4 * HOUR })
+  const run = JSON.parse(fs.readFileSync(autonomy.runPaths(mainRoot, id).runFile, 'utf8'))
+  assert.deepEqual(run.spendTotals, { seats: 0, lead: 11 })
+  assert.equal(run.stop, 'usd')
 })

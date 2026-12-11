@@ -73,7 +73,7 @@ function timingsOf(runDir) {
 // a run.json that cannot be read or whose dates are not valid is skipped.
 function quotaWaitOf(mainRoot, runId, now = Date.now()) {
   const intervals = quotaIntervals(mainRoot, runId, now)
-  return { count: intervals.length, ms: intervals.reduce((sum, [start, end]) => sum + (end - start), 0) }
+  return { count: intervals.length, ms: Math.round(unionMs(intervals)) }
 }
 
 // When a pause ends (R31), as autonomy.js pauseEndMs: `resumed` once the run resumed, now while

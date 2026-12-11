@@ -273,7 +273,7 @@ function occurrenceNegated(text, index, quote) {
 }
 
 // verifyQuote, with the transcript lines supplied by linesOf(sessionId).
-function verifyWith(sessionId, quote, linesOf, { allowNegation = false } = {}) {
+function verifyWith(sessionId, quote, linesOf, { allowNegation = false, all = false } = {}) {
   if (Array.from(normalize(quote)).length < MIN_QUOTE) return { ok: false, reason: `the quote must have at least ${MIN_QUOTE} characters` }
   const lines = linesOf(sessionId)
   if (lines === null) return { ok: false, reason: `${NO_TRANSCRIPT}${sessionId}` }
@@ -283,10 +283,15 @@ function verifyWith(sessionId, quote, linesOf, { allowNegation = false } = {}) {
     'gi',
   )
   let seen = false
+  const times = []
   for (const message of ownerMessages(lines, { maxChars: Infinity })) {
     if (!normalize(message.text).includes(wanted)) continue
     seen = true
-    if (allowNegation) return { ok: true, time: message.time }
+    if (allowNegation) {
+      if (!all) return { ok: true, time: message.time }
+      times.push(message.time)
+      continue
+    }
     // NFC so the pattern and the clause analysis see the same composed words
     // the normalize/includes check above saw; a quote the pattern cannot
     // locate stays refused instead of failing open.
@@ -299,14 +304,18 @@ function verifyWith(sessionId, quote, linesOf, { allowNegation = false } = {}) {
       if (hit[0].length === 0) pattern.lastIndex += 1
       if (plain) break
     }
-    if (plain) return { ok: true, time: message.time }
+    if (plain) {
+      if (!all) return { ok: true, time: message.time }
+      times.push(message.time)
+    }
   }
+  if (times.length) return { ok: true, time: times[0], times }
   if (!seen) return { ok: false, reason: `the quote is not in the owner's messages of session ${sessionId}` }
   return { ok: false, reason: NEGATED_REASON }
 }
 
-function verifyQuote(sessionId, quote, { configDir, allowNegation = false } = {}) {
-  return verifyWith(sessionId, quote, (id) => transcriptLines(id, configDir), { allowNegation })
+function verifyQuote(sessionId, quote, { configDir, allowNegation = false, all = false } = {}) {
+  return verifyWith(sessionId, quote, (id) => transcriptLines(id, configDir), { allowNegation, all })
 }
 
 // A grant's status, reading each session's transcript at most once per statusReader.
@@ -749,15 +758,17 @@ function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now 
   if (usd !== undefined && usd !== null && !isPositive(usd)) throw new Error(`invalid ceiling: ${usd}`)
   const sel = selectRun(mainRoot, { session })
   if (!sel.ok) return sel.code === 'no-run' ? { ok: false, reason: sel.message } : { ok: false, reason: sel.message, code: sel.code }
-  const verified = verifyQuote(session, quote, { configDir })
+  const verified = verifyQuote(session, quote, { configDir, all: true })
   if (!verified.ok) return { ok: false, reason: verified.reason }
   const { run, paths } = sel.item
   if (!Array.isArray(run.ceilingChanges)) run.ceilingChanges = []
   const asked = {}
   if (hours !== undefined) asked.hours = hours
   if (usd !== undefined) asked.usd = usd
-  const applied = run.ceilingChanges.some((c) => c.quote === quote && c.quoteTime === verified.time && sameAsked(c.asked, asked))
-  if (applied) return { ok: true, unchanged: true }
+  const quoteTime = verified.times.find(
+    (time) => !run.ceilingChanges.some((c) => c.quoteTime === time && sameAsked(c.asked, asked)),
+  )
+  if (quoteTime === undefined) return { ok: true, unchanged: true }
   const from = { hours: run.ceilings.hours, usd: run.ceilings.usd }
   const addsHours = hours !== undefined && relativeQuote(quote, hours)
   const addsUsd = usd !== undefined && usd !== null && relativeQuote(quote, usd)
@@ -774,7 +785,7 @@ function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now 
       usd: usd !== undefined ? 'owner' : (source.usd || 'default'),
     },
   }
-  run.ceilingChanges.push({ at: new Date(now).toISOString(), quote, quoteTime: verified.time, asked, from, to })
+  run.ceilingChanges.push({ at: new Date(now).toISOString(), quote, quoteTime, asked, from, to })
   resumeAfterWait(run, now)
   writeJsonFile(paths.runFile, run)
   return { ok: true, run, from, to }
@@ -808,15 +819,15 @@ function pauseEndMs(pause, now) {
 }
 
 function pausedMsOf(run, now) {
-  let total = 0
+  const intervals = []
   for (const pause of run.quotaPauses || []) {
     if (!pause || typeof pause !== 'object') continue
     const started = Date.parse(pause.started)
     const until = Math.min(pauseEndMs(pause, now), now)
     if (!Number.isFinite(started) || !Number.isFinite(until) || started > now) continue
-    total += Math.max(0, until - started)
+    intervals.push([started, Math.max(started, until)])
   }
-  return total
+  return mergeWindows(intervals).reduce((sum, [start, end]) => sum + (end - start), 0)
 }
 
 function lastPauseOf(run) {
@@ -824,18 +835,17 @@ function lastPauseOf(run) {
 }
 
 // The run's first command after the wait of its last pause ends that pause (R31): the wait is over
-// once resumeAt has passed. A pause that has not been resumed yet is the only one that can be ended.
+// once resumeAt has passed. Returns true when it ended a pause.
 function resumeAfterWait(run, now) {
   const last = lastPauseOf(run)
-  if (last && last.resumed === null && Date.parse(last.resumeAt) <= now) last.resumed = new Date(now).toISOString()
+  if (!last || last.resumed !== null || Date.parse(last.resumeAt) > now) return false
+  last.resumed = new Date(now).toISOString()
+  return true
 }
 
-// The owner's continuation resumes the run at once, even before resumeAt (R31). Returns true when it ended a pause.
+// A continuation ends the pause only once its resumeAt has passed, so the clock and the gate agree (R31).
 function resumeByOwner(run, iso) {
-  const last = lastPauseOf(run)
-  if (!last || last.resumed !== null) return false
-  last.resumed = iso
-  return true
+  return resumeAfterWait(run, Date.parse(iso))
 }
 
 function mergeWindows(intervals) {
@@ -1235,13 +1245,19 @@ function spendSplitOf(run, swarms, dedupedSwarmUsd, leadMeasuredUsd) {
   return { seats: round2(seats), lead: round2(lead), spent: round2(seats + lead) }
 }
 
-// The Lead's measured spend of the run (R32): the list-price figure of the requests the Lead made in the run's session
-// from the start of the run to its end, or to now while it is open, outside the windows of the swarm runs (their figures
-// already hold the requests of their windows). No session, no figure.
+// The Lead's measured spend of the run (R32): the list-price figure of the requests the Lead made in the run's
+// sessions (current and previous) from the start of the run to its end, or to now while it is open, outside the
+// windows of the swarm runs (their figures already hold the requests of their windows). No session, no figure.
 function leadMeasuredUsd(run, dataDir, now, swarmWindows) {
-  if (!run.session) return 0
+  const sessions = runSessions(run)
+  if (!sessions.size) return 0
+  const from = Date.parse(run.started)
   const to = run.ended ? Date.parse(run.ended) : now
-  return leadSpendIn(dataDir, run.session, { from: Date.parse(run.started), to, covered: swarmWindows })
+  let total = 0
+  for (const session of sessions) {
+    total += leadSpendIn(dataDir, session, { from, to, covered: swarmWindows })
+  }
+  return total
 }
 
 // The split of the spend of the run at `now` (see spendSplitOf), with the swarm runs it counted.
@@ -1290,7 +1306,11 @@ function statusOfRun(run, paths, now, { mainRoot = null, dataDir = runDataDir() 
 function status(mainRoot, { now = Date.now(), dataDir = runDataDir(), session = null, id = null } = {}) {
   const sel = selectRun(mainRoot, { session, id })
   const resolvedDataDir = resolveDataDir(dataDir)
-  if (sel.ok) return statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir: resolvedDataDir })
+  if (sel.ok) {
+    const ownRun = id === null || id === undefined || (session && sel.item.run.session === session)
+    if (ownRun && resumeAfterWait(sel.item.run, now)) writeJsonFile(sel.item.paths.runFile, sel.item.run)
+    return statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir: resolvedDataDir })
+  }
   if (sel.code === 'no-run' || sel.code === 'not-open') return { open: false }
   if (sel.code === 'unknown-id') throw new Error(sel.message)
   if (sel.code === 'foreign' && sel.item) {
@@ -1317,6 +1337,7 @@ function launchRefusal(cwd, { session = null, dataDir = runDataDir(), now = Date
   try {
     const sel = selectRun(mainRoot, { session })
     if (!sel.ok) return null
+    if (resumeAfterWait(sel.item.run, now)) writeJsonFile(sel.item.paths.runFile, sel.item.run)
     st = statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir: resolvedDataDir })
     if (!st.open || !st.stop) return null
     others = st.stop === 'quota' ? runsFor(mainRoot, session).others : null
@@ -1508,6 +1529,11 @@ function recordCrossingForRun({ run, paths }, { percentUsed, resetsAt, threshold
   }
   const started = new Date(now).toISOString()
   const resumeAt = new Date(Date.parse(resetsAt) + RESUME_MARGIN_MS).toISOString()
+  for (const pause of run.quotaPauses) {
+    if (!pause || typeof pause !== 'object' || pause.resumed !== null) continue
+    const endMs = Math.min(Date.parse(pause.resumeAt), now)
+    pause.resumed = new Date(Number.isFinite(endMs) ? endMs : now).toISOString()
+  }
   run.quotaPauses.push({ started, percentUsed, threshold, resetsAt, resumeAt, resumed: null, notify: notice, savedUnits: [] })
   writeJsonFile(paths.runFile, run)
   fs.appendFileSync(
