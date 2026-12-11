@@ -61,7 +61,7 @@ test('autonomy.md says what the guard lets through and what the worktree cleanup
   assert.match(guide, /pass the guard, and so do commands that only name those paths inside a text/)
   assert.match(guide, /a write to them stays refused/)
   assert.match(guide, /through a shell variable is allowed as with Write/)
-  assert.match(guide, /inside a worktree of Aether \(a linked copy under `.aether\/worktrees\/`\) are neither `delete` nor `merge-main`/)
+  assert.match(guide, /inside a worktree of Aether \(a linked copy under `\.aether\/worktrees\/` or the worktree of a delegate task on Claude under `\.claude\/worktrees\/agent-<hex>`\) are neither `delete` nor `merge-main`/)
 })
 
 test('autonomy.md says how the run takes the quota pause, the relative quotes and the final review', () => {
@@ -124,8 +124,8 @@ test('autonomy.md says the guard refuses the Bash writes to the registry and run
 
 test('troubleshooting.md keeps the worktree cleanup of Aether out of delete and merge-main, and lets reads and mentions pass (spec 054 C1, C2)', () => {
   const guide = read('docs/guide/troubleshooting.md')
-  assert.match(guide, /`git reset --hard` \(except inside a worktree of Aether, a linked copy under `\.aether\/worktrees\/`\)/)
-  assert.match(guide, /a `git merge --ff-only` inside a worktree of Aether \(a linked copy under `\.aether\/worktrees\/`\) is not `merge-main`/)
+  assert.match(guide, /`git reset --hard` \(except inside a worktree of Aether, a linked copy under `\.aether\/worktrees\/` or the worktree of a delegate task on Claude under `\.claude\/worktrees\/agent-<hex>`\)/)
+  assert.match(guide, /a `git merge --ff-only` inside a worktree of Aether \(a linked copy under `\.aether\/worktrees\/` or the worktree of a delegate task on Claude under `\.claude\/worktrees\/agent-<hex>`\) is not `merge-main`/)
   assert.match(guide, /Commands that only read the registry, the run states or Claude Code's settings and hooks, or only name them in a text, pass the guard; writes stay refused\./)
 })
 

@@ -90,9 +90,10 @@ test('the decisions table has A142 and the range is A1–A142 in docs/index.md (
   assert.match(read('docs/index.md'), /A1–A142/)
 })
 
-test('A142 names .aether/worktrees and #351: the cleanup of a worktree of Aether is not delete', () => {
+test('A142 names .aether/worktrees, .claude/worktrees/agent- and #351: the cleanup of a worktree of Aether is not delete', () => {
   const row = decisionRow('A142')
   assert.ok(row.includes('.aether/worktrees'), 'A142 names the worktrees of Aether')
+  assert.ok(row.includes('.claude/worktrees/agent-'), 'A142 names the delegate worktrees on Claude')
   assert.ok(row.includes('#351'), 'A142 names issue #351')
   assert.ok(row.includes('`git reset --hard`') && row.includes('`git merge --ff-only`'), 'A142 names the two commands')
   assert.match(row, /when in doubt, `delete`/)
