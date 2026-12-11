@@ -59,7 +59,7 @@ import { registerPanel } from './panel.jsx'
 import { registerSpend } from './spend-panel.jsx'
 import { brakePromptFor, crossingsOf, initialBrakeState, jsonFrom, noticeFromResult, notifyFor, resumePromptFor } from './quota-brake.mjs'
 import { createDelegates } from './delegate.mjs'
-import { errorKind, readDataDir, recordFault } from './fault-trace.mjs'
+import { FAULT_KINDS, errorKind, readDataDir, recordFault } from './fault-trace.mjs'
 import { withoutSpawnRule } from './agent-text.mjs'
 import { NO_WORKFLOW_TEXT, NO_WORKFLOW_TITLE, workflowToolState } from './workflow-check.mjs'
 
@@ -75,6 +75,18 @@ const TIMED_OUT = 124
 const ANSWERED = 'answered'
 // What node prints when a bin fails to load: a node too old for its syntax, or a missing file.
 const LOAD_FAILURE = /\b(SyntaxError|Cannot find module)\b/
+// System errno codes in FAULT_KINDS: when $.process.run drops .code, recover only a closed-list code from the message (R8).
+const SPAWN_CODES = FAULT_KINDS.filter((kind) => /^E[A-Z0-9]+$/.test(kind))
+
+function opsErrorKind(err) {
+  const kind = errorKind(err)
+  if (SPAWN_CODES.includes(kind)) return kind
+  const message = typeof err?.message === 'string' ? err.message : ''
+  for (const word of message.split(/\W+/)) {
+    if (SPAWN_CODES.includes(word)) return word
+  }
+  return kind
+}
 const SESSION_ID = /^[A-Za-z0-9-]+$/
 // A brake call to aether-autonomy: a small read or write of the run's JSON.
 const BRAKE_TIMEOUT_MS = 10000
@@ -605,6 +617,8 @@ export function register(on, options) {
           void recordFault($, state, 'register.on-tool-describe', 'handler-threw', errorKind(err))
         }
       }
+      // A restarted Lead session re-arms any paused run's resume at once, without waiting for a turn (R30).
+      void brakeStep($, state)
     }
     return next(e)
   }).catch(($, e, next) => {
@@ -738,7 +752,7 @@ export function register(on, options) {
           const error = `${command.bin} ${command.args[0]} was still running after ${command.timeoutMs / 1000} s and was stopped; ${leftBehind(command)}`
           out = { exitCode: TIMED_OUT, stdout: `${JSON.stringify({ error })}\n` }
         } else {
-          void recordFault($, state, 'register.ops-run', 'spawn-failed', errorKind(err))
+          void recordFault($, state, 'register.ops-run', 'spawn-failed', opsErrorKind(err))
         }
       }
       if (out) {

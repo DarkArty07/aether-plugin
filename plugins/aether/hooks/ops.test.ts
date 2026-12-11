@@ -66,7 +66,7 @@ function stubs(on, { marked = true, opsOff = false, cwdMissing = null as string 
     if (answer === 'timeout' || answer === 'timeout-message') return { deny: `$.process.run(${e.argv[0]}) aborted: still running after 600000ms` }
     if (answer === 'timeout-clock') return { deny: 'killed' }
     if ('deny' in answer) return { deny: answer.deny }
-    // A refusal of the system's spawn, with the text it carries.
+    // A refusal of the system's spawn: the test harness delivers { deny } as an Error with that message (throwing drops both code and message).
     if ('fault' in answer) return { deny: answer.fault.message }
     return { value: { stderr: '', ...answer } }
   })
@@ -263,8 +263,7 @@ test('a command the system refuses goes to the model, and its fault takes its ki
   expect(chunks.some((c) => c.kind === 'tool')).toBe(false)
   expect(result.answer).toBe('from the model')
   expect(counts.modelSteps).toBe(1)
-  // The harness hands the refusal over as a plain error, so its kind is its class; the code of a real error is read in fault-trace.
-  expect(await faultsOf(writes)).toEqual([{ time: 1000, source: 'register.ops-run', class: 'spawn-failed', kind: 'Error' }])
+  expect(await faultsOf(writes)).toEqual([{ time: 1000, source: 'register.ops-run', class: 'spawn-failed', kind: 'EAGAIN' }])
   expect(JSON.stringify(writes).includes('/home/u/private')).toBe(false)
   expect(JSON.stringify(writes).includes('EAGAIN in')).toBe(false)
 })
