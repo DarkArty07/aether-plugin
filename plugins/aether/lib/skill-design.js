@@ -24,11 +24,12 @@ const MAX_PER_DESIGN = 3
 // One topic first asks each trusted author, then the general search: at most
 // 5 authors per topic, in alphabetical order. The rest are not searched and
 // land in the result's skipped list, never in its errors.
-// One download attempt per topic and 3 per design, accepted or not: after
-// its attempt a topic ends, whatever the attempt's outcome.
+// Up to 3 download attempts per topic and 3 per design, accepted or not: a
+// rejected skill moves the topic on to its next result, a failed download
+// ends the topic, and an accepted skill ends it too.
 const OWNER_PATTERN = /^[a-z0-9][a-z0-9-]{0,38}$/
 const MAX_OWNERS_PER_TOPIC = 5
-const MAX_DOWNLOADS_PER_TOPIC = 1
+const MAX_DOWNLOADS_PER_TOPIC = 3
 const MAX_DOWNLOADS_PER_DESIGN = 3
 const SKILL_ID = installLib.ID_PATTERN
 // One search topic: a lowercase hyphenated id of 1 to 3 words, so a scout
@@ -45,7 +46,7 @@ function worktreeOf(cwd) {
 }
 
 // The owner's list lives in the main checkout, even when the Lead designs
-// from a linked worktree; intent.md is still read from the worktree.
+// from a linked worktree.
 function pendingRootOf(cwd) {
   try {
     return repoPaths(cwd || '.').mainRoot
@@ -196,6 +197,12 @@ function codeReview(dir, { topic, installedNames = [], acceptedKeys = [] } = {})
   for (const entry of entries) {
     const hit = entry.rel.split('/').find((segment) => forbidden.has(segment.toLowerCase()))
     if (hit) problems.push(`${hit} in ${entry.rel}: the skill carries a file Claude Code could load as instructions`)
+  }
+  // The hash does not cover git metadata or installed dependencies, so a copy
+  // that carries either is refused.
+  for (const entry of entries) {
+    const hit = entry.rel.split('/').find((segment) => segment === '.git' || segment === 'node_modules')
+    if (hit) problems.push(`${hit} in ${entry.rel}: the skill carries ${hit === '.git' ? 'git metadata' : 'installed dependencies'} that the hash does not cover`)
   }
   const fileCount = entries.filter((entry) => entry.kind === 'file').length
   if (fileCount > installLib.MAX_SKILL_FILES) {
@@ -377,14 +384,17 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
     }
     validOwners.push(author)
   }
+  // The authors beyond the limit are noted once per call, not once per topic.
+  if (wanted.length > 0) {
+    for (const extra of validOwners.slice(MAX_OWNERS_PER_TOPIC)) {
+      result.skipped.push(`trusted author ${extra} not searched: limit ${MAX_OWNERS_PER_TOPIC}`)
+    }
+  }
   let downloads = 0
   for (const topic of wanted) {
     if (result.candidates.length >= MAX_PER_DESIGN) break
     result.topics.push(topic.id)
     const query = topicQuery(topic)
-    for (const extra of validOwners.slice(MAX_OWNERS_PER_TOPIC)) {
-      result.skipped.push(`trusted author ${extra} not searched: limit ${MAX_OWNERS_PER_TOPIC}`)
-    }
     // One search per trusted author first, then the general one. A search
     // with no `owner/repo@skill` token counts as no results; the topic
     // records an invalid response only when none of its searches brought one.
@@ -435,8 +445,8 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
         if (!matchesKeys(item.name, item.description, keys)) continue
         if (runNames.has(item.name) || runPairs.has(`${item.source}@${item.name}`)) continue
         if (matchesKeys(item.name, item.description, [...acceptedKeys])) continue
-        // A pair already buffered or errored in this topic is skipped. A pair an
-        // earlier search only looked at is not: an owner search counts just
+        // A pair already buffered, attempted or errored in this topic is skipped.
+        // A pair an earlier search only looked at is not: an owner search counts just
         // its own author, so the general search may still take it.
         const pairKey = `${item.source}@${item.name}`
         if (seenPairs.has(pairKey)) continue
@@ -464,15 +474,18 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
           }
           continue
         }
-        // One download attempt per topic and 3 per design, accepted or not.
-        // After its attempt the topic ends: no more results, no more
-        // searches, no pending suggestion.
+        // Up to 3 download attempts per topic and 3 per design, accepted or
+        // not. A failed download ends the topic: no more results, no more
+        // searches, no pending suggestion. A rejected skill only moves on to
+        // the next result of the same search, and the pair is not fetched
+        // again; after a search that made an attempt no later search runs.
         if (downloads >= MAX_DOWNLOADS_PER_DESIGN) {
           done = true
           break
         }
         attempted += 1
         downloads += 1
+        seenPairs.add(pairKey)
         const downloaded = installLib.fetchForReview({ source: item.source, name: item.name, env, runner, root: projectRoot })
         if (!downloaded.ok) {
           result.errors.push(`topic ${topic.id}: download failed: ${downloaded.errors.join('; ')}`)
@@ -490,8 +503,7 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
           installLib.removeDir(downloaded.dir)
           installLib.removeReviewRootIfEmpty(projectRoot)
           result.rejected.push({ name: item.name, source: item.source, topic: topic.id, reasons: review.problems })
-          done = true
-          break
+          continue
         }
         fs.writeFileSync(path.join(downloaded.dir, 'review.json'), JSON.stringify({ feature, topic: topic.id, name: item.name, source: item.source, author, hash: downloaded.hash }, null, 2) + '\n')
         const files = installLib.listEntries(skillDir).filter((entry) => entry.kind === 'file').map((entry) => entry.rel).sort()
@@ -502,6 +514,9 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
         accepted += 1
         done = true
       }
+      // A search that made a download attempt is the topic's last: the
+      // candidate loop above holds the up-to-3 attempts, no later search runs.
+      if (attempted > 0) done = true
     }
     // A suggestion of another author is queued only in a topic that made no
     // download attempt: the single buffered entry is emitted here, once the
@@ -554,7 +569,11 @@ function installForDesign({ cwd, feature, id, home, dataDir, env, now } = {}) {
   }
   if (!stat || !stat.isDirectory()) return { ok: false, errors: [`the review of "${id}" has no skill folder`] }
   const copied = installLib.copyReviewed({ from, name: review.name, hash: review.hash, projectRoot, home })
-  if (!copied.ok) return copied
+  if (!copied.ok) {
+    installLib.removeDir(dir)
+    installLib.removeReviewRootIfEmpty(worktreeOf(cwd || '.'))
+    return copied
+  }
   const target = path.join(projectRoot, '.agents', 'skills', review.name)
   recordInstall(dataDir, { time: typeof now === 'number' ? now : Date.now(), session: null, source: review.source, scope: 'project', repo: projectRoot, name: review.name, path: target, hash: copied.hash })
   const warnings = []
@@ -611,7 +630,7 @@ function validFeature(feature) {
   return typeof feature === 'string' && /^specs\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(feature)
 }
 
-function main(argv, { cwd = process.cwd(), stdout = process.stdout, env = process.env } = {}) {
+function runSkills(argv, { cwd, stdout, env }) {
   const args = Array.isArray(argv) ? argv : []
   const rest = args[0] === 'skills' ? args.slice(1) : args
   const fail = () => {
@@ -650,6 +669,17 @@ function main(argv, { cwd = process.cwd(), stdout = process.stdout, env = proces
   }
   stdout.write(JSON.stringify(result) + '\n')
   return 0
+}
+
+// The verb answers one JSON line and exits 0 even when a step throws (046 minor 42):
+// a failure that escapes the dispatch is printed as an error of the same shape.
+function main(argv, { cwd = process.cwd(), stdout = process.stdout, env = process.env } = {}) {
+  try {
+    return runSkills(argv, { cwd, stdout, env })
+  } catch (err) {
+    stdout.write(JSON.stringify({ ok: false, errors: [String((err && err.message) || err)], warnings: [] }) + '\n')
+    return 0
+  }
 }
 
 module.exports = {

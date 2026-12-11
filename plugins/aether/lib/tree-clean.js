@@ -248,11 +248,14 @@ function cleanProject(cwd, { now = Date.now(), dataDir = run.dataDir(), force = 
         continue
       }
       const assertReview = (target) => assertInsideSkillReview(target, reviewDir)
+      const removedBefore = removed.length
       for (const name of names) {
         cleanTmpEntry(path.join(reviewDir, name), tmpLimitMs, now, removed, mainRoot, assertReview)
       }
+      // An empty folder goes only when this sweep removed something from it:
+      // a folder that was already empty and is younger than the sweep stays.
       try {
-        if (fs.readdirSync(reviewDir).length === 0) {
+        if (removed.length > removedBefore && fs.readdirSync(reviewDir).length === 0) {
           fs.rmdirSync(reviewDir)
           removed.push({ path: reviewDir, why: 'expired' })
         }

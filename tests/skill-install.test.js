@@ -9,6 +9,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { makeRepo, tempDir } = require('./helpers.js')
 const installLib = require('../plugins/aether/lib/skill-install.js')
+const design = require('../plugins/aether/lib/skill-design.js')
 const { computedHash } = require('../plugins/aether/lib/skill-registry.js')
 
 function putTrusted(dataDir, authors) {
@@ -130,4 +131,22 @@ test('skill-install.js runs no git command and no global install flag', () => {
   for (const needle of ['git add', 'git commit', '-g', '--global']) {
     assert.equal(text.includes(needle), false, `skill-install.js contains ${needle}`)
   }
+})
+
+test('codeReview refuses a skill that carries node_modules or .git, and passes the same skill without them (046 minor 41)', (t) => {
+  const topic = { id: 'godot', label: 'godot', skillKeywords: ['godot'] }
+  const clean = writeSkill(tempDir(t, 'aether-review-clean-'), 'godot-helper')
+  assert.equal(design.codeReview(clean, { topic }).ok, true, 'the control skill passes')
+  const withModules = writeSkill(tempDir(t, 'aether-review-modules-'), 'godot-helper')
+  fs.mkdirSync(path.join(withModules, 'node_modules'))
+  fs.writeFileSync(path.join(withModules, 'node_modules', 'x.js'), 'module.exports = 1\n')
+  const modules = design.codeReview(withModules, { topic })
+  assert.equal(modules.ok, false)
+  assert.ok(modules.problems.some((p) => p.includes('node_modules/x.js')), JSON.stringify(modules.problems))
+  const withGit = writeSkill(tempDir(t, 'aether-review-git-'), 'godot-helper')
+  fs.mkdirSync(path.join(withGit, '.git'))
+  fs.writeFileSync(path.join(withGit, '.git', 'config'), '[core]\n')
+  const git = design.codeReview(withGit, { topic })
+  assert.equal(git.ok, false)
+  assert.ok(git.problems.some((p) => p.includes('.git/config')), JSON.stringify(git.problems))
 })
