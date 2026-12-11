@@ -131,6 +131,7 @@ test('the native agents carry the model and effort of their definitions, the Wri
   const stored = opsCalls(run, 'store')
   assert.equal(stored.length, 1)
   assert.equal(stored[0].command.rest[0], FEATURE)
+  assert.deepEqual(stored[0].command.rest, [FEATURE, '--replace'], 'the full exam replaces the stored one')
   assert.deepEqual(run.result.exam, { status: 'stored', dir: '/data/exams/007-demo' })
 })
 

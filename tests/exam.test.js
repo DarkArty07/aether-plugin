@@ -11,6 +11,7 @@ const { spawnSync } = require('node:child_process')
 const { PLUGIN, makeRepo, tempDir } = require('./helpers.js')
 const { LANE_BIN, laneEnv, git } = require('./lane-fixtures.js')
 const exam = require('../plugins/aether/lib/exam.js')
+const seats = require('../plugins/aether/lib/seats.js')
 
 const FEATURE = 'specs/001-demo'
 const EXAM_BIN = path.join(PLUGIN, 'bin', 'aether-exam')
@@ -220,6 +221,100 @@ test('store defaults to the new folder, falling back to the legacy folder', (t) 
   const second = examCli(repo.dir, ['store', FEATURE], env)
   assert.equal(second.status, 0, JSON.stringify(second.json))
   assert.equal(fs.existsSync(legacy), false)
+})
+
+// ---- Storing again: adds, replaces, and keeps one copy of the exam it replaced (R36, R37) ----
+
+// An exam of n tests, each proving its criterion with a script that exits 0.
+function exam8(dir, n) {
+  const tests = []
+  const files = {}
+  for (let i = 1; i <= n; i++) {
+    tests.push({ id: `c${i}-test`, criterion: `C${i}`, command: `node .aether/exam/c${i}.js`, files: [`c${i}.js`] })
+    files[`c${i}.js`] = 'process.exit(0)\n'
+  }
+  return writeExam(dir, tests, files)
+}
+
+const storedExam = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'exam.json'), 'utf8'))
+
+test('R36: an exam of 8 tests followed by a short design that stores the tests of its change keeps the 8, adding or updating those of the change', (t) => {
+  const repo = repoWithSpec(t)
+  const data = tempDir(t, 'aether-data-')
+  const full = exam.store(repo.dir, FEATURE, exam8(path.join(tempDir(t), 'full'), 8), { dataDir: data })
+  const change = writeExam(path.join(tempDir(t), 'change'), [
+    { id: 'c3-test', criterion: 'C3', command: 'node .aether/exam/c3.js', files: ['c3.js'] },
+    { id: 'c9-test', criterion: 'C9', command: 'node .aether/exam/c9.js', files: ['c9.js'] },
+  ], { 'c3.js': 'process.exit(1)\n', 'c9.js': 'process.exit(0)\n' })
+  const merged = exam.store(repo.dir, FEATURE, change, { dataDir: data, merge: true })
+  assert.equal(merged.tests, 9)
+  const kept = storedExam(full.dir)
+  assert.deepEqual(kept.tests.map((x) => x.id), [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `c${i}-test`))
+  assert.equal(fs.readFileSync(path.join(full.dir, 'c3.js'), 'utf8'), 'process.exit(1)\n', 'the updated test has its new file')
+  assert.equal(fs.readFileSync(path.join(full.dir, 'c1.js'), 'utf8'), 'process.exit(0)\n', 'the other tests keep their files')
+  assert.equal(fs.readFileSync(path.join(full.dir, 'c9.js'), 'utf8'), 'process.exit(0)\n', 'the added test has its file')
+  assert.equal(exam.list(repo.dir, { dataDir: data }).length, 1, 'the copy is not a second feature')
+})
+
+test('R37: store never deletes a stored exam without leaving <feature>.prev/ with the previous one', (t) => {
+  const repo = repoWithSpec(t)
+  const data = tempDir(t, 'aether-data-')
+  const first = exam.store(repo.dir, FEATURE, writeExam(path.join(tempDir(t), 'a'), [FEATURE_TEST, README_TEST], { 'c1.js': C1_SCRIPT }), { dataDir: data })
+  const prev = `${first.dir}.prev`
+  assert.equal(fs.existsSync(prev), false, 'the first store has nothing to keep')
+  exam.store(repo.dir, FEATURE, writeExam(path.join(tempDir(t), 'b'), [README_TEST]), { dataDir: data })
+  assert.equal(storedExam(prev).tests.length, 2)
+  assert.equal(fs.readFileSync(path.join(prev, 'c1.js'), 'utf8'), C1_SCRIPT, 'the copy keeps the files of the exam it replaced')
+  assert.equal(storedExam(first.dir).tests.length, 1)
+})
+
+test('R37: a second store replaces the copy with the exam it replaced (one copy only)', (t) => {
+  const repo = repoWithSpec(t)
+  const data = tempDir(t, 'aether-data-')
+  const a = exam.store(repo.dir, FEATURE, exam8(path.join(tempDir(t), 'a'), 2), { dataDir: data })
+  const prev = `${a.dir}.prev`
+  exam.store(repo.dir, FEATURE, writeExam(path.join(tempDir(t), 'b'), [README_TEST]), { dataDir: data })
+  assert.deepEqual(storedExam(prev).tests.map((x) => x.id), ['c1-test', 'c2-test'])
+  exam.store(repo.dir, FEATURE, exam8(path.join(tempDir(t), 'c'), 3), { dataDir: data })
+  assert.deepEqual(storedExam(prev).tests.map((x) => x.id), ['c2-readme'], 'the copy is the exam replaced last')
+  assert.equal(fs.existsSync(path.join(prev, 'c1.js')), false, 'the earlier copy is gone')
+  assert.equal(exam.list(repo.dir, { dataDir: data }).length, 1)
+})
+
+test('R36: store --replace replaces the exam and still leaves the copy', (t) => {
+  const repo = repoWithSpec(t)
+  const env = { AETHER_DATA_DIR: tempDir(t, 'aether-data-') }
+  exam8(path.join(repo.dir, '.aether/exam'), 8)
+  assert.equal(examCli(repo.dir, ['store', FEATURE], env).status, 0)
+  const replaced = writeExam(path.join(repo.dir, '.aether/exam'), [README_TEST])
+  const out = examCli(repo.dir, ['store', FEATURE, '--replace'], env)
+  assert.equal(out.status, 0, JSON.stringify(out.json))
+  assert.equal(out.json.tests, 1)
+  assert.equal(fs.existsSync(replaced), false)
+  assert.equal(storedExam(`${out.json.dir}.prev`).tests.length, 8)
+  assert.equal(storedExam(out.json.dir).tests.length, 1)
+})
+
+test('aether-exam store with an existing exam and no flag adds', (t) => {
+  const repo = repoWithSpec(t)
+  const env = { AETHER_DATA_DIR: tempDir(t, 'aether-data-') }
+  exam8(path.join(repo.dir, '.aether/exam'), 8)
+  assert.equal(examCli(repo.dir, ['store', FEATURE], env).json.tests, 8)
+  writeExam(path.join(repo.dir, '.aether/exam'), [{ id: 'c9-test', criterion: 'C9', command: 'node .aether/exam/c9.js', files: ['c9.js'] }], { 'c9.js': 'process.exit(0)\n' })
+  const added = examCli(repo.dir, ['store', FEATURE], env)
+  assert.equal(added.status, 0, JSON.stringify(added.json))
+  assert.equal(added.json.tests, 9)
+})
+
+test('the full design flow stores with replace (workflow and finishExaminer)', (t) => {
+  const repo = repoWithSpec(t)
+  const data = tempDir(t, 'aether-data-')
+  exam.store(repo.dir, FEATURE, exam8(path.join(tempDir(t), 'old'), 2), { dataDir: data })
+  const whole = { tests: [README_TEST], notes: 'the whole exam' }
+  const done = seats.finishExaminer(repo.dir, tempDir(t), FEATURE, whole, data)
+  assert.equal(done.ok, true, done.detail)
+  assert.equal(storedExam(done.stored).tests.length, 1, 'a full exam replaces the stored one, it does not add to it')
+  assert.equal(storedExam(`${done.stored}.prev`).tests.length, 2)
 })
 
 // ---- The Examiner seat ----

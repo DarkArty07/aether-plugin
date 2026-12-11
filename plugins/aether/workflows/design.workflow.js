@@ -1241,7 +1241,7 @@ function corrector(doc, path, phase) {
 // and one that does not finish lists what `recover` finds, in the shape of today. There is never a third launch.
 async function examine(author) {
   async function storeExam() {
-    const out = await opsTwice(`aether-exam store ${feature}`, { phase: 'Exam', label: 'exam: store' })
+    const out = await opsTwice(`aether-exam store ${feature} --replace`, { phase: 'Exam', label: 'exam: store' })
     if (out.error) return failedResult('exam-store', `aether-exam store failed: ${out.error}`)
     const dir = typeof out.dir === 'string' ? out.dir : out.stored
     return typeof dir === 'string' ? { status: 'stored', dir } : failedResult('exam-store', `aether-exam store named no directory: ${JSON.stringify(out).slice(0, 300)}`)
