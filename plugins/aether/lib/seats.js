@@ -1118,11 +1118,11 @@ async function runRound({ cwd, mainRoot, seat, session, feature, doc, mode = 'fu
       billing = billingIn(parsed.reason, parsed.error, stderrText, stdoutText)
       refusal = billing ? null : refusalIn(parsed.reason, parsed.error, stderrText)
       // An account refusal (account-refusal.js) ends the round as `account`, and marks its pair below.
-      // Use the adapter's accountClass when set; otherwise read stderr and stdout as one text so a notice on stderr
-      // never overrides another cause on stdout (spec 054 R38).
-      account = billing || refusal
+      // A call that timed out is never an account refusal. Otherwise use the adapter's accountClass when set, or
+      // read detail, error, stderr and stdout as one text so a notice on stderr never overrides another cause (spec 054 R38).
+      account = billing || refusal || harnessCut
         ? null
-        : (parsed.accountClass ? { class: parsed.accountClass } : accountIn(detail, parsed.error, [stderrText, stdoutText].filter(Boolean).join('\n')))
+        : (parsed.accountClass ? { class: parsed.accountClass } : accountIn([detail, parsed.error, stderrText, stdoutText].filter(Boolean).join('\n')))
       const quotaGone = billing !== null || refusal !== null || (quotaRead && (!lanes.usable(quotaAfter, config.reserve) || (quotaAfter?.unknown === true && parsed.reason?.startsWith('quota: '))))
       if (account !== null) outcome = { status: 'account', detail, accountClass: account.class }
       else outcome = { status: quotaGone ? 'quota' : 'failed', detail }

@@ -14,6 +14,8 @@ const { tempDir, makeRepo } = require('./helpers.js')
 const fx = require('./lane-fixtures.js')
 const chain = require('../plugins/aether/lib/delegate-chain.js')
 const { runDelegate } = require('../plugins/aether/lib/delegate-calls.js')
+const laneCalls = require('../plugins/aether/lib/lane-calls.js')
+const work = require('../plugins/aether/lib/lane-work.js')
 const laneMarks = require('../plugins/aether/lib/lane-marks.js')
 const slow = require('../plugins/aether/lib/router-slow.js')
 const log = require('../plugins/aether/lib/delegate-log.js')
@@ -335,5 +337,106 @@ test('R38/R40: a codex design seat with stdin notice on stderr and a non-billing
   assert.equal(out.failed, 'failed')
   assert.equal(out.accountClass, undefined)
   assert.match(out.detail, /stream disconnected before completion/, 'R40: stdout cause reaches recorded detail')
+  assert.equal(liveAt(env.AETHER_DATA_DIR, TERRA_PAIR, Date.now()), false, 'no account mark is written')
+})
+
+function slowCodexCommand(t, stdoutText, stderrText) {
+  const dir = tempDir(t, 'aether-slow-codex-')
+  const script = path.join(dir, 'codex-slow.js')
+  fs.writeFileSync(
+    script,
+    `#!/usr/bin/env node
+'use strict'
+process.on('SIGTERM', () => process.exit(143))
+process.stderr.write(${JSON.stringify(stderrText)})
+process.stdout.write(${JSON.stringify(stdoutText)})
+setTimeout(() => process.exit(0), 30000)
+`,
+  )
+  fs.chmodSync(script, 0o755)
+  return script
+}
+
+test('R38: a codex swarm call killed at its limit with stdin notice on stderr and thread/turn events on stdout is failed, not account', async (t) => {
+  const stdoutEvents = `${JSON.stringify({ type: 'thread.started', thread_id: 't1' })}\n${JSON.stringify({ type: 'turn.started' })}\n`
+  const slowCmd = slowCodexCommand(t, stdoutEvents, STDIN_NOTICE)
+  const env = {
+    ...fx.laneEnv(t, { mutate: (config) => { config.harnesses.codex.command = slowCmd } }),
+    AETHER_LANE_HARNESSES: 'codex',
+  }
+  const saved = new Map()
+  for (const [key, value] of Object.entries(env)) {
+    saved.set(key, process.env[key])
+    process.env[key] = value
+  }
+  t.after(() => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+
+  const { args } = fx.laneRun(t)
+  const { workdir } = work.prepareImplementer(args.repoRoot, args.runId, 'task-1')
+  fx.writePrompt(args, IMPLEMENT, 'You are implementing task-1.')
+  const dir = path.join(args.runDir, 'lanes', IMPLEMENT)
+  fs.writeFileSync(
+    path.join(dir, 'call.json'),
+    `${JSON.stringify({
+      runId: args.runId,
+      call: IMPLEMENT,
+      role: 'implementer',
+      task: 'task-1',
+      harness: 'codex',
+      model: 'gpt-6.1-terra',
+      laneModel: 'gpt-6.1-terra',
+      level: 'low',
+      group: 'codex',
+      effort: 'low',
+      timeoutSeconds: 1,
+      workdir,
+      quotaBefore: null,
+      session: null,
+      startedAt: Date.now(),
+    })}\n`,
+  )
+  await laneCalls.runCall(args.repoRoot, args.runId, IMPLEMENT, { graceSeconds: 0 })
+  const done = JSON.parse(fs.readFileSync(path.join(dir, 'result.json'), 'utf8'))
+  assert.equal(done.status, 'failed', done.detail)
+  assert.equal(done.accountClass, undefined)
+  assert.match(done.detail, /exit (?:137|143)/)
+  assert.equal(liveAt(env.AETHER_DATA_DIR, TERRA_PAIR, Date.now() + 2 * HOUR), false, 'killed call leaves no 24 h account mark')
+})
+
+test('R38: a codex design seat killed at its limit with stdin notice on stderr and thread/turn events on stdout is failed, not account', (t) => {
+  const repo = makeRepo(t)
+  fs.mkdirSync(`${repo.dir}/${FEATURE}`, { recursive: true })
+  fs.writeFileSync(`${repo.dir}/${FEATURE}/spec.md`, '# Demo\n')
+  repo.git('add', '-A')
+  repo.git('commit', '-q', '-m', 'spec')
+  const stdoutEvents = `${JSON.stringify({ type: 'thread.started', thread_id: 't1' })}\n${JSON.stringify({ type: 'turn.started' })}\n`
+  const env = codexEnv(
+    t,
+    {
+      exit: 143,
+      stderr: STDIN_NOTICE,
+      stdout: stdoutEvents,
+    },
+    (config) => {
+      config.harnesses.agy.command = '/nowhere/agy'
+      config.harnesses.codex.models['gpt-6.1-terra'].roles.push('writer')
+      config.harnesses.codex.timeouts.writer = 1
+    },
+  )
+  const r = spawnSync(
+    process.execPath,
+    [fx.LANE_BIN, 'seat', 'writer', '--session', 's1', '--feature', FEATURE],
+    { cwd: repo.dir, input: 'Write.\n', encoding: 'utf8', env: { ...process.env, ...env, AETHER_LANE_HARNESSES: 'codex' } },
+  )
+  const out = JSON.parse(r.stdout.trim().split('\n').pop())
+  assert.equal(r.status, 4, JSON.stringify(out))
+  assert.equal(out.timedOut, true)
+  assert.equal(out.failed, 'failed')
+  assert.equal(out.accountClass, undefined)
   assert.equal(liveAt(env.AETHER_DATA_DIR, TERRA_PAIR, Date.now()), false, 'no account mark is written')
 })

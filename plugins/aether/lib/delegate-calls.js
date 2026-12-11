@@ -370,11 +370,11 @@ async function runDelegate({ cwd, id, harness, rung, task, config, dataDir, adap
       const billing = billingIn(parsed.reason, parsed.error, stderrText, stdoutText)
       const quota = refusalIn(parsed.reason)
       // An account refusal (account-refusal.js) ends the call as `account`: its pair is marked for a day (delegate-chain.js).
-      // Use the adapter's accountClass when set; otherwise read stderr and stdout as one text so a notice on stderr
-      // never overrides another cause on stdout (spec 054 R38).
+      // Use the adapter's accountClass when set; otherwise read detail, error, stderr and stdout as one text so a notice on
+      // stderr never overrides another cause (spec 054 R38).
       const account = billing || quota
         ? null
-        : (parsed.accountClass ? { class: parsed.accountClass } : accountIn(detail, parsed.error, [stderrText, stdoutText].filter(Boolean).join('\n')))
+        : (parsed.accountClass ? { class: parsed.accountClass } : accountIn([detail, parsed.error, stderrText, stdoutText].filter(Boolean).join('\n')))
       const quotaGone = (quotaRead && !lanes.usable(quotaAfter, config.reserve)) || String(parsed.reason).startsWith('quota: ') || quota !== null
       if (billing) result = { status: 'quota', detail, billing }
       else if (account) result = { status: 'account', detail, accountClass: account.class }
