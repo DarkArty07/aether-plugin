@@ -503,7 +503,7 @@ function judge(cwd, info, before, parsed, { quotaAfter, quotaRead }, reserve, st
 const NO_USAGE = { input: 0, output: 0, thinking: 0, cacheRead: 0, total: 0 }
 
 // A call's lane-log entry, in the one shape the report reads, for the runner and for stop alike.
-function callEntry(info, { time, status, usage, conversation, quotaAfter, detail }) {
+function callEntry(info, { time, status, usage, conversation, quotaAfter, detail, accountClass }) {
   return {
     kind: 'call',
     time,
@@ -525,6 +525,7 @@ function callEntry(info, { time, status, usage, conversation, quotaAfter, detail
     quotaBefore: info.quotaBefore,
     quotaAfter,
     detail,
+    ...(accountClass ? { accountClass } : {}),
   }
 }
 
@@ -651,7 +652,7 @@ async function runCall(cwd, runId, call, { graceSeconds = KILL_GRACE_SECONDS } =
     lanes.appendLog(
       dataDir,
       info.session,
-      callEntry(info, { time, status: outcome.status, usage: lane.usage, conversation: lane.conversation, quotaAfter, detail: outcome.detail }),
+      callEntry(info, { time, status: outcome.status, usage: lane.usage, conversation: lane.conversation, quotaAfter, detail: outcome.detail, accountClass: outcome.account?.class }),
     )
   } catch {
     // A log that cannot be written must not keep the result from the workflow.
@@ -661,6 +662,7 @@ async function runCall(cwd, runId, call, { graceSeconds = KILL_GRACE_SECONDS } =
   if (readJsonOrNull(paths.call)?.startedAt !== info.startedAt) return
   const done = { done: true, status: outcome.status, result, lane, detail: outcome.detail }
   if (outcome.files) done.files = outcome.files
+  if (outcome.account) done.accountClass = outcome.account.class
   done.digest = lanes.resultDigest({ result, lane })
   fs.writeFileSync(paths.result, `${JSON.stringify(done)}\n`)
   fs.rmSync(paths.pid, { force: true })

@@ -1196,12 +1196,14 @@ async function runRound({ cwd, mainRoot, seat, session, feature, doc, id: givenI
     quotaBefore: external.quotaBefore,
     quotaAfter,
     detail: outcome.detail ?? '',
+    ...(outcome.accountClass ? { accountClass: outcome.accountClass } : {}),
   })
 
   // The native agent that redoes a failed round comes from the decision, so that a Judge or an Examiner is not the author's model.
   const native = { agent: NATIVE[seat].agent, ...decision.native }
   if (outcome.status !== 'ok') {
     const failed = { failed: outcome.status, seat, id, harness: external.harness, model: external.model, detail: outcome.detail, undone: true, native, decision }
+    if (outcome.accountClass) failed.accountClass = outcome.accountClass
     if (outcome.files) failed.files = outcome.files
     if (outcome.backup) failed.backup = outcome.backup
     if (seat === 'writer') {
