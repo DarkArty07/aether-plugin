@@ -275,13 +275,7 @@ test('a skill-review folder left empty by this sweep goes, even when the sweep r
   assert.equal(fs.existsSync(review), false, 'the folder the sweep emptied goes')
 })
 
-test('when git worktree list fails the sweep removes no worktree entry (046b amendment 4)', (t) => {
-  const repo = makeRepo(t)
-  const dataDir = tempDir(t, 'aether-data-')
-  const wt = linkedWorktree(t, repo)
-  const old = path.join(wt, '.aether', 'tmp', 'skill-review', 'abc123')
-  file(path.join(old, 'review.json'), '{}', 30)
-  age(old, 30)
+function installFailingWorktreeListShim(t) {
   const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
   const shim = tempDir(t, 'aether-git-shim-')
   fs.writeFileSync(path.join(shim, 'git'), `#!/bin/sh\nif [ "$1" = "worktree" ] && [ "$2" = "list" ]; then echo "fatal: simulated" >&2; exit 1; fi\nexec ${JSON.stringify(realGit)} "$@"\n`)
@@ -289,8 +283,40 @@ test('when git worktree list fails the sweep removes no worktree entry (046b ame
   const pathBefore = process.env.PATH
   process.env.PATH = `${shim}${path.delimiter}${pathBefore}`
   t.after(() => { process.env.PATH = pathBefore })
+}
+
+test('when git worktree list fails the sweep removes no skill-review entry from a linked worktree (046b amendment 4)', (t) => {
+  const repo = makeRepo(t)
+  const dataDir = tempDir(t, 'aether-data-')
+  const wt = linkedWorktree(t, repo)
+  const old = path.join(wt, '.aether', 'tmp', 'skill-review', 'abc123')
+  file(path.join(old, 'review.json'), '{}', 30)
+  age(old, 30)
+  installFailingWorktreeListShim(t)
   const result = clean.cleanProject(repo.dir, { now: NOW, dataDir })
   assert.equal(result.ran, true)
   assert.equal(fs.existsSync(old), true, 'a worktree the list did not name is not swept')
   assert.ok(result.removed.every((r) => !r.path.startsWith(wt)), JSON.stringify(result.removed))
+})
+
+test('when git worktree list fails the sweep keeps expired seat folders with dirty worktrees and records the failure', (t) => {
+  const repo = makeRepo(t)
+  const dataDir = tempDir(t, 'aether-data-')
+  const seat = path.join(repo.dir, '.aether', 'work', 'seats', 'writer-20260101-000000-ffff')
+  fs.mkdirSync(seat, { recursive: true })
+  repo.git('worktree', 'add', '-q', '--detach', path.join(seat, 'wt'))
+  fs.writeFileSync(path.join(seat, 'wt', 'dirty.md'), 'unsaved work')
+  age(path.join(seat, 'wt', 'dirty.md'), 24 * 60)
+  age(path.join(seat, 'wt'), 24 * 60)
+  age(seat, 24 * 60)
+  installFailingWorktreeListShim(t)
+  const result = clean.cleanProject(repo.dir, { now: NOW, dataDir })
+  assert.equal(result.ran, true)
+  assert.equal(fs.existsSync(seat), true, 'expired seat folder with dirty worktree must still exist')
+  assert.equal(fs.readFileSync(path.join(seat, 'wt', 'dirty.md'), 'utf8'), 'unsaved work')
+  assert.ok(result.removed.every((r) => r.path !== seat), JSON.stringify(result.removed))
+  assert.ok(
+    result.kept.some((k) => k.path === repo.dir && k.why === 'git worktree list failed'),
+    JSON.stringify(result.kept)
+  )
 })
