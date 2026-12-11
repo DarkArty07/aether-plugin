@@ -961,7 +961,9 @@ function recordFinding(cwd, runId, { finding, fate, issue = null, reason = null,
 }
 
 // Records the run in runs.jsonl, then removes its worktrees, the branches whose work is integrated and, when nothing is
-// waiting (no retained branch, no patch of a task not integrated), its run directory.
+// waiting (no retained branch, no patch of a task not integrated), its run directory. With `requireSettledReview`, as
+// aether-report finalize calls it, the run's last final review must be settled first (R22); `autonomy` is the module
+// lib/autonomy.js, handed in so this file does not require it, for the honest stop of an autonomous run.
 function finalize(cwd, runId, options = {}) {
   const { now = Date.now(), dataDir = run.dataDir() } = options
   const mainRoot = repoPaths(cwd).mainRoot
@@ -975,7 +977,7 @@ function finalize(cwd, runId, options = {}) {
   // A run whose last final review has an open finding is refused (R22), unless the session's autonomous run has stopped
   // at a ceiling or in a quota pause: then the run is recorded with its final review pending, and the reason.
   const dir = run.runDir(mainRoot, runId)
-  const gap = finalReviewGap(doneReviewsOf(readResults(dir)), readFates(dir))
+  const gap = options.requireSettledReview ? finalReviewGap(doneReviewsOf(readResults(dir)), readFates(dir)) : null
   let pending = null
   if (gap) {
     const stop = autonomousStop(options.autonomy, mainRoot, (state && state.session) || null, dataDir)

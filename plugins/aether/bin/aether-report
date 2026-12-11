@@ -141,8 +141,10 @@ function main(argv) {
   const runId = value(rest, '--run')
   if (!runId) throw new Error(USAGE)
   const options = { session: value(rest, '--session'), tests: !rest.includes('--no-tests') }
-  // finalize reads the session's autonomous run through the module it is handed: report.js does not require autonomy.js.
-  return finalizing ? finalize(process.cwd(), runId, { ...options, autonomy: require(path.join(lib, 'autonomy.js')) }) : report(process.cwd(), runId, options)
+  if (!finalizing) return report(process.cwd(), runId, options)
+  // The Lead's finalize holds the run to its final review (R22); it reads the session's autonomous run through the module
+  // it is handed, so report.js does not require autonomy.js.
+  return finalize(process.cwd(), runId, { ...options, requireSettledReview: true, autonomy: require(path.join(lib, 'autonomy.js')) })
 }
 
 try {

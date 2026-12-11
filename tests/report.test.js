@@ -71,7 +71,7 @@ test('report counts quality from the saved result, and runs the tests at integra
       findings: { critical: 0, important: 1, minor: 2 },
       reviews: 1,
       dispositions: [
-        { review: 1, severity: 'important', title: 'important finding', fate: 'discarded' },
+        { review: 1, severity: 'important', title: 'important finding', fate: null },
         { review: 1, severity: 'minor', title: 'minor finding', fate: 'deferred' },
         { review: 1, severity: 'minor', title: 'minor finding', fate: 'deferred' },
       ],
@@ -163,7 +163,7 @@ test('report adds up every launch of a relaunched run', (t) => {
     findings: { critical: 0, important: 1, minor: 2 },
     reviews: 2,
     dispositions: [
-      { review: 1, severity: 'important', title: 'important finding', fate: 'discarded' },
+      { review: 1, severity: 'important', title: 'important finding', fate: null },
       { review: 1, severity: 'minor', title: 'minor finding', fate: 'deferred' },
       { review: 1, severity: 'minor', title: 'minor finding', fate: 'deferred' },
     ],
@@ -948,11 +948,18 @@ function reviewedRun(t, findings) {
 
 const fateFile = (args) => path.join(args.runDir, 'findings.json')
 
+test('R22: finalize without requireSettledReview records a run whose final review is open, as before', (t) => {
+  const { repo, args } = reviewedRun(t, [CRITICAL])
+  const { record } = finalize(repo.dir, args.runId, { tests: false })
+  assert.equal(record.status, 'finalized')
+  assert.deepEqual(record.report.quality.finalReview.dispositions, [{ review: 1, severity: 'critical', title: CRITICAL.title, fate: null }])
+})
+
 test('R22: finalize refuses when a critical was fixed and no review ran after the fix', (t) => {
   const { repo, args } = reviewedRun(t, [CRITICAL])
-  assert.throws(() => finalize(repo.dir, args.runId, { tests: false }), /final review 1 has critical finding 1 with no fate: "the parser drops the last line"/)
+  assert.throws(() => finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true }), /final review 1 has critical finding 1 with no fate: "the parser drops the last line"/)
   recordFinding(repo.dir, args.runId, { finding: 1, fate: 'fixed' })
-  assert.throws(() => finalize(repo.dir, args.runId, { tests: false }), /finding 1 of final review 1 was fixed, and no final review ran after the fix/)
+  assert.throws(() => finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true }), /finding 1 of final review 1 was fixed, and no final review ran after the fix/)
   assert.equal(fs.existsSync(args.runDir), true, 'a refused run keeps its directory')
 })
 
@@ -960,7 +967,7 @@ test('R22: it accepts it when another done review follows', (t) => {
   const { repo, args } = reviewedRun(t, [CRITICAL])
   recordFinding(repo.dir, args.runId, { finding: 1, fate: 'fixed' })
   launch(args, reviewDone([]))
-  const { record } = finalize(repo.dir, args.runId, { tests: false })
+  const { record } = finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true })
   assert.equal(record.status, 'finalized')
   assert.equal(record.finalReviewPending, undefined)
 })
@@ -969,27 +976,27 @@ test('R22: criticals again after that review repeat the refusal', (t) => {
   const { repo, args } = reviewedRun(t, [CRITICAL])
   recordFinding(repo.dir, args.runId, { finding: 1, fate: 'fixed' })
   launch(args, reviewDone([SECOND_CRITICAL]))
-  assert.throws(() => finalize(repo.dir, args.runId, { tests: false }), /final review 2 has critical finding 1 with no fate: "the parser loops on an empty file"/)
+  assert.throws(() => finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true }), /final review 2 has critical finding 1 with no fate: "the parser loops on an empty file"/)
   recordFinding(repo.dir, args.runId, { finding: 1, fate: 'fixed' })
-  assert.throws(() => finalize(repo.dir, args.runId, { tests: false }), /was fixed, and no final review ran after the fix/)
+  assert.throws(() => finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true }), /was fixed, and no final review ran after the fix/)
 })
 
 test('R22: criticals deferred or discarded do not ask for another review', (t) => {
   const deferred = reviewedRun(t, [CRITICAL])
   recordFinding(deferred.repo.dir, deferred.args.runId, { finding: 1, fate: 'deferred', issue: 96 })
-  assert.equal(finalize(deferred.repo.dir, deferred.args.runId, { tests: false }).record.status, 'finalized')
+  assert.equal(finalize(deferred.repo.dir, deferred.args.runId, { tests: false, requireSettledReview: true }).record.status, 'finalized')
 
   const discarded = reviewedRun(t, [CRITICAL])
   recordFinding(discarded.repo.dir, discarded.args.runId, { finding: 1, fate: 'discarded', reason: 'the input cannot be empty' })
-  assert.equal(finalize(discarded.repo.dir, discarded.args.runId, { tests: false }).record.status, 'finalized')
+  assert.equal(finalize(discarded.repo.dir, discarded.args.runId, { tests: false, requireSettledReview: true }).record.status, 'finalized')
 })
 
 test('R22: a critical or important finding with no fate refuses finalize; a minor one does not', (t) => {
   const important = reviewedRun(t, [finding('important', 'the log is noisy')])
-  assert.throws(() => finalize(important.repo.dir, important.args.runId, { tests: false }), /final review 1 has important finding 1 with no fate/)
+  assert.throws(() => finalize(important.repo.dir, important.args.runId, { tests: false, requireSettledReview: true }), /final review 1 has important finding 1 with no fate/)
 
   const minor = reviewedRun(t, [finding('minor', 'a name is unclear')])
-  assert.equal(finalize(minor.repo.dir, minor.args.runId, { tests: false }).record.status, 'finalized')
+  assert.equal(finalize(minor.repo.dir, minor.args.runId, { tests: false, requireSettledReview: true }).record.status, 'finalized')
 })
 
 test('R22: with the autonomous run at its ceiling finalize records finalized with finalReviewPending and the reason', (t) => {
@@ -1006,7 +1013,7 @@ test('R22: with the autonomous run at its ceiling finalize records finalized wit
     outcome: 'ceiling',
     spend: [],
   })
-  const { record } = finalize(repo.dir, args.runId, { tests: false, autonomy })
+  const { record } = finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true, autonomy })
   assert.equal(record.status, 'finalized')
   assert.equal(record.finalReviewPending, true)
   assert.match(record.finalReviewReason, /stopped at its ceiling/)
@@ -1019,7 +1026,7 @@ test('R23: runs.jsonl holds severity, title and fate of each finding; a minor wi
   launch(args, reviewDone([CRITICAL, finding('minor', 'a name is unclear')]))
   recordFinding(repo.dir, args.runId, { finding: 1, fate: 'fixed' })
   launch(args, reviewDone([]))
-  finalize(repo.dir, args.runId, { tests: false })
+  finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true })
   const lines = fs.readFileSync(path.join(dataDir, 'runs.jsonl'), 'utf8').trim().split('\n')
   const record = JSON.parse(lines[lines.length - 1])
   assert.deepEqual(record.report.quality.finalReview.dispositions, [
@@ -1030,7 +1037,7 @@ test('R23: runs.jsonl holds severity, title and fate of each finding; a minor wi
 
 test('R23: a run whose reviews have no findings keeps the finalReview record without dispositions', (t) => {
   const { repo, args } = reviewedRun(t, [])
-  const { record } = finalize(repo.dir, args.runId, { tests: false })
+  const { record } = finalize(repo.dir, args.runId, { tests: false, requireSettledReview: true })
   assert.equal(record.report.quality.finalReview.dispositions, undefined)
 })
 
