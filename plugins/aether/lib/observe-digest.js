@@ -48,6 +48,11 @@ function addCounts(base, extra) {
   return Object.fromEntries(sum)
 }
 
+// The owner of a round or a call: its design, else its feature, else its run. Two designs never share a bucket (R24).
+const ownerOf = (item) => [item.design, item.feature, item.run].find((value) => typeof value === 'string' && value !== '') ?? 'none'
+
+const laneZero = () => ({ calls: 0, ok: 0, quota: 0, account: 0, outputTokens: 0, durationMs: 0, usd: 0, pricedCalls: 0 })
+
 // What one session left in each source: the events, the faults and the lane log, already filtered by session.
 function entryOf(events, faults, laneEntries, prices) {
   const times = []
@@ -79,30 +84,40 @@ function entryOf(events, faults, laneEntries, prices) {
 
   if (laneEntries.length) {
     const groups = new Map()
+    const taskSets = new Map()
     const seats = new Map()
     for (const item of laneEntries) {
       times.push(item.time)
       if (item.kind === 'call' && typeof item.harness === 'string' && typeof item.group === 'string' && typeof item.effort === 'string') {
         const key = `${item.harness}/${item.group}@${item.effort}`
-        if (!groups.has(key)) groups.set(key, { calls: 0, ok: 0, outputTokens: 0, durationMs: 0, usd: 0, pricedCalls: 0 })
+        if (!groups.has(key)) {
+          groups.set(key, laneZero())
+          taskSets.set(key, new Set())
+        }
         const lane = groups.get(key)
         const usage = isObject(item.usage) ? item.usage : {}
         lane.calls += 1
-        if (item.status === 'ok') lane.ok += 1
-        lane.outputTokens += finite(usage.output)
-        lane.durationMs += finite(item.durationMs)
-        // Priced as /spend and aether-report price a lane call: laneTokens adds the thinking tokens that agy counts.
-        const usd = priceEntry({ model: item.model, ...laneTokens(usage), agent: 'lane' }, prices)
-        if (usd !== null) {
-          lane.usd += usd
-          lane.pricedCalls += 1
+        // A call that ran out of quota or met an account refusal is the account's, not the pair's: counted apart (R27).
+        if (item.status === 'quota') lane.quota += 1
+        if (item.status === 'account') lane.account += 1
+        // Only a good call measures the pair: its tokens, its duration, its price and its task (R25, R26).
+        if (item.status === 'ok') {
+          lane.ok += 1
+          lane.outputTokens += finite(usage.output)
+          lane.durationMs += finite(item.durationMs)
+          // Priced as /spend and aether-report price a lane call: laneTokens adds the thinking tokens that agy counts.
+          const usd = priceEntry({ model: item.model, ...laneTokens(usage), agent: 'lane' }, prices)
+          if (usd !== null) {
+            lane.usd += usd
+            lane.pricedCalls += 1
+          }
+          if (typeof item.task === 'string' && item.task !== '') taskSets.get(key).add(`${ownerOf(item)}/${item.task}`)
         }
       }
-      if ((item.kind === 'call' || item.kind === 'seat') && typeof item.seat === 'string') {
-        const owner = item.design ?? item.run ?? 'none'
-        bump(seats, `${typeof owner === 'string' ? owner : 'none'}/${item.seat}`)
-      }
+      if ((item.kind === 'call' || item.kind === 'seat') && typeof item.seat === 'string') bump(seats, `${ownerOf(item)}/${item.seat}`)
     }
+    // The distinct tasks of the good calls: a pair's cost is per task (R25). A total without this field is not measured (observe-read).
+    for (const [key, lane] of groups) lane.tasks = taskSets.get(key).size
     out.lanes = Object.fromEntries(groups)
     out.seats = Object.fromEntries(seats)
   }

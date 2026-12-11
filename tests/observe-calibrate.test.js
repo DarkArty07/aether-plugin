@@ -42,15 +42,26 @@ const PAIR = { id: 'agy/gemini-3.8-flash@medium', harness: 'agy', group: 'flash'
 const KEY = 'agy/flash@medium'
 
 test('a pair far below its sheet speed, or failing too often, is flagged', () => {
-  const lanes = { [KEY]: { calls: 5, ok: 2, outputTokens: 5000, durationMs: 500000, usd: 0, pricedCalls: 0 } }
+  const lanes = { [KEY]: { calls: 10, ok: 5, quota: 0, account: 0, outputTokens: 5000, durationMs: 500000, usd: 0, pricedCalls: 0, tasks: 0 } }
   const found = c.calibrationSignals({ lanes, pairs: [PAIR] }, CFG)
   assert.deepEqual(found.map((f) => f.id).sort(), [`pair-failing-rate:${KEY}`, `pair-slow:${KEY}`])
   const slow = found.find((f) => f.type === 'pair-slow')
-  assert.deepEqual(slow.numbers, { observed: 10, ficha: 100, calls: 5 })
-  assert.deepEqual(found.find((f) => f.type === 'pair-failing-rate').numbers, { calls: 5, ok: 2, rate: 0.6 })
-  const fine = { [KEY]: { calls: 5, ok: 5, outputTokens: 5000, durationMs: 50000, usd: 0, pricedCalls: 0 } }
+  assert.deepEqual(slow.numbers, { observed: 10, ficha: 100, ok: 5 })
+  assert.deepEqual(found.find((f) => f.type === 'pair-failing-rate').numbers, { calls: 10, ok: 5, rate: 0.5 })
+  const fine = { [KEY]: { calls: 5, ok: 5, quota: 0, account: 0, outputTokens: 5000, durationMs: 50000, usd: 0, pricedCalls: 0, tasks: 0 } }
   assert.deepEqual(c.calibrationSignals({ lanes: fine, pairs: [PAIR] }, CFG), [])
   assert.deepEqual(c.calibrationSignals({ lanes, pairs: [{ ...PAIR, outputTokensPerSecond: null }] }, CFG).map((f) => f.type), ['pair-failing-rate'])
+})
+
+// R27: a call that ran out of quota or hit an account refusal is not a failure of the pair.
+test('R27: quota and account calls are not failures of the pair in pair-failing-rate', () => {
+  const lane = (ok, quota, account) => ({ [KEY]: { calls: 10, ok, quota, account, outputTokens: 0, durationMs: 0, usd: 0, pricedCalls: 0, tasks: 0 } })
+  assert.deepEqual(c.calibrationSignals({ lanes: lane(5, 3, 2), pairs: [PAIR] }, CFG), [])
+  const found = c.calibrationSignals({ lanes: lane(5, 0, 0), pairs: [PAIR] }, CFG)
+  assert.deepEqual(found.map((f) => f.type), ['pair-failing-rate'])
+  assert.deepEqual(found[0].numbers, { calls: 10, ok: 5, rate: 0.5 })
+  // Three good calls, two quota calls and none refused: five failures in ten calls, half of them.
+  assert.deepEqual(c.calibrationSignals({ lanes: lane(3, 2, 0), pairs: [PAIR] }, CFG).map((f) => f.type), ['pair-failing-rate'])
 })
 
 test('a design role with more rounds than the limit in one design is flagged (E6)', () => {
@@ -61,7 +72,7 @@ test('a design role with more rounds than the limit in one design is flagged (E6
 })
 
 test('an estimated cost far from the real one is flagged; a null sheet cost is not', () => {
-  const lanes = { [KEY]: { calls: 3, ok: 3, outputTokens: 300, durationMs: 3000, usd: 3.3, pricedCalls: 3 } }
+  const lanes = { [KEY]: { calls: 3, ok: 3, quota: 0, account: 0, outputTokens: 300, durationMs: 3000, usd: 3.3, pricedCalls: 3, tasks: 3 } }
   const found = c.calibrationSignals({ lanes, pairs: [PAIR] }, CFG)
   assert.equal(found.length, 1)
   assert.equal(found[0].id, `cost-mismatch:${KEY}`)
@@ -69,6 +80,28 @@ test('an estimated cost far from the real one is flagged; a null sheet cost is n
   assert.equal(found[0].numbers.ficha, 0.1)
   assert.equal(found[0].numbers.calls, 3)
   assert.deepEqual(c.calibrationSignals({ lanes, pairs: [{ ...PAIR, costPerTaskUsd: null }] }, CFG), [])
+})
+
+// R25: the cost is per task, so the good calls' usd is divided by the tasks they belong to, not by the calls.
+test('R25: the cost-mismatch compares per task with per task; a pair with no good call proposes no cost', () => {
+  const lane = (usd, tasks) => ({ [KEY]: { calls: 3, ok: 3, quota: 0, account: 0, outputTokens: 300, durationMs: 3000, usd, pricedCalls: 3, tasks } })
+  // $0.30 over three calls of one task is $0.30 per task, three times the sheet's $0.10 per task.
+  const found = c.calibrationSignals({ lanes: lane(0.3, 1), pairs: [PAIR] }, CFG)
+  assert.deepEqual(found.map((f) => f.type), ['cost-mismatch'])
+  assert.ok(Math.abs(found[0].numbers.actual - 0.3) < 1e-9)
+  assert.deepEqual(c.calibrationSignals({ lanes: lane(0.3, 3), pairs: [PAIR] }, CFG), [])
+  // Priced calls with no task (a design round) and no good call at all give no cost to judge.
+  assert.deepEqual(c.calibrationSignals({ lanes: lane(0.3, 0), pairs: [PAIR] }, CFG), [])
+  const none = { [KEY]: { calls: 3, ok: 0, quota: 0, account: 0, outputTokens: 0, durationMs: 0, usd: 0, pricedCalls: 0, tasks: 0 } }
+  assert.deepEqual(c.calibrationSignals({ lanes: none, pairs: [PAIR] }, CFG), [])
+})
+
+// A summary written before the good-call figures (no tasks) covers failed calls too: it judges no cost and no speed.
+test('a stored summary with no new fields produces no cost and no slowness proposal', () => {
+  const old = { calls: 10, ok: 10, outputTokens: 5000, durationMs: 500000, usd: 50, pricedCalls: 10 }
+  assert.deepEqual(c.calibrationSignals({ lanes: { [KEY]: old }, pairs: [PAIR] }, CFG), [])
+  assert.deepEqual(c.calibrationSignals({ lanes: { [KEY]: { ...old, tasks: null } }, pairs: [PAIR] }, CFG), [])
+  assert.deepEqual(c.calibrationSignals({ lanes: { [KEY]: { ...old, tasks: 10 } }, pairs: [PAIR] }, CFG).map((f) => f.type).sort(), ['cost-mismatch', 'pair-slow'])
 })
 
 test('producing the signals changes no configuration value (R6)', () => {
@@ -87,7 +120,7 @@ test('proposals say that the adjustment is not applied (acceptance)', () => {
     ...Array.from({ length: 6 }, (_, i) => L(`t${i}`, 'haiku', 'first', 1)),
   ]
   const lanes = {
-    'agy/flash@medium': { calls: 5, ok: 1, outputTokens: 2500, durationMs: 500000, usd: 5.0, pricedCalls: 5 },
+    'agy/flash@medium': { calls: 10, ok: 5, quota: 0, account: 0, outputTokens: 2500, durationMs: 500000, usd: 5.0, pricedCalls: 5, tasks: 5 },
   }
   const seats = { 'd1/writer': 8 }
   const signals = c.calibrationSignals({ delegateEntries: entries, lanes, seats, pairs: [PAIR] }, CFG)
@@ -99,7 +132,7 @@ test('proposals say that the adjustment is not applied (acceptance)', () => {
 
 test('the five signals are written in English, like the rest of the observation (acceptance)', () => {
   const entries = Array.from({ length: 6 }, (_, i) => L(`t${i}`, 'haiku', 'first', 1))
-  const lanes = { [KEY]: { calls: 5, ok: 1, outputTokens: 2500, durationMs: 500000, usd: 5.0, pricedCalls: 5 } }
+  const lanes = { [KEY]: { calls: 10, ok: 5, quota: 0, account: 0, outputTokens: 2500, durationMs: 500000, usd: 5.0, pricedCalls: 5, tasks: 5 } }
   const signals = c.calibrationSignals({ delegateEntries: entries, lanes, seats: { 'd1/writer': 8 }, pairs: [PAIR] }, CFG)
   const byType = Object.fromEntries(signals.map((s) => [s.type, s]))
   assert.deepEqual(Object.keys(byType).sort(), ['approval-low', 'cost-mismatch', 'design-rounds', 'pair-failing-rate', 'pair-slow'])

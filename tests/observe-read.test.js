@@ -8,6 +8,8 @@ const { tempDir, PLUGIN } = require('./helpers.js')
 
 const observe = require(path.join(PLUGIN, 'lib', 'observe.js'))
 const { readObservations } = require(path.join(PLUGIN, 'lib', 'observe-read.js'))
+const lanes = require(path.join(PLUGIN, 'lib', 'lanes.js'))
+const { loadPrices, priceEntry } = require(path.join(PLUGIN, 'lib', 'prices.js'))
 
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
 const jsonl = (list) => list.map((e) => JSON.stringify(e)).join('\n') + '\n'
@@ -118,4 +120,43 @@ test('notice claims are private, sanitized and consumed only once', (t) => {
   assert.equal(fs.readFileSync(file, 'utf8').includes('private-task'), false)
   assert.deepEqual(takeNotices(dataDir), [{ number: 42, url: 'https://github.com/owner/repo/issues/42', reason: 'an unexplained delegate rise' }])
   assert.deepEqual(takeNotices(dataDir), [])
+})
+
+// The path from a lane log to a proposal, through the digest (R25, R26, R27): the failed calls add no tokens, duration,
+// price or task, and the quota and account calls are not failures of the pair. Only the good calls are judged.
+test('the good calls of a lane log reach the proposals, and the failed, quota and account calls do not (R25, R26, R27)', (t) => {
+  const dataDir = tempDir(t)
+  const model = 'gemini-3.8-flash-medium'
+  const usage = { input: 5, output: 1000, thinking: 0, cacheRead: 0, total: 1005 }
+  const usd = priceEntry({ model, ...lanes.laneTokens(usage), agent: 'lane' }, loadPrices())
+  assert.equal(typeof usd, 'number')
+  const call = (i, status, extra = {}) => ({ kind: 'call', time: 100 + i, session: 's-p', run: 'r-1', task: `t-${i}`, harness: 'agy', group: 'flash', effort: 'medium', model, status, durationMs: 100000, usage, ...extra })
+  const good = Array.from({ length: 6 }, (_, i) => call(i, 'ok'))
+  const failed = Array.from({ length: 4 }, (_, i) => call(10 + i, 'failed', { durationMs: 10000000, usage: { ...usage, output: 90000 } }))
+  const quota = Array.from({ length: 2 }, (_, i) => call(20 + i, 'quota'))
+  const account = Array.from({ length: 2 }, (_, i) => call(30 + i, 'account'))
+  write(path.join(dataDir, 'lanes', 's-p.jsonl'), jsonl([...good, ...failed, ...quota, ...account]))
+  // The sheet: 100 tokens per second, and ten times the real cost per task, so both signals must fire.
+  const pairs = [{ ...PAIRS[0], outputTokensPerSecond: 100, costPerTaskUsd: usd * 10 }]
+  const { items } = readObservations({ dataDir, repoRoot: null, now: 5000, pairs, cfg: observe.loadObserveConfig() })
+  assert.equal(items.some((i) => i.type === 'pair-failing-rate'), false, 'quota and account calls are not failures')
+  const calibration = items.filter((i) => i.kind === 'calibration')
+  assert.deepEqual(calibration.map((i) => i.type).sort(), ['cost-mismatch', 'pair-slow'])
+  // Six good calls of 1000 tokens in 100 s each: 6000 tokens in 600 s.
+  assert.equal(calibration.find((i) => i.type === 'pair-slow').numbers.observed, 10)
+  assert.ok(Math.abs(calibration.find((i) => i.type === 'cost-mismatch').numbers.actual - usd) < 1e-9, 'six good calls, six tasks')
+  for (const item of calibration) {
+    assert.match(item.proposal, /^Proposal: /)
+    assert.deepEqual(item.sessions, ['s-p'])
+  }
+})
+
+// A summary written before the good-call figures covers failed calls too: it makes no cost and no speed proposal.
+test('a summary with no tasks in its lane figures makes no cost or speed proposal (R25)', (t) => {
+  const dataDir = tempDir(t)
+  const old = { calls: 10, ok: 10, outputTokens: 5000, durationMs: 500000, usd: 50, pricedCalls: 10 }
+  write(path.join(dataDir, 'observe', 'summary.json'), JSON.stringify({ version: 1, sessions: { 's-old': { first: 1, last: 2, events: {}, toolFailures: {}, faults: {}, seats: {}, lanes: { 'agy/flash@medium': old } } } }))
+  const pairs = [{ ...PAIRS[0], outputTokensPerSecond: 100, costPerTaskUsd: 0.1 }]
+  const { items } = readObservations({ dataDir, repoRoot: null, now: 5000, pairs, cfg: observe.loadObserveConfig() })
+  assert.deepEqual(items.filter((i) => i.kind === 'calibration'), [])
 })

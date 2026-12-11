@@ -31,6 +31,8 @@ function approvalByStep(delegateEntries = []) {
   return result
 }
 
+const countOf = (value) => (typeof value === 'number' ? value : 0)
+
 function findPair(pairs, key) {
   if (!Array.isArray(pairs)) return null
   return pairs.find((p) => p && (`${p.harness}/${p.group}@${p.effort}` === key || p.id === key)) || null
@@ -75,24 +77,27 @@ function calibrationSignals({ delegateEntries = [], lanes = {}, seats = {}, pair
   if (lanes && typeof lanes === 'object') {
     for (const [key, lane] of Object.entries(lanes)) {
       if (!lane || typeof lane !== 'object') continue
-      const calls = typeof lane.calls === 'number' ? lane.calls : 0
-      const ok = typeof lane.ok === 'number' ? lane.ok : 0
+      const calls = countOf(lane.calls)
+      const ok = countOf(lane.ok)
       const pair = findPair(pairs, key)
+      // The speed and the cost come from the good calls, and only a lane total with its tasks has them (R25, R26): a total
+      // without them comes from a summary of before that, which counted failed calls too.
+      const measured = typeof lane.tasks === 'number'
 
       // pair-slow
-      if (cfg?.pairSpeed && calls >= cfg.pairSpeed.minCalls && pair) {
+      if (measured && cfg?.pairSpeed && ok >= cfg.pairSpeed.minCalls && pair) {
         const ficha = pair.outputTokensPerSecond
         if (ficha !== null && ficha !== undefined && typeof lane.durationMs === 'number' && lane.durationMs > 0) {
           const durationSeconds = lane.durationMs / 1000
-          const observed = (lane.outputTokens ?? 0) / durationSeconds
+          const observed = countOf(lane.outputTokens) / durationSeconds
           if (observed < ficha * cfg.pairSpeed.ratio) {
             findings.push({
               id: `pair-slow:${key}`,
               kind: 'calibration',
               type: 'pair-slow',
               title: `Observed speed of ${key} below its sheet`,
-              evidence: [`Pair "${key}": observed speed of ${observed} tokens/s in ${calls} calls (sheet: ${ficha} tokens/s)`],
-              numbers: { observed, ficha, calls },
+              evidence: [`Pair "${key}": observed speed of ${observed} tokens/s in ${ok} good calls (sheet: ${ficha} tokens/s)`],
+              numbers: { observed, ficha, ok },
               firstTime: null,
               lastTime: null,
               sessions: [],
@@ -102,16 +107,17 @@ function calibrationSignals({ delegateEntries = [], lanes = {}, seats = {}, pair
         }
       }
 
-      // pair-failing-rate
+      // pair-failing-rate: a quota or an account refusal is not a failure of the pair (R27).
       if (cfg?.pairFailureRate && calls >= cfg.pairFailureRate.minCalls) {
-        const rate = (calls - ok) / calls
+        const failed = Math.max(0, calls - ok - countOf(lane.quota) - countOf(lane.account))
+        const rate = failed / calls
         if (rate > cfg.pairFailureRate.maxRate) {
           findings.push({
             id: `pair-failing-rate:${key}`,
             kind: 'calibration',
             type: 'pair-failing-rate',
             title: `High failure rate in pair ${key}`,
-            evidence: [`Pair "${key}": ${calls - ok} failures in ${calls} calls (rate: ${rate})`],
+            evidence: [`Pair "${key}": ${failed} failures in ${calls} calls (rate: ${rate})`],
             numbers: { calls, ok, rate },
             firstTime: null,
             lastTime: null,
@@ -121,12 +127,12 @@ function calibrationSignals({ delegateEntries = [], lanes = {}, seats = {}, pair
         }
       }
 
-      // cost-mismatch
-      const pricedCalls = typeof lane.pricedCalls === 'number' ? lane.pricedCalls : calls
-      if (cfg?.cost && pricedCalls >= cfg.cost.minCalls && pricedCalls > 0 && pair) {
+      // cost-mismatch: the usd of the good calls per task, against the sheet's cost per task (R25).
+      const pricedCalls = countOf(lane.pricedCalls)
+      if (measured && cfg?.cost && pricedCalls >= cfg.cost.minCalls && pricedCalls > 0 && lane.tasks > 0 && pair) {
         const ficha = pair.costPerTaskUsd
         if (ficha !== null && ficha !== undefined && typeof lane.usd === 'number') {
-          const actual = lane.usd / pricedCalls
+          const actual = lane.usd / lane.tasks
           const minRatio = ficha / cfg.cost.ratio
           const maxRatio = ficha * cfg.cost.ratio
           if (actual < minRatio || actual > maxRatio) {
@@ -135,8 +141,8 @@ function calibrationSignals({ delegateEntries = [], lanes = {}, seats = {}, pair
               kind: 'calibration',
               type: 'cost-mismatch',
               title: `Cost mismatch in pair ${key}`,
-              evidence: [`Pair "${key}": observed cost of $${actual} per task in ${pricedCalls} calls (sheet: $${ficha})`],
-              numbers: { actual, ficha, calls: pricedCalls },
+              evidence: [`Pair "${key}": observed cost of $${actual} per task over ${lane.tasks} tasks (sheet: $${ficha} per task)`],
+              numbers: { actual, ficha, calls: pricedCalls, tasks: lane.tasks },
               firstTime: null,
               lastTime: null,
               sessions: [],
