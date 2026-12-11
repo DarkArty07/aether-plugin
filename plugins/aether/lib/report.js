@@ -106,14 +106,13 @@ function runSession(sessions, launching, start, end) {
   return pickSession(sessions, start, end)
 }
 
-// The session of the run's record (R33): the one the report used, so the record and the report carry one id. The
-// launching session of state.json stays instead when the report found no session, or when the usage meter holds no
-// request of the launching session since the run started: nothing here then says another session is the real one, and
-// the swarm stays with the session that launched it (spec 041 C4). A run whose state.json names none stays null (R8).
-function recordSessionOf(launching, reported, sessions) {
+// The session of the run's record (R33): the one the report used, so the record and the report carry one id, also
+// when the launching session of state.json has no usage in the run's window and pickSession names another (the plan
+// of spec 054 R33, which amends spec 041 C4 there). The launching session stays only when the report found no session
+// at all, since then there is no other id; a run whose state.json names none stays null (R8).
+function recordSessionOf(launching, reported) {
   if (!launching) return null
-  if (!reported || !sessions.has(launching)) return launching
-  return reported
+  return reported || launching
 }
 
 // The session that launched the run, from its state.json, or null when there is none or it cannot be read.
@@ -1009,7 +1008,7 @@ function finalize(cwd, runId, options = {}) {
   }
   const r = report(cwd, runId, { ...options, dataDir })
   const dir = run.runDir(mainRoot, runId)
-  const session = recordSessionOf(launchingSessionOf(dir), r.usage.session, readUsage(dataDir, { since: runStartOf(dir) }))
+  const session = recordSessionOf(launchingSessionOf(dir), r.usage.session)
   // A run whose last final review has an open finding is refused (R22), unless the session's autonomous run has stopped
   // at a ceiling or in a quota pause: then the run is recorded with its final review pending, and the reason.
   const gap = options.requireSettledReview ? finalReviewGap(doneReviewsOf(readResults(dir)), readFates(dir)) : null
