@@ -6,6 +6,7 @@
 
 const fs = require('node:fs')
 const { commandInstalled } = require('../lane-process.js')
+const { accountIn } = require('../account-refusal.js')
 const { strictSchema } = require('../lane-schemas.js')
 const { readCodexQuota } = require('./codex-quota.js')
 const { defaultExec, parseJson, parseRun, readVersion, stringsIn, usageOf } = require('./structured.js')
@@ -51,8 +52,8 @@ function readCodex(stdout) {
 }
 
 // The message of a failure codex states in its JSON events on stdout: an `error` event's message, or a `turn.failed`
-// event's error message. stderr keeps only the first line (codex-cli 0.166.0 prints «Reading additional input from
-// stdin...» there), so this is the cause of a failed call (2026-12-01: a model the ChatGPT account does not reach).
+// event's error message, or null. It is the cause of a failed call beside stderr (2026-12-01: a model the ChatGPT
+// account does not reach).
 function failureOf(stdout) {
   for (const line of String(stdout ?? '').split('\n')) {
     const event = parseJson(line.trim())
@@ -60,6 +61,19 @@ function failureOf(stdout) {
     if (event?.type === 'turn.failed' && typeof event.error?.message === 'string' && event.error.message !== '') return event.error.message
   }
   return null
+}
+
+// The reason of a failed call keeps every line of what codex states: the message of its JSON events and the whole
+// stderr, each non-empty line once, one per line and cut to REASON_LIMIT characters. Codex can print its refusal
+// on any line of stderr (codex-cli 0.166.0 prints «Reading additional input from stdin...» before its failure), so
+// the first line alone is not the cause. The base is the exit, or the reason parseRun gave for a run that exited 0.
+const REASON_LIMIT = 1000
+function failedReason(parsed, raw, message) {
+  const exited = raw?.exitCode !== 0
+  const base = exited ? `exit ${Number.isInteger(raw?.exitCode) ? raw.exitCode : 'unknown'}` : parsed.reason
+  const lines = [message, ...String(raw?.stderr ?? '').split('\n')].map((line) => (line ?? '').trim()).filter((line) => line !== '')
+  const text = [...new Set(lines)].join('\n').slice(0, REASON_LIMIT)
+  return text === '' ? base : `${base}: ${text}`
 }
 
 function createCodex({ command = 'codex', groups = {}, exec = defaultExec, env = process.env } = {}) {
@@ -110,13 +124,23 @@ function createCodex({ command = 'codex', groups = {}, exec = defaultExec, env =
       ]
     },
 
-    // A failed call's error is the message codex states on stdout, not only stderr's first line (failureOf). It goes in
-    // `error`, which the lane and delegate paths read for billing (lib/billing-refusal.js) and the model-or-argument
-    // wordings; the reason stays what parseRun gives, so the adapter imports nothing outside its family.
+    // A failed call's message is the one codex states on stdout (failureOf), and it goes in `error`, which the lane and
+    // delegate paths read for billing (lib/billing-refusal.js) and the model-or-argument wordings. The reason keeps the
+    // whole stderr (failedReason), and `detail` is that reason. `accountClass` is the account refusal the call stated
+    // (lib/account-refusal.js), when it stated one. A clean run carries neither detail nor accountClass.
     parse(raw, { required = [] } = {}) {
       const parsed = parseRun(raw, readCodex, required, { quotaByText: false })
-      const message = parsed.clean ? null : failureOf(raw?.stdout)
-      return message === null ? parsed : { ...parsed, error: message }
+      if (parsed.clean) return parsed
+      const message = failureOf(raw?.stdout)
+      const reason = failedReason(parsed, raw, message)
+      const account = accountIn(reason, message, raw?.stderr, raw?.stdout)
+      return {
+        ...parsed,
+        reason,
+        detail: reason,
+        ...(message === null ? {} : { error: message }),
+        ...(account === null ? {} : { accountClass: account.class }),
+      }
     },
 
     // Each call reports its own usage, not a running total, so the current usage is the turn's.

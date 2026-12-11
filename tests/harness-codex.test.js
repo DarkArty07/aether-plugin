@@ -130,11 +130,52 @@ test('parse fails a structured output that lacks a required field, with no struc
   assert.deepEqual([parsed.clean, parsed.reason, parsed.structured], [false, 'missing files', null])
 })
 
-test('parse fails a non-zero exit with the first non-empty stderr line, even when the answer is there', () => {
+test('parse fails a non-zero exit with every non-empty stderr line, even when the answer is there', () => {
   const codex = createCodex({ groups: GROUPS })
   const stdout = jsonl(message(APPROVE), turn(CODEX_USAGE))
-  assert.equal(codex.parse({ stdout, stderr: '\n\nerror: model not found\nmore\n', exitCode: 1 }).reason, 'exit 1: error: model not found')
+  assert.equal(codex.parse({ stdout, stderr: '\n\nerror: model not found\nmore\n', exitCode: 1 }).reason, 'exit 1: error: model not found\nmore')
   assert.equal(codex.parse({ stdout, stderr: '', exitCode: 2 }).reason, 'exit 2')
+})
+
+test('R40: a failed call keeps the whole stderr, not its first line', () => {
+  const codex = createCodex({ groups: GROUPS })
+  const stderr = ['WARN loading the config', 'WARN skipping the hooks', 'WARN reading the profile', 'ERROR: unexpected status 401 Unauthorized: token_expired', 'exiting'].join('\n')
+  const parsed = codex.parse({ stdout: '', stderr, exitCode: 1 })
+  assert.equal(parsed.clean, false)
+  assert.match(parsed.reason, /ERROR: unexpected status 401 Unauthorized: token_expired/)
+  assert.match(parsed.reason, /WARN loading the config/)
+  assert.match(parsed.reason, /exiting/)
+})
+
+test('R40: 401 token_expired gives accountClass "auth" and the text in detail', () => {
+  const codex = createCodex({ groups: GROUPS })
+  const stderr = 'ERROR: unexpected status 401 Unauthorized: {"error":{"code":"token_expired"}}\n'
+  const parsed = codex.parse({ stdout: '', stderr, exitCode: 1 })
+  assert.equal(parsed.accountClass, 'auth')
+  assert.match(parsed.detail, /token_expired/)
+  assert.equal(parsed.detail, parsed.reason)
+})
+
+test('R40: "Reading additional input from stdin" gives accountClass "stdin"', () => {
+  const codex = createCodex({ groups: GROUPS })
+  const parsed = codex.parse({ stdout: '', stderr: 'Reading additional input from stdin...\n', exitCode: 1 })
+  assert.equal(parsed.accountClass, 'stdin')
+  assert.match(parsed.detail, /Reading additional input from stdin/)
+})
+
+test('R40: a failure with no account text has no accountClass', () => {
+  const codex = createCodex({ groups: GROUPS })
+  const parsed = codex.parse({ stdout: '', stderr: 'error: sandbox denied\n', exitCode: 2 })
+  assert.equal(Object.hasOwn(parsed, 'accountClass'), false)
+  assert.equal(parsed.detail, 'exit 2: error: sandbox denied')
+})
+
+test('R40: a good run has neither accountClass nor detail', () => {
+  const codex = createCodex({ groups: GROUPS })
+  const parsed = codex.parse({ stdout: jsonl(message(APPROVE), turn(CODEX_USAGE)), stderr: '', exitCode: 0 }, { required: ['verdict'] })
+  assert.equal(parsed.clean, true)
+  assert.equal(Object.hasOwn(parsed, 'accountClass'), false)
+  assert.equal(Object.hasOwn(parsed, 'detail'), false)
 })
 
 test('a quota word is no quota failure by itself: only a datum or a reading makes one', () => {
@@ -142,8 +183,8 @@ test('a quota word is no quota failure by itself: only a datum or a reading make
   const ok = jsonl(message(APPROVE), turn(CODEX_USAGE))
   assert.equal(codex.parse({ stdout: ok, stderr: 'ERROR: Rate limit reached\n', exitCode: 1 }).reason, 'exit 1: ERROR: Rate limit reached')
   assert.equal(codex.parse({ stdout: 'Error: usage limit reached\n', stderr: '', exitCode: 1 }).reason, 'exit 1')
-  assert.equal(codex.parse({ stdout: jsonl({ type: 'error', message: 'usage limit reached' }), stderr: '', exitCode: 1 }).reason, 'exit 1')
-  assert.equal(codex.parse({ stdout: jsonl({ type: 'turn.failed', error: { message: 'You have hit your usage limit' } }), stderr: '', exitCode: 1 }).reason, 'exit 1')
+  assert.equal(codex.parse({ stdout: jsonl({ type: 'error', message: 'usage limit reached' }), stderr: '', exitCode: 1 }).reason, 'exit 1: usage limit reached')
+  assert.equal(codex.parse({ stdout: jsonl({ type: 'turn.failed', error: { message: 'You have hit your usage limit' } }), stderr: '', exitCode: 1 }).reason, 'exit 1: You have hit your usage limit')
 })
 
 test('a clean answer stays clean, whatever the command output or the answer text says about limits', () => {
@@ -156,10 +197,10 @@ test('a clean answer stays clean, whatever the command output or the answer text
   }
 })
 
-test('a non-zero codex run with no quota text gives its exit and the first stderr line', () => {
+test('a non-zero codex run with no quota text gives its exit, its stated message and its stderr', () => {
   const codex = createCodex({ groups: GROUPS })
   const stdout = jsonl({ type: 'error', message: 'sandbox denied' })
-  assert.equal(codex.parse({ stdout, stderr: 'error: sandbox denied\n', exitCode: 2 }).reason, 'exit 2: error: sandbox denied')
+  assert.equal(codex.parse({ stdout, stderr: 'error: sandbox denied\n', exitCode: 2 }).reason, 'exit 2: sandbox denied\nerror: sandbox denied')
 })
 
 test('parse without an exit code is a non-zero exit, exit unknown', () => {
@@ -175,6 +216,7 @@ test('parse fails empty output as no result, and an answer with no JSON as no st
     structured: null,
     usage: ZERO,
     conversation: null,
+    detail: 'no result',
   })
   assert.equal(codex.parse({ stdout: jsonl(message('   '), turn(CODEX_USAGE)), stderr: '', exitCode: 0 }).reason, 'no result')
   assert.equal(codex.parse({ stdout: jsonl(message('Looks good, no JSON here.')), stderr: '', exitCode: 0 }).reason, 'no structured output')
