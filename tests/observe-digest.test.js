@@ -13,7 +13,7 @@ const lanes = require(path.join(PLUGIN, 'lib', 'lanes.js'))
 const { loadPrices, priceEntry } = require(path.join(PLUGIN, 'lib', 'prices.js'))
 const DAY = 24 * 60 * 60 * 1000
 
-const call = (time, status) => JSON.stringify({ kind: 'call', time, session: 's', harness: 'agy', group: 'flash', effort: 'medium', model: 'gemini-3.8-flash-medium', status, durationMs: 10000, usage: { input: 5, output: 1000, thinking: 0, cacheRead: 0, total: 1005 }, prompt: 'ZEBRA' })
+const call = (time, status, task = 't-1') => JSON.stringify({ kind: 'call', time, session: 's', run: 'r-1', task, harness: 'agy', group: 'flash', effort: 'medium', model: 'gemini-3.8-flash-medium', status, durationMs: 10000, usage: { input: 5, output: 1000, thinking: 0, cacheRead: 0, total: 1005 }, prompt: 'ZEBRA' })
 const seat = (time) => JSON.stringify({ kind: 'seat', time, session: 's', seat: 'judge', design: 'd1', status: 'native', reason: 'ZEBRA' })
 
 function seed(dir, id, time) {
@@ -23,7 +23,7 @@ function seed(dir, id, time) {
   fs.mkdirSync(path.join(dir, 'observe', 'faults'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'observe', 'faults', `${id}.json`), JSON.stringify({ session: id, count: 1, faults: [{ time, source: 'register.flush', class: 'write-failed' }] }))
   fs.mkdirSync(path.join(dir, 'lanes'), { recursive: true })
-  fs.writeFileSync(path.join(dir, 'lanes', `${id}.jsonl`), [call(time, 'ok'), call(time + 1, 'failed'), seat(time + 2), seat(time + 3)].join('\n') + '\n')
+  fs.writeFileSync(path.join(dir, 'lanes', `${id}.jsonl`), [call(time, 'ok'), call(time + 1, 'failed', 't-2'), seat(time + 2), seat(time + 3)].join('\n') + '\n')
 }
 
 function age(dir, id, when) {
@@ -41,7 +41,8 @@ test('digestSession writes one entry of counts only (R8)', (t) => {
   assert.deepEqual(entry.faults, { 'register.flush': 1 })
   assert.deepEqual(entry.seats, { 'd1/judge': 2 })
   const lane = entry.lanes['agy/flash@medium']
-  assert.deepEqual({ calls: lane.calls, ok: lane.ok, outputTokens: lane.outputTokens, durationMs: lane.durationMs, pricedCalls: lane.pricedCalls }, { calls: 2, ok: 1, outputTokens: 2000, durationMs: 20000, pricedCalls: 2 })
+  // The failed call adds no tokens, no duration, no price and no task (R25).
+  assert.deepEqual({ calls: lane.calls, ok: lane.ok, quota: lane.quota, account: lane.account, outputTokens: lane.outputTokens, durationMs: lane.durationMs, pricedCalls: lane.pricedCalls, tasks: lane.tasks }, { calls: 2, ok: 1, quota: 0, account: 0, outputTokens: 1000, durationMs: 10000, pricedCalls: 1, tasks: 1 })
   assert.equal(typeof lane.usd, 'number')
   assert.equal(entry.first, 5000)
   assert.equal(entry.last, 5003)
@@ -252,4 +253,51 @@ test('four processes digesting different sessions at once keep every session in 
   const sessions = digest.readSummary(dir).sessions
   assert.deepEqual(Object.keys(sessions).sort(), ids)
   for (const id of ids) assert.equal(sessions[id].events.PostToolUseFailure, 30, id)
+})
+
+// R24: the owner of a round is its design, else its feature, else its run; two designs never share a bucket.
+test('R24: the round lines of two designs fall in two buckets, none in "none"', (t) => {
+  const dir = tempDir(t)
+  const round = (time, feature, design = null) => JSON.stringify({ kind: 'seat', time, session: 's-r', seat: 'judge', feature, design, status: 'native' })
+  fs.mkdirSync(path.join(dir, 'lanes'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'lanes', 's-r.jsonl'), [round(1, 'alpha'), round(2, 'alpha'), round(3, 'beta'), round(4, null, 'd3'), round(5, 'gamma', 'd3')].join('\n') + '\n')
+  assert.deepEqual(digest.digestSession(dir, 's-r').seats, { 'alpha/judge': 2, 'beta/judge': 1, 'd3/judge': 2 })
+})
+
+// R25: the pair's usd, tasks, duration and tokens come from the good calls only.
+test('R25: failed calls add no usd, no tasks and no duration to the pair', (t) => {
+  const dir = tempDir(t)
+  const model = 'gemini-3.8-flash-medium'
+  const usage = { input: 5, output: 1000, thinking: 0, cacheRead: 0, total: 1005 }
+  const good = { kind: 'call', time: 1, session: 's-f', run: 'r-1', task: 't-1', harness: 'agy', group: 'flash', effort: 'medium', model, status: 'ok', durationMs: 10000, usage }
+  const failed = { ...good, time: 2, task: 't-2', status: 'failed', durationMs: 900000, usage: { ...usage, output: 90000 } }
+  fs.mkdirSync(path.join(dir, 'lanes'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'lanes', 's-f.jsonl'), [good, failed].map((e) => JSON.stringify(e)).join('\n') + '\n')
+  const pair = digest.digestSession(dir, 's-f').lanes['agy/flash@medium']
+  const usd = priceEntry({ model, ...lanes.laneTokens(usage), agent: 'lane' }, loadPrices())
+  assert.equal(typeof usd, 'number')
+  assert.deepEqual(
+    { calls: pair.calls, ok: pair.ok, outputTokens: pair.outputTokens, durationMs: pair.durationMs, usd: pair.usd, pricedCalls: pair.pricedCalls, tasks: pair.tasks },
+    { calls: 2, ok: 1, outputTokens: 1000, durationMs: 10000, usd, pricedCalls: 1, tasks: 1 },
+  )
+})
+
+// The quota and account counts, and the tasks, survive a digest whose lane log the prune has taken away (R27, R11).
+test('merge and the prune tally keep tasks and the quota and account counts', (t) => {
+  const dir = tempDir(t)
+  const now = Date.UTC(2026, 9, 23)
+  const old = now - 40 * DAY
+  const line = (time, status, task) => ({ kind: 'call', time, session: 's-m', run: 'r-1', task, harness: 'agy', group: 'flash', effort: 'medium', model: 'gemini-3.8-flash-medium', status, durationMs: 1000, usage: { output: 10 } })
+  fs.mkdirSync(path.join(dir, 'lanes'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'lanes', 's-m.jsonl'), [line(old, 'ok', 't-1'), line(old + 1, 'quota', 't-2'), line(old + 2, 'account', 't-3')].map((e) => JSON.stringify(e)).join('\n') + '\n')
+  fs.utimesSync(path.join(dir, 'lanes', 's-m.jsonl'), new Date(old), new Date(old))
+  observe.appendEvent(dir, { time: old, session: 's-m', kind: 'PreCompact', trigger: 'auto' })
+  observe.appendEvent(dir, { time: now - DAY, session: 's-m', kind: 'PreCompact', trigger: 'auto' })
+  digest.digestAll(dir)
+  assert.equal(digest.pruneObserve(dir, { days: 30, now }).events, 1)
+  lanes.pruneLog(dir, { days: 30, now })
+  digest.digestAll(dir)
+  const pair = digest.readSummary(dir).sessions['s-m'].lanes['agy/flash@medium']
+  assert.deepEqual({ calls: pair.calls, ok: pair.ok, quota: pair.quota, account: pair.account, tasks: pair.tasks }, { calls: 3, ok: 1, quota: 1, account: 1, tasks: 1 })
+  assert.equal(digest.readSummary(dir).sessions['s-m'].events.PreCompact, 2)
 })
