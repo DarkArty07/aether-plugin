@@ -750,3 +750,44 @@ test('the skills verb prints one JSON line per call and exits 0; a bad skills ca
     assert.deepEqual(bad.json, { ok: false, errors: [usage], warnings: [] }, argv.join(' '))
   }
 })
+
+test('a failing copy of the reviewed skill leaves no downloaded folder (046 minor 40)', (t) => {
+  const w = setup(t)
+  const fake = fakeRegistry(t, { find: GODOT_FIND, skills: { 'godot-helper': {} } })
+  const r = callFind(w, fake, { topics: ['godot'] })
+  assert.equal(r.candidates.length, 1)
+  const [candidate] = r.candidates
+  writeSkill(path.join(w.repo.dir, '.agents', 'skills'), 'godot-helper', { description: 'The owners own take on stews.' })
+  const installed = design.installForDesign({ cwd: w.repo.dir, feature: w.feature, id: candidate.id, home: fake.home, dataDir: w.data, env: fake.env })
+  assert.equal(installed.ok, false)
+  assert.equal(fs.existsSync(candidate.dir), false, 'the downloaded folder is removed with the failed copy')
+})
+
+test('a skills call that throws prints one JSON error line with the same three keys and exits 0 (046 minor 42)', (t) => {
+  const w = setup(t)
+  const fake = fakeRegistry(t, { find: '' })
+  const notDir = path.join(tempDir(t, 'aether-data-file-'), 'data')
+  fs.writeFileSync(notDir, 'a file, not a folder')
+  const out = []
+  const code = design.main(['skills', 'find', w.feature, '--topic', 'godot'], {
+    cwd: w.repo.dir,
+    stdout: { write: (text) => out.push(text) },
+    env: { ...fake.env, AETHER_DATA_DIR: notDir },
+  })
+  assert.equal(code, 0)
+  assert.equal(out.length, 1, out.join(''))
+  const line = JSON.parse(out[0])
+  assert.deepEqual(Object.keys(line).sort(), ['errors', 'ok', 'warnings'])
+  assert.equal(line.ok, false)
+  assert.deepEqual(line.warnings, [])
+  assert.equal(line.errors.length, 1)
+  assert.match(line.errors[0], /ENOTDIR|not a directory/)
+})
+
+test('a trusted author beyond the limit of 5 is noted in skipped once per call, not once per topic (046b amendment 2)', (t) => {
+  const w = setup(t)
+  putTrusted(w.data, ['author-a', 'author-b', 'author-c', 'author-d', 'author-e', 'author-f'])
+  const fake = fakeRegistry(t, { find: '' })
+  const r = callFind(w, fake, { topics: ['godot', 'pdf'] })
+  assert.deepEqual(r.skipped.filter((entry) => entry.includes('author-f')), ['trusted author author-f not searched: limit 5'])
+})

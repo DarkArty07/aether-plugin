@@ -45,7 +45,7 @@ function worktreeOf(cwd) {
 }
 
 // The owner's list lives in the main checkout, even when the Lead designs
-// from a linked worktree; intent.md is still read from the worktree.
+// from a linked worktree.
 function pendingRootOf(cwd) {
   try {
     return repoPaths(cwd || '.').mainRoot
@@ -196,6 +196,12 @@ function codeReview(dir, { topic, installedNames = [], acceptedKeys = [] } = {})
   for (const entry of entries) {
     const hit = entry.rel.split('/').find((segment) => forbidden.has(segment.toLowerCase()))
     if (hit) problems.push(`${hit} in ${entry.rel}: the skill carries a file Claude Code could load as instructions`)
+  }
+  // The hash does not cover git metadata or installed dependencies, so a copy
+  // that carries either is refused.
+  for (const entry of entries) {
+    const hit = entry.rel.split('/').find((segment) => segment === '.git' || segment === 'node_modules')
+    if (hit) problems.push(`${hit} in ${entry.rel}: the skill carries ${hit === '.git' ? 'git metadata' : 'installed dependencies'} that the hash does not cover`)
   }
   const fileCount = entries.filter((entry) => entry.kind === 'file').length
   if (fileCount > installLib.MAX_SKILL_FILES) {
@@ -377,14 +383,17 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
     }
     validOwners.push(author)
   }
+  // The authors beyond the limit are noted once per call, not once per topic.
+  if (wanted.length > 0) {
+    for (const extra of validOwners.slice(MAX_OWNERS_PER_TOPIC)) {
+      result.skipped.push(`trusted author ${extra} not searched: limit ${MAX_OWNERS_PER_TOPIC}`)
+    }
+  }
   let downloads = 0
   for (const topic of wanted) {
     if (result.candidates.length >= MAX_PER_DESIGN) break
     result.topics.push(topic.id)
     const query = topicQuery(topic)
-    for (const extra of validOwners.slice(MAX_OWNERS_PER_TOPIC)) {
-      result.skipped.push(`trusted author ${extra} not searched: limit ${MAX_OWNERS_PER_TOPIC}`)
-    }
     // One search per trusted author first, then the general one. A search
     // with no `owner/repo@skill` token counts as no results; the topic
     // records an invalid response only when none of its searches brought one.
@@ -554,7 +563,11 @@ function installForDesign({ cwd, feature, id, home, dataDir, env, now } = {}) {
   }
   if (!stat || !stat.isDirectory()) return { ok: false, errors: [`the review of "${id}" has no skill folder`] }
   const copied = installLib.copyReviewed({ from, name: review.name, hash: review.hash, projectRoot, home })
-  if (!copied.ok) return copied
+  if (!copied.ok) {
+    installLib.removeDir(dir)
+    installLib.removeReviewRootIfEmpty(worktreeOf(cwd || '.'))
+    return copied
+  }
   const target = path.join(projectRoot, '.agents', 'skills', review.name)
   recordInstall(dataDir, { time: typeof now === 'number' ? now : Date.now(), session: null, source: review.source, scope: 'project', repo: projectRoot, name: review.name, path: target, hash: copied.hash })
   const warnings = []
@@ -611,7 +624,7 @@ function validFeature(feature) {
   return typeof feature === 'string' && /^specs\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(feature)
 }
 
-function main(argv, { cwd = process.cwd(), stdout = process.stdout, env = process.env } = {}) {
+function runSkills(argv, { cwd, stdout, env }) {
   const args = Array.isArray(argv) ? argv : []
   const rest = args[0] === 'skills' ? args.slice(1) : args
   const fail = () => {
@@ -650,6 +663,17 @@ function main(argv, { cwd = process.cwd(), stdout = process.stdout, env = proces
   }
   stdout.write(JSON.stringify(result) + '\n')
   return 0
+}
+
+// The verb answers one JSON line and exits 0 even when a step throws (046 minor 42):
+// a failure that escapes the dispatch is printed as an error of the same shape.
+function main(argv, { cwd = process.cwd(), stdout = process.stdout, env = process.env } = {}) {
+  try {
+    return runSkills(argv, { cwd, stdout, env })
+  } catch (err) {
+    stdout.write(JSON.stringify({ ok: false, errors: [String((err && err.message) || err)], warnings: [] }) + '\n')
+    return 0
+  }
 }
 
 module.exports = {
