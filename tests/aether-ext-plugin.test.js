@@ -42,21 +42,39 @@ test('R18, C4: no file of the plugin names the router, in any case, in its text 
   assert.deepEqual(hits, [])
 })
 
+// Every module specifier of a source: a static import, a side-effect import, a dynamic import() and a require().
+function specifiersOf(text) {
+  return [...text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)['"]([^'"\n]+)['"]/g)].map((m) => m[1])
+}
+
+// The specifiers of `file` that reach outside the plugin: a relative path that leaves it, an absolute path, a file: URL.
+function escapingSpecifiers(file, text) {
+  return specifiersOf(text).filter((spec) => {
+    if (spec.startsWith('node:')) return false
+    if (spec.startsWith('file:') || path.isAbsolute(spec)) return true
+    if (!spec.startsWith('.')) return false
+    const target = path.resolve(path.dirname(file), spec)
+    return target !== PLUGIN && !target.startsWith(PLUGIN + path.sep)
+  })
+}
+
 test('R18: nothing of the plugin imports or names the reference copy, or a file outside the plugin', () => {
   for (const file of SOURCES) {
-    const text = fs.readFileSync(file, 'utf8')
+    const text = read(file)
     assert.ok(!text.includes('specs/047-lead-other-model/reference'), rel(file))
-    for (const m of text.matchAll(/(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"](\.[^'"]*)['"]/g)) {
-      const target = path.resolve(path.dirname(file), m[1])
-      assert.ok(target === PLUGIN || target.startsWith(PLUGIN + path.sep), `${rel(file)} imports ${m[1]}`)
-    }
+    assert.deepEqual(escapingSpecifiers(file, text), [], rel(file))
   }
 })
 
-test('R21: no source of the plugin asks the network the way aa-single-reader forbids', () => {
-  const asking = SOURCES.filter((f) => /\bfetch\s*\(|globalThis\.fetch|https?\.get\(/.test(fs.readFileSync(f, 'utf8'))).map(rel)
-  assert.deepEqual(asking, [])
+test('R18: the import scan sees a side-effect import, an absolute path and a file: URL, not only relative from-imports', () => {
+  const fixture = path.join(ROOT, 'tests', 'fixture.mjs')
+  const text = "import './side.mjs'\nimport '/abs/x.mjs'\nimport 'file:///x.mjs'\n"
+  assert.deepEqual(escapingSpecifiers(fixture, text), ['./side.mjs', '/abs/x.mjs', 'file:///x.mjs'])
+  assert.deepEqual(escapingSpecifiers(path.join(PLUGIN, 'hooks', 'x.mjs'), "import './plugin-local.mjs'\nimport 'node:fs'\n"), [])
 })
+
+// The network rule of R21 (no fetch and no https.get outside scripts/aa-pages.js) is checked over the whole plugins tree
+// by tests/aa-single-reader.test.js, which covers plugins/aether-ext too: the duplicate scan that stood here is removed (#331, minor 2).
 
 test('R1: the plugin ships the pieces the plan lists', () => {
   for (const piece of [

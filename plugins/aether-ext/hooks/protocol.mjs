@@ -191,8 +191,12 @@ export function sanitizeMessages(messages, modelId, media) {
     if (!Array.isArray(content)) return content
     return content.map((c) => (c && c.type === 'text' ? { ...c, text: neutral(c.text) } : c))
   }
-  return messages.map((m) => {
-    if (!Array.isArray(m.content)) return { role: m.role, content: neutralContent(m.content) }
+  // A message that ends up with no content is dropped: the endpoint refuses an empty text block.
+  return messages.flatMap((m) => {
+    if (!Array.isArray(m.content)) {
+      const content = neutralContent(m.content)
+      return content === '' ? [] : [{ role: m.role, content }]
+    }
     const blocks = []
     for (const b of m.content) {
       if (!b || typeof b !== 'object') continue
@@ -210,7 +214,7 @@ export function sanitizeMessages(messages, modelId, media) {
         blocks.push({ type: 'text', text: mediaPlaceholder(b.type) })
       }
     }
-    return { role: m.role, content: blocks.length > 0 ? blocks : [{ type: 'text', text: '' }] }
+    return blocks.length > 0 ? [{ role: m.role, content: blocks }] : []
   })
 }
 
