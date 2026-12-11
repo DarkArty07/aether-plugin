@@ -58,6 +58,7 @@ A check on the wording of a document (a sentence, a heading, a message) fails a 
     }
 
 `files` are relative to `.aether/exam/`. `id` is a short kebab-case name, used once. Add an entry only after its test has been run once against the base tree: a test that fails for a defect of its own is fixed before it is indexed.
+In a short design, reuse an existing id to replace that test.
 
 ## Your answer
 

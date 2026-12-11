@@ -47,11 +47,12 @@ test('every command of a design round parses to its argument vector', () => {
   assert.deepEqual(parseOpsPrompt(prompt(`aether-exam store ${FEATURE}`)), parsed('aether-exam', ['store', FEATURE]))
   assert.deepEqual(parseOpsPrompt(prompt(`aether-exam store ${FEATURE} --replace`)), parsed('aether-exam', ['store', FEATURE, '--replace']), 'the full design flow replaces the stored exam')
   assert.deepEqual(parseOpsPrompt(prompt(`aether-exam recover ${FEATURE}`)), parsed('aether-exam', ['recover', FEATURE]))
+  assert.deepEqual(parseOpsPrompt(prompt(`aether-exam ids ${FEATURE}`)), parsed('aether-exam', ['ids', FEATURE]))
 })
 
 test('a seat-start needs its payload, and no other command of the round may carry one', () => {
   assert.equal(parseOpsPrompt(prompt(START.judge)), null)
-  for (const command of [`aether-lane seat-wait ${ID} --max 540`, `aether-lane seat-stop ${ID}`, `aether-plan check ${FEATURE}/tasks.md`, `aether-plan requirements ${FEATURE}/spec.md`, `aether-exam store ${FEATURE}`, `aether-exam recover ${FEATURE}`]) {
+  for (const command of [`aether-lane seat-wait ${ID} --max 540`, `aether-lane seat-stop ${ID}`, `aether-plan check ${FEATURE}/tasks.md`, `aether-plan requirements ${FEATURE}/spec.md`, `aether-exam store ${FEATURE}`, `aether-exam recover ${FEATURE}`, `aether-exam ids ${FEATURE}`]) {
     assert.equal(parseOpsPrompt(prompt(command, { payload: MESSAGE })), null, command)
   }
 })
@@ -96,6 +97,10 @@ test('a token the form does not allow, or a form out of order, is refused', () =
     `aether-exam store ${FEATURE} --from /tmp --replace`,
     'aether-exam recover docs/x',
     `aether-exam recover ${FEATURE} --from /tmp`,
+    'aether-exam ids docs/x',
+    `aether-exam ids ${FEATURE} --from /tmp`,
+    `aether-exam ids ${FEATURE} --replace`,
+    `aether-exam ids ${FEATURE} extra`,
     'aether-exam list',
   ]
   for (const command of other) assert.equal(parseOpsPrompt(prompt(command)), null, command)

@@ -189,6 +189,17 @@ function recoverCheckout(cwd, feature) {
   return { feature, tests: inventory(path.join(worktree, EXAM_DIR)) }
 }
 
+// Read-only list of stored exam test ids and criteria for feature; empty when no exam is stored.
+function idsCheckout(cwd, feature, { dataDir = run.dataDir() } = {}) {
+  assertFeature(feature)
+  const { mainRoot } = repoPaths(cwd)
+  const dir = examDir(dataDir, mainRoot, feature)
+  if (!fs.existsSync(path.join(dir, EXAM_FILE))) return { feature, tests: [] }
+  const exam = readExam(dir)
+  const tests = Array.isArray(exam?.tests) ? exam.tests.map((t) => ({ id: t.id, criterion: t.criterion })) : []
+  return { feature, tests }
+}
+
 // An exam is stored, so no session still needs the Examiner's offer of this feature.
 function clearExamCarry(dataDir, mainRoot, feature) {
   const root = path.join(dataDir, 'exam-carry', repoKey(mainRoot))
@@ -274,4 +285,4 @@ function runExam(cwd, feature, { ref = 'HEAD', dataDir = run.dataDir(), timeoutS
   }
 }
 
-module.exports = { EXAM_DIR, EXAM_FILE, repoKey, examDir, examProblem, store, storeCheckout, inventory, recoverCheckout, list, runExam }
+module.exports = { EXAM_DIR, EXAM_FILE, repoKey, examDir, examProblem, store, storeCheckout, inventory, recoverCheckout, idsCheckout, list, runExam }

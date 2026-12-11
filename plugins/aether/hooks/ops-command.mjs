@@ -172,6 +172,7 @@ const COMMANDS = {
     // The full design flow replaces the stored exam (design.workflow.js storeExam); a short design adds to it.
     { checks: [word('store'), is(FEATURE), word('--replace')] },
     { checks: [word('recover'), is(FEATURE)] },
+    { checks: [word('ids'), is(FEATURE)] },
   ],
 }
 

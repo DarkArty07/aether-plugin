@@ -148,4 +148,5 @@ test('the Examiner runs every test on the base tree, uses plan interfaces and se
   ]) {
     assert.ok(body.includes(needle), `examiner.md mentions ${needle}`)
   }
+  assert.ok(body.includes('In a short design, reuse an existing id to replace that test.'), 'examiner.md states short design id reuse rule')
 })

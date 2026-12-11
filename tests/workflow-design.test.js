@@ -59,6 +59,7 @@ function handlers() {
       if (verb === 'skills' && rest[0] === 'find') return { ok: true, topics: [], candidates: [], rejected: [], pending: [], errors: [] }
       if (verb === 'store') return { stored: '/data/exams/007-demo' }
       if (verb === 'recover') return { feature: rest[0], tests: [] }
+      if (verb === 'ids') return { feature: rest[0], tests: [] }
       throw new Error(`unexpected ops command: ${call.command.line}`)
     },
   }
@@ -2031,4 +2032,28 @@ test('R9: an external Examiner seat that already fell to the native one still ge
   assert.deepEqual(launchesOf(run).map((c) => c.label), ['exam: examiner', 'exam: examiner (relaunch)'])
   assert.equal(opsCalls(run, 'store').length, 1)
   assert.equal(run.result.exam.status, 'stored')
+})
+
+test('R36: short design on tasks.md passes stored exam ids and criteria to the Examiner, or says when none is stored', async () => {
+  const shortTasks = { ...SHORT, document: `${FEATURE}/tasks.md` }
+  const stored = [
+    { id: 'c1-login', criterion: 'C1' },
+    { id: 'c3-rate', criterion: 'C3' },
+  ]
+  const withStored = await go(shortTasks, {
+    ops: (call, fallback) => (call.command.verb === 'ids' ? { feature: FEATURE, tests: stored } : fallback(call)),
+  })
+  assert.equal(withStored.error, null, withStored.error && withStored.error.stack)
+  assert.equal(opsCalls(withStored, 'ids').length, 1)
+  const promptWithStored = withStored.calls.find((c) => c.label === 'exam: examiner').prompt
+  assert.ok(promptWithStored.includes('c1-login') && promptWithStored.includes('C1'))
+  assert.ok(promptWithStored.includes('c3-rate') && promptWithStored.includes('C3'))
+  assert.match(promptWithStored, /only for the changed criteria/i)
+  assert.match(promptWithStored, /reuse an existing id to replace a test/i)
+
+  const withoutStored = await go(shortTasks)
+  assert.equal(withoutStored.error, null, withoutStored.error && withoutStored.error.stack)
+  assert.equal(opsCalls(withoutStored, 'ids').length, 1)
+  const promptWithoutStored = withoutStored.calls.find((c) => c.label === 'exam: examiner').prompt
+  assert.match(promptWithoutStored, /no stored exam/i)
 })
