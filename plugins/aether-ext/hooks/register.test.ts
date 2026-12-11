@@ -309,3 +309,61 @@ for (const count of [70, 200]) {
     expect(seenModels).toEqual([lastModel])
   })
 }
+
+test('MCP tool schemas are discovered via mcp.mjs once per server and forwarded to stream.mjs', async ($, on) => {
+  let mcpSpawns = 0
+  const seenPayloads: any[] = []
+  mock.env(on, ENV)
+  on('session.id', () => ({ value: 's1' }))
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('session.root', () => ({ value: '/proj' }))
+  on('prompt.compose', () => ({ sections: [{ id: 'sys', text: 'SYS', scope: 'session' }] }))
+  on('session.messages', () => ({
+    value: [
+      { role: 'user', content: 'open' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'ToolSearch', input: { query: 'select:mcp__rea__open_binary' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: [{ type: 'tool_reference', tool_name: 'mcp__rea__open_binary' }] }] },
+    ],
+  }))
+  on('tool.list', () => ({
+    value: [
+      { name: 'ToolSearch', description: 'load', mcp: false },
+      { name: 'mcp__rea__open_binary', description: 'open', mcp: true },
+    ],
+  }))
+  on('process.spawn', async function* ($, e) {
+    if (e.argv[1].endsWith('/mcp.mjs')) {
+      mcpSpawns++
+      const req = JSON.parse(e.input)
+      expect(req.servers).toEqual(['rea'])
+      expect(req.cwd).toBe('/proj')
+      yield {
+        stream: 'stdout',
+        text: JSON.stringify({
+          kind: 'schemas',
+          probed: ['rea'],
+          schemas: {
+            mcp__rea__open_binary: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+          },
+        }) + '\n',
+      }
+      return { value: { code: 0, signal: null } }
+    }
+    seenPayloads.push(JSON.parse(e.input))
+    yield { stream: 'stdout', text: childOutput(100) }
+    return { value: { code: 0, signal: null } }
+  })
+  on('ui.status', () => ({ value: undefined }))
+  on('turn.step', async function* () {
+    return { turnId: 't', index: 0, answer: 'from claude', toolUses: [], stopReason: 'end_turn', usage: null }
+  })
+
+  await step($)
+  await step($)
+  expect(mcpSpawns).toBe(1)
+  expect(seenPayloads.length).toBe(2)
+  for (const p of seenPayloads) {
+    const tool = p.tools.find((t: any) => t.name === 'mcp__rea__open_binary')
+    expect(tool.input_schema).toEqual({ type: 'object', properties: { path: { type: 'string' } }, required: ['path'] })
+  }
+})

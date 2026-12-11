@@ -4,7 +4,7 @@
 // so every function that takes $ is declared here, and the state they read and write lives in one
 // object that register() creates and passes to them. A test can build several instances.
 
-import { neutralSystem, PICKER_NEXT_VALUE, PICKER_PREV_VALUE, paginatePickerModels, pickerInitialPage } from './protocol.mjs'
+import { neutralSystem, parseMcpServer, PICKER_NEXT_VALUE, PICKER_PREV_VALUE, paginatePickerModels, pickerInitialPage, selectTools } from './protocol.mjs'
 
 const DEFAULT_CTX = 200000
 const DEFAULT_MAX_TOKENS = 16384
@@ -207,17 +207,67 @@ function recordUsage(state, $, cfg, usage) {
   if (state.lastTokens >= Math.floor((ctx * cfg.compactPct) / 100)) state.needsCompact = true
 }
 
+async function ensureMcpSchemas(state, $, tools, messages, home, configDir) {
+  const active = selectTools(tools, messages)
+  const missingServers = []
+  for (const t of active) {
+    if (!t || (!t.mcp && !String(t.name || '').startsWith('mcp__'))) continue
+    if (state.mcpSchemas.has(t.name)) continue
+    const server = parseMcpServer(t.name)
+    if (server && !state.mcpProbed.has(server) && !missingServers.includes(server)) {
+      missingServers.push(server)
+    }
+  }
+  if (missingServers.length === 0) return
+
+  for (const server of missingServers) state.mcpProbed.add(server)
+
+  let cwd = ''
+  let root = ''
+  try {
+    cwd = (await $.session.cwd()) || ''
+  } catch {
+    // Session cwd is optional in minimal test harnesses.
+  }
+  try {
+    root = (await $.session.root()) || ''
+  } catch {
+    // Session root is optional in minimal test harnesses.
+  }
+
+  try {
+    const child = $.process.spawn({
+      argv: ['node', `${$.plugin.root}/hooks/mcp.mjs`],
+      input: JSON.stringify({ servers: missingServers, cwd, root, home, configDir }),
+    })
+    for await (const msg of ndjson(child)) {
+      if (msg.kind === 'schemas' && msg.schemas && typeof msg.schemas === 'object') {
+        for (const [name, schema] of Object.entries(msg.schemas)) {
+          if (schema && typeof schema === 'object') state.mcpSchemas.set(name, schema)
+        }
+      }
+    }
+  } catch {
+    // Best-effort discovery: a failing MCP probe must not block the model step.
+  }
+}
+
 async function payloadFor(state, $, cfg, e) {
   const composed = await $.prompt.compose()
   const messages = await $.session.messages({ as: 'api' })
   const rawTools = await $.tool.list()
-  const tools = (Array.isArray(rawTools) ? rawTools : []).map((t) => ({
+  const baseTools = (Array.isArray(rawTools) ? rawTools : []).map((t) => ({
     name: t.name,
     description: state.fullDescriptions.get(t.name) || t.description || '',
     mcp: Boolean(t.mcp),
   }))
   const home = (await $.env.get('HOME')) || ''
   const configDir = (await $.env.get('CLAUDE_CONFIG_DIR')) || (home ? `${home}/.claude` : '')
+  await ensureMcpSchemas(state, $, baseTools, messages, home, configDir)
+  const tools = baseTools.map((t) => {
+    const discovered = state.mcpSchemas.get(t.name)
+    return discovered ? { ...t, input_schema: discovered } : t
+  })
   const payload = {
     url: cfg.url,
     model: currentModel(state, cfg),
@@ -246,6 +296,9 @@ export function register(on) {
     stepMaxIndex: -1,
     // Full descriptions observed via tool.describe ($.tool.list truncates at 300 chars).
     fullDescriptions: new Map(),
+    // Live JSON Schemas discovered from configured MCP servers, cached per session.
+    mcpSchemas: new Map(),
+    mcpProbed: new Set(),
   }
 
   on('session.start', async ($, e, next) => {

@@ -3,7 +3,9 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const cp = require('node:child_process')
+const fs = require('node:fs')
 const http = require('node:http')
+const os = require('node:os')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
@@ -462,6 +464,76 @@ test('R1-R4, R7, R13: /aeth-ext models opens picker, filters, falls back on head
   s.server.close()
 })
 
+test('loaded MCP tools get real input_schema from mcp.mjs once per server, cached across steps, and ReadMcpResourceTool carries server/uri', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-mod-mcp-'))
+  const fakeMcp = path.join(dir, 'mcp-srv.js')
+  fs.writeFileSync(
+    fakeMcp,
+    `
+let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (c) => {
+  buf += c;
+  let nl;
+  while ((nl = buf.indexOf('\\n')) !== -1) {
+    const line = buf.slice(0, nl).trim();
+    buf = buf.slice(nl + 1);
+    if (!line) continue;
+    const msg = JSON.parse(line);
+    if (msg.method === 'initialize') {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} } } }) + '\\n');
+    } else if (msg.method === 'tools/list') {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: [
+        { name: 'open_binary', inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } },
+      ] } }) + '\\n');
+    }
+  }
+});
+`,
+  )
+  fs.writeFileSync(path.join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { rea: { command: process.execPath, args: [fakeMcp] } } }))
+
+  const s = await serve(answer())
+  const m = await mount(active(s, { HOME: dir }))
+  let currentMessages = [{ role: 'user', content: 'start' }]
+  m.$.session.messages = async () => currentMessages
+  m.$.session.cwd = async () => dir
+  m.$.session.root = async () => dir
+  m.$.tool.list = async () => [
+    { name: 'ToolSearch', description: 'load', mcp: false },
+    { name: 'ReadMcpResourceTool', description: 'read resource', mcp: false },
+    { name: 'mcp__rea__open_binary', description: 'open binary', mcp: true },
+  ]
+
+  // Turn 1: before ToolSearch loads mcp__rea__open_binary, mcp.mjs is not spawned.
+  await step(m)
+  assert.equal(m.calls.spawns.filter((sp) => sp.argv[1].endsWith('/mcp.mjs')).length, 0)
+  const body1 = JSON.parse(s.seen[0].body)
+  assert.deepEqual(body1.tools.map((t) => t.name), ['ToolSearch', 'ReadMcpResourceTool'])
+  assert.deepEqual(body1.tools[1].input_schema.required, ['server', 'uri'])
+
+  // Turn 2: ToolSearch returned tool_reference -> mcp.mjs probes rea once and sends real input_schema.
+  currentMessages = [
+    { role: 'user', content: 'open it' },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'ToolSearch', input: { query: 'select:mcp__rea__open_binary' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: [{ type: 'tool_reference', tool_name: 'mcp__rea__open_binary' }] }] },
+  ]
+  await step(m)
+  assert.equal(m.calls.spawns.filter((sp) => sp.argv[1].endsWith('/mcp.mjs')).length, 1)
+  const body2 = JSON.parse(s.seen[1].body)
+  const openBin = body2.tools.find((t) => t.name === 'mcp__rea__open_binary')
+  assert.ok(openBin, 'mcp__rea__open_binary included after ToolSearch')
+  assert.deepEqual(openBin.input_schema.required, ['path'])
+  assert.equal(openBin.input_schema.properties.path.type, 'string')
+
+  // Turn 3: cached in session state -> mcp.mjs is NOT spawned again, schema still sent.
+  await step(m)
+  s.server.close()
+  assert.equal(m.calls.spawns.filter((sp) => sp.argv[1].endsWith('/mcp.mjs')).length, 1)
+  const body3 = JSON.parse(s.seen[2].body)
+  assert.deepEqual(body3.tools.find((t) => t.name === 'mcp__rea__open_binary').input_schema.required, ['path'])
+})
+
 test('R3, R13: unreachable model list changes nothing on /aeth-ext models, and /aeth-ext model <id> switches unchecked', async () => {
   const s = await serve((req, res) => {
     res.writeHead(404)
@@ -581,4 +653,74 @@ test('R1, R2: picker paginates lists over 64 models, opens on preselected page, 
   assert.match(sel.props.label, /2 of 2/)
 
   s.server.close()
+})
+
+test('loaded MCP tools get real input_schema from mcp.mjs once per server, cached across steps, and ReadMcpResourceTool carries server/uri', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-mod-mcp-'))
+  const fakeMcp = path.join(dir, 'mcp-srv.js')
+  fs.writeFileSync(
+    fakeMcp,
+    `
+let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (c) => {
+  buf += c;
+  let nl;
+  while ((nl = buf.indexOf('\\n')) !== -1) {
+    const line = buf.slice(0, nl).trim();
+    buf = buf.slice(nl + 1);
+    if (!line) continue;
+    const msg = JSON.parse(line);
+    if (msg.method === 'initialize') {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} } } }) + '\\n');
+    } else if (msg.method === 'tools/list') {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: [
+        { name: 'open_binary', inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } },
+      ] } }) + '\\n');
+    }
+  }
+});
+`,
+  )
+  fs.writeFileSync(path.join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { rea: { command: process.execPath, args: [fakeMcp] } } }))
+
+  const s = await serve(answer())
+  const m = await mount(active(s, { HOME: dir }))
+  let currentMessages = [{ role: 'user', content: 'start' }]
+  m.$.session.messages = async () => currentMessages
+  m.$.session.cwd = async () => dir
+  m.$.session.root = async () => dir
+  m.$.tool.list = async () => [
+    { name: 'ToolSearch', description: 'load', mcp: false },
+    { name: 'ReadMcpResourceTool', description: 'read resource', mcp: false },
+    { name: 'mcp__rea__open_binary', description: 'open binary', mcp: true },
+  ]
+
+  // Turn 1: before ToolSearch loads mcp__rea__open_binary, mcp.mjs is not spawned.
+  await step(m)
+  assert.equal(m.calls.spawns.filter((sp) => sp.argv[1].endsWith('/mcp.mjs')).length, 0)
+  const body1 = JSON.parse(s.seen[0].body)
+  assert.deepEqual(body1.tools.map((t) => t.name), ['ToolSearch', 'ReadMcpResourceTool'])
+  assert.deepEqual(body1.tools[1].input_schema.required, ['server', 'uri'])
+
+  // Turn 2: ToolSearch returned tool_reference -> mcp.mjs probes rea once and sends real input_schema.
+  currentMessages = [
+    { role: 'user', content: 'open it' },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'ToolSearch', input: { query: 'select:mcp__rea__open_binary' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: [{ type: 'tool_reference', tool_name: 'mcp__rea__open_binary' }] }] },
+  ]
+  await step(m)
+  assert.equal(m.calls.spawns.filter((sp) => sp.argv[1].endsWith('/mcp.mjs')).length, 1)
+  const body2 = JSON.parse(s.seen[1].body)
+  const openBin = body2.tools.find((t) => t.name === 'mcp__rea__open_binary')
+  assert.ok(openBin, 'mcp__rea__open_binary included after ToolSearch')
+  assert.deepEqual(openBin.input_schema.required, ['path'])
+  assert.equal(openBin.input_schema.properties.path.type, 'string')
+
+  // Turn 3: cached in session state -> mcp.mjs is NOT spawned again, schema still sent.
+  await step(m)
+  s.server.close()
+  assert.equal(m.calls.spawns.filter((sp) => sp.argv[1].endsWith('/mcp.mjs')).length, 1)
+  const body3 = JSON.parse(s.seen[2].body)
+  assert.deepEqual(body3.tools.find((t) => t.name === 'mcp__rea__open_binary').input_schema.required, ['path'])
 })
