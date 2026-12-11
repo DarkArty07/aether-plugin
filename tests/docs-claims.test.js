@@ -55,3 +55,63 @@ test('the README, AGENTS.md, the guides and the reference name no retired option
   const files = ['README.md', 'AGENTS.md', 'docs/reference/components.md', ...fs.readdirSync(path.join(ROOT, 'docs/guide')).map((f) => `docs/guide/${f}`)]
   assert.deepEqual(hits(['options', 'journal'], { docs: true }).filter((hit) => files.includes(hit.file)), [])
 })
+
+test('autonomy.md says what the guard lets through and what the worktree cleanup is (spec 054 C1, C2)', () => {
+  const guide = read('docs/guide/autonomy.md')
+  assert.match(guide, /pass the guard, and so do commands that only name those paths inside a text/)
+  assert.match(guide, /a write to them stays refused/)
+  assert.match(guide, /through a shell variable is allowed as with Write/)
+  assert.match(guide, /inside a worktree of Aether \(a linked copy under `.aether\/worktrees\/`\) are neither `delete` nor `merge-main`/)
+})
+
+test('autonomy.md says how the run takes the quota pause, the relative quotes and the final review', () => {
+  const guide = read('docs/guide/autonomy.md')
+  assert.match(guide, /the wait between the reset and the wake-up does not count against the hours/)
+  assert.match(guide, /checked again an hour later/)
+  assert.match(guide, /Aviso al dueño: en pantalla/)
+  assert.match(guide, /adds to the current ceiling/)
+  assert.match(guide, /same quote is applied once/)
+  assert.match(guide, /aether-report finding --run <id> --finding <n> --fate fixed\|deferred\|discarded/)
+  assert.match(guide, /finalReviewPending/)
+})
+
+test('autonomy.md says the dollar ceiling counts the Lead\'s measured spend, and no longer says it does not', () => {
+  const guide = read('docs/guide/autonomy.md')
+  assert.match(guide, /covers the swarm, the lanes, and the Lead's own turns measured in the run's window/)
+  assert.doesNotMatch(guide, /does not add the Lead's own turns/)
+})
+
+test('lanes.md says an account refusal ends the call with status account and marks the pair for 24 hours', () => {
+  const guide = read('docs/guide/lanes.md')
+  assert.match(guide, /ends the call with status `account`/)
+  assert.match(guide, /marked for 24 hours/)
+})
+
+test('design-seats.md says aether-exam store adds unless --replace, and keeps the previous exam in <feature>.prev/', () => {
+  const guide = read('docs/guide/design-seats.md')
+  assert.match(guide, /`aether-exam store` adds the tests it is given to the stored exam unless `--replace` is given/)
+  assert.ok(guide.includes('`<feature>.prev/`'), '<feature>.prev/')
+})
+
+test('observe.md says the calibration counts only ok calls and the success texts are not failures (spec 054 R25-R28)', () => {
+  const guide = read('docs/guide/observe.md')
+  assert.match(guide, /divides the spend by the distinct tasks of those calls/)
+  assert.match(guide, /makes no cost or slowness proposal/)
+  assert.ok(guide.includes('Async agent launched successfully'), 'success texts')
+})
+
+test('troubleshooting.md says an interrupted run is recorded paused by the sweep, never abandoned', () => {
+  const guide = read('docs/guide/troubleshooting.md')
+  assert.match(guide, /recorded once as `paused`, never `abandoned`/)
+})
+
+test('project-files-and-skills.md says the Unmerged work note compares with the remote default branch', () => {
+  const guide = read('docs/guide/project-files-and-skills.md')
+  assert.match(guide, /Unmerged work/)
+  assert.match(guide, /`origin\/HEAD`, `origin\/main`, `origin\/master`/)
+})
+
+test('maintenance.md says git-ignored files do not count as changes and go with the worktree (#321 minor 5)', () => {
+  const guide = read('docs/guide/maintenance.md')
+  assert.ok(guide.includes('Git-ignored files do not count as changes and are removed with the worktree.'))
+})

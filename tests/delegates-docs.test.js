@@ -86,3 +86,16 @@ test('the guide says an external delegate answering BLOCKED or NEEDS_CONTEXT end
     assert.ok(section.includes(needed), needed)
   }
 })
+
+test('the delegates guide documents --stop-reason, the comma separator of AETHER-OWNS and approve-refused', () => {
+  const text = read('docs', 'guide', 'delegates.md')
+  assert.match(text, /--stop-reason <value>/)
+  assert.match(text, /separated by commas, never by spaces/)
+  assert.match(text, /approve-refused/)
+})
+
+test('the delegates guide says a stop reason other than end_turn and tool_use stays pending, and a space in AETHER-OWNS is refused', () => {
+  const text = read('docs', 'guide', 'delegates.md')
+  assert.match(text, /a stop reason other than `end_turn` and `tool_use` leaves the task pending `aether-delegate verdict`/)
+  assert.match(text, /A space in `AETHER-OWNS` is refused and not read/)
+})

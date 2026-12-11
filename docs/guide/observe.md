@@ -53,6 +53,8 @@ The thresholds are data in `config/observe.json`.
 
 A Lead startup says in its notes how many calibration proposals the last reading holds (`N calibration proposals: run aether-observe proposals`); with no reading, or with none, it says nothing.
 
+The calibration proposals count only the calls that ended `ok`: a cost proposal divides the spend by the distinct tasks of those calls, and a pair's slowness is read from their duration and output tokens. A summary that lacks these fields makes no cost or slowness proposal, which is missing data, not a finding about the pair. Calls that end with status `account` are counted apart. The `PostToolUseFailure` texts `(Bash completed with no output)`, `ok` and `Async agent launched successfully` are successes, not failures.
+
 ## New and retired models
 
 At most once a day, when a Lead session closes, Aether lists the models each active harness offers and compares them with the lane table: a model the table has in none of its parts is new, and one the table has but the harness no longer lists is retired. The reading calls no model and spends no quota; a harness that fails or does not answer in time is skipped with its reason noted, and neither the close nor the next startup waits for it. A second reading the same day calls no harness. `/aether:doctor` shows the whole comparison — the new and retired models per harness, when each was read, and why one could not be read — without writing anything.
