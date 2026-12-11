@@ -239,3 +239,47 @@ test('R5: a cd that opens a plain line of the shell still leads into a copy of A
   assert.deepEqual(irreversibleClasses('git reset --hard', copy), [])
   assert.deepEqual(irreversibleClasses('git reset --hard | tail -1', copy), [])
 })
+
+test('R5: git reset --hard and git merge --ff-only in a Claude Code agent worktree on a feature branch are neither delete nor merge-main', (t) => {
+  const w = world(t)
+  w.repo.git('branch', 'claude-agent')
+  const agentWt = path.join(w.repo.dir, '.claude', 'worktrees', 'agent-a1b2c3d4')
+  w.repo.git('worktree', 'add', '-q', agentWt, 'claude-agent')
+  assert.deepEqual(irreversibleClasses('git reset --hard', agentWt), [])
+  assert.deepEqual(irreversibleClasses('git merge --ff-only feature/x', agentWt), [])
+  const inside = path.join(agentWt, 'sub')
+  fs.mkdirSync(inside, { recursive: true })
+  assert.deepEqual(irreversibleClasses('git reset --hard', inside), [])
+  assert.equal(w.bash('git reset --hard', agentWt), null)
+  assert.equal(w.bash('git merge --ff-only feature/x', agentWt), null)
+  assert.deepEqual(readPending(w.repo.dir), [])
+})
+
+test('R6: a Claude Code agent worktree on main keeps delete and merge-main', (t) => {
+  const w = world(t)
+  const onMain = path.join(w.repo.dir, '.claude', 'worktrees', 'agent-deadbeef')
+  w.repo.git('worktree', 'add', '-q', onMain, 'main')
+  assert.deepEqual(irreversibleClasses('git reset --hard', onMain), ['delete'])
+  assert.deepEqual(irreversibleClasses('git merge --ff-only feature/x', onMain), ['merge-main'])
+})
+
+test('R6: a directory named agent-<hex> with no .git file, with a .git folder, or outside .claude/worktrees/ is not recognized', (t) => {
+  const w = world(t)
+  const noGit = path.join(w.repo.dir, '.claude', 'worktrees', 'agent-1234abcd')
+  fs.mkdirSync(noGit, { recursive: true })
+  assert.deepEqual(irreversibleClasses('git reset --hard', noGit), ['delete'])
+
+  const dirGit = path.join(w.repo.dir, '.claude', 'worktrees', 'agent-5678ef01')
+  fs.mkdirSync(path.join(dirGit, '.git'), { recursive: true })
+  assert.deepEqual(irreversibleClasses('git reset --hard', dirGit), ['delete'])
+
+  w.repo.git('branch', 'outside-agent')
+  const outside = path.join(w.repo.dir, '.worktrees', 'agent-9999aaaa')
+  w.repo.git('worktree', 'add', '-q', outside, 'outside-agent')
+  assert.deepEqual(irreversibleClasses('git reset --hard', outside), ['delete'])
+
+  w.repo.git('branch', 'non-agent')
+  const nonAgent = path.join(w.repo.dir, '.claude', 'worktrees', 'other-name')
+  w.repo.git('worktree', 'add', '-q', nonAgent, 'non-agent')
+  assert.deepEqual(irreversibleClasses('git reset --hard', nonAgent), ['delete'])
+})

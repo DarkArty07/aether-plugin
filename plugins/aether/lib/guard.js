@@ -419,12 +419,13 @@ function landsOnMain(git, sequence) {
   return MAIN_BRANCHES.has(branchOf(sequence, gitDirOf(sequence, git.dirs)))
 }
 
-// Whether dir is a linked copy of Aether: under <repo>/.aether/worktrees/<runId>/<unit>, where the unit folder
-// holds a .git file (git writes one for a linked worktree, a checkout holds a .git folder). A path with "$" is
-// not read, so it is not one, and the directory is read where it really is: a symlink under .aether/worktrees/
-// that points at another worktree is not a copy of Aether (spec 054 R5). A repository whose .aether folder is
-// itself a symlink has no .aether part in its real path, so it reads as no copy: the safe side, delete. A file of
-// a copy is no directory to run in (a cd to it fails, and the line goes on where it was), so it is not one either.
+// Whether dir is a linked copy of Aether: under <repo>/.aether/worktrees/<runId>/<unit>, or a Claude Code agent
+// worktree under <repo>/.claude/worktrees/agent-<hex>, where the unit folder holds a .git file (git writes one for
+// a linked worktree, a checkout holds a .git folder). A path with "$" is not read, so it is not one, and the
+// directory is read where it really is: a symlink under .aether/worktrees/ or .claude/worktrees/ that points at
+// another worktree is not a copy of Aether (spec 054 R5). A repository whose .aether or .claude folder is itself a
+// symlink has no .aether or .claude part in its real path, so it reads as no copy: the safe side, delete. A file
+// of a copy is no directory to run in (a cd to it fails, and the line goes on where it was), so it is not one either.
 function isAetherWorktreeDir(dir) {
   if (typeof dir !== 'string' || dir.includes('$')) return false
   let real
@@ -435,9 +436,14 @@ function isAetherWorktreeDir(dir) {
     return false
   }
   const parts = real.split(path.sep)
-  for (let i = 0; i + 3 < parts.length; i++) {
-    if (parts[i] !== '.aether' || parts[i + 1] !== 'worktrees') continue
-    const unit = parts.slice(0, i + 4).join(path.sep)
+  for (let i = 0; i + 2 < parts.length; i++) {
+    let unit = null
+    if (parts[i] === '.aether' && parts[i + 1] === 'worktrees' && i + 3 < parts.length) {
+      unit = parts.slice(0, i + 4).join(path.sep)
+    } else if (parts[i] === '.claude' && parts[i + 1] === 'worktrees' && /^agent-[0-9a-f]+$/i.test(parts[i + 2])) {
+      unit = parts.slice(0, i + 3).join(path.sep)
+    }
+    if (!unit) continue
     try {
       if (fs.lstatSync(path.join(unit, '.git')).isFile()) return true
     } catch { /* no .git here: not this copy */ }
