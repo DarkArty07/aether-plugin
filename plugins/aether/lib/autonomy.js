@@ -691,12 +691,55 @@ function start(mainRoot, { quote, session, hours = null, usd = null } = {}, { co
   return out
 }
 
+// R20: a relative quote asks for an amount to add to the current ceiling. The owner's
+// number is relative when an extend verb comes before it with no preposition of total
+// between them («amplío 8 hrs», «aumenta 8 horas»), or when more, extra or additional
+// follows it («48 horas más»). «el techo es de 40 h» and «amplía a 40 h» are absolute.
+const EXTEND_WORDS = new Set([
+  'amplio', 'amplia', 'amplias', 'ampliar', 'ampliame', 'aumenta', 'aumento', 'aumentar', 'aumentame',
+  'extiende', 'extiendo', 'extender', 'extiendeme', 'extend', 'add', 'increase', 'raise', 'expand',
+  'sube', 'subir', 'suma', 'sumar', 'agrega', 'agregar',
+])
+const TOTAL_PREPOSITIONS = new Set(['a', 'al', 'hasta', 'de', 'para', 'to', 'until', 'till', 'at'])
+const MORE_WORDS = new Set(['mas', 'extra', 'extras', 'adicional', 'adicionales', 'more', 'additional'])
+
+// Words without accents, lowercase; a number keeps its decimal separator.
+function quoteWords(text) {
+  return String(text).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().match(/\p{L}+|\d+(?:[.,]\d+)?/gu) || []
+}
+
+function extendsBefore(words, index) {
+  for (let j = index - 1; j >= 0 && j >= index - 4; j--) {
+    if (EXTEND_WORDS.has(words[j])) return true
+    if (TOTAL_PREPOSITIONS.has(words[j])) return false
+  }
+  return false
+}
+
+// True when the quote asks to add amount to the ceiling, false when it sets the ceiling to amount.
+function relativeQuote(quote, amount) {
+  const words = quoteWords(quote)
+  return words.some((word, index) => {
+    if (!/^\d/.test(word) || Number(word.replace(',', '.')) !== amount) return false
+    if (MORE_WORDS.has(words[index + 1]) || MORE_WORDS.has(words[index + 2])) return true
+    return extendsBefore(words, index)
+  })
+}
+
+// Two change requests are the same when they ask for the same amounts: a missing key is not asked.
+function sameAsked(a = {}, b) {
+  return ['hours', 'usd'].every((key) => (a[key] === undefined) === (b[key] === undefined) && a[key] === b[key])
+}
+
 // Widens the ceilings of the open run without closing it (issue 253): the new
 // values are totals since the run started, and the hours and dollars already
 // spent keep counting. A null usd is unlimited and removes the dollar ceiling.
 // The quote is verified with the same verifyQuote as start; no new plan
 // approval is needed, the owner's own words are the authorization. Every
-// change is appended to run.ceilingChanges with its old and new values.
+// change is appended to run.ceilingChanges with its old and new values. A relative
+// quote (R20) adds the amount to the current ceiling; a null usd stays unlimited. The
+// same quote with the same amounts asked is applied once (R21): then nothing changes
+// and the result is { ok: true, unchanged: true }.
 function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now = Date.now() } = {}) {
   if (hours === undefined && usd === undefined) throw new Error('extend needs --hours or --usd')
   if (hours !== undefined && !isPositive(hours)) throw new Error(`invalid ceiling: ${hours}`)
@@ -707,8 +750,18 @@ function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now 
   if (!verified.ok) return { ok: false, reason: verified.reason }
   const { run, paths } = sel.item
   if (!Array.isArray(run.ceilingChanges)) run.ceilingChanges = []
+  const asked = {}
+  if (hours !== undefined) asked.hours = hours
+  if (usd !== undefined) asked.usd = usd
+  const applied = run.ceilingChanges.some((c) => c.quote === quote && c.quoteTime === verified.time && sameAsked(c.asked, asked))
+  if (applied) return { ok: true, unchanged: true }
   const from = { hours: run.ceilings.hours, usd: run.ceilings.usd }
-  const to = { hours: hours !== undefined ? hours : from.hours, usd: usd !== undefined ? usd : from.usd }
+  const addsHours = hours !== undefined && relativeQuote(quote, hours)
+  const addsUsd = usd !== undefined && usd !== null && relativeQuote(quote, usd)
+  const to = {
+    hours: hours === undefined ? from.hours : addsHours ? from.hours + hours : hours,
+    usd: usd === undefined ? from.usd : !addsUsd ? usd : from.usd === null ? null : from.usd + usd,
+  }
   const source = run.ceilings.source || {}
   run.ceilings = {
     hours: to.hours,
@@ -718,7 +771,7 @@ function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now 
       usd: usd !== undefined ? 'owner' : (source.usd || 'default'),
     },
   }
-  run.ceilingChanges.push({ at: new Date(now).toISOString(), quote, quoteTime: verified.time, from, to })
+  run.ceilingChanges.push({ at: new Date(now).toISOString(), quote, quoteTime: verified.time, asked, from, to })
   writeJsonFile(paths.runFile, run)
   return { ok: true, run, from, to }
 }
@@ -1547,6 +1600,7 @@ module.exports = {
   normalize,
   findQuote,
   verifyQuote,
+  relativeQuote,
   autonomyDir,
   runPaths,
   loadCeilings,
