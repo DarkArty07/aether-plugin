@@ -15,8 +15,9 @@ const SHORT_ID = 8
 const MESSAGE_MAX = 160
 const LINE_MAX = 300
 const NAMES_SHOWN = 3
-// The main branch is the first of these that exists: origin/HEAD, then main, then master (spec 030 R8).
-const MAIN_REFS = ['origin/HEAD', 'main', 'master']
+// The reference of the main branch is the first of these that resolves: the remote's default branch, the remote's main and
+// master, then the local ones (spec 054 R7: what the repository already knows of the remote, with no fetch and no network).
+const MAIN_REFS = ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master']
 const DETACHED = 'detached HEAD'
 
 // Cuts a text to max characters; the last one becomes «…» when it is cut.
@@ -116,8 +117,13 @@ function stateLine(note, { selfProcess, procRoot, t }) {
 // earlier session that have no result for the same attempt.
 function workLine({ cwd, dataDir, session, t }) {
   const ref = mainRef(cwd)
+  // The main branches (main, master and the branch origin/HEAD points to) are never unmerged work. This is the names
+  // mainBranchNames of continuity-store.js reads; it is written here because that function is not exported.
+  const mainNames = new Set(['main', 'master'])
+  const head = git(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], cwd, { allowFail: true })
+  if (head.status === 0 && head.stdout) mainNames.add(head.stdout.replace(/^origin\//, ''))
   const unmerged = ref
-    ? git(['branch', '--no-merged', ref, '--format=%(refname:short)'], cwd).stdout.split('\n').filter(Boolean)
+    ? git(['branch', '--no-merged', ref, '--format=%(refname:short)'], cwd).stdout.split('\n').filter((name) => name && !mainNames.has(name))
     : []
   const entries = readEntries(dataDir)
   const results = new Set(entries.filter((e) => e.kind === 'result').map((e) => `${e.task}\u0000${e.attempt}`))
