@@ -169,15 +169,54 @@ test('R22: a short design never runs the skills step', async () => {
   assert.equal(Object.hasOwn(run.result, 'skills'), false)
 })
 
-test('R23: the step asks for at most 3 reviews and installs', async () => {
+test('R23: five approved candidates of five topics get exactly 3 reviews and 3 installs', async () => {
   const five = ['a', 'b', 'c', 'd', 'e'].map((topic) => ({ ...godot, id: `skill-${topic}-1a2b`, topic: `topic-${topic}`, name: `skill-${topic}`, dir: `/repo/.aether/tmp/skill-review/skill-${topic}-1a2b` }))
   const run = await go(ARGS, {
     ops: skillsOps(FIND(five)),
     'skill-reviewer': () => ({ verdict: 'approved', reasons: [] }),
   })
   assert.equal(run.error, null, run.error && run.error.stack)
-  assert.ok(run.calls.filter((c) => c.role === 'skill-reviewer').length <= 3)
-  assert.ok(run.calls.filter((c) => c.command && c.command.line.includes('aether-plan skills install')).length <= 3)
+  assert.equal(run.calls.filter((c) => c.role === 'skill-reviewer').length, 3)
+  assert.equal(run.calls.filter((c) => c.command && c.command.line.includes('aether-plan skills install')).length, 3)
+  assert.equal(run.result.skills.installed.length, 3)
+})
+
+test('R23: two candidates of one topic get one review, and only the first is installed (spec 054 minor 25)', async () => {
+  const second = { ...godot, id: 'godot-other-5e6f', name: 'godot-other', dir: '/repo/.aether/tmp/skill-review/godot-other-5e6f' }
+  const run = await go(ARGS, {
+    ops: skillsOps(FIND([godot, second])),
+    'skill-reviewer': () => ({ verdict: 'approved', reasons: [] }),
+  })
+  assert.equal(run.error, null, run.error && run.error.stack)
+  const reviewed = run.calls.filter((c) => c.role === 'skill-reviewer')
+  assert.equal(reviewed.length, 1)
+  assert.ok(reviewed[0].label.includes('godot-helper'), reviewed[0].label)
+  const lines = run.calls.filter((c) => c.command).map((c) => c.command.line)
+  assert.ok(lines.includes(`aether-plan skills install ${FEATURE} godot-helper-1a2b`))
+  assert.equal(lines.includes(`aether-plan skills install ${FEATURE} godot-other-5e6f`), false)
+})
+
+test('R23: a candidate id that is not a plain name (../x) is never reviewed or installed (spec 054 minor 27)', async () => {
+  const traversal = { ...godot, id: '../x', name: 'x', dir: '/repo/.aether/tmp/skill-review/x' }
+  const run = await go(ARGS, {
+    ops: skillsOps(FIND([traversal])),
+    'skill-reviewer': () => ({ verdict: 'approved', reasons: [] }),
+  })
+  assert.equal(run.error, null, run.error && run.error.stack)
+  assert.equal(run.calls.filter((c) => c.role === 'skill-reviewer').length, 0)
+  const lines = run.calls.filter((c) => c.command).map((c) => c.command.line)
+  assert.equal(lines.some((line) => line.startsWith('aether-plan skills install')), false, lines.join('\n'))
+  assert.deepEqual(run.result.skills.installed, [])
+})
+
+test('R24: the reviewer is told the exact folder of the skill files, the folder that holds .agents/skills/<name> (spec 054 minor 24)', async () => {
+  const run = await go(ARGS, {
+    ops: skillsOps(FIND([godot])),
+    'skill-reviewer': () => ({ verdict: 'approved', reasons: [] }),
+  })
+  assert.equal(run.error, null, run.error && run.error.stack)
+  const reviewed = run.calls.find((c) => c.role === 'skill-reviewer')
+  assert.ok(reviewed.prompt.includes(`${godot.dir}/.agents/skills/${godot.name}`), reviewed.prompt)
 })
 
 test('R23: an installed entry carries name, topic, hash, path and committed:false, and the log says it is not committed', async () => {
@@ -213,7 +252,23 @@ test('R23: a failed install is logged and the candidate counts as rejected', asy
     assert.equal(run.result.skills.rejected.length, 1)
     assert.equal(run.result.skills.rejected[0].name, 'godot-helper')
     assert.ok(run.result.skills.rejected[0].reasons.join(' ').length > 0)
+    // spec 054 minor 22: a failed install runs discard too, and its failure is one of the reasons
+    const lines = run.calls.filter((c) => c.command).map((c) => c.command.line)
+    assert.ok(lines.includes('aether-plan skills discard godot-helper-1a2b'), lines.join('\n'))
+    assert.deepEqual(run.result.skills.rejected[0].reasons, [install.error || install.errors[0]])
   }
+})
+
+test('R23: the install of a skill the reviewer approved is followed by a discard when it fails (spec 054 minor 22)', async () => {
+  const ops = (call, fallback) => {
+    if (call.command.verb === 'skills' && call.command.rest[0] === 'install') return { error: 'disk full' }
+    return skillsOps(FIND([godot]))(call, fallback)
+  }
+  const run = await go(ARGS, { ops, 'skill-reviewer': reviewByName({ 'godot-helper': { verdict: 'approved', reasons: [] } }) })
+  assert.equal(run.error, null, run.error && run.error.stack)
+  const lines = run.calls.filter((c) => c.command).map((c) => c.command.line)
+  assert.ok(lines.indexOf('aether-plan skills discard godot-helper-1a2b') > lines.indexOf(`aether-plan skills install ${FEATURE} godot-helper-1a2b`))
+  assert.ok(run.logs.some((line) => line.includes('the install of godot-helper failed: disk full')), run.logs.join('\n'))
 })
 
 test('R23: a failed discard still lists the candidate in rejected', async () => {
@@ -234,5 +289,7 @@ test('R23: the exam stop of a design with an installed skill still carries skill
     examiner: () => null,
   })
   assert.equal(run.error, null, run.error && run.error.stack)
+  assert.equal(run.result.status, 'approved', 'the spec, plan and tasks stay approved when the exam stops')
+  assert.deepEqual([run.result.exam.status, run.result.exam.step], ['failed', 'examiner'])
   assert.deepEqual(run.result.skills.installed.map((s) => s.name), ['godot-helper'])
 })

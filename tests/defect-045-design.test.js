@@ -16,7 +16,6 @@ test('R5: mapper.md no longer promises the plan context and names the map field'
 })
 test('R12 (comment 1): the two separate Writer forms do not list disagreements', () => {
   const writer = read('agents', 'writer.md')
-  const between = (from, to) => writer.slice(writer.indexOf(from), to ? writer.indexOf(to, writer.indexOf(from) + 1) : undefined)
   // the sections «After plan.md only» and «After tasks.md only» are bounded by the next «**After» heading
   for (const heading of ['**After plan.md only:**', '**After tasks.md only:**']) {
     const next = writer.indexOf('**After', writer.indexOf(heading) + heading.length)
