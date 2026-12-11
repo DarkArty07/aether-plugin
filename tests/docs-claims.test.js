@@ -115,3 +115,16 @@ test('maintenance.md says git-ignored files do not count as changes and go with 
   const guide = read('docs/guide/maintenance.md')
   assert.ok(guide.includes('Git-ignored files do not count as changes and are removed with the worktree.'))
 })
+
+test('autonomy.md says the guard refuses the Bash writes to the registry and run states, and that reads and mentions pass (spec 054 C1)', () => {
+  const guide = read('docs/guide/autonomy.md')
+  assert.match(guide, /aether-guard refuses the Bash commands that write to them; reads and mentions pass\./)
+  assert.doesNotMatch(guide, /aether-guard rejects Bash commands that touch them/)
+})
+
+test('troubleshooting.md keeps the worktree cleanup of Aether out of delete and merge-main, and lets reads and mentions pass (spec 054 C1, C2)', () => {
+  const guide = read('docs/guide/troubleshooting.md')
+  assert.match(guide, /`git reset --hard` \(except inside a worktree of Aether, a linked copy under `\.aether\/worktrees\/`\)/)
+  assert.match(guide, /a `git merge --ff-only` inside a worktree of Aether \(a linked copy under `\.aether\/worktrees\/`\) is not `merge-main`/)
+  assert.match(guide, /Commands that only read the registry, the run states or Claude Code's settings and hooks, or only name them in a text, pass the guard; writes stay refused\./)
+})
