@@ -18,7 +18,7 @@ const { retryCliSeconds } = require('./delegate-limits.js')
 const { appendEntry, readEntries, fileKey } = require('./delegate-log.js')
 const { markRefusal, readAllMarks, refusalOf } = require('./router-marks.js')
 const { markBilling } = require('./lane-marks.js')
-const { markSlow, slowPairIds } = require('./router-slow.js')
+const { markSlow, slowPairIds, ACCOUNT_MARK_MINUTES } = require('./router-slow.js')
 
 // Three tries in all: a decision lists at most six candidates, and a run of refusals at ten seconds each stays around
 // a minute. (Exported as MAX_ATTEMPTS for callers.)
@@ -49,7 +49,7 @@ const spent = (usage) => Object.values(usage ?? {}).some((count) => count > 0)
 function isStartRefusal(result) {
   if (result.timedOut === true) return false
   if (spent(result.usage)) return false
-  if (result.status === 'unavailable' || result.status === 'quota' || result.status === 'paused') return true
+  if (result.status === 'unavailable' || result.status === 'quota' || result.status === 'paused' || result.status === 'account') return true
   return result.status === 'failed' && refusalOf(result.detail) !== null
 }
 
@@ -140,6 +140,11 @@ async function runChain({ cwd, id, session = null, external, config, dataDir }, 
         try {
           markBilling(dataDir, { harness, message: result.billing.message, now: now() })
         } catch {}
+      } else if (result.accountClass !== undefined) {
+        // An account refusal marks the pair for a day (lib/router-slow.js), so the next decision does not test it again.
+        try {
+          marked = markSlow(dataDir, { harness, model: rung.model, effort: rung.effort }, { now: now(), minutes: ACCOUNT_MARK_MINUTES, cause: result.accountClass }).until
+        } catch {}
       } else {
         try {
           const mark = markRefusal(dataDir, { harness, group: rung.group, text: result.detail, now: now() })
@@ -174,6 +179,7 @@ async function runChain({ cwd, id, session = null, external, config, dataDir }, 
       uncommitted: result.uncommitted ?? null,
       envHeldBack: result.envHeldBack ?? null,
       ...(result.timedOut === true ? { timedOut: true, slowUntil } : {}),
+      ...(result.accountClass === undefined ? {} : { accountClass: result.accountClass }),
     })
     harnessCalls.push({ harness, model: rung.model, effort: rung.effort, status: result.status, detail: result.detail, rung })
     last = { candidate, result }
@@ -188,6 +194,7 @@ async function runChain({ cwd, id, session = null, external, config, dataDir }, 
     status: last.result.status,
     text: last.result.text,
     ...(stopReason !== null ? { stopReason } : {}),
+    ...(typeof last.result.accountClass === 'string' ? { accountClass: last.result.accountClass } : {}),
     attribution: ok ? attributionOf(last.candidate, harnessCalls.slice(0, -1)) : null,
     detail: last.result.detail,
     marked,

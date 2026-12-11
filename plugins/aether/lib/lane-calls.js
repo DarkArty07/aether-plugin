@@ -17,13 +17,14 @@ const lanes = require('./lanes.js')
 const marks = require('./lane-marks.js')
 const { refusalIn } = require('./quota-refusal.js')
 const { billingIn } = require('./billing-refusal.js')
+const { accountIn } = require('./account-refusal.js')
 const order = require('./lane-order.js')
 const quota = require('./lane-quota.js')
 const readings = require('./lane-readings.js')
 const work = require('./lane-work.js')
 const schemas = require('./lane-schemas.js')
 const { createAdapter } = require('./harness/index.js')
-const { markSlow } = require('./router-slow.js')
+const { markSlow, ACCOUNT_MARK_MINUTES } = require('./router-slow.js')
 
 const BIN = path.join(__dirname, '..', 'bin', 'aether-lane')
 const AGENTS_DIR = path.join(__dirname, '..', 'agents')
@@ -463,6 +464,9 @@ function judge(cwd, info, before, parsed, { quotaAfter, quotaRead }, reserve, st
     if (billing) return { status: 'quota', detail: parsed.reason, billing }
     const refusal = refusalIn(parsed.reason, parsed.error, stderr)
     if (refusal) return { status: 'quota', detail: parsed.reason, refusal }
+    // An account refusal (account-refusal.js) is no quota either: it ends the call as `account`, and the pair is marked below.
+    const account = accountIn(parsed.reason, parsed.error, stderr, stdout)
+    if (account) return { status: 'account', detail: parsed.reason, account }
     // The failure reason is checked before the reading (issue 015).
     if (isModelOrArgumentError(parsed)) return { status: 'failed', detail: failedDetail(parsed, stderr) }
     if (quotaRead && !lanes.usable(quotaAfter, reserve)) return { status: 'quota', detail: parsed.reason }
@@ -622,6 +626,14 @@ async function runCall(cwd, runId, call, { graceSeconds = KILL_GRACE_SECONDS } =
       marks.markBilling(dataDir, { harness, message: outcome.billing.message, now: time })
     } catch {
       // The next start or call that is refused again writes it.
+    }
+  }
+  // An account refusal marks its pair for ACCOUNT_MARK_MINUTES (lib/router-slow.js), so the swarm's picks leave it out.
+  if (outcome.account) {
+    try {
+      markSlow(dataDir, { harness, model: info.laneModel, effort: info.effort }, { now: time, minutes: ACCOUNT_MARK_MINUTES, cause: outcome.account.class })
+    } catch {
+      // A mark that cannot be written costs the next pick its memory of the refusal, not this call its result.
     }
   }
   // A call killed at its time cap says its pair ran out of time, not that its quota is dry: the pair is left out of the

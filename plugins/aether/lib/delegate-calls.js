@@ -21,6 +21,7 @@ const { WORKDIR_RULE } = require('./lane-calls.js')
 const { KILL_GRACE_SECONDS, cliSeconds } = require('./delegate-limits.js')
 const { refusalIn } = require('./quota-refusal.js')
 const { billingIn } = require('./billing-refusal.js')
+const { accountIn } = require('./account-refusal.js')
 const { DELEGATE_HARNESS_NAMES } = require('./harness-names.js')
 
 // The harnesses a delegate may run on (R19): cursor is not among them.
@@ -363,9 +364,16 @@ async function runDelegate({ cwd, id, harness, rung, task, config, dataDir, adap
       // from a failure and try the next candidate.
       // A billing refusal (billing-refusal.js) ends the call as `quota`, so the chain moves on at once, and leaves the
       // harness's billing mark (delegate-chain.js), whatever the quota reads.
-      const billing = billingIn(parsed.reason, parsed.error, readTextOrEmpty(stderrFile), readTextOrEmpty(stdoutFile))
-      const quotaGone = (quotaRead && !lanes.usable(quotaAfter, config.reserve)) || String(parsed.reason).startsWith('quota: ') || refusalIn(parsed.reason) !== null
-      result = billing ? { status: 'quota', detail: parsed.reason, billing } : { status: quotaGone ? 'quota' : 'failed', detail: parsed.reason }
+      const stderrText = readTextOrEmpty(stderrFile)
+      const stdoutText = readTextOrEmpty(stdoutFile)
+      const billing = billingIn(parsed.reason, parsed.error, stderrText, stdoutText)
+      const quota = refusalIn(parsed.reason)
+      // An account refusal (account-refusal.js) ends the call as `account`: its pair is marked for a day (delegate-chain.js).
+      const account = billing || quota ? null : accountIn(parsed.reason, parsed.error, stderrText, stdoutText)
+      const quotaGone = (quotaRead && !lanes.usable(quotaAfter, config.reserve)) || String(parsed.reason).startsWith('quota: ') || quota !== null
+      if (billing) result = { status: 'quota', detail: parsed.reason, billing }
+      else if (account) result = { status: 'account', detail: parsed.reason, accountClass: account.class }
+      else result = { status: quotaGone ? 'quota' : 'failed', detail: parsed.reason }
     } else if (typeof parsed.structured?.answer !== 'string') {
       result = { status: 'failed', detail: 'invalid answer: answer is not a string' }
     } else {
@@ -390,6 +398,7 @@ async function runDelegate({ cwd, id, harness, rung, task, config, dataDir, adap
     ...(stopReason !== null ? { stopReason } : {}),
     ...(result.status === 'violation' ? { changed: result.changed } : {}),
     ...(result.billing ? { billing: result.billing } : {}),
+    ...(result.accountClass ? { accountClass: result.accountClass } : {}),
     ...(snapshot === null ? {} : { tree: top, uncommitted: snapshot.uncommitted, envHeldBack: snapshot.envHeldBack }),
   })
 }
