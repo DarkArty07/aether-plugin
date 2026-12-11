@@ -237,7 +237,8 @@ test('the not-a-model union includes overlapping quota pauses only once', (t) =>
     { class: 'unknown', ms: 10 * MIN, at: iso(T0 + 10 * MIN) },
   ].map((entry) => JSON.stringify(entry)).join('\n') + '\nnot json\n')
   const r = report(repo.dir, args.runId, { tests: false })
-  assert.deepEqual(r.timings.byClass['wait-quota'], { count: 2, ms: 7 * MIN })
+  // Overlapping pauses merge before they are added (spec 054 R31, final review finding 9): 5 min, not 7.
+  assert.deepEqual(r.timings.byClass['wait-quota'], { count: 2, ms: 5 * MIN })
   assert.deepEqual(r.timings.byClass.gate, { count: 3, ms: 3 * MIN + 100 })
   assert.ok(r.notes.includes(`not a model: ${6 * MIN}ms of 1800000ms`), r.notes.join('\n'))
 })

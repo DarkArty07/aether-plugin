@@ -20,7 +20,9 @@ const SOURCES = {
 // Four lines guard the two fire-and-forget quota prompts (issue 124): each absorbs both synchronous
 // throws and promise rejections when the session ends, so neither can interrupt the step or its wake-up.
 // Two more came with the Workflow check (issue 187): its own try, and the fire-and-forget prompt that tells the Lead.
-const CATCH_LINES = { 'register.js': 33, 'delegate.mjs': 5, 'quota-brake.mjs': 1 }
+// One more came with the resume re-check (spec 054, final review finding 26): a failed brake-settings call at resumeAt
+// is recorded as register.brake-settings-recheck and the resume goes on.
+const CATCH_LINES = { 'register.js': 34, 'delegate.mjs': 5, 'quota-brake.mjs': 1 }
 
 test('every real catch of the audit names its source (R1)', () => {
   for (const [file, sources] of Object.entries(SOURCES)) {
