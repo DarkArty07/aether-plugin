@@ -33,10 +33,7 @@ test('Muse: the declared figures of muse-wonder-full-1.0 stay as the owner left 
   assert.ok(lanes.ownerDecision.length > 0)
   assert.equal(model.profile.price, null)
   assert.equal(model.note, 'offered, with no Artificial Analysis entry, so no figures')
-  // Spec 054 R34: its price is the Opus 5.5 high page's, which the pair above copies (tests/muse-prices.test.js).
-  const price = json('plugins/aether/config/prices.json').models['muse-wonder-full-1.0']
-  assert.equal(price.input, 4)
-  assert.equal(price.output, 20)
+  assert.equal(json('plugins/aether/config/prices.json').models['muse-wonder-full-1.0'], undefined)
 })
 
 test('each top-level key of the four tables is the closed list, and its reader names it', () => {
