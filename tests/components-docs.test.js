@@ -126,7 +126,7 @@ test('components.md declares the library families, the orchestrator of each and 
   assert.ok(section, 'a section "Library families"')
   assert.match(section, /^\| Family \| Prefix \| Members \| Orchestrator or table \|$/m)
   for (const family of ['lane', 'router', 'delegate', 'observe', 'seat', 'spend', 'plan', 'session', 'harness', 'model', 'muse']) assert.match(section, new RegExp(`^\\| ${family} \\|`, 'm'), family)
-  assert.match(section, /^\| model \| `model-` \|.*`model-listing\.js`.*`model-watch\.js`.*`muse-models\.js`/m)
+  assert.match(section, /^\| model \| `model-` \|.*`model-listing\.js`.*`model-watch\.js`/m)
   assert.match(section, /^\| muse \| `muse-` \|.*`muse-models\.js`.*\| `none` \|/m)
   assert.match(section, /^\| router \| `router-` \|.*\| `none` \|/m)
   assert.match(section, /^Loose modules \(no family\):.*`common\.js`/m)
@@ -138,4 +138,20 @@ test('components.md lists account-refusal.js among the loose modules, and the mo
   assert.ok(loose, 'the page lists the loose modules')
   assert.ok(loose.includes('`account-refusal.js`'), 'the loose list names account-refusal.js')
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'plugins', 'aether', 'lib', 'account-refusal.js')))
+})
+
+test('components.md declares muse-models.js once, in the muse family row (minor 30 of #321)', () => {
+  const section = fs.readFileSync(path.join(__dirname, '..', 'docs', 'reference', 'components.md'), 'utf8').split(/^## /m).find((part) => part.startsWith('Library families'))
+  const rows = section.split('\n').filter((line) => line.includes('muse-models.js'))
+  assert.equal(rows.length, 1)
+  assert.match(rows[0], /^\| muse \| `muse-` \|/)
+})
+
+test('components.md maps plugins/aether-ext: its launcher, bin, hooks, lib and skill (R44)', () => {
+  const components = read('docs', 'reference', 'components.md')
+  assert.ok(components.includes('plugins/aether-ext'), 'the page names plugins/aether-ext')
+  for (const folder of ['launcher/aeth-ext', 'bin/aeth-ext-setup', 'hooks/register.mjs', 'hooks/stream.mjs', 'lib/setup.mjs', 'skills/setup/SKILL.md']) {
+    assert.ok(components.includes(`\`${folder}\``), `the map names ${folder}`)
+    assert.ok(fs.existsSync(path.join(__dirname, '..', 'plugins', 'aether-ext', folder)), `${folder} exists`)
+  }
 })

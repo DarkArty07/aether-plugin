@@ -12,15 +12,15 @@ This page is for working on the plugin itself: trying a branch, running the chec
 
 The repository's own skills, `artificial-analysis`, `new-harness`, and `pxl`, live in `.agents/skills/`. Each entry in `.claude/skills/` is a relative symbolic link to that real copy; edit the files in `.agents/skills/`.
 
-The plugin is `plugins/aether/`, and the repository's `.claude-plugin/marketplace.json` lists it. An installed release is a copy in Claude Code's plugin cache, so work in the repository never changes it until you update. To try a branch:
+The plugins are `plugins/aether/` and `plugins/aether-ext/`, and the repository's `.claude-plugin/marketplace.json` lists both. An installed release is a copy in Claude Code's plugin cache, so work in the repository never changes it until you update. To try a branch:
 
     claude --plugin-dir <worktree>/plugins/aether --agent aether:lead --effort xhigh
 
 That loads the tree for one session, in place of the installed release; with the launcher it is `aether-lead --plugin-dir <worktree>/plugins/aether`. Its data goes to `~/.claude/plugins/data/aether-inline/`, and its options are set apart, under `pluginConfigs["aether@inline"]` in your settings. The bins of a branch run by path: `node <worktree>/plugins/aether/bin/aether-plan check <plan>`.
 
     npm test              # node --test "tests/*.test.js": bins, libraries, workflow scenarios and the fake model
-    npm run test:mod      # claude plugin test plugins/aether: the mod (usage meter and ops)
-    npm run validate      # claude plugin validate, on the plugin and on the marketplace
+    npm run test:mod      # claude plugin test plugins/aether and plugins/aether-ext: the mods (usage meter, ops and delegation; the second plugin's tests)
+    npm run validate      # node scripts/validate.js: claude plugin validate --strict on plugins/aether, plugins/aether-ext and the marketplace
     npm run check         # all three
 
 `npm test` runs the bins, the libraries, the workflow scenarios and the documentation facts; it does not run the mod. `npm run test:mod` runs `claude plugin test plugins/aether`: the mod, with the usage meter, ops and delegation, on the test engine with a simulated model.
