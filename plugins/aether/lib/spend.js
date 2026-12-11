@@ -579,6 +579,23 @@ function spendLine(report, { run: isRun = false } = {}) {
   return parts.join(' ')
 }
 
+// The Lead's measured list-price spend of session `id` between `from` and `to` (ms, both included): the requests the
+// meter kept with no agent, read from the install whose usage holds the session. A request inside one of the `covered`
+// windows ([start, end] pairs) is left out, since a figure that holds it already counts it. A request whose time is not
+// recorded is left out; a request a prune has archived is summarized, not listed, and is not in this figure (R32).
+function leadSpendIn(dataDir, id, { from, to, covered = [], prices = loadPrices() } = {}) {
+  if (!isSessionId(id)) return 0
+  const home = run.installDirs(dataDir).find((dir) => fs.existsSync(usageDir(dir, id)))
+  if (home === undefined) return 0
+  let usd = 0
+  for (const event of readUsageEvents(home, id, { prices }).events) {
+    if (!event.lead || event.usd === null || !isTime(event.time) || event.time < from || event.time > to) continue
+    if (covered.some(([start, end]) => event.time >= start && event.time <= end)) continue
+    usd += event.usd
+  }
+  return usd
+}
+
 module.exports = {
   SESSION_ID,
   GAP_MS,
@@ -592,6 +609,7 @@ module.exports = {
   tallyOf,
   mergeTallies,
   readUsageEvents,
+  leadSpendIn,
   readLaneEvents,
   readOutcomeEvents,
   readSummary,

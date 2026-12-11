@@ -7,6 +7,7 @@ const crypto = require('node:crypto')
 const path = require('node:path')
 const { tempDir, makeRepo, useDataDir, PLUGIN } = require('./helpers.js')
 const { quotaWaitOf } = require('../plugins/aether/lib/run-timings.js')
+const { loadPrices, priceEntry } = require('../plugins/aether/lib/prices.js')
 const autonomy = require('../plugins/aether/lib/autonomy.js')
 
 const SESSION = 'sess-owner-1'
@@ -1583,4 +1584,85 @@ test('R31: the owner continues the run from the session that already holds it, a
   assert.deepEqual([again.ok, again.unchanged], [true, true])
   assert.equal(autonomy.selectRun(mainRoot).item.run.quotaPauses[0].resumed, new Date(T0 + 2 * HOUR).toISOString())
   assert.equal(runNow(T0 + 4 * HOUR).hours.paused, 1)
+})
+
+// R32: the Lead's spend counts against the dollar ceiling. The Lead's requests are measured from the usage meter at
+// the list price of aether-report --spend; a seat's spend is recorded with `spend`.
+const LEAD_MODEL = 'claude-opus-5-5'
+
+// Writes one Lead request of `usd` list price, at `at` (ms), into the usage of session `id`. Output tokens are used
+// because their price has no long-prompt tier, so the figure is exact.
+function leadUsage(dataDir, id, usd, at) {
+  const perOutputToken = priceEntry({ model: LEAD_MODEL, input: 0, output: 1, cacheRead: 0, cacheWrite: 0, agent: null }, loadPrices())
+  const dir = path.join(dataDir, 'usage', id)
+  fs.mkdirSync(dir, { recursive: true })
+  const entry = { t: at, model: LEAD_MODEL, agent: null, input: 0, output: usd / perOutputToken, cacheRead: 0, cacheWrite: 0 }
+  fs.writeFileSync(path.join(dir, '0.json'), JSON.stringify({ session: id, part: 0, agents: {}, entries: [entry] }))
+}
+
+// An open run of SESSION started at T0 with the given ceilings.
+function leadRun(t, { usd = 10, hours = 16 } = {}) {
+  const { configDir, mainRoot } = setup(t)
+  const dataDir = tempDir(t, 'aether-data-')
+  const started = autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours, usd }, { configDir, dataDir, now: T0 })
+  assert.equal(started.ok, true)
+  const runNow = (now) => autonomy.status(mainRoot, { now, dataDir })
+  return { mainRoot, dataDir, id: started.run.id, runNow }
+}
+
+test('R32: a dollar ceiling of 10 with 6 of seats and 5 of measured Lead spend is reached', (t) => {
+  const { mainRoot, dataDir, runNow } = leadRun(t, { usd: 10 })
+  autonomy.spend(mainRoot, 6, 'seat/design', { session: SESSION, dataDir, now: T0 + HOUR })
+  leadUsage(dataDir, SESSION, 5, T0 + 2 * HOUR)
+  const st = runNow(T0 + 3 * HOUR)
+  assert.deepEqual([st.usd.spent, st.stop], [11, 'cost'])
+})
+
+test('R32: a manual spend labelled lead is not counted twice with the measured one', (t) => {
+  const { mainRoot, dataDir, runNow } = leadRun(t, { usd: 10 })
+  autonomy.spend(mainRoot, 5, 'lead', { session: SESSION, dataDir, now: T0 + HOUR })
+  leadUsage(dataDir, SESSION, 5, T0 + 2 * HOUR)
+  const st = runNow(T0 + 3 * HOUR)
+  assert.deepEqual([st.usd.spent, st.stop], [5, null])
+})
+
+test('R32: run.json keeps spend { seats, lead } and stop "usd" or "hours"', (t) => {
+  const byDollars = leadRun(t, { usd: 10 })
+  autonomy.spend(byDollars.mainRoot, 6, 'seat/design', { session: SESSION, dataDir: byDollars.dataDir, now: T0 + HOUR })
+  leadUsage(byDollars.dataDir, SESSION, 5, T0 + 2 * HOUR)
+  autonomy.end(byDollars.mainRoot, 'ceiling', { session: SESSION, dataDir: byDollars.dataDir, now: T0 + 3 * HOUR })
+  const usdRun = JSON.parse(fs.readFileSync(autonomy.runPaths(byDollars.mainRoot, byDollars.id).runFile, 'utf8'))
+  assert.deepEqual(usdRun.spendTotals, { seats: 6, lead: 5 })
+  assert.equal(usdRun.stop, 'usd')
+
+  const byHours = leadRun(t, { usd: 100, hours: 2 })
+  autonomy.end(byHours.mainRoot, 'ceiling', { session: SESSION, dataDir: byHours.dataDir, now: T0 + 3 * HOUR })
+  const hoursRun = JSON.parse(fs.readFileSync(autonomy.runPaths(byHours.mainRoot, byHours.id).runFile, 'utf8'))
+  assert.equal(hoursRun.stop, 'hours')
+})
+
+test('R32: the diary line names whether the run ended in ceiling by hours or by dollars', (t) => {
+  const byDollars = leadRun(t, { usd: 10 })
+  autonomy.spend(byDollars.mainRoot, 12, 'seat/design', { session: SESSION, dataDir: byDollars.dataDir, now: T0 + HOUR })
+  autonomy.end(byDollars.mainRoot, 'ceiling', { session: SESSION, dataDir: byDollars.dataDir, now: T0 + 2 * HOUR })
+  const usdDiary = fs.readFileSync(autonomy.runPaths(byDollars.mainRoot, byDollars.id).diary, 'utf8')
+  assert.match(usdDiary, /ceiling por tope de dólares/)
+  assert.doesNotMatch(usdDiary, /ceiling por tope de horas/)
+
+  const byHours = leadRun(t, { usd: 100, hours: 2 })
+  autonomy.end(byHours.mainRoot, 'ceiling', { session: SESSION, dataDir: byHours.dataDir, now: T0 + 3 * HOUR })
+  const hoursDiary = fs.readFileSync(autonomy.runPaths(byHours.mainRoot, byHours.id).diary, 'utf8')
+  assert.match(hoursDiary, /ceiling por tope de horas/)
+  assert.doesNotMatch(hoursDiary, /ceiling por tope de dólares/)
+})
+
+test('R32: with no usage of the Lead the spend is the seats as before', (t) => {
+  const { mainRoot, dataDir, id, runNow } = leadRun(t, { usd: 10 })
+  autonomy.spend(mainRoot, 6, 'seat/design', { session: SESSION, dataDir, now: T0 + HOUR })
+  leadUsage(dataDir, SESSION, 3, T0 - HOUR)
+  const st = runNow(T0 + 2 * HOUR)
+  assert.deepEqual([st.usd.spent, st.stop], [6, null])
+  autonomy.end(mainRoot, 'done', { session: SESSION, dataDir, now: T0 + 2 * HOUR })
+  const run = JSON.parse(fs.readFileSync(autonomy.runPaths(mainRoot, id).runFile, 'utf8'))
+  assert.deepEqual(run.spendTotals, { seats: 6, lead: 0 })
 })
