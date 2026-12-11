@@ -1116,21 +1116,22 @@ test('R21: two identical owner messages apply both extensions in order, and a th
   assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 36)
 })
 
-test('R21: a message before run.started with the same quote is ignored', (t) => {
+test('R21: the latest message with the quote applies once, even from before run.started; a retry is unchanged and a later message widens again', (t) => {
   const { configDir, mainRoot, transcript } = setup(t, {
     [SESSION]: [...OWNER_LINES, human(RELATIVE_8, '2026-10-09T19:55:00.000Z')],
   })
   assert.equal(autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 20 }, { configDir, now: T0 }).ok, true)
-  const onlyBefore = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + HOUR })
-  assert.deepEqual(onlyBefore, { ok: true, unchanged: true })
-  assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 20)
-  fs.appendFileSync(transcript(SESSION), human(RELATIVE_8, '2026-10-09T21:30:00.000Z') + '\n')
-  const after = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + 2 * HOUR })
-  assert.equal(after.ok, true)
-  assert.equal(after.to.hours, 28)
-  const retry = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + 3 * HOUR })
+  const before = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + HOUR })
+  assert.equal(before.ok, true)
+  assert.equal(before.to.hours, 28)
+  const retry = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + 2 * HOUR })
   assert.deepEqual(retry, { ok: true, unchanged: true })
-  assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 28)
+  fs.appendFileSync(transcript(SESSION), human(RELATIVE_8, '2026-10-09T21:30:00.000Z') + '\n')
+  const after = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + 3 * HOUR })
+  assert.equal(after.to.hours, 36)
+  const again = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + 4 * HOUR })
+  assert.deepEqual(again, { ok: true, unchanged: true })
+  assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 36)
 })
 
 test('R21: an extend repeated with no new message is unchanged', (t) => {

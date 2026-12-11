@@ -765,9 +765,10 @@ function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now 
   const asked = {}
   if (hours !== undefined) asked.hours = hours
   if (usd !== undefined) asked.usd = usd
-  const runStartMs = Date.parse(run.started)
+  // The most recent owner message with the quote, applied once (R21): a retry, or a reread on a resume, finds the same
+  // message and changes nothing; a later message with the same words widens once more. A message from before the run
+  // started still counts: the spec, and its exam, read the owner's words wherever they are in the session.
   const quoteTime = verified.times
-    .filter((time) => Date.parse(time) > runStartMs)
     .reduce((latest, time) => (!latest || Date.parse(time) >= Date.parse(latest) ? time : latest), undefined)
   if (quoteTime === undefined || run.ceilingChanges.some((c) => c.quoteTime === quoteTime && sameAsked(c.asked, asked))) {
     return { ok: true, unchanged: true }
