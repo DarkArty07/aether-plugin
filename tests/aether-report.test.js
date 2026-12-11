@@ -43,7 +43,10 @@ test('aether-report finalize records the run and deletes its directory', (t) => 
   assert.equal(r.json.record.status, 'finalized')
   assert.equal(fs.existsSync(args.runDir), false)
   const lines = fs.readFileSync(path.join(dataDir, 'runs.jsonl'), 'utf8').trim().split('\n')
-  assert.equal(JSON.parse(lines[lines.length - 1]).runId, args.runId)
+  const record = JSON.parse(lines[lines.length - 1])
+  assert.equal(record.runId, args.runId)
+  // The reason of the discarded finding outlives findings.json, which went with the run directory (R23).
+  assert.deepEqual(record.report.quality.finalReview.dispositions[0], { review: 1, severity: 'important', title: 'important finding', fate: 'discarded', reason: 'a sample finding' })
 })
 
 test('aether-report price prices a claude -p output at OpenRouter prices', (t) => {
