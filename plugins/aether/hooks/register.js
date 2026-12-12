@@ -62,6 +62,7 @@ import { createDelegates } from './delegate.mjs'
 import { FAULT_KINDS, errorKind, readDataDir, recordFault } from './fault-trace.mjs'
 import { withoutSpawnRule } from './agent-text.mjs'
 import { NO_WORKFLOW_TEXT, NO_WORKFLOW_TITLE, workflowToolState } from './workflow-check.mjs'
+import { registerAwake } from './awake.mjs'
 
 const PART_SIZE = 1000
 const FLUSH_EVERY = 20
@@ -605,6 +606,7 @@ async function recordEventFault($, source) {
 export function register(on, options) {
   registerPanel(on, options)
   registerSpend(on)
+  registerAwake(on)
 
   on('classic.SessionStart', async ($, e, next) => {
     if (e && e.agent_type === LEAD && typeof e.session_id === 'string' && SESSION_ID.test(e.session_id)) {
