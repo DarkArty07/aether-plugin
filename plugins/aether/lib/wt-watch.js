@@ -1,7 +1,7 @@
 'use strict'
 
-// The watch a Lead leaves running beside a swarm run. It ends when a unit of the run is stuck and
-// unattended, when the run leaves its end mark, or when the run shows no sign of life past its
+// The watch a Lead leaves running beside a swarm run. It ends when a unit of the run is stuck with an
+// open wait and unattended, when the run leaves its end mark, or when the run shows no sign of life past its
 // silence cap. It writes nothing and touches no branch.
 // Family: wt.
 
