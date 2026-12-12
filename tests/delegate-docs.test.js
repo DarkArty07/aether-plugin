@@ -32,3 +32,8 @@ test('the user pages say editing delegates leave Claude first, and none still sa
   const components = read('docs', 'reference', 'components.md')
   assert.ok(/`aether-lane`[^\n]*delegate/.test(components))
 })
+
+test('the delegates guide names the Owns correction, the run-start line and the kept results (R8, R9, R10)', () => {
+  const delegates = read('docs', 'guide', 'delegates.md')
+  for (const needed of ['--owns-reason', 'run-start', 'delegates/kept/']) assert.ok(delegates.includes(needed), needed)
+})

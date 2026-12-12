@@ -22,7 +22,7 @@ Development mode is turned on with `aether-lead --dev`, the environment variable
 ## What it does on its own
 
 The handler is `aether-observe hook`, and five hooks call it:
-- `PostToolUse`, only for `ScheduleWakeup`, which the Lead must not use to wait for a delegate;
+- `PostToolUse`, only for `ScheduleWakeup`, which the Lead must not use to wait for a delegate. A wakeup whose prompt starts with `aether-summary:` is the Lead's own summary wakeup: it is stored as a class (`summary: true`), never as its text, and it is not counted as a broken rule;
 - `PostToolUseFailure`, when a tool call fails;
 - `StopFailure`, when a turn ends on an API error;
 - `PreCompact`, when the context is compacted;
@@ -41,7 +41,7 @@ The reading is an ordered list of findings, each with its evidence and its numbe
 - a **calibration**, such as a step that almost never approves, a pair or a model that no longer performs as its record says, a design role that asks for too many rounds, or an estimated cost far from the real one; it proposes the adjustment with its numbers and applies none of it: `config/ladder.json`, `config/pairs.json` and the other tables are never changed by the plugin;
 - a **friction**, such as a tool that keeps failing, a context that is compacted again and again, or a source whose only faults are refusals by the engine of Claude Code (`spawn-failed`): the mod only sees the engine say no and the text of the error is never kept, so nobody could act on an issue about it; it is counted in the reading and no issue is drafted or filed.
 
-The thresholds are data in `config/observe.json`.
+The calibrations read only the last 30 days, counted from the moment of the reading: an old failure of a pair or a step no longer proposes an adjustment once it is older than that, and the other findings read what they always read. The thresholds are data in `config/observe.json`.
 
 ## The command
 

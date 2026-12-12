@@ -33,6 +33,12 @@ test('the guide names the three exemptions of R10 with their reason and the rule
   assert.match(page, /only with your (yes|word|go-ahead)/i)
 })
 
+test('the guide says calibration reads the last 30 days and the summary wakeup is not counted (R16, R22)', () => {
+  const page = read('docs', 'guide', 'observe.md')
+  assert.ok(page.includes('30 days'), 'the calibration window is 30 days')
+  assert.ok(page.includes('aether-summary'), 'the summary wakeup is named by its prompt prefix')
+})
+
 test('the index, the README and AGENTS.md point to the guide and the bin', () => {
   assert.ok(read('docs', 'index.md').includes('guide/observe.md'))
   assert.ok(read('README.md').includes('docs/guide/observe.md'))
