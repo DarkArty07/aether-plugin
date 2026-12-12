@@ -1,8 +1,8 @@
 'use strict'
 
-// The watch a Lead leaves running beside a swarm run. It ends when a unit of the run is stuck with an
-// open wait and unattended, when the run leaves its end mark, or when the run shows no sign of life past its
-// silence cap. It writes nothing and touches no branch.
+// The watch a Lead leaves running beside a swarm run. It ends when a unit of the run is stuck,
+// unattended and with its wait still open, when the run leaves its end mark, or when the run shows
+// no sign of life past its silence cap. It writes nothing and touches no branch.
 // Family: wt.
 
 const fs = require('node:fs')
@@ -111,7 +111,7 @@ function endedMessage(records) {
   return `hubo ${records.length} unidades trabadas`
 }
 
-// A wait is open while its record is waiting and its `at` plus the stuck wait of the swarm config is
+// The wait of a waiting record is open while its `at` plus the stuck wait of the swarm config is
 // still ahead of now. A waiting record whose wait has closed is not announced as stuck.
 function waitIsOpen(record, nowMs, stuckWaitSeconds) {
   return Date.parse(record.at) + stuckWaitSeconds * 1000 > nowMs
