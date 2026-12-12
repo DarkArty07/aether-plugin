@@ -1598,6 +1598,9 @@ test('R31: a pause from 10:00 to 12:00 with the run resumed at 15:00 counts 5 h 
   const { mainRoot, pause, runNow } = pausedRun(t)
   pause(T0 + HOUR, T0 + 3 * HOUR)
   assert.equal(autonomy.continueRun(mainRoot, autonomy.selectRun(mainRoot).item.run.id, { session: OTHER, now: T0 + 6 * HOUR }).ok, true)
+  // The continued session beats every minute, as the mod's timer does: without these beats the open hour after
+  // its last beat would read as a suspension (spec 056 review 2 finding 16).
+  for (let now = T0 + 6 * HOUR + 60000; now <= T0 + 7 * HOUR; now += 60000) autonomy.recordBeat(mainRoot, OTHER, now)
   const st = runNow(T0 + 7 * HOUR)
   assert.equal(st.hours.paused, 5)
   assert.equal(st.hours.elapsed, 2)

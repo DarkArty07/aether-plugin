@@ -138,3 +138,38 @@ test('continue from the same session id writes no beat', (t) => {
   assert.equal(autonomy.continueRun(s.repo.dir, a.run.id, { session: A, now: T0 + 12 * HOUR }).unchanged, true)
   assert.equal(fs.readFileSync(awakeFile(s.repo, a.run.id), 'utf8'), before)
 })
+
+test('the first minute after waking does not count the suspension, before the next beat writes its gap', (t) => {
+  const s = setupRuns(t)
+  const a = s.open(A, { hours: 8 }, T0)
+  beatsEvery(s, A, T0, T0 + HOUR)
+  // The machine slept 11 h: no beat came after T0 + 1 h, so awake.json has no gap yet.
+  const wake = T0 + 12 * HOUR
+  assert.deepEqual(readAwake(s.repo, a.run.id), { last: T0 + HOUR, gaps: [] })
+  const st = statusAt(s, A, wake)
+  assert.deepEqual([st.hours.elapsed, st.hours.paused], [1, 11])
+  assert.equal(st.stop, null)
+  assert.equal(autonomy.launchRefusal(s.repo.dir, { session: A, dataDir: s.dataDir, now: wake }), null)
+  // Reading the hours writes nothing: the gap is still only the open interval.
+  assert.deepEqual(readAwake(s.repo, a.run.id), { last: T0 + HOUR, gaps: [] })
+})
+
+test('a gap that begins before the run started counts only from its start', (t) => {
+  const s = setupRuns(t)
+  const a = s.open(A, {}, T0)
+  // One gap wholly before the run, and one that starts 3 h before it and ends 1 h after it started.
+  fs.writeFileSync(
+    awakeFile(s.repo, a.run.id),
+    JSON.stringify({ last: T0 + 2 * HOUR, gaps: [[T0 - 5 * HOUR, T0 - 4 * HOUR], [T0 - 3 * HOUR, T0 + HOUR]] }),
+  )
+  const st = statusAt(s, A, T0 + 2 * HOUR)
+  assert.deepEqual([st.hours.elapsed, st.hours.paused], [1, 1])
+})
+
+test('the open interval is not counted while the last beat is within the gap limit', (t) => {
+  const s = setupRuns(t)
+  s.open(A, {}, T0)
+  autonomy.recordBeat(s.repo.dir, A, T0)
+  const st = statusAt(s, A, T0 + 9 * MIN)
+  assert.deepEqual([st.hours.elapsed, st.hours.paused], [0.15, 0])
+})
