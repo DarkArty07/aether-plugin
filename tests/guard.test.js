@@ -1053,3 +1053,18 @@ test('the file that GNU time -o writes is a target of the skill-install rule, li
   }
   for (const command of ['time find .', 'time -o /tmp/t.txt find .', 'time -v gh issue list', 'time -o /tmp/t.txt gh issue list']) assert.deepEqual(classes(command), [], command)
 })
+
+test('the file that a wrapper option writes is a skill-install target with any command, not only a read (#355, review 2)', () => {
+  const home = '/home/u'
+  const env = { ...process.env, HOME: home, AETHER_IRREVERSIBLE: 'enforce' }
+  const classes = (command) => require('../plugins/aether/lib/guard.js').irreversibleClasses(command, '/repo', env)
+  for (const dest of ['~/.claude/skills/x/SKILL.md', `${home}/.agents/skills/x/SKILL.md`]) {
+    for (const command of ['git status', 'true']) {
+      const redirected = classes(`${command} > ${dest}`)
+      assert.deepEqual(redirected, ['skill-install'], `${command} > ${dest}`)
+      for (const form of [`time -o${dest} ${command}`, `time -ao${dest} ${command}`, `time -o ${dest} ${command}`, `/usr/bin/time -ao ${dest} ${command}`]) {
+        assert.deepEqual(classes(form), redirected, form)
+      }
+    }
+  }
+})

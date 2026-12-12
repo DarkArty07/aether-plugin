@@ -43,7 +43,7 @@ const PROTECTED = [
   /(^|\/)specs\/\d{3}-[^/]+\/(spec|plan|tasks)\.md$/,
   /(^|\/)\.specify\/memory\/constitution\.md$/,
 ]
-const AUTONOMY_PROTECTED = /(^|\/)\.aether\/autonomy\/(grants\.json|[^/]+\/run\.json)$/
+const AUTONOMY_PROTECTED = /(^|\/)\.aether\/autonomy\/(grants\.json|[^/]+\/(run|awake)\.json)$/
 const AUTONOMY_DOC = /(^|\/)\.aether\/autonomy\/[^/]+\/(diary|brief)\.md$/
 const LEAD = 'aether:lead'
 const WRITER = 'aether:writer'
@@ -631,8 +631,9 @@ const SHELL_KEYWORDS = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'un
 // The wrappers that run the command after them, and the options of the wrappers and of rm-like commands that take a value.
 const COMMAND_WRAPPERS = new Set(['env', 'sudo', 'nice', 'timeout', 'nohup', 'exec', 'command', 'time', 'builtin'])
 const VALUED_OPTIONS = new Set(['-C', '-u', '-S', '-n', '-s', '-P', '-I', '-d', '-t', '-o', '-g', '-D'])
-// The protected names of the autonomy registry and run states (grants.json and run.json; trusted.json is checked by trustedWrite).
-const PROTECTED_NAME = /(^|[^A-Za-z0-9_.-])(grants\.json|run\.json)(?![A-Za-z0-9_.-])/
+// The protected names of the autonomy registry and run states (grants.json, run.json and awake.json, the sleep gaps of a run;
+// trusted.json is checked by trustedWrite).
+const PROTECTED_NAME = /(^|[^A-Za-z0-9_.-])(grants\.json|run\.json|awake\.json)(?![A-Za-z0-9_.-])/
 
 function lineShape(command) {
   let plain = true
@@ -1005,8 +1006,9 @@ function claudeConfigPath(str) {
 function writeTargets(segment, redirects = redirectTargets(segment)) {
   const unwrapped = dropWrappers(segment)
   const cmd = unwrapped.length ? nameOf(unwrapped[0]) : ''
+  // The destinations of the wrapper options count for every command (#355, review 2): a raw word such as -o~/x is not a path.
   if (READ_COMMANDS.has(cmd)) return [...redirects, ...wrapperWrites(segment)]
-  return [...redirects, ...messageTextless(segment)]
+  return [...redirects, ...wrapperWrites(segment), ...messageTextless(segment)]
 }
 
 // Limit A14 (spec 030): commands that assemble the path at runtime (e.g. a script building .claude/ dynamically) cannot be detected.
