@@ -2,7 +2,7 @@
 
 // The one-line progress of a Lead session, read from disk: its open swarm runs, its open delegates and its open
 // autonomous run. The status line shows it while work is open. It reads files and git only and asks no model.
-// Family: loose.
+// Family: none.
 
 const fs = require('node:fs')
 const path = require('node:path')
