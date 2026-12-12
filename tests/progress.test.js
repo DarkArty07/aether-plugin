@@ -4,7 +4,8 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { PLUGIN, makeRepo, runBin, useDataDir } = require('./helpers.js')
+const { spawnSync } = require('node:child_process')
+const { PLUGIN, makeRepo, runBin, tempDir, useDataDir } = require('./helpers.js')
 const { A, HOUR, T0, setupRuns } = require('./run-session-fixture.js')
 const { progressOf } = require('../plugins/aether/lib/progress.js')
 const delegateLog = require('../plugins/aether/lib/delegate-log.js')
@@ -131,10 +132,32 @@ test('aether-report --progress --session S prints the JSON line and exits 0, wit
   assert.match(busy.json.text, /^Aether · 1 delegate open · last \d+ min ago$/)
 })
 
-test('no model request is made: the module requires no lane, harness, router or seat module and runs no process', () => {
-  const source = fs.readFileSync(LIB, 'utf8')
-  const required = [...source.matchAll(/require\('\.\/([^']+)'\)/g)].map((match) => match[1])
-  const models = required.filter((file) => /^(lane|router|seats|harness)/.test(file))
-  assert.deepEqual(models, [])
-  assert.ok(!source.includes('child_process'))
+test('no model request is made: progressOf starts only git, and reads files', (t) => {
+  const repo = makeRepo(t)
+  const dataDir = useDataDir(t)
+  makeSwarm(repo, RUN, { merged: ['task-1'], running: ['task-2'] })
+  logEntry(dataDir, { session: SESSION, kind: 'launch', step: 1, attempt: 1, launchKind: 'first', time: NOW - 4 * MIN, task: 'task-a' })
+  // A preloaded recorder logs the command of every process the module starts, before the module loads its own bindings.
+  const scratch = tempDir(t, 'aether-progress-spawn-')
+  const spawnLog = path.join(scratch, 'spawns.txt')
+  const recorder = path.join(scratch, 'record-spawns.cjs')
+  fs.writeFileSync(
+    recorder,
+    [
+      "const childProcess = require('node:child_process')",
+      "const { appendFileSync } = require('node:fs')",
+      "for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync']) {",
+      '  const real = childProcess[name]',
+      '  childProcess[name] = function (command, ...rest) {',
+      `    appendFileSync(${JSON.stringify(spawnLog)}, String(command) + '\\n')`,
+      '    return real.call(this, command, ...rest)',
+      '  }',
+      '}',
+    ].join('\n'),
+  )
+  const code = `process.stdout.write(JSON.stringify(require(${JSON.stringify(LIB)}).progressOf({ cwd: ${JSON.stringify(repo.dir)}, dataDir: ${JSON.stringify(dataDir)}, session: ${JSON.stringify(SESSION)}, now: ${NOW} })))`
+  const r = spawnSync(process.execPath, ['--require', recorder, '-e', code], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(JSON.parse(r.stdout).active, true)
+  assert.deepEqual([...new Set(fs.readFileSync(spawnLog, 'utf8').trim().split('\n'))], ['git'])
 })
