@@ -99,7 +99,7 @@ function wrapperOutputs(words) {
 
 // The words that the wrappers in front of a command leave, and the paths that the options of time in front of it
 // write. The wrappers are sudo, env, timeout, nice, exec and the plain wrappers, each with its options, and NAME=value
-// assignments. timeout also takes its duration.
+// assignments. timeout also takes its duration; time reads its own options (timeOptions), whose paths are outputs.
 function unwrap(words) {
   let i = 0
   const outputs = []
