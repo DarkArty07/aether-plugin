@@ -11,7 +11,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
-const { isObject, killGroup, nulEntries, readTextOrEmpty, removeWorktree } = require('./common.js')
+const { isObject, keepAttemptResults, killGroup, nulEntries, readJsonOrNull, readTextOrEmpty, removeWorktree } = require('./common.js')
 const { git, repoPaths } = require('./git.js')
 const run = require('./run.js')
 const lanes = require('./lanes.js')
@@ -28,6 +28,21 @@ const { DELEGATE_HARNESS_NAMES } = require('./harness-names.js')
 const HARNESSES = [...DELEGATE_HARNESS_NAMES]
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
 const SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP']
+
+// The folder that keeps what an attempt of the task `key` left in its .aether/tmp/ (spec 056, R8): one per attempt.
+function keptDirOf(dataDir, key, attempt) {
+  return path.join(dataDir, 'delegates', 'kept', `${key}-${attempt}`)
+}
+
+// Keeps the .aether/tmp/ of the worktree of the task `key`, when its external file names the attempt. It never throws.
+function keepResults(worktree, dataDir, key) {
+  try {
+    const external = readJsonOrNull(path.join(dataDir, 'delegates', 'external', `${key}.json`))
+    if (external !== null && Number.isInteger(external.attempt)) keepAttemptResults(worktree, keptDirOf(dataDir, key, external.attempt))
+  } catch {
+    // A result that cannot be kept costs the Lead its copy, not the attempt its outcome.
+  }
+}
 
 // The AETHER_LANE_CALL mark of a delegate's processes, one for every attempt of its task: lib/delegate-run.js sweeps by it too.
 const delegateMarker = (id) => `delegate/${id}`
@@ -298,6 +313,7 @@ async function runDelegate({ cwd, id, harness, rung, task, config, dataDir, adap
   const cleanUp = () => {
     if (child !== null) killGroup(child)
     if (child !== null) lanes.killMarked(marker)
+    keepResults(worktree, dataDir, id)
     removeWorktree(mainRoot, worktree)
     fs.rmSync(indexFile, { force: true })
     fs.rmSync(dir, { recursive: true, force: true })
@@ -412,4 +428,4 @@ async function runDelegate({ cwd, id, harness, rung, task, config, dataDir, adap
   })
 }
 
-module.exports = { delegateMarker, HARNESSES, DELEGATE_SCHEMA, DELEGATE_NOTE, DELEGATE_TOOL_BUDGET, quotaSpent, delegateArgv, runDelegate }
+module.exports = { delegateMarker, keptDirOf, HARNESSES, DELEGATE_SCHEMA, DELEGATE_NOTE, DELEGATE_TOOL_BUDGET, quotaSpent, delegateArgv, runDelegate }

@@ -109,7 +109,7 @@ test('an editing attempt keeps the .aether/tmp/ of the unit worktree that salvag
   const result = await delegate.delegateCommand(repo.dir, { brief, model: 'haiku', effort: 'high', owns: 'src/**', tests: 'node -e "process.exit(0)"', session: 's1' }, { env, keptDir })
   assert.notEqual(result.status, 'done')
   assert.equal(fs.readFileSync(path.join(keptDir, 'out.json'), 'utf8'), 'kept\n')
-  assert.equal(fs.existsSync(path.join(repo.dir, '.aether', 'worktrees')), false, 'the unit worktree is gone')
+  assert.equal(repo.git('worktree', 'list').split('\n').length, 1, 'the unit worktree is gone')
 })
 
 test('an attempt that left nothing has no kept field', async (t) => {
