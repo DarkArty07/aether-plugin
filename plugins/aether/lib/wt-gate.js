@@ -11,7 +11,7 @@ const run = require('./run.js')
 const { loadGraph, unitBase, isWorktreeRoot, readBaseline } = require('./worktrees.js')
 const { changedFiles, checkEdits, runTests } = require('./delegate-checks.js')
 const { failureSignatures, judge } = require('./baseline.js')
-const { matchesAny } = require('./globs.js')
+const { matchesAny, ownsCover } = require('./globs.js')
 const { GATE_CUT } = require('./ladder.js')
 const { recordTiming } = require('./run-timings.js')
 
@@ -172,12 +172,14 @@ function evaluateGate(cwd, runId, taskId, opts = {}) {
   const base = unitBase(mainRoot, graph, branch)
   const files = changedFiles(worktree, base)
   const edits = checkEdits({ files, owns: task.owns })
+  // A generated file next to the Owns is the unit's (spec 056, R14): checkEdits judges only the Owns patterns.
+  const outside = edits.outside.filter((f) => !ownsCover(f, task.owns, task.generated))
 
   const findings = []
   if (edits.empty) {
     findings.push({ file: (task.owns && task.owns[0]) || '', what: 'el intento no cambió ningún archivo' })
   }
-  for (const f of edits.outside) {
+  for (const f of outside) {
     findings.push({ file: f, what: 'fuera de Owns' })
   }
   if (findings.length > 0) {

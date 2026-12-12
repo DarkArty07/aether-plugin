@@ -10,7 +10,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { git, repoPaths } = require('./git.js')
-const { matchesAny } = require('./globs.js')
+const { matchesAny, ownsCover } = require('./globs.js')
 const { exists } = require('./common.js')
 const run = require('./run.js')
 const { ensure, loadGraph, uncommittedFiles, changedFiles, unitBase, isWorktreeRoot, diffPackage, betweenMerges } = require('./worktrees.js')
@@ -438,7 +438,7 @@ function checkOwns(cwd, runId, taskId) {
   const worktree = run.unitWorktree(mainRoot, runId, taskId)
   const touched = new Set(changedFiles(mainRoot, unitBase(mainRoot, graph, branch), branch))
   if (isWorktreeRoot(worktree)) for (const file of uncommittedFiles(worktree)) touched.add(file)
-  const files = [...touched].filter((file) => !matchesAny(file, task.owns)).sort()
+  const files = [...touched].filter((file) => !ownsCover(file, task.owns, task.generated)).sort()
   return files.length === 0 ? { ok: true } : { ok: false, files }
 }
 
