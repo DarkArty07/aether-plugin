@@ -12,10 +12,20 @@ const SESSION_ID = /^[A-Za-z0-9-]+$/
 // session id → the timer that beats for it, so that the session's end (or its next start) cancels it.
 const timers = new Map()
 
-// One beat: the bin of this plugin, run in the session's working directory. A failure leaves the mark as it was.
+// The directory a beat runs in: the session's working directory, or the project root when that directory no longer
+// exists (the Lead's shell left inside a deleted worktree). It follows opsCwd in register.js; it is written here
+// because register.js imports this file.
+async function beatCwd($) {
+  const sessionCwd = await $.session.cwd()
+  if ((await $.fs.exists(sessionCwd)) === true) return sessionCwd
+  return (await $.env.get('CLAUDE_PROJECT_DIR')) || undefined
+}
+
+// One beat: the bin of this plugin, run in the session's working directory or, when it is gone, the project root.
+// A failure leaves the mark as it was.
 async function beat($, session) {
   try {
-    const cwd = await $.session.cwd()
+    const cwd = await beatCwd($)
     await $.process.run(['node', `${$.plugin.root}/bin/aether-autonomy`, 'beat', '--session', session], { cwd, timeoutMs: BEAT_TIMEOUT_MS })
   } catch {
     // The next minute's beat tries again.
