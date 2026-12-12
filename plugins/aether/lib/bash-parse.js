@@ -4,9 +4,9 @@
 // that split a command line into words. guard.js requires this module and re-exports
 // its four public functions, and continuity-posttool.js requires it directly, so the
 // parser no longer lives inside the guard. The four public functions are
-// commandSegments, dropWrappers, nameOf and redirectTargets; wrapperOutputs and wrapperWrites read the
-// options of GNU time that write a file (-o, --output). The rest is shared with guard.js, which classifies
-// the segments this module reads.
+// commandSegments, dropWrappers, nameOf and redirectTargets; wrapperOutputs and
+// wrapperWrites read the options of GNU time that write a file (-o, --output). The rest
+// is shared with guard.js, which classifies the segments this module reads.
 // Family: none.
 
 const path = require('node:path')
@@ -66,7 +66,8 @@ function timeOptions(words, i) {
       }
       continue
     }
-    // A cluster of short options (-ao, -ap) reads its first valued option: the rest of the word is its value, or else the next word.
+    // A cluster of short options (-ao, -ap) reads its first valued option: the rest of the word is
+    // its value, or else the next word is.
     let j = 1
     while (j < word.length && !TIME_SHORT_VALUED.has(word[j])) j++
     if (j === word.length) {
