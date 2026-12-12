@@ -92,6 +92,20 @@ A model with no price is listed and is not added to the total. The count of resu
 
 [Troubleshooting](troubleshooting.md#the-harnesses-panel-is-not-offered) covers a `/spend` that is not offered, for the same reason as `/harnesses`. The ceiling of an autonomous run is another figure, and it counts the Lead's own turns measured in the run's window ([Autonomy](autonomy.md#autonomy-1)).
 
+## The swarm: generated files, the progress bar and the watch
+
+### The Generated files line
+
+A plan can declare the files its tools generate, once, under `## Aether Execution` of its `tasks.md`, as `- Generated files: \`*.uid\``. A generated file that matches a declared pattern and sits next to an Owns entry is the unit's own, so a swarm unit does not fail the check as outside its Owns. The rule, and what counts as next to an entry, is in [Delegates](delegates.md).
+
+### The progress bar
+
+The status line of an Aether session shows one line of the session's open work: its swarm runs, its delegate tasks and its autonomous run. The mod refreshes it every 60 seconds, reading it from disk with `aether-report --progress`, and clears it when no work is open. The read asks no model, and a read that fails changes nothing until the next minute.
+
+### What `aether-wt watch` warns of
+
+`aether-wt watch <run>` announces each unit of the run that is stuck while its wait for a fix is still open; the wait closes after `stuckWaitSeconds` without an answer. An open wait is announced also when the watch is relaunched after the wait began, so a relaunch does not lose it. A wait that has closed is not announced, and a run that has gone silent reports silence, not a stuck unit. The steps the Lead takes are in [Troubleshooting](troubleshooting.md#a-unit-comes-back-blocked).
+
 ## Codex
 
 Codex is OpenAI's coding agent, the `codex` CLI, on a ChatGPT Plus plan. It is a work harness like the others: the `harnesses` option lists it with them, in the registry order `agy, codex, grok, cursor, muse`, and superdelegation sends it calls by the same rule, order and reserve. What follows is what the adapter does.
