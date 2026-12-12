@@ -88,6 +88,25 @@ test('only ScheduleWakeup is recorded from PostToolUse', (t) => {
   assert.deepEqual(observe.readEvents(dir), [{ time: 2, session: 's-1', kind: 'PostToolUse', tool: 'ScheduleWakeup' }])
 })
 
+test('a summary wakeup is stored with summary true and no part of its prompt (R22, R10)', (t) => {
+  const dir = tempDir(t)
+  lead(dir)
+  const input = { session_id: 's-1', hook_event_name: 'PostToolUse', tool_name: 'ScheduleWakeup', tool_input: { prompt: 'aether-summary: write the owner a short summary' } }
+  assert.equal(handleHook(input, { dataDir: dir, now: 4 }).recorded, true)
+  const [stored] = observe.readEvents(dir)
+  assert.equal(stored.summary, true)
+  assert.equal(JSON.stringify(stored).includes('short summary'), false)
+})
+
+test('an ordinary wakeup is stored with no summary field (R22)', (t) => {
+  const dir = tempDir(t)
+  lead(dir)
+  const input = { session_id: 's-1', hook_event_name: 'PostToolUse', tool_name: 'ScheduleWakeup', tool_input: { prompt: 'wait for the delegate' } }
+  assert.equal(handleHook(input, { dataDir: dir, now: 5 }).recorded, true)
+  const [stored] = observe.readEvents(dir)
+  assert.equal(Object.prototype.hasOwnProperty.call(stored, 'summary'), false)
+})
+
 test('StopFailure, PreCompact and SessionEnd keep their one field, and SessionEnd leaves the session entry in the summary (C2)', (t) => {
   const dir = tempDir(t)
   lead(dir)

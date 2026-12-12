@@ -46,6 +46,12 @@ test('cleanEvent rejects a non-finite time, a non-boolean interrupted and a non-
   )
 })
 
+test('cleanEvent keeps the summary mark only when it is the boolean true (R22)', () => {
+  const base = { time: 1, session: 's-1', kind: 'PostToolUse', tool: 'ScheduleWakeup' }
+  assert.equal(observe.cleanEvent({ ...base, summary: true }).summary, true)
+  assert.equal(Object.prototype.hasOwnProperty.call(observe.cleanEvent({ ...base, summary: 'aether-summary: ZEBRA' }), 'summary'), false)
+})
+
 test('appendEvent writes one cleaned line and readEvents reads it back, oldest first (R3)', (t) => {
   const dir = tempDir(t)
   assert.equal(observe.appendEvent(dir, { time: 2, session: 's-1', kind: 'PreCompact', trigger: 'auto', prompt: 'ZEBRA' }), true)

@@ -186,6 +186,8 @@ function detectRuleBroken({ events = [], delegateEntries = [] } = {}) {
 
   for (const event of events) {
     if (!event || event.kind !== 'PostToolUse' || event.tool !== 'ScheduleWakeup' || !event.session) continue
+    // The Lead's summary wakeup (R22) is not a wait for a delegate: it is the owner's summary, kept by its mark.
+    if (event.summary === true) continue
 
     const session = event.session
     const time = event.time
