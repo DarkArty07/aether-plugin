@@ -20,8 +20,9 @@ const EXEC_VALUED = ['-a']
 // The wrappers whose only options take no value.
 const PLAIN_WRAPPERS = new Set(['nohup', 'command'])
 // The long options of GNU time, by name, and whether each takes a value. A name is read in full or as a unique prefix.
+// The file option is read as output-file, so --output, --out and every other unique prefix of it count too.
 const TIME_LONG = new Map([
-  ['append', false], ['format', true], ['output', true], ['portability', false],
+  ['append', false], ['format', true], ['output-file', true], ['portability', false],
   ['verbose', false], ['quiet', false], ['help', false], ['version', false],
 ])
 // The short options of GNU time that take a value: -o is the file it writes, -f is a format.
@@ -56,10 +57,10 @@ function timeOptions(words, i) {
       const eq = word.indexOf('=')
       const full = timeLongName(eq === -1 ? word.slice(2) : word.slice(2, eq))
       if (eq !== -1) {
-        if (full === 'output') outputs.push(word.slice(eq + 1))
+        if (full === 'output-file') outputs.push(word.slice(eq + 1))
         at++
       } else if (full !== null && TIME_LONG.get(full)) {
-        if (full === 'output' && at + 1 < words.length) outputs.push(words[at + 1])
+        if (full === 'output-file' && at + 1 < words.length) outputs.push(words[at + 1])
         at += 2
       } else {
         at++

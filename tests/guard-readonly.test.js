@@ -8,7 +8,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { makeRepo, useDataDir } = require('./helpers.js')
-const { decideBash, irreversibleClasses } = require('../plugins/aether/lib/guard.js')
+const { decide, decideBash, irreversibleClasses } = require('../plugins/aether/lib/guard.js')
 
 const LEAD = { agent_type: 'aether:lead' }
 // A read-only Aether agent: it may read, and its writes are refused the same way.
@@ -226,6 +226,24 @@ test('an authorized aether-autonomy call still has its redirections examined (R3
   assert.ok(substituted && /trusted skill authors/.test(substituted.reason), 'a process substitution that writes the trusted authors list is a write')
   assert.equal(bash('aether-autonomy grant --class push --quote "no toques grants.json"', repo.dir, LEAD), null)
   assert.equal(bash('aether-autonomy status 2>&1 > /dev/null', repo.dir, LEAD), null)
+})
+
+test('awake.json, the sleep gaps of a run, is protected like run.json: the file tools and Bash refuse it (review 2)', (t) => {
+  const repo = makeRepo(t)
+  const { A } = pathsOf(repo.dir)
+  const awake = `${A}/awake.json`
+  for (const tool of ['Write', 'Edit', 'MultiEdit']) {
+    const verdict = decide({ hook_event_name: 'PreToolUse', cwd: repo.dir, tool_name: tool, tool_input: { file_path: awake }, ...LEAD }, {})
+    assert.ok(verdict && /autonomy registry/.test(verdict.reason), `${tool} on awake.json is refused`)
+  }
+  const reference = bash(`echo hi > ${awake}`, repo.dir, LEAD)
+  assert.ok(reference, 'the redirection to awake.json is refused')
+  const reasonOf = (decision) => decision && decision.reason.split(' instead of ')[0]
+  for (const command of [`time -o ${awake} cat x`, `time -ao${awake} cat x`, `time --output=${awake} cat x`]) {
+    assert.equal(reasonOf(bash(command, repo.dir, LEAD)), reasonOf(reference), command)
+  }
+  assert.ok(bash(`cp /tmp/a ${awake}`, repo.dir, LEAD), 'a copy onto awake.json is refused')
+  assert.equal(bash(`cat ${awake}`, repo.dir, LEAD), null, 'reading awake.json stays allowed')
 })
 
 test('GNU time options that name a registry or run file are writes, for the Lead and a read-only agent (#355, R3)', (t) => {

@@ -117,6 +117,7 @@ test('GNU time writes its -o destination: each spelling is refused as a redirect
     `time -o${D} cat x`,
     `time --output ${D} cat x`,
     `time --out=${D} cat x`,
+    `time --output-file=${D} cat x`,
     `time -a -o ${D} cat x`,
     `time -ao ${D} cat x`,
     `time -p -o ${D} cat x`,
