@@ -344,3 +344,23 @@ test('R16: an approve-refused line does not widen the span of a session whose lo
   log.appendEntry(dataDir, { kind: 'approve-refused', session: 's1', task: 't2', attempt: 2, reason: 'checks failed' })
   assert.deepEqual(spendReport({ dataDir, session: 's1', prices: PRICES }), before)
 })
+
+test('spec 056, R9: the report ignores run-start, so a log with run-start lines gives the same report as the log without them', (t) => {
+  const dataDir = world(t)
+  const figures = () => ({ report: delegatesReport({ dataDir }), unverdicted: unverdictedDelegates({ dataDir, session: 's1' }) })
+  const without = figures()
+  log.appendEntry(dataDir, { kind: 'run-start', time: 1, session: 's1', task: 't2', attempt: 2, run: '1-1' })
+  log.appendEntry(dataDir, { kind: 'run-start', time: 2, session: 's1', task: 't4', attempt: 1, run: '1-2' })
+  log.appendEntry(dataDir, { kind: 'run-start', time: 3, session: 's1', task: 't4', attempt: 1, run: '1-3' })
+  assert.deepEqual(figures(), without)
+})
+
+test('spec 056, R9: a run-start line does not widen the span of a session whose log holds a broken line', (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  outcome(dataDir, 's1', 1, 'm-a')
+  fs.appendFileSync(log.logFile(dataDir), '{"kind":"outcome",broken\n')
+  const before = spendReport({ dataDir, session: 's1', prices: PRICES })
+  assert.equal(before.complete, true)
+  log.appendEntry(dataDir, { kind: 'run-start', time: 99, session: 's1', task: 't2', attempt: 2, run: '1-99' })
+  assert.deepEqual(spendReport({ dataDir, session: 's1', prices: PRICES }), before)
+})
