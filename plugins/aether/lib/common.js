@@ -261,6 +261,20 @@ function walkNoFollow(dir, visit) {
   return false
 }
 
+// Copies what an attempt left in <worktree>/.aether/tmp/ to destDir (spec 056, R8), before the worktree is removed. Resolves to
+// destDir, or to null when the folder is missing or empty, or when the copy fails: a failed copy never throws.
+function keepAttemptResults(worktree, destDir) {
+  try {
+    const source = path.join(worktree, '.aether', 'tmp')
+    if (!fs.existsSync(source) || fs.readdirSync(source).length === 0) return null
+    fs.mkdirSync(destDir, { recursive: true })
+    fs.cpSync(source, destDir, { recursive: true })
+    return destDir
+  } catch {
+    return null
+  }
+}
+
 function removeWorktree(mainRoot, worktree) {
   git(['worktree', 'remove', '--force', worktree], mainRoot, { allowFail: true })
   fs.rmSync(worktree, { recursive: true, force: true })
@@ -273,6 +287,7 @@ module.exports = {
   isNumber,
   isObject,
   isText,
+  keepAttemptResults,
   killGroup,
   messageOf,
   nulEntries,

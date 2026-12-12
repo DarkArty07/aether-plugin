@@ -24,7 +24,7 @@ const delegateChain = require('./delegate-chain.js')
 const laneDelegate = require('./lane-delegate.js')
 const lanes = require('./lanes.js')
 const laneProcess = require('./lane-process.js')
-const { delegateMarker } = require('./delegate-calls.js')
+const { delegateMarker, keptDirOf } = require('./delegate-calls.js')
 const { newRunId } = require('./run.js')
 const { loadLadder } = require('./ladder.js')
 const { readDelegateSettings } = require('./session.js')
@@ -295,6 +295,18 @@ function editsText(external, done, checks, patch, checkBase) {
   ].join('\n')
 }
 
+// The folder of the attempt's kept results, when it holds any; null when the attempt left nothing. It never throws:
+// a folder that cannot be read is not reported, and the attempt keeps its outcome.
+function keptFolder(dataDir, key, attempt) {
+  if (!Number.isInteger(attempt)) return null
+  const dir = keptDirOf(dataDir, key, attempt)
+  try {
+    return fs.existsSync(dir) && fs.readdirSync(dir).length > 0 ? dir : null
+  } catch {
+    return null
+  }
+}
+
 async function runEdits(external, { cwd, dataDir, marks }, delegateCommand) {
   // Like the read-only chain, an editing run starts no pair while the quota brake holds the run: the pause is its own
   // outcome (status `paused`), not a failure, and the task is relaunched with the same AETHER-TASK after the reset.
@@ -325,7 +337,9 @@ async function runEdits(external, { cwd, dataDir, marks }, delegateCommand) {
   // mark is written first). lib/lane-delegate.js takes the id from deps.newRunId.
   const laneRunId = newRunId()
   marks([`${laneRunId}/`])
-  const deps = { ...settingsDeps, newRunId: () => laneRunId }
+  // The editing path keeps what a failed call left in its worktree's .aether/tmp/ in this folder (spec 056, R8).
+  const keptDir = Number.isInteger(external.attempt) ? keptDirOf(dataDir, log.fileKey(external.session ?? null, external.id), external.attempt) : null
+  const deps = { ...settingsDeps, newRunId: () => laneRunId, ...(keptDir === null ? {} : { keptDir }) }
 
   let done
   try {
@@ -441,6 +455,9 @@ async function runTask({ id, session = null, cwd, dataDir, now = Date.now }, { d
       const marks = (prefixes) => writeMarks(dataDir, id, pathSession, attempt, prefixes)
       marks([])
       outcome = external.edits ? await runEdits(external, { cwd: workDir, dataDir, marks }, delegateCommand) : await runReadOnly(external, { cwd: workDir, dataDir }, runChain)
+      // What the attempt left in its .aether/tmp/ before its worktree went: the result line names the folder (spec 056, R8).
+      const kept = keptFolder(dataDir, log.fileKey(session, id), attempt)
+      if (kept !== null) outcome = { ...outcome, entry: { ...outcome.entry, kept } }
     }
   } catch (err) {
     outcome = { result: { ok: false, status: 'failed', text: null, checks: null, reason: reasonOf(messageOf(err)) }, entry: {} }

@@ -16,6 +16,7 @@ const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { git, repoPaths, currentBranch, head } = require('./git.js')
 const run = require('./run.js')
+const { keepAttemptResults } = require('./common.js')
 const lanes = require('./lanes.js')
 const pairs = require('./pairs.js')
 const superdelegation = require('./superdelegation.js')
@@ -206,6 +207,14 @@ function runTests(worktree, command) {
 // cannot overwrite it. patch is null when the call left nothing to save; error when the salvage
 // itself failed, so the caller does not apply an older patch on top of a worktree that may remain.
 function salvagePatch(ctx, callIndex) {
+  // What the call left in its .aether/tmp/ is kept before the unit worktree goes (spec 056, R8).
+  if (typeof ctx.deps?.keptDir === 'string') {
+    try {
+      keepAttemptResults(run.unitWorktree(repoPaths(ctx.cwd).mainRoot, ctx.id, TASK_ID), ctx.deps.keptDir)
+    } catch {
+      // A worktree that cannot be read keeps nothing; the salvage goes on.
+    }
+  }
   let saved
   try {
     saved = wt.removeUnit(ctx.cwd, ctx.id, TASK_ID, { keepPatch: true })
