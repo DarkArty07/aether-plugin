@@ -12,12 +12,13 @@ const { defaultLogFile, readGrokQuota } = require('./grok-quota.js')
 const ANSWER_FIELDS = ['result', 'response', 'text', 'output']
 
 // The stop reason grok's JSON output reports, or null when the output holds none
-// worth carrying: only a non-empty string other than `end_turn` counts. The field is read as stopReason or, in
-// the API's spelling, as stop_reason.
+// (absent or empty). Every non-empty string counts, `end_turn` and `tool_use` included, so read-only
+// answers can close by themselves (A143). The field is read as stopReason or, in the API's spelling,
+// as stop_reason.
 function stopReasonOf(data) {
   if (data === null) return null
   const reason = data.stopReason ?? data.stop_reason
-  return typeof reason === 'string' && reason !== '' && reason !== 'end_turn' ? reason : null
+  return typeof reason === 'string' && reason !== '' ? reason : null
 }
 
 // Grok prints one JSON object: its answer is the first string among ANSWER_FIELDS, and its usage is the usage

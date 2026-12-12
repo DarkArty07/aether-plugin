@@ -81,7 +81,7 @@ test('minor 12: aether-delegate answer --stop-reason "" and --stop-reason "a b" 
 // agy, codex and muse report no stop reason, so their read-only answers stay
 // pending for the Lead's verdict (A143, #320).
 
-test('grok parse carries a cut-off stop reason, and drops end_turn or a missing field', () => {
+test('grok parse carries a cut-off or end_turn stop reason, and drops a missing field', () => {
   const { createGrok } = require('../plugins/aether/lib/harness/grok.js')
   const grok = createGrok({ groups: { grok: 'Grok models' } })
   const answer = JSON.stringify({ answer: 'x' })
@@ -90,7 +90,7 @@ test('grok parse carries a cut-off stop reason, and drops end_turn or a missing 
   assert.equal(cut.stopReason, 'max_tokens')
   const ended = grok.parse({ stdout: JSON.stringify({ result: answer, stopReason: 'end_turn' }), stderr: '', exitCode: 0 }, { required: ['answer'] })
   assert.equal(ended.clean, true)
-  assert.equal(Object.hasOwn(ended, 'stopReason'), false)
+  assert.equal(ended.stopReason, 'end_turn')
   const missing = grok.parse({ stdout: JSON.stringify({ result: answer }), stderr: '', exitCode: 0 }, { required: ['answer'] })
   assert.equal(missing.clean, true)
   assert.equal(Object.hasOwn(missing, 'stopReason'), false)
@@ -202,6 +202,29 @@ test('R41: grok with stop_reason "max_tokens" gives stopReason "max_tokens" in t
   const parsed = grok.parse({ stdout, stderr: '', exitCode: 0 }, { required: ['answer'] })
   assert.equal(parsed.clean, true)
   assert.equal(parsed.stopReason, 'max_tokens')
+})
+
+test('a grok read-only answer whose parsed output carries end_turn closes by itself through runTask', async (t) => {
+  const { createGrok } = require('../plugins/aether/lib/harness/grok.js')
+  const run = require('../plugins/aether/lib/delegate-run.js')
+  const EXTERNAL = { lanes: true, harnesses: ['grok'], deadlines: { quotaMs: 1 } }
+  const GROK = { id: 'grok/grok-4.7@high', harness: 'grok', model: 'grok-4.7', effort: 'high', group: 'grok' }
+  const grok = createGrok({ groups: { grok: 'Grok models' } })
+  const parsed = grok.parse({ stdout: JSON.stringify({ result: JSON.stringify({ answer: 'the answer' }), stopReason: 'end_turn' }), stderr: '', exitCode: 0 }, { required: ['answer'] })
+  const repo = makeRepo(t)
+  const dataDir = tempDir(t, 'aether-data-')
+  let n = 0
+  const deps = { dataDir, cwd: repo.dir, now: () => 1000 + (n += 1), settings: EXTERNAL, newId: () => `gen-${n}`, pickPair: async () => ({ pick: GROK, quota: [] }) }
+  await task.begin({ session: 's1', event: { subagent_type: 'general-purpose', description: 'd', prompt: 'AETHER-TASK: ro-grok-endturn\nDo the work.' } }, deps)
+  const out = await run.runTask(
+    { id: 'ro-grok-endturn', session: 's1', cwd: repo.dir, dataDir },
+    { runChain: async () => ({ ok: true, status: 'ok', text: parsed.structured.answer, attribution: 'a', ...(parsed.stopReason !== undefined ? { stopReason: parsed.stopReason } : {}), attempts: [], changed: [] }) },
+  )
+  assert.match(out.text, /Closed by the system as approved: the read-only checks passed/)
+  assert.deepEqual(unverdictedDelegates({ dataDir, session: 's1' }), [])
+  const verdictsList = log.readEntries(dataDir, { task: 'ro-grok-endturn' }).filter((e) => e.kind === 'verdict')
+  assert.equal(verdictsList.length, 1)
+  assert.equal(verdictsList[0].auto, true)
 })
 
 test('minor 10: grok reads its output once, as parseRun alone does, and keeps stopReason', () => {

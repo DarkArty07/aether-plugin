@@ -106,6 +106,7 @@ test('parse reads the stdout grok 1.0.41 prints: the text, the usage with reason
     structured: { verdict: 'approve', summary: 'done' },
     usage: { input: 20086, output: 54, thinking: 48, cacheRead: 1152, total: 21292 },
     conversation: null,
+    stopReason: 'end_turn',
   })
 })
 
