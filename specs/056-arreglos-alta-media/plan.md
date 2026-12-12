@@ -35,17 +35,17 @@ Hoy `watchCommand` (`lib/wt-watch.js:145-165`) busca los registros `waiting` sol
 
 ### D2. Las horas de la corrida no cuentan la suspensión (R2, R3; Serves: C2)
 
-Elecciones del dueño pendientes (preguntas 1 y 8); se construye la recomendada de cada una: una **marca de vida del mod**, porque en WSL Windows pausa toda la máquina virtual y los relojes de Linux pueden no mostrar la pausa.
+Pregunta 1, sin respuesta del dueño: se construye la recomendada, una **marca de vida del mod**, porque en WSL Windows pausa toda la máquina virtual y los relojes de Linux pueden no mostrar la pausa.
 
-- **Quien escribe.** Un temporizador del mod (`plugins/aether/hooks/awake.mjs`, `registerAwake(on)`, una línea en `register.js`) que arma `$.clock.every(60_000, …)` cuando empieza la sesión del Lead (`classic.SessionStart` con `agent_type` `aether:lead`, como `registerPanel`) y lo cancela en `session.end`. Cada tick llama `node bin/aether-autonomy beat --session <id> --since <armedAt>` con `$.process.run`, donde `armedAt` es `$.clock.now()` en el momento de armar el temporizador; no llama al modelo ni lee `lib/`.
-- **Qué escribe.** El verbo `beat` (lógica en `lib/autonomy.js`, bin delgado) busca la corrida abierta de esa sesión y escribe `awake.json` en la carpeta de la corrida (`.aether/autonomy/<id>/awake.json`; el nombre aparte evita chocar con el `heartbeat.json` que el enjambre escribe en `lib/run.js:68`). Forma: `{ "last": <ms>, "gaps": [[desde, hasta], …] }`. Si el hueco entre `last` y ahora pasa de 10 minutos **y `last` no es anterior a `--since`**, añade `[last, now]` a `gaps`; luego pone `last = now`. Una marca anterior al arranque del temporizador es de otra sesión (la corrida se cerró y se retomó con `aether-autonomy continue`): ese tiempo no es una suspensión y no se descuenta (pregunta 8, recomendada; la opción a quita `--since`). Sin corrida abierta de esa sesión no hace nada. `awake.json` no cuenta como actividad para `lastActivity` (que solo mira `diary` y `run.json`).
+- **Quien escribe.** Un temporizador del mod (`plugins/aether/hooks/awake.mjs`, `registerAwake(on)`, una línea en `register.js`) que arma `$.clock.every(60_000, …)` cuando empieza la sesión del Lead (`classic.SessionStart` con `agent_type` `aether:lead`, como `registerPanel`) y lo cancela en `session.end`. Cada tick llama `node bin/aether-autonomy beat --session <id>` con `$.process.run`; no llama al modelo ni lee `lib/`.
+- **Qué escribe.** El verbo `beat` (lógica en `lib/autonomy.js`, bin delgado) busca la corrida abierta de esa sesión y escribe `awake.json` en la carpeta de la corrida (`.aether/autonomy/<id>/awake.json`; el nombre aparte evita chocar con el `heartbeat.json` que el enjambre escribe en `lib/run.js:68`). Forma: `{ "last": <ms>, "gaps": [[desde, hasta], …] }`. Si el hueco entre `last` y ahora pasa de 10 minutos, añade `[last, now]` a `gaps`; luego pone `last = now`. Eso incluye el hueco entre la última marca de una sesión cerrada y la primera de la sesión que retoma la corrida con `aether-autonomy continue`: también se descuenta (pregunta 8, el dueño eligió la opción a, «También se descuenta»). Sin corrida abierta de esa sesión no hace nada. `awake.json` no cuenta como actividad para `lastActivity` (que solo mira `diary` y `run.json`).
 - **Quién descuenta.** `pausedMsOf(run, now)` de `lib/autonomy.js:825` suma hoy los intervalos de `quotaPauses`; pasa a unir (`mergeWindows`, ya usado) esos intervalos con los `gaps` de `awake.json`, de modo que una suspensión dentro de una pausa de cuota no se cuenta dos veces. `statusOfRun` (`:1275-1295`) lee `awake.json` con el `paths` que ya recibe y entrega la unión; `hours.elapsed` baja por ello y `hours.paused` (R3) la incluye, sin campo nuevo.
-- **Sin hueco no se descuenta nada**, y una espera larga con la máquina despierta cuenta completa: el temporizador sigue escribiendo la marca cada minuto, así que no hay hueco. Si el mod no corre (sesión cerrada, sesión sin mod) no hay marca y todo queda como hoy.
+- **Sin hueco no se descuenta nada**, y una espera larga con la máquina despierta cuenta completa: el temporizador sigue escribiendo la marca cada minuto, así que no hay hueco. Si el mod no corre (sesión sin mod) no hay marca y todo queda como hoy. Mientras la sesión está cerrada no hay marcas, y el hueco hasta la primera marca de la sesión que retoma la corrida se descuenta (pregunta 8a).
 - **No se espeja en `lib/run-timings.js`**: sus intervalos (`quotaIntervals`, `timingWallMs`) miden esperas del enjambre, no las horas de la corrida autónoma, y R3 pide solo la cifra `paused` del estado de la corrida.
 
 ### D3. El paso de ops lo contesta el mod aunque el prompt nombre los bins de otra versión (R4; Serves: C3)
 
-Elección del dueño pendiente (pregunta 5); se construye la recomendada, que **necesita su propio sí** porque afloja la regla de la issue 008. Las otras dos opciones (reintento que estrecha C3, o dejar #356 fuera) están en la pregunta.
+Pregunta 5: el dueño eligió la recomendada, «El mod contesta el paso (Recomendado)», y con esa respuesta dio el sí que afloja la regla de la issue 008. Las otras dos opciones (reintento que estrecha C3, o dejar #356 fuera) quedan descartadas.
 
 El mod ya corre el comando en `command.cwd` y, si ese directorio no existe, en la raíz del proyecto (`hooks/register.js` `opsCwd`, probado en `hooks/ops.test.ts:247`). El fallo del issue («Working directory … no longer exists») ocurre en la **ruta del modelo**: cuando el mod declina el prompt, el agente ops lo corre con su Bash, y el Bash muere antes de ejecutar el `cd` si la shell del agente quedó en un worktree borrado. Hoy el mod declina un prompt cuando `binDir` (la forma `PATH='<dir>/bin':"$PATH" …` de la issue 008) no es el `bin` del propio mod (`register.js` `opsCommand`, `:299`); una corrida compilada con otra versión, como la del issue, cae siempre ahí. `agent()` de un workflow no admite `cwd` (`docs/claude-code-research.md` F26), así que el workflow no puede fijar el directorio del agente; el mod sí.
 
@@ -170,7 +170,7 @@ Comando de prueba del plan: `npm test`. Las pruebas del mod se corren con `npm r
 | Criterio | Qué lo prueba |
 | --- | --- |
 | C1 | `tests/wt-watch.test.js`: registro `waiting` con `at` reciente y carpeta de la corrida vieja → `stuck`; registro `waiting` con la espera cerrada → no se avisa; relanzamiento tras el inicio del atasco → el aviso sale. |
-| C2 | `tests/autonomy.test.js`: reloj de mentira que salta 11 h sin marca → `hours.elapsed` no sube esas 11 h y `hours.paused` las incluye; mismo reloj sin salto → horas completas; marcas cada minuto durante varias horas → horas completas; una marca anterior al `--since` de la sesión no es un hueco. `hooks/awake.test.ts` (`claude plugin test`): el temporizador llama a `beat` cada minuto y se cancela con la sesión, sin llamar al modelo. |
+| C2 | `tests/autonomy.test.js`: reloj de mentira que salta 11 h sin marca → `hours.elapsed` no sube esas 11 h y `hours.paused` las incluye; mismo reloj sin salto → horas completas; marcas cada minuto durante varias horas → horas completas; el hueco entre la última marca de una sesión cerrada y la primera de la sesión que retoma la corrida se descuenta (pregunta 8a). `hooks/awake.test.ts` (`claude plugin test`): el temporizador llama a `beat` cada minuto y se cancela con la sesión, sin llamar al modelo. |
 | C3 | `hooks/ops.test.ts` (`claude plugin test`): prompt con la forma `PATH` de otra versión y el `cwd` del comando borrado → el mod corre el bin de esa versión en la raíz del proyecto y no hace ninguna petición al modelo; un `binDir` que no existe pasa al modelo como hoy. |
 | C4 | `tests/guard-claude.test.js`, `tests/guard-readonly.test.js`, `tests/bash-parse.test.js`: cada forma de R5 hacia la configuración de Claude Code se rechaza como una redirección; `time cat x` pasa. |
 | C5 | `tests/workflow-design.test.js`: `harnesses: ""` con `off` se acepta y la ronda del asiento corre con `--harnesses none`; con `on` se rechaza; `'AGY'` se sigue rechazando. |
@@ -186,7 +186,7 @@ Comando de prueba del plan: `npm test`. Las pruebas del mod se corren con `npm r
 
 ## Assumptions
 
-- **D2.** Marca cada 60 s y umbral de hueco de 10 min; son constantes, reversibles. Solo cuenta como suspensión un hueco entre dos marcas de la misma sesión del mod (`--since`): el tiempo entre cerrar una sesión y retomar la corrida cuenta como hoy (pregunta 8, recomendada).
+- **D2.** Marca cada 60 s y umbral de hueco de 10 min; son constantes, reversibles. Todo hueco de más de 10 minutos entre dos marcas se descuenta, también el que hay entre cerrar una sesión y retomar la corrida (pregunta 8, opción a, elegida por el dueño).
 - **D3.** El mod corre `node <binDir>/<bin>` sin tocar `PATH`; si no, `node <su propio bin>`. Reversible (pregunta 5).
 - **D5.** El valor que lleva el comando del asiento con lista vacía es `none`, no la omisión de la opción. Reversible (pregunta 3).
 - **D6.** Los hijos de un intento se reconocen por el árbol de `/proc` y por la marca `AETHER_LANE_CALL` que ya heredan; solo Linux, como `lane-process.js`.
@@ -214,7 +214,7 @@ Comando de prueba del plan: `npm test`. Las pruebas del mod se corren con `npm r
 
 ## Questions for the owner
 
-Ninguna de estas preguntas está contestada. El plan construye la opción **recomendada** de cada una; si el dueño elige otra, se cambia lo que dice «Si elige otra». Lo que la spec ya deja como aprobado por el dueño (alcance de #325, declaración de #350 por plan, el mensaje de 30 minutos como respaldo de la barra) no se vuelve a preguntar. Se contestan con el número y la letra, por ejemplo «1a, 2a, 5b».
+El dueño contestó el 2026-12-11 la 5 («El mod contesta el paso (Recomendado)», opción b) y la 8 («También se descuenta», opción a). Las preguntas 1, 2, 3, 4, 6 y 7 no las contestó: el plan construye la recomendada de cada una, como decisión reversible del Lead. Lo que la spec ya deja como aprobado por el dueño (alcance de #325, declaración de #350 por plan, el mensaje de 30 minutos como respaldo de la barra) no se vuelve a preguntar. Se contestan con el número y la letra, por ejemplo «1a, 2a, 5b».
 
 1. **Cómo se detecta la suspensión de la máquina (D2, #357).**
    - a) Una marca de vida que escribe el mod cada minuto; un hueco de más de 10 minutos entre dos marcas es una suspensión. **Recomendada:** el mod vive con la sesión y no depende de cómo WSL maneje sus relojes (Windows pausa toda la máquina virtual). Cuesta un verbo `aether-autonomy beat` y un temporizador del mod.
@@ -244,7 +244,7 @@ Ninguna de estas preguntas está contestada. El plan construye la opción **reco
    - b) Solo la del delegado de solo lectura.
    - c) Además `aether-wt remove`: amplía el alcance de #336 y de la spec.
 8. **La suspensión frente a la sesión cerrada (D2).**
-   - a) Descontar todo hueco largo, también el que hay entre cerrar una sesión y retomar la corrida con `aether-autonomy continue`. Más simple (sin `--since`), pero descuenta más que «suspendida».
+   - a) Descontar todo hueco largo, también el que hay entre cerrar una sesión y retomar la corrida con `aether-autonomy continue`. Más simple (sin `--since`), pero descuenta más que «suspendida». **Elegida por el dueño.**
    - b) Descontar solo el hueco dentro de una misma sesión del mod. **Recomendada:** se ciñe a «suspendida»; el tiempo entre cerrar y retomar cuenta como hoy. El temporizador pasa `--since` con la hora en que se armó y `beat` ignora una marca anterior.
 9. **Comprobado, sin pregunta.** `$.clock.every` y `session.end` existen en el archivo de tipos del checkout principal (ver Technical context); las Tasks 3 y 17 se pueden construir.
 
