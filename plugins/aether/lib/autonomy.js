@@ -833,10 +833,15 @@ function readAwake(paths) {
   }
 }
 
-// The suspensions of a run as [from, to] pairs; a missing or broken awake.json has none.
-function awakeGapsOf(paths) {
+// The suspensions of a run as read at `now` (spec 056 R2, issue #357, review 2 finding 16): the gaps written in
+// awake.json plus the open interval [last, now] when the last beat is over AWAKE_GAP_MS old. recordBeat would write
+// that same interval at the next beat, so the reading anticipates it and writes nothing.
+function awakeGapsAt(paths, now) {
   const awake = readAwake(paths)
-  return awake ? awake.gaps : []
+  if (!awake) return []
+  const gaps = awake.gaps.slice()
+  if (now - awake.last > AWAKE_GAP_MS) gaps.push([awake.last, now])
+  return gaps
 }
 
 // Records a beat of `session` for its open run (R2). The first beat writes { last, gaps: [] }; a beat more than
@@ -874,9 +879,12 @@ function pausedMsOf(run, now, gaps = []) {
     if (!Number.isFinite(started) || !Number.isFinite(until) || started > now) continue
     intervals.push([started, Math.max(started, until)])
   }
+  // A suspension that began before the run started counts only from its start (review 2 finding 17).
+  const started = Date.parse(run.started)
   for (const [from, to] of gaps) {
-    if (from > now) continue
-    intervals.push([from, Math.max(from, Math.min(to, now))])
+    const start = Math.max(from, started)
+    if (start > now) continue
+    intervals.push([start, Math.max(start, Math.min(to, now))])
   }
   return mergeWindows(intervals).reduce((sum, [start, end]) => sum + (end - start), 0)
 }
@@ -1320,7 +1328,7 @@ function spendOfRun(run, now, { mainRoot = null, dataDir = runDataDir() } = {}) 
 
 function statusOfRun(run, paths, now, { mainRoot = null, dataDir = runDataDir() } = {}) {
   ensureBrakeFields(run)
-  const pausedMs = pausedMsOf(run, now, awakeGapsOf(paths))
+  const pausedMs = pausedMsOf(run, now, awakeGapsAt(paths, now))
   const elapsed = round2((now - Date.parse(run.started) - pausedMs) / 3600000)
   const paused = round2(pausedMs / 3600000)
   const { swarms, spent } = spendOfRun(run, now, { mainRoot, dataDir })
