@@ -4,6 +4,11 @@
 // Pure functions evaluating thresholds over usage metrics without mutating inputs or configuration.
 // Family: observe.
 
+// The calibration reads only the last CALIBRATION_DAYS days of the delegate log and of the durable summary (R16), so an
+// old failure of a pair or a step no longer proposes a change. The other detectors read every line they read before.
+const CALIBRATION_DAYS = 30
+const DAY_MS = 24 * 60 * 60 * 1000
+
 function approvalByStep(delegateEntries = []) {
   const result = {}
   if (!Array.isArray(delegateEntries)) return result
@@ -180,7 +185,30 @@ function calibrationSignals({ delegateEntries = [], lanes = {}, seats = {}, pair
   return findings
 }
 
+// The lines whose time is within `days` days before `now`, both ends included. A time is a number of milliseconds or an
+// ISO string; a line with no usable time is not within any window and is dropped. The input is not changed.
+function recentEntries(delegateEntries = [], now, days) {
+  if (!Array.isArray(delegateEntries)) return []
+  const since = now - days * DAY_MS
+  return delegateEntries.filter((entry) => {
+    if (!entry || typeof entry !== 'object') return false
+    const time = typeof entry.time === 'number' ? entry.time : typeof entry.time === 'string' ? Date.parse(entry.time) : NaN
+    return time >= since
+  })
+}
+
+// The sessions of the durable summary (an object by session id) whose `last` is within `days` days before `now`.
+// Object.fromEntries keeps a session id such as __proto__ an ordinary key.
+function recentSessions(sessions = {}, now, days) {
+  if (!sessions || typeof sessions !== 'object') return {}
+  const since = now - days * DAY_MS
+  return Object.fromEntries(Object.entries(sessions).filter(([, entry]) => entry && typeof entry.last === 'number' && entry.last >= since))
+}
+
 module.exports = {
+  CALIBRATION_DAYS,
   approvalByStep,
   calibrationSignals,
+  recentEntries,
+  recentSessions,
 }
