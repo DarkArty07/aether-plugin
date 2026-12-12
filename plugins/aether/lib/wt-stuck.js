@@ -30,6 +30,24 @@ function readRecord(mainRoot, runId, taskId) {
   }
 }
 
+// The seconds the ticks of one wait have paused, in a file of its own beside the record. The wait is
+// measured by these ticks, not by the wall clock: a suspended machine stops the ticks and the count with them.
+function waitedFile(mainRoot, runId, taskId) {
+  return path.join(run.stuckDir(mainRoot, runId), `${taskId}.waited.json`)
+}
+
+// The counter of one unit's wait, or null when it has none yet (a wait opened and not ticked yet, or a
+// file that cannot be read). The watch falls back to the wall clock for a wait with no counter.
+function readWaited(mainRoot, runId, taskId) {
+  if (!/^task-\d+$/.test(String(taskId))) return null
+  try {
+    const value = JSON.parse(fs.readFileSync(waitedFile(mainRoot, runId, taskId), 'utf8')).seconds
+    return Number.isInteger(value) && value >= 0 ? value : null
+  } catch {
+    return null
+  }
+}
+
 function stuckBegin(cwd, runId, taskId, { payload, digest } = {}) {
   run.assertRunId(runId)
   run.assertTaskId(taskId)
@@ -66,6 +84,9 @@ function stuckBegin(cwd, runId, taskId, { payload, digest } = {}) {
   }
   const worktree = run.unitWorktree(mainRoot, runId, taskId)
   const record = { run: runId, task: taskId, reason, branch, worktree, head, outside, left, at: new Date().toISOString(), state: 'waiting' }
+  // A new wait starts its count at zero. The counter goes first: a record left with the old count
+  // would read as a closed wait from its first poll.
+  fs.rmSync(waitedFile(mainRoot, runId, taskId), { force: true })
   run.writeJson(run.stuckFile(mainRoot, runId, taskId), record)
   return { stuck: true, task: taskId, state: 'waiting', branch, worktree, head, outside, left }
 }
@@ -111,6 +132,9 @@ async function stuckTick(cwd, runId, taskId, seconds, { sleep, stopped } = {}) {
   run.writeJson(run.heartbeatFile(mainRoot, runId), { at: new Date().toISOString(), task: taskId })
   const record = readRecord(mainRoot, runId, taskId)
   if (!record) throw new Error(`${taskId} has no stuck record`)
+  // The counter is its own file, so this never rewrites the record the Lead's deliver or decline may write.
+  const counted = (readWaited(mainRoot, runId, taskId) || 0) + paused
+  run.writeJson(waitedFile(mainRoot, runId, taskId), { seconds: counted })
   const stop = Boolean(await (stopped || (() => defaultStopped(mainRoot, runId)))())
   if (record.state === 'delivered') {
     const out = { paused, state: record.state, stop, commit: record.delivered.commit, reason: record.delivered.reason }
@@ -247,4 +271,4 @@ function declineUnit(cwd, runId, taskId, { reason } = {}) {
   return { declined: true, task: taskId, reason }
 }
 
-module.exports = { OUTCOMES, stuckBegin, stuckTick, stuckEnd, deliverFix, declineUnit }
+module.exports = { OUTCOMES, stuckBegin, stuckTick, stuckEnd, deliverFix, declineUnit, readWaited }

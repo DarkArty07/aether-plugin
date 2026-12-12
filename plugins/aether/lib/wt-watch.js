@@ -11,6 +11,7 @@ const { repoPaths } = require('./git.js')
 const run = require('./run.js')
 const { walkNoFollow } = require('./common.js')
 const { loadSwarmConfig } = require('./wt-config.js')
+const { readWaited } = require('./wt-stuck.js')
 
 const DEFAULT_INTERVAL_SECONDS = 5
 
@@ -111,9 +112,12 @@ function endedMessage(records) {
   return `hubo ${records.length} unidades trabadas`
 }
 
-// The wait of a waiting record is open while its `at` plus the stuck wait of the swarm config is
-// still ahead of now. A waiting record whose wait has closed is not announced as stuck.
-function waitIsOpen(record, nowMs, stuckWaitSeconds) {
+// The wait of a waiting record is open while the seconds its ticks have paused are below the stuck wait
+// of the swarm config. The ticks measure the wait, not the wall clock: a suspended machine pauses both the
+// ticks and the count. A wait with no counter yet (opened, not ticked) is open while its `at` plus the
+// stuck wait is still ahead of now. A waiting record whose wait has closed is not announced as stuck.
+function waitIsOpen(record, nowMs, stuckWaitSeconds, waited) {
+  if (waited !== null) return waited < stuckWaitSeconds
   return Date.parse(record.at) + stuckWaitSeconds * 1000 > nowMs
 }
 
@@ -155,7 +159,7 @@ async function watchCommand(cwd, runId, { interval, silence, sleep, now } = {}) 
     const silent = silentSeconds > silenceCap
     if (!silent) {
       const waiting = readStuckRecords(mainRoot, runId).filter((record) => (
-        record.state === 'waiting' && waitIsOpen(record, nowMs, config.stuckWaitSeconds)
+        record.state === 'waiting' && waitIsOpen(record, nowMs, config.stuckWaitSeconds, readWaited(mainRoot, runId, record.task))
       ))
       if (waiting.length > 0) {
         const found = waiting[0]

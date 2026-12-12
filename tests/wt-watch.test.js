@@ -101,6 +101,30 @@ test('a wait that is open and one that has closed, with an injected clock', asyn
   assert.equal(closed.watch, 'ended')
 })
 
+// The seconds the workflow has paused in the wait of a unit (its ticks), in the counter file beside the record.
+function waited(s, taskId, seconds) {
+  run.writeJson(path.join(run.stuckDir(s.repo.dir, s.args.runId), `${taskId}.waited.json`), { seconds })
+}
+
+test('a wait the ticks measure at 600 of its 1800 seconds is open, though its record is two hours old (spec 056, #358 review 2, finding 1)', async (t) => {
+  const s = scenario(t)
+  put(s, 'task-1', { at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString() })
+  waited(s, 'task-1', 600)
+  const out = await watchCommand(s.repo.dir, s.args.runId, { ...BIG, sleep: failOnSleep })
+  assert.deepEqual([out.watch, out.task], ['stuck', 'task-1'])
+})
+
+test('a wait the ticks measure at 1800 seconds is closed, though its record is fresh (spec 056, #358 review 2, finding 1)', async (t) => {
+  const s = scenario(t)
+  put(s, 'task-1')
+  waited(s, 'task-1', 1800)
+  const out = await watchCommand(s.repo.dir, s.args.runId, {
+    ...BIG,
+    sleep: async () => fs.writeFileSync(run.launchEndFile(s.repo.dir, s.args.runId), '{}\n'),
+  })
+  assert.deepEqual(out, { watch: 'ended', run: s.args.runId, stuck: [{ task: 'task-1', outcome: 'waiting' }], message: 'hubo 1 unidad trabada' })
+})
+
 test('watch that ends silent, relaunched, with the record born afterwards', async (t) => {
   const s = scenario(t)
   age(s.args.runDir, 2)
