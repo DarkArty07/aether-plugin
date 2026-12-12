@@ -812,6 +812,47 @@ function lastActivity(run, paths) {
   return latest
 }
 
+// The mark of life (spec 056 R2, issue #357): each session of a run writes a beat every AWAKE_BEAT_MS (the mod's
+// timer). A gap of more than AWAKE_GAP_MS between two beats is a suspension of the machine, and its
+// interval is kept in awake.json so that pausedMsOf discounts it from the hours of the run. A beat is not activity.
+const AWAKE_BEAT_MS = 60 * 1000
+const AWAKE_GAP_MS = 10 * 60 * 1000
+
+function awakeFileOf(paths) {
+  return path.join(paths.dir, 'awake.json')
+}
+
+// Reads awake.json as { last, gaps }; a missing or broken file is null.
+function readAwake(paths) {
+  try {
+    const awake = JSON.parse(fs.readFileSync(awakeFileOf(paths), 'utf8'))
+    if (!Number.isFinite(awake.last) || !Array.isArray(awake.gaps)) return null
+    return { last: awake.last, gaps: awake.gaps.filter((gap) => Array.isArray(gap) && gap.length === 2 && gap.every(Number.isFinite)) }
+  } catch {
+    return null
+  }
+}
+
+// The suspensions of a run as [from, to] pairs; a missing or broken awake.json has none.
+function awakeGapsOf(paths) {
+  const awake = readAwake(paths)
+  return awake ? awake.gaps : []
+}
+
+// Records a beat of `session` for its open run (R2). The first beat writes { last, gaps: [] }; a beat more than
+// AWAKE_GAP_MS after the last one also records the gap [last, now], even when the last beat came from an earlier
+// session of the run (the closed time between sessions is discounted too, plan question 8a).
+function recordBeat(mainRoot, session, now) {
+  const own = openRuns(mainRoot).find((item) => item.run.session === session)
+  if (!own) return { beat: false }
+  const { run, paths } = own
+  const awake = readAwake(paths) || { last: now, gaps: [] }
+  if (now - awake.last > AWAKE_GAP_MS) awake.gaps.push([awake.last, now])
+  awake.last = now
+  writeJsonFile(awakeFileOf(paths), awake)
+  return { beat: true, run: run.id }
+}
+
 // When a pause ends (R31): at `resumed`, the moment the run really resumed, not at resumeAt. A pause
 // written with `resumed: null` has not resumed yet and counts to now, or to the close of a run that has
 // ended (finding 4, review 2). A pause with no `resumed` key was written before the key existed and keeps
@@ -822,7 +863,8 @@ function pauseEndMs(pause, now, endedMs = NaN) {
   return Date.parse(pause.resumed)
 }
 
-function pausedMsOf(run, now) {
+// The paused time of a run: its quota pauses and the suspensions in `gaps` (R2), each moment counted once.
+function pausedMsOf(run, now, gaps = []) {
   const intervals = []
   const endedMs = run.ended ? Date.parse(run.ended) : NaN
   for (const pause of run.quotaPauses || []) {
@@ -831,6 +873,10 @@ function pausedMsOf(run, now) {
     const until = Math.min(pauseEndMs(pause, now, endedMs), now)
     if (!Number.isFinite(started) || !Number.isFinite(until) || started > now) continue
     intervals.push([started, Math.max(started, until)])
+  }
+  for (const [from, to] of gaps) {
+    if (from > now) continue
+    intervals.push([from, Math.max(from, Math.min(to, now))])
   }
   return mergeWindows(intervals).reduce((sum, [start, end]) => sum + (end - start), 0)
 }
@@ -1274,7 +1320,7 @@ function spendOfRun(run, now, { mainRoot = null, dataDir = runDataDir() } = {}) 
 
 function statusOfRun(run, paths, now, { mainRoot = null, dataDir = runDataDir() } = {}) {
   ensureBrakeFields(run)
-  const pausedMs = pausedMsOf(run, now)
+  const pausedMs = pausedMsOf(run, now, awakeGapsOf(paths))
   const elapsed = round2((now - Date.parse(run.started) - pausedMs) / 3600000)
   const paused = round2(pausedMs / 3600000)
   const { swarms, spent } = spendOfRun(run, now, { mainRoot, dataDir })
@@ -1435,6 +1481,8 @@ function continueRun(mainRoot, id, { session = null, now = Date.now() } = {}) {
   if (!from && !run.unattributedBefore) run.unattributedBefore = iso
   resumeByOwner(run, iso)
   writeJsonFile(paths.runFile, run)
+  // The closed time since the last beat of the old session is a suspension or a wait between sessions: discount it now.
+  recordBeat(mainRoot, session, now)
   fs.appendFileSync(
     paths.diary,
     `\n## Continuación ${iso}\n\n- La corrida pasa de la sesión ${from || 'sin sesión'} a la sesión ${session}.\n`,
@@ -1736,6 +1784,9 @@ module.exports = {
   status,
   end,
   continueRun,
+  AWAKE_BEAT_MS,
+  AWAKE_GAP_MS,
+  recordBeat,
   brakeSettings,
   recordCrossing,
   brakeOff,
