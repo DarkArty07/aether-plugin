@@ -35,12 +35,21 @@ for (const stopReason of ['max_tokens', 'length', 'incomplete', 'refusal', 'cont
   })
 }
 
-for (const stopReason of ['end_turn', undefined, null]) {
-  test(`Claude: a read-only answer with stop reason ${String(stopReason)} is closed as A132 decided`, async (t) => {
+for (const stopReason of ['end_turn', 'tool_use']) {
+  test(`Claude: a read-only answer with stop reason ${stopReason} is closed as A132 decided`, async (t) => {
     const w = await launchReadOnly(t)
     answer(w, stopReason, 'a full answer')
     assert.equal(verdicts(w)[0].auto, true)
     assert.deepEqual(pending(w), [])
+  })
+}
+
+for (const stopReason of [undefined, null, '']) {
+  test(`Claude: a read-only answer with no stop reason (${String(stopReason)}) stays pending (A143, #320)`, async (t) => {
+    const w = await launchReadOnly(t)
+    assert.equal(answer(w, stopReason, 'a full answer').recorded, true)
+    assert.deepEqual(pending(w).map((x) => x.task), [w.task])
+    assert.deepEqual(verdicts(w), [])
   })
 }
 
@@ -69,8 +78,8 @@ test('minor 12: aether-delegate answer --stop-reason "" and --stop-reason "a b" 
   }
 })
 
-// agy, codex and muse report no stop reason, so a cut or refusal there is not
-// detected: the hole stays on the owner's list.
+// agy, codex and muse report no stop reason, so their read-only answers stay
+// pending for the Lead's verdict (A143, #320).
 
 test('grok parse carries a cut-off stop reason, and drops end_turn or a missing field', () => {
   const { createGrok } = require('../plugins/aether/lib/harness/grok.js')
@@ -131,11 +140,32 @@ test('a runTask whose chain stopped short keeps the judge line and stays pending
   let m = 0
   const deps2 = { dataDir: dataDir2, cwd: repo2.dir, now: () => 1000 + (m += 1), settings: EXTERNAL, newId: () => `gen-${m}`, pickPair: async () => ({ pick: GROK, quota: [] }) }
   await task.begin({ session: 's1', event: { subagent_type: 'general-purpose', description: 'd', prompt: 'AETHER-TASK: ro-whole\nDo the work.' } }, deps2)
-  const whole = await run.runTask({ id: 'ro-whole', session: 's1', cwd: repo2.dir, dataDir: dataDir2 }, { runChain: async () => ({ ok: true, status: 'ok', text: 'the answer', attribution: 'a', attempts: [], changed: [] }) })
+  const whole = await run.runTask({ id: 'ro-whole', session: 's1', cwd: repo2.dir, dataDir: dataDir2 }, { runChain: async () => ({ ok: true, status: 'ok', text: 'the answer', attribution: 'a', stopReason: 'end_turn', attempts: [], changed: [] }) })
   assert.match(whole.text, /Closed by the system as approved: the read-only checks passed/)
   assert.deepEqual(unverdictedDelegates({ dataDir: dataDir2, session: 's1' }), [])
   const wholeFile = JSON.parse(fs.readFileSync(path.join(dataDir2, 'delegates', 'results', `${log.fileKey('s1', 'ro-whole')}.json`), 'utf8'))
   assert.equal(Object.hasOwn(wholeFile, 'stopReason'), false)
+})
+
+test('A143 (#320): a read-only answer with no stop reason from agy, codex or muse stays pending, while end_turn closes', async (t) => {
+  const run = require('../plugins/aether/lib/delegate-run.js')
+  for (const harness of ['agy', 'codex', 'muse']) {
+    const EXTERNAL = { lanes: true, harnesses: [harness], deadlines: { quotaMs: 1 } }
+    const PAIR = { id: `${harness}/model@high`, harness, model: 'model', effort: 'high', group: harness }
+    const repo = makeRepo(t)
+    const dataDir = tempDir(t, 'aether-data-')
+    let n = 0
+    const deps = { dataDir, cwd: repo.dir, now: () => 1000 + (n += 1), settings: EXTERNAL, newId: () => `gen-${n}`, pickPair: async () => ({ pick: PAIR, quota: [] }) }
+    const id = `ro-none-${harness}`
+    await task.begin({ session: 's1', event: { subagent_type: 'general-purpose', description: 'd', prompt: `AETHER-TASK: ${id}\nDo the work.` } }, deps)
+    const none = await run.runTask({ id, session: 's1', cwd: repo.dir, dataDir }, { runChain: async () => ({ ok: true, status: 'ok', text: 'the answer', attribution: 'a', attempts: [], changed: [] }) })
+    assert.match(none.text, new RegExp(`Judge it: aether-delegate verdict --task ${id} --verdict approve\\|fix\\|infeasible`), harness)
+    assert.doesNotMatch(none.text, /Closed by the system/, harness)
+    assert.deepEqual(unverdictedDelegates({ dataDir, session: 's1' }).map((x) => x.task), [id], harness)
+    assert.deepEqual(log.readEntries(dataDir, { task: id }).filter((e) => e.kind === 'verdict'), [], harness)
+    const noneFile = JSON.parse(fs.readFileSync(path.join(dataDir, 'delegates', 'results', `${log.fileKey('s1', id)}.json`), 'utf8'))
+    assert.equal(Object.hasOwn(noneFile, 'stopReason'), false, harness)
+  }
 })
 
 test('a runTask the grok turn cut off or refused stays pending, and end_turn closes it', async (t) => {

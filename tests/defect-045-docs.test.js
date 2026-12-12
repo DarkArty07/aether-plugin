@@ -12,7 +12,8 @@ const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8')
 const decisions = () => read('docs/decisions.md')
 const row = (id) => decisions().split('\n').find((line) => line.startsWith(`| ${id} |`)) || ''
 
-const S = 'An answer the harness reports as cut off or refused (a stop reason other than `end_turn`) stays pending for `aether-delegate verdict`.'
+const S = 'An answer with no stop reason, or one other than `end_turn` or `tool_use`, stays pending for `aether-delegate verdict`.'
+const S_A132 = 'An answer the harness reports as cut off or refused (a stop reason other than `end_turn`) stays pending for `aether-delegate verdict`.'
 // The sentence each file keeps word for word, and that S follows.
 const KEPT = {
   'plugins/aether/skills/using-aether/SKILL.md': "A read-only delegate whose checks pass is closed by the system when it answers; if its answer is wrong, `verdict --verdict fix|infeasible` reopens it; when a check fails on files another writer changed, `verdict --verdict approve --ignore '<glob>'`.",
@@ -30,9 +31,10 @@ test('R29: the exception of R3 is in the four files, each after the sentence it 
   }
   const a132 = row('A132')
   assert.ok(a132.includes(A132_KEPT), 'A132 keeps its title sentence')
-  assert.ok(a132.includes(S) && a132.indexOf(S) > a132.indexOf(A132_KEPT))
+  assert.ok(a132.includes(S_A132) && a132.indexOf(S_A132) > a132.indexOf(A132_KEPT))
   assert.ok(a132.includes('2026-11-17') && a132.includes('Trabaja autonomamente en hacer los de fallos.'))
   assert.ok(/agy.*codex.*muse/s.test(a132) && a132.includes('owner'))
+  assert.ok(a132.includes('A143'), 'A132 notes that A143 replaces its point on stop reasons')
 })
 
 test('R29: the sentence that tests pin in using-aether is whole, with S after it and not inside it', () => {
@@ -79,8 +81,8 @@ test('R26: A136 amends A125 clause 2 with both owner quotes', () => {
   for (const t of ['A125', 'Repartir e instalar', 'nuevamente no veo que el lead instale skills por su propia cuenta', 'trusted', 'intent.md']) assert.ok(a.includes(t), t)
 })
 
-test('R27: the decision range is A1–A142 in the index and in both pins', () => {
-  for (const f of ['docs/index.md', 'tests/docs-032.test.js', 'tests/docs-facts.test.js']) assert.ok(read(f).includes('A1–A142'), f)
+test('R27: the decision range is A1–A143 in the index and in both pins', () => {
+  for (const f of ['docs/index.md', 'tests/docs-032.test.js', 'tests/docs-facts.test.js']) assert.ok(read(f).includes('A1–A143'), f)
 })
 
 test('R28: the hole of agy, codex and muse is written down for the owner', () => {

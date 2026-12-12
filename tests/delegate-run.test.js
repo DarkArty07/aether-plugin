@@ -160,7 +160,7 @@ test('a read-only delegate runs the chain; its answer is saved and an empty one 
 
 test('the text of a read-only result says the system closed it when its checks pass, and how to judge it when they fail (spec 044, D11)', async (t) => {
   const { repo, dataDir } = world(t, { edits: false, owns: [], tests: null })
-  const chain = async () => ({ ok: true, status: 'ok', text: 'the answer', attribution: 'Aether: the answer is from grok-4.7 at high', attempts: [], journaled: true })
+  const chain = async () => ({ ok: true, status: 'ok', text: 'the answer', attribution: 'Aether: the answer is from grok-4.7 at high', stopReason: 'end_turn', attempts: [], journaled: true })
   const result = await dr.runTask({ id: 't1', cwd: repo.dir, dataDir }, { runChain: chain })
   assert.equal(result.checks.ok, true)
   assert.match(result.text, /Closed by the system as approved: the read-only checks passed/)
@@ -460,7 +460,7 @@ test('answer writes an ended line, with no text, for an attempt that edits, and 
   log.appendEntry(dataDir, launch('e1', 1, true))
   log.appendEntry(dataDir, launch('r1', 1, false))
   assert.deepEqual(dr.recordAnswer({ task: 'e1', attempt: 1, text: 'done, in the worktree', session: 's1', dataDir, now: () => 7 }), { recorded: true })
-  assert.deepEqual(dr.recordAnswer({ task: 'r1', attempt: 1, text: 'found it', session: 's1', dataDir, now: () => 8 }), { recorded: true })
+  assert.deepEqual(dr.recordAnswer({ task: 'r1', attempt: 1, text: 'found it', session: 's1', dataDir, now: () => 8, stopReason: 'end_turn' }), { recorded: true })
   assert.deepEqual(log.readEntries(dataDir, { task: 'e1' }).at(-1), { kind: 'ended', time: 7, session: 's1', task: 'e1', attempt: 1 })
   const r1 = log.readEntries(dataDir, { task: 'r1' })
   assert.deepEqual(r1.at(-2), { kind: 'answer', time: 8, session: 's1', task: 'r1', attempt: 1, text: 'found it' })
@@ -476,7 +476,7 @@ test('the kind of line follows the latest launch of that attempt in that session
   log.appendEntry(dataDir, launch(2, 's1', 2, 'fix', false))
   log.appendEntry(dataDir, launch(3, 's2', 1, 'first', false))
   for (const [session, attempt, time] of [['s1', 1, 10], ['s1', 2, 11], ['s2', 1, 12], ['s1', 9, 13]]) {
-    dr.recordAnswer({ task: 't1', attempt, text: 'x', session, dataDir, now: () => time })
+    dr.recordAnswer({ task: 't1', attempt, text: 'x', session, dataDir, now: () => time, stopReason: 'end_turn' })
   }
   const written = log.readEntries(dataDir, { task: 't1' }).filter((e) => e.kind !== 'launch').map((e) => [e.session, e.attempt, e.kind])
   assert.deepEqual(written, [['s1', 1, 'ended'], ['s1', 2, 'answer'], ['s1', 2, 'verdict'], ['s2', 1, 'answer'], ['s2', 1, 'verdict'], ['s1', 9, 'answer']],

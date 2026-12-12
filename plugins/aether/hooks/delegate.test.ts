@@ -208,6 +208,7 @@ test('a read-only delegate on Claude goes through the model, and its last answer
   expect(answered().length).toBe(1)
   const run = answered()[0]
   expect(run.argv.slice(2, 4)).toEqual(['answer', '--session'])
+  expect(run.argv.slice(run.argv.indexOf('--session'), run.argv.indexOf('--task'))).toEqual(['--session', 's1', '--stop-reason', 'end_turn'])
   expect(run.argv.slice(run.argv.indexOf('--task'), -1)).toEqual(['--task', 't1', '--attempt', '1', '--input'])
   expect(answerText(run, writes)).toBe('found it')
   expect(run.init.timeoutMs).toBeLessThanOrEqual(15000)
