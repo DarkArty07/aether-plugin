@@ -220,6 +220,18 @@ function stopped(branch, reason) {
   return { approved: false, merged: false, reason, branch }
 }
 
+// Puts the corrected Owns where aether-wt merge reads the unit's Owns: graph.json of the delegate's run, the task's
+// `owns` (worktrees.js mergeUnit checks the files against it). Only an approve that has passed its verdict gets here,
+// and only for that run's one task, so no other merge reads a fix. The delivered-fix widening (deliveredWiden) is
+// the way a swarm unit's stuck record widens its Owns; a delegate has no stuck record, so this is the smallest path.
+function setUnitOwns(cwd, { runId, taskId }, owns) {
+  const file = path.join(run.runDir(repoPaths(cwd).mainRoot, runId), 'graph.json')
+  const graph = run.readJson(file)
+  if (!graph.tasks || !graph.tasks[taskId]) return
+  graph.tasks[taskId].owns = owns
+  run.writeJson(file, graph)
+}
+
 // Gives the approve verdict, merges the edit into cwd's current branch, and runs the project's tests.
 // A refusal writes no verdict; it leaves one approve-refused line of its attempt with the reason (R16), which the
 // readers ignore. A task with no launch has no attempt to name, so its refusal writes nothing.
@@ -258,6 +270,7 @@ async function approve(cwd, { task, worktree, ignore = [], owns, ownsReason, env
   const judged = await taskLib.verdict({ task, verdict: 'approve', worktree: targetWorktree, owns, ownsReason }, { dataDir })
   if (!judged.ok) return refuse(judged.error || 'approve was refused')
 
+  if (unit && fixed.fix) setUnitOwns(cwd, unit, fixed.fix.to)
   const merged = unit ? mergeExternal(cwd, env, unit) : mergeWorktree(cwd, targetWorktree, task)
   const landed = currentBranch(cwd)
   if (!merged.ok) return { approved: true, merged: false, reason: merged.reason, branch: landed }

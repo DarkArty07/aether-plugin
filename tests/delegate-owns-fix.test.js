@@ -4,9 +4,11 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { PLUGIN, makeRepo, tempDir, runBin, commitIn } = require('./helpers.js')
+const { PLUGIN, makeRepo, tempDir, runBin, commitIn, compile } = require('./helpers.js')
 const task = require('../plugins/aether/lib/delegate-task.js')
 const log = require('../plugins/aether/lib/delegate-log.js')
+const wt = require('../plugins/aether/lib/worktrees.js')
+const { task: planTask, plan } = require('./plan-fixtures.js')
 
 const BIN = path.join(PLUGIN, 'bin', 'aether-delegate')
 const NATIVE = { lanes: false, harnesses: [], deadlines: { quotaMs: 1 } }
@@ -177,4 +179,48 @@ test('the verdict fix takes no --owns: a fix verdict with --owns is refused', as
   assert.equal(r.json.ok, false)
   assert.match(r.json.error, /--owns is for the approve verdict/)
   assert.equal(verdicts(dataDir, 't8').length, 0)
+})
+
+// An external pair's unit (a branch aether/<run>/task-1 with its worktree), as the launch of a delegate on another
+// harness leaves it: its run graph carries the Owns of the launch, and the result names the unit.
+function externalUnit(t, repo, dataDir, id, files) {
+  const args = compile(repo, plan([planTask(1, { owns: '`src/a/**`' })], { execution: ['- Test command: `true`'] }))
+  const unit = wt.ensure(repo.dir, args.runId, 'task-1')
+  for (const [file, content] of Object.entries(files)) commitIn(repo, unit.path, file, content, 'unit edit')
+  log.appendEntry(dataDir, {
+    kind: 'result', task: id, attempt: 1, session: 's1', time: 5000, ok: true,
+    pair: { harness: 'grok', model: 'grok-4.7' }, branch: `aether/${args.runId}/task-1`, worktree: unit.path, checks: { ok: true },
+  })
+  return { runId: args.runId, unit }
+}
+
+test('an external delegate approved with a corrected Owns merges the file outside the launch Owns (C7, R10, R11)', async (t) => {
+  const repo = makeRepo(t)
+  const { dataDir, deps } = world(t, repo.dir)
+  await task.begin(call(BRIEF('ext-fix', OWNS + PASS_TESTS)), deps)
+  externalUnit(t, repo, dataDir, 'ext-fix', { 'src/b/x.js': 'moved\n' })
+  const r = approve(repo, dataDir, ['--task', 'ext-fix', ...CORRECTED])
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.json.approved, true, JSON.stringify(r.json))
+  assert.equal(r.json.merged, true, JSON.stringify(r.json))
+  assert.equal(fs.readFileSync(path.join(repo.dir, 'src', 'b', 'x.js'), 'utf8'), 'moved\n')
+  const last = log.readEntries(dataDir, { task: 'ext-fix' }).at(-1)
+  assert.equal(last.kind, 'verdict')
+  assert.deepEqual(last.ownsFix, FIX)
+  assert.equal(log.readEntries(dataDir, { task: 'ext-fix' }).filter((entry) => entry.kind === 'launch').length, 1, 'no new launch')
+})
+
+test('an external delegate file outside the corrected Owns too is still refused, and nothing merges (C7, R11)', async (t) => {
+  const repo = makeRepo(t)
+  const { dataDir, deps } = world(t, repo.dir)
+  await task.begin(call(BRIEF('ext-out', OWNS + PASS_TESTS)), deps)
+  externalUnit(t, repo, dataDir, 'ext-out', { 'src/b/x.js': 'moved\n', 'docs/x.md': 'x\n' })
+  const before = repo.git('rev-parse', 'HEAD')
+  const r = approve(repo, dataDir, ['--task', 'ext-out', ...CORRECTED])
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.json.approved, false, JSON.stringify(r.json))
+  assert.equal(r.json.merged, false)
+  assert.match(r.json.reason, /files outside owns: docs\/x\.md/)
+  assert.equal(repo.git('rev-parse', 'HEAD'), before)
+  assert.equal(verdicts(dataDir, 'ext-out').length, 0)
 })
