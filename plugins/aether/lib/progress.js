@@ -32,9 +32,11 @@ function agoText(ms, now) {
 }
 
 // A swarm run of the session: its state.json names the session, its graph.json is there, and it has no launch-end.json.
+// A delegate's own run (one task-1 with area and tierReason 'delegate', see run.isDelegateRunGraph) is not a swarm.
 function isOpenSwarm(mainRoot, runId, session) {
   const dir = run.runDir(mainRoot, runId)
   if (!fs.existsSync(path.join(dir, 'graph.json')) || fs.existsSync(run.launchEndFile(mainRoot, runId))) return false
+  if (run.isDelegateRunGraph(readOrNull(path.join(dir, 'graph.json')))) return false
   const state = readOrNull(path.join(dir, 'state.json'))
   return state !== null && state.session === session
 }
@@ -90,9 +92,10 @@ function delegatePart(dataDir, session, now) {
 }
 
 // The autonomous run part: the hours of the session's open run against its ceiling. A run of another session is not shown.
+// It reads the run with statusPeek: reading the line must never end a quota pause or write run.json.
 function runPart(mainRoot, dataDir, session, now) {
   if (mainRoot === null) return null
-  const status = autonomy.status(mainRoot, { now, dataDir, session })
+  const status = autonomy.statusPeek(mainRoot, { now, dataDir, session })
   if (!status.open || status.foreign || !status.hours) return null
   const { elapsed, ceiling } = status.hours
   return typeof ceiling === 'number' ? `run ${elapsed} of ${ceiling} h` : `run ${elapsed} h`
