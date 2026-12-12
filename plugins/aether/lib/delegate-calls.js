@@ -28,6 +28,10 @@ const { DELEGATE_HARNESS_NAMES } = require('./harness-names.js')
 const HARNESSES = [...DELEGATE_HARNESS_NAMES]
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
 const SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP']
+
+// The AETHER_LANE_CALL mark of a delegate's processes, one for every attempt of its task: lib/delegate-run.js sweeps by it too.
+const delegateMarker = (id) => `delegate/${id}`
+
 // What a delegate may leave in its worktree without breaking its rule: the temporary files of its tools.
 const TMP_DIR = '.aether/tmp/'
 
@@ -279,7 +283,7 @@ async function runDelegate({ cwd, id, harness, rung, task, config, dataDir, adap
   // 4. The disposable worktree, the schema and the prompt.
   const dir = run.workDir(mainRoot, 'delegates', id)
   const worktree = path.join(dir, 'wt')
-  const marker = `delegate/${id}`
+  const marker = delegateMarker(id)
   fs.mkdirSync(path.dirname(dir), { recursive: true })
   try {
     fs.mkdirSync(dir)
@@ -408,4 +412,4 @@ async function runDelegate({ cwd, id, harness, rung, task, config, dataDir, adap
   })
 }
 
-module.exports = { HARNESSES, DELEGATE_SCHEMA, DELEGATE_NOTE, DELEGATE_TOOL_BUDGET, quotaSpent, delegateArgv, runDelegate }
+module.exports = { delegateMarker, HARNESSES, DELEGATE_SCHEMA, DELEGATE_NOTE, DELEGATE_TOOL_BUDGET, quotaSpent, delegateArgv, runDelegate }

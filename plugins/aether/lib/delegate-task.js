@@ -56,6 +56,8 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const TASK_KINDS = ['launch', 'result', 'verdict', 'answer']
 const NO_WORKTREE = 'approve needs the worktree of the attempt (--worktree) or the checks of its result'
 const NO_ANSWER = 'approve needs the answer of the attempt: the mod records it when the delegate ends; wait for the agent to end, or judge it fix or infeasible'
+const OWNS_TOGETHER = '--owns and --owns-reason go together'
+const READ_ONLY_OWNS = 'the Owns is corrected only on a task that edits; judge this one with aether-delegate verdict'
 
 const isId = (value) => typeof value === 'string' && ID_RE.test(value)
 
@@ -68,6 +70,20 @@ function ownsProblem(entries) {
     if (/\s/.test(entry)) return `AETHER-OWNS entry "${entry}" has a space: separate the globs with commas.`
   }
   return null
+}
+
+// The corrected Owns of an approve, from --owns (repeatable) and --owns-reason: both or none. Returns { fix: null }
+// when neither is given, { fix: { reason, to } } when both are, or { error }.
+function ownsFixOf({ owns, ownsReason } = {}) {
+  const globs = owns === undefined ? [] : Array.isArray(owns) ? owns : [owns]
+  if (globs.length === 0 && ownsReason === undefined) return { fix: null }
+  if (globs.length === 0 || ownsReason === undefined) return { error: OWNS_TOGETHER }
+  const reason = isText(ownsReason) ? ownsReason.trim() : ''
+  if (reason === '') return { error: '--owns-reason needs a text: --owns-reason <text>' }
+  for (const glob of globs) if (!isText(glob) || glob.trim() === '' || glob.trim().startsWith('--')) return { error: '--owns needs a glob: --owns <glob>' }
+  const to = globs.map((glob) => glob.trim())
+  const problem = ownsProblem(to)
+  return problem ? { error: problem } : { fix: { reason, to } }
 }
 
 function parseBrief(prompt) {
@@ -858,8 +874,21 @@ function failedOnlyOnTests(c) {
   return false
 }
 
+// The checks of an approve with a corrected Owns: no cached result is used. The work is measured again against the
+// corrected Owns and the tests run again, in the worktree of the attempt or else the result's (an external unit's).
+function correctedOwnsError(entries, launch, worktree, owns) {
+  const result = lastOf(entries, (e) => e.kind === 'result' && e.attempt === launch.attempt).entry
+  const dir = isText(worktree) ? worktree : isText(result?.worktree) ? result.worktree : null
+  if (!dir) return NO_WORKTREE
+  const tests = isText(launch.tests) ? checks.runTests(dir, launch.tests) : null
+  const check = checks.checkEdits({ files: checks.changedFiles(dir, checks.worktreeBase(dir, launch.base)), owns, tests })
+  return check.ok ? null : `checks failed: ${editsFailure(check, tests).join('; ')}`
+}
+
 // The objective checks of an approve, by how the last attempt ran. Returns null when they pass, or the error.
-function approveError(r, entries, launch, worktree, ignore = []) {
+// `fix` is the corrected Owns of ownsFixOf, or null.
+function approveError(r, entries, launch, worktree, ignore = [], fix = null) {
+  if (fix) return correctedOwnsError(entries, launch, worktree, fix.to)
   const launchAttempt = launch.attempt
   const result = lastOf(entries, (e) => e.kind === 'result' && e.attempt === launchAttempt && e.ok === true).entry
   if (result) {
@@ -955,7 +984,7 @@ function closeReadOnly({ task, session, cwd, dataDir, now }) {
 }
 
 async function verdict(input, deps = {}) {
-  const { task, verdict: kind, reason, findings, fromScratch, worktree, session: named, ignore } = isObject(input) ? input : {}
+  const { task, verdict: kind, reason, findings, fromScratch, worktree, session: named, ignore, owns, ownsReason } = isObject(input) ? input : {}
   const refuse = (error, extra = {}) => ({ ok: false, task: isId(task) ? task : null, verdict: null, step: null, next: null, error, ...extra })
   try {
     if (!isId(task)) return refuse('unknown task')
@@ -972,6 +1001,10 @@ async function verdict(input, deps = {}) {
     const ignored = ignoreOf(ignore)
     if (ignored.error) return refuse(ignored.error, at)
     if (ignored.globs.length > 0 && editsOf(launch)) return refuse('--ignore is for a read-only task: an editing task is checked by its AETHER-OWNS, not by --ignore', at)
+    const fixed = ownsFixOf({ owns, ownsReason })
+    if (fixed.error) return refuse(fixed.error, at)
+    if (fixed.fix && kind !== 'approve') return refuse('--owns is for the approve verdict: the Owns is corrected only when the work is approved', at)
+    if (fixed.fix && !editsOf(launch)) return refuse(READ_ONLY_OWNS, at)
 
     const verdictInput = { kind, findings: [], reason: isText(reason) ? reason.trim() : null, fromScratch: Boolean(fromScratch) }
     if (kind === 'fix') {
@@ -983,7 +1016,7 @@ async function verdict(input, deps = {}) {
     const judged = ladderLib.judge(state, verdictInput, r.ladder)
     if (!judged.accepted) return refuse(judged.error, at)
     if (kind === 'approve') {
-      const error = approveError(r, entries, launch, worktree, ignored.globs)
+      const error = approveError(r, entries, launch, worktree, ignored.globs, fixed.fix)
       if (error) return refuse(error, at)
     }
 
@@ -991,9 +1024,10 @@ async function verdict(input, deps = {}) {
     const label = next.kind === 'exhausted' ? 'exhausted' : kind === 'approve' ? 'approved' : kind
     let repo = null
     try { repo = repoPaths(r.cwd).mainRoot } catch { /* not a repository: the record keeps repo null */ }
+    const ownsFix = fixed.fix ? { reason: fixed.fix.reason, from: Array.isArray(launch.owns) ? launch.owns : [], to: fixed.fix.to } : undefined
     log.appendEntry(r.dataDir, {
       kind: 'verdict', time: r.now(), session, task, attempt: launch.attempt, step: state.step, verdict: label,
-      input: verdictInput, reason: verdictInput.reason, cause: next.cause, next, ignore: ignored.globs, repo,
+      input: verdictInput, reason: verdictInput.reason, cause: next.cause, next, ignore: ignored.globs, repo, ownsFix,
     })
     return { ok: true, task, verdict: label, step: judged.state.step, next }
   } catch (err) {
@@ -1001,4 +1035,4 @@ async function verdict(input, deps = {}) {
   }
 }
 
-module.exports = { parseBrief, ownsProblem, begin, verdict, closeReadOnly, ignoreOf, findingsSection }
+module.exports = { parseBrief, ownsProblem, ownsFixOf, editsOf, READ_ONLY_OWNS, begin, verdict, closeReadOnly, ignoreOf, findingsSection }

@@ -13,7 +13,7 @@ const { isObject, isNumber, numberOrZero: count, writeFileAtomic: writeAtomic } 
 const { observeDir, issuesDir, devDir, readEvents, readFaults, loadObserveConfig, cleanText: identifier, FAULT_KINDS } = require('./observe.js')
 const { digestAll, readSummary } = require('./observe-digest.js')
 const { fingerprintOf, detectRiseWithoutReason, detectPairFailures, detectRuleBroken, detectBlockedByMistake } = require('./observe-detect.js')
-const { calibrationSignals } = require('./observe-calibrate.js')
+const { CALIBRATION_DAYS, calibrationSignals, recentEntries, recentSessions } = require('./observe-calibrate.js')
 const { loadPairs } = require('./pairs.js')
 const { readPending } = require('./pending.js')
 
@@ -336,10 +336,12 @@ function readObservations({ dataDir, repoRoot = null, now = Date.now(), pairs = 
   const pending = readPendingEntries(repoRoot)
   const grants = readGrants(repoRoot)
 
-  const lanes = totalsOf(sessions, 'lanes')
-  const seats = totalsOf(sessions, 'seats')
+  // Only the calibration reads the last CALIBRATION_DAYS: its lanes and seats come from the recent sessions alone.
+  const recent = recentSessions(sessions, now, CALIBRATION_DAYS)
+  const lanes = totalsOf(recent, 'lanes')
+  const seats = totalsOf(recent, 'seats')
   const calibration = calibrationSignals({
-    delegateEntries,
+    delegateEntries: recentEntries(delegateEntries, now, CALIBRATION_DAYS),
     lanes: Object.fromEntries([...lanes].map(([key, total]) => [key, total.value])),
     seats: Object.fromEntries([...seats].map(([key, total]) => [key, total.value])),
     pairs,

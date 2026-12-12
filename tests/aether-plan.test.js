@@ -259,6 +259,49 @@ test('check and compile accept Tier and Ladder with a warning, and compile emits
   assert.doesNotMatch(fs.readFileSync(r.json.tasks['task-1'].brief, 'utf8'), /^- Tier:/m)
 })
 
+// R13: a plan declares its generated files once, under Aether Execution, and every compiled task carries them.
+test('a plan declares its generated files once, and every compiled task and units.json carry them (R13)', (t) => {
+  const repo = makeRepo(t)
+  const file = writePlan(repo.dir, plan([task(1), task(2)], {
+    execution: ['- Test command: `true`', '- Generated files: `*.uid`, `*.import`'],
+  }))
+  const checked = runBin(PLAN_BIN, ['check', file], repo.dir)
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr)
+  const r = runBin(PLAN_BIN, ['compile', file], repo.dir)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  for (const id of ['task-1', 'task-2']) assert.deepEqual(r.json.tasks[id].generated, ['*.uid', '*.import'], id)
+  const units = JSON.parse(fs.readFileSync(path.join(r.json.runDir, 'units.json'), 'utf8'))
+  assert.deepEqual(units['task-1'].generated, ['*.uid', '*.import'])
+})
+
+test('a plan without a Generated files line gives every compiled task generated: [] (R13)', (t) => {
+  const repo = makeRepo(t)
+  const file = writePlan(repo.dir, plan([task(1)]))
+  const r = runBin(PLAN_BIN, ['compile', file], repo.dir)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.deepEqual(r.json.tasks['task-1'].generated, [])
+})
+
+test('check rejects a generated pattern that is absolute, climbs out, has a backslash or is empty (R13)', (t) => {
+  const repo = makeRepo(t)
+  const cases = [
+    ['- Generated files: `/abs/*.uid`', '/abs/*.uid'],
+    ['- Generated files: `../x`', '../x'],
+    ['- Generated files: `a\\b`', 'a\\b'],
+    ['- Generated files: `*.uid`, ', ''],
+  ]
+  for (const [line, pattern] of cases) {
+    const file = writePlan(repo.dir, plan([task(1)], { execution: ['- Test command: `true`', line] }))
+    const r = runBin(PLAN_BIN, ['check', file], repo.dir)
+    assert.equal(r.status, 1, line)
+    assert.deepEqual(
+      r.json.errors,
+      [`Generated files: "${pattern}" must be a relative pattern with no "..", no backslash and no empty entry.`],
+      line,
+    )
+  }
+})
+
 // A lane table whose agy is `command`, in a temporary directory.
 function laneTable(t, command) {
   const dir = tempDir(t)

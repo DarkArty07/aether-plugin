@@ -1039,3 +1039,17 @@ test('a command run by its path is classed by its name, wrappers and shells incl
   assert.equal(irreversibleClass('PATH=/usr/bin:/bin git push'), 'push')
   assert.equal(irreversibleClass('GIT_DIR=/x/.git /usr/bin/git push'), 'push')
 })
+
+test('the file that GNU time -o writes is a target of the skill-install rule, like a redirection, for a read-only find or gh (#355)', () => {
+  const home = '/home/u'
+  const env = { ...process.env, HOME: home, AETHER_IRREVERSIBLE: 'enforce' }
+  const classes = (command) => require('../plugins/aether/lib/guard.js').irreversibleClasses(command, '/repo', env)
+  for (const dest of ['~/.claude/skills/x', '~/.agents/skills/x', `${home}/.claude/skills/x`]) {
+    for (const read of ['find .', 'gh issue list']) {
+      const redirected = classes(`${read} > ${dest}`)
+      assert.deepEqual(redirected, ['skill-install'], `${read} > ${dest}`)
+      for (const form of [`time -o ${dest} ${read}`, `time --output=${dest} ${read}`, `/usr/bin/time -ao ${dest} ${read}`]) assert.deepEqual(classes(form), redirected, form)
+    }
+  }
+  for (const command of ['time find .', 'time -o /tmp/t.txt find .', 'time -v gh issue list', 'time -o /tmp/t.txt gh issue list']) assert.deepEqual(classes(command), [], command)
+})

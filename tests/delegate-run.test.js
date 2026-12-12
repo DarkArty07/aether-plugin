@@ -9,6 +9,8 @@ const { tempDir, makeRepo } = require('./helpers.js')
 const dr = require('../plugins/aether/lib/delegate-run.js')
 const log = require('../plugins/aether/lib/delegate-log.js')
 const session = require('../plugins/aether/lib/session.js')
+const lanePs = require('../plugins/aether/lib/lane-process.js')
+const { delegateMarker } = require('../plugins/aether/lib/delegate-calls.js')
 
 const BIN = path.join(__dirname, '..', 'plugins', 'aether', 'bin', 'aether-delegate')
 const PAIR = { id: 'grok/grok-4.7@high', harness: 'grok', model: 'grok-4.7', effort: 'high' }
@@ -100,7 +102,7 @@ test('an editing delegate with no delegate settings, or with lanes off, runs the
   await dr.runTask({ id: 't1', cwd: repo.dir, dataDir }, { delegateCommand: stub })
   writeDelegateSettings(dataDir, { lanes: false, harnesses: ['agy'], deadlines: { quotaMs: 3000 } })
   await dr.runTask({ id: 't1', cwd: repo.dir, dataDir }, { delegateCommand: stub })
-  assert.deepEqual(seen, [undefined, undefined])
+  assert.deepEqual(seen.map((deps) => deps.env), [undefined, undefined])
 })
 
 test('a correction passes the pair, the earlier patch and the findings on to the lane command (R2, R4)', async (t) => {
@@ -760,4 +762,189 @@ test('R15: two closings of one attempt leave one ended line', (t) => {
   assert.deepEqual(dr.recordAnswer({ task: 't1', attempt: 1, text: '', session: 's1', dataDir, now: () => 2 }), { recorded: true })
   assert.deepEqual(dr.recordAnswer({ task: 't1', attempt: 1, text: '', session: 's1', dataDir, now: () => 3 }), { recorded: false })
   assert.deepEqual(log.readEntries(dataDir, { task: 't1' }).filter((e) => e.kind === 'ended').map((e) => e.time), [2])
+})
+
+// ---- the tree of an attempt: a rescue or a new attempt stops the runner, its children and every marked process (task 7) ----
+
+const MARK = 'delegate/t1'
+
+function runFileOf(dataDir, id = 't1', sessionName = null) {
+  return path.join(dataDir, 'delegates', 'run', `${log.fileKey(sessionName, id)}.json`)
+}
+
+function marksFileOf(dataDir, id = 't1', sessionName = null) {
+  return path.join(dataDir, 'delegates', 'run', `${log.fileKey(sessionName, id)}.marks`)
+}
+
+function writeJsonFile(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, `${JSON.stringify(value)}\n`)
+}
+
+function killLater(t, ...pids) {
+  t.after(() => {
+    for (const pid of pids) {
+      try { process.kill(-pid, 'SIGKILL') } catch {}
+      try { process.kill(pid, 'SIGKILL') } catch {}
+    }
+  })
+}
+
+// A sleep 300 of this test, in a session of its own, with the environment given (a marked one carries its mark).
+function spawnSleep(t, env = process.env) {
+  const child = spawn('sleep', ['300'], { detached: true, stdio: 'ignore', env })
+  child.unref()
+  killLater(t, child.pid)
+  return child.pid
+}
+
+// Starts a node script as an orphan: the shell that launches it exits at once, so init adopts the script. The script
+// calls done(value) to hand its pids back, and this returns them once they are written.
+function startOrphan(t, body, env) {
+  const out = path.join(tempDir(t, 'aether-orphan-'), 'pids.json')
+  const tmp = `${out}.tmp`
+  const script = `const fs = require('node:fs'); const done = (value) => { fs.writeFileSync(${JSON.stringify(tmp)}, JSON.stringify(value)); fs.renameSync(${JSON.stringify(tmp)}, ${JSON.stringify(out)}) }; ${body}`
+  const launcher = spawn('sh', ['-c', '"$0" -e "$1" </dev/null >/dev/null 2>&1 &', process.execPath, script], { detached: true, stdio: 'ignore', env })
+  launcher.unref()
+  waitForFileSync(out)
+  return JSON.parse(fs.readFileSync(out, 'utf8'))
+}
+
+// A runner that starts a marked sleep and exits: the sleep is left alive, an orphan no parent can find it by.
+function deadRunnerWithOrphan(t, marker) {
+  const { runner, child } = startOrphan(t, `const c = require('node:child_process').spawn('sleep', ['300'], { detached: true, stdio: 'ignore' }); c.unref(); done({ runner: process.pid, child: c.pid })`, lanePs.laneEnv(process.env, marker))
+  killLater(t, child)
+  waitUntilGone(runner)
+  return { runner, child }
+}
+
+// A runner that is alive, with a marked sleep of its own.
+function liveRunnerWithChild(t, marker) {
+  const pids = startOrphan(t, `const c = require('node:child_process').spawn('sleep', ['300'], { detached: true, stdio: 'ignore' }); c.unref(); done({ runner: process.pid, child: c.pid }); setInterval(() => {}, 60000)`, lanePs.laneEnv(process.env, marker))
+  killLater(t, pids.runner, pids.child)
+  return pids
+}
+
+function waitUntilGone(pid) {
+  const deadline = Date.now() + 3000
+  for (;;) {
+    try {
+      process.kill(pid, 0)
+    } catch (err) {
+      if (err.code === 'ESRCH') return
+    }
+    if (Date.now() > deadline) throw new Error(`pid ${pid} did not end`)
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+  }
+}
+
+test('the delegate marker has one definition: delegate/<id>', () => {
+  assert.equal(delegateMarker('t1'), MARK)
+})
+
+test('rescue after died: a marked grandchild of a dead runner is gone', async (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const { runner, child } = deadRunnerWithOrphan(t, MARK)
+  assert.equal(isAlive(child), true, 'the orphan lives before the rescue')
+  writeJsonFile(runFileOf(dataDir), { pid: runner, startedAt: Date.now(), attempt: 1 })
+  writeJsonFile(marksFileOf(dataDir), { attempt: 1, markers: [MARK], prefixes: [] })
+  assert.deepEqual(await dr.wait({ id: 't1', dataDir, seconds: 0 }), { done: true, ok: false, status: 'died', text: null })
+  assert.throws(() => process.kill(child, 0), { code: 'ESRCH' })
+})
+
+test('the editing path: the child carries <laneRunId>/call-1 and the .marks prefix', async (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const { runner, child } = deadRunnerWithOrphan(t, 'run-abc/call-1')
+  writeJsonFile(runFileOf(dataDir), { pid: runner, startedAt: Date.now(), attempt: 1 })
+  writeJsonFile(marksFileOf(dataDir), { attempt: 1, markers: [], prefixes: ['run-abc/'] })
+  assert.equal((await dr.wait({ id: 't1', dataDir, seconds: 0 })).status, 'died')
+  assert.throws(() => process.kill(child, 0), { code: 'ESRCH' })
+})
+
+test('start of a second attempt stops the first attempt\'s tree', (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const { runner, child } = liveRunnerWithChild(t, MARK)
+  writeJsonFile(runFileOf(dataDir), { pid: runner, startedAt: Date.now(), attempt: 1 })
+  writeJsonFile(path.join(dataDir, 'delegates', 'external', 't1.json'), { id: 't1', attempt: 2 })
+  writeJsonFile(marksFileOf(dataDir), { attempt: 1, markers: [MARK], prefixes: [] })
+  const launched = []
+  const out = dr.start({ id: 't1', cwd: dataDir, dataDir }, { spawn: (command, args) => (launched.push(args), { pid: 4242, unref() {} }), binPath: BIN })
+  assert.deepEqual(out, { started: true, id: 't1', pid: 4242 })
+  assert.equal(launched.length, 1)
+  assert.equal(isAlive(runner), false)
+  assert.equal(isAlive(child), false)
+  assert.equal(fs.existsSync(marksFileOf(dataDir)), false, 'the earlier attempt\'s marks are removed at the launch')
+})
+
+test('runTask writes the .marks file', async (t) => {
+  const readOnly = world(t, { edits: false, owns: [], tests: null })
+  await dr.runTask({ id: 't1', cwd: readOnly.repo.dir, dataDir: readOnly.dataDir }, { runChain: async () => ({ ok: false, status: 'failed', text: null, attempts: [], reason: 'stopped here' }) })
+  assert.deepEqual(JSON.parse(fs.readFileSync(marksFileOf(readOnly.dataDir), 'utf8')), { attempt: 1, markers: [MARK], prefixes: [] })
+
+  const edit = world(t)
+  const during = {}
+  const delegateCommand = async (cwd, flags, deps) => {
+    during.newRunIdIsFunction = typeof deps.newRunId === 'function'
+    during.runId = deps.newRunId()
+    during.marks = JSON.parse(fs.readFileSync(marksFileOf(edit.dataDir), 'utf8'))
+    return edit.done
+  }
+  await dr.runTask({ id: 't1', cwd: edit.repo.dir, dataDir: edit.dataDir }, { delegateCommand })
+  assert.equal(during.newRunIdIsFunction, true)
+  assert.deepEqual(during.marks, { attempt: 1, markers: [MARK], prefixes: [`${during.runId}/`] })
+})
+
+test('a pid that is already gone and no marks does not throw', async (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  writeJsonFile(runFileOf(dataDir, 'gone'), { pid: 99999999, startedAt: Date.now(), attempt: 1 })
+  assert.deepEqual(dr.stopTask(dataDir, { id: 'gone' }), { stopped: false, pid: 99999999 })
+  assert.equal((await dr.wait({ id: 'gone', dataDir, seconds: 0 })).status, 'died')
+  writeJsonFile(marksFileOf(dataDir, 'gone'), { attempt: 1, markers: [MARK], prefixes: [] })
+  assert.deepEqual(dr.stopTask(dataDir, { id: 'gone' }), { stopped: false, pid: 99999999 })
+})
+
+test('an unrelated process of the same user is not signalled', async (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const { runner, child } = deadRunnerWithOrphan(t, MARK)
+  const unmarked = spawnSleep(t)
+  const otherTask = spawnSleep(t, lanePs.laneEnv(process.env, 'delegate/other'))
+  writeJsonFile(runFileOf(dataDir), { pid: runner, startedAt: Date.now(), attempt: 1 })
+  writeJsonFile(marksFileOf(dataDir), { attempt: 1, markers: [MARK], prefixes: [] })
+  assert.equal((await dr.wait({ id: 't1', dataDir, seconds: 0 })).status, 'died')
+  assert.throws(() => process.kill(child, 0), { code: 'ESRCH' })
+  assert.equal(isAlive(unmarked), true)
+  assert.equal(isAlive(otherTask), true)
+})
+
+test('stopAll ignores the .marks files', (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const marked = spawnSleep(t, lanePs.laneEnv(process.env, MARK))
+  writeJsonFile(marksFileOf(dataDir, 't1', 's1'), { attempt: 1, markers: [MARK], prefixes: [] })
+  assert.deepEqual(dr.stopAll(dataDir, { sessions: ['s1'] }, { graceMs: 100 }), { stopped: 0, skipped: [] })
+  assert.equal(isAlive(marked), true)
+})
+
+// Spec 056, R7 and C6 (review 1, finding 6): in a real session the attempt's processes carry the mark of the file key
+// (delegate/<fileKey(session, id)>, lib/delegate-chain.js), so the marks file must hold that same mark for the rescue to find them.
+test('a session attempt: the marks runTask writes find the processes of its chain, and the rescue of a dead runner ends them (spec 056, R7, C6)', async (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const key = log.fileKey('s1', 't1')
+  writeJsonFile(path.join(dataDir, 'delegates', 'external', `${key}.json`), { id: 't1', session: 's1', attempt: 1, edits: false, task: {}, owns: [] })
+  let markOfChain
+  const started = new Promise((resolve) => { markOfChain = resolve })
+  // The chain starts a marked process, as a real read-only delegate does, and never returns: its runner dies here.
+  const runChain = async () => {
+    const child = spawnSleep(t, lanePs.laneEnv(process.env, `delegate/${key}`))
+    markOfChain(child)
+    return new Promise(() => {})
+  }
+  dr.runTask({ id: 't1', session: 's1', cwd: dataDir, dataDir }, { runChain })
+  const timer = setTimeout(() => markOfChain(null), 5000)
+  const child = await started
+  clearTimeout(timer)
+  assert.notEqual(child, null, 'the chain started its process')
+  assert.equal(isAlive(child), true)
+  writeJsonFile(runFileOf(dataDir, 't1', 's1'), { pid: 99999999, startedAt: Date.now(), attempt: 1 })
+  assert.deepEqual(await dr.wait({ id: 't1', session: 's1', dataDir, seconds: 0 }), { done: true, ok: false, status: 'died', text: null })
+  assert.equal(isAlive(child), false, 'the rescue ends the process the chain started')
 })

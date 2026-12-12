@@ -55,6 +55,8 @@ function cleanEvent(raw) {
     event[key] = cleanText(raw[key])
   }
   if (typeof raw.interrupted === 'boolean') event.interrupted = raw.interrupted
+  // The mark of the Lead's summary wakeup (D12): a class, never the prompt text.
+  if (raw.summary === true) event.summary = true
   return event
 }
 

@@ -70,6 +70,24 @@ test('an uncommitted file outside Owns counts too', (t) => {
   assert.deepEqual(gate(u).findings, [{ file: 'docs/notes.md', what: 'fuera de Owns' }])
 })
 
+// A unit that owns res/a.gd, in a plan that declares `*.uid` as generated (spec 056, R14).
+function generatedUnit(t) {
+  const repo = makeRepo(t)
+  commitIn(repo, repo.dir, 'check.js', CHECKS.newFailure, 'add the check')
+  const args = compile(repo, plan([task(1, { owns: '`res/a.gd`' }), task(2)], { execution: ['- Test command: `node check.js`', '- Generated files: `*.uid`'] }))
+  const created = runBin(WT_BIN, ['ensure', args.runId, 'task-1'], repo.dir).json
+  return { repo, args, wt: created.path }
+}
+
+test('a generated .uid next to the Owns passes the gate, and one far from it is outside Owns (spec 056, R14)', (t) => {
+  const u = generatedUnit(t)
+  commitIn(u.repo, u.wt, 'res/a.gd', 'extends Node\n', 'add a')
+  commitIn(u.repo, u.wt, 'res/a.gd.uid', 'uid://a\n', 'add the uid next to a')
+  assert.equal(gate(u).pass, true)
+  commitIn(u.repo, u.wt, 'otra/b.gd.uid', 'uid://b\n', 'add a uid far from a')
+  assert.deepEqual(gate(u).findings, [{ file: 'otra/b.gd.uid', what: 'fuera de Owns' }])
+})
+
 test('an attempt that changed nothing fails with the first Owns entry', (t) => {
   const u = unit(t, CHECKS.newFailure)
   const g = gate(u)

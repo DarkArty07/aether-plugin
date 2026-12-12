@@ -247,7 +247,7 @@ const absent = (value) => value === undefined || value === null
 // What a refused launch is told (issue 90): a path typed after /aether:design reaches this script as a bare string, and
 // the script has no environment to read the session or the switch from, so only the Lead can build the args.
 const ARGS_SHAPE =
-  'The args must be a JSON object {feature, session, repoRoot, superdelegation, harnesses, binDir?} (a short design adds mode, document, intent and author) that the Lead builds when it launches /aether:design: a bare feature path is not enough.'
+  'The args must be a JSON object {feature, session, repoRoot, superdelegation, harnesses, binDir?} (harnesses is a list of harness names, or "" when superdelegation is off; a short design adds mode, document, intent and author) that the Lead builds when it launches /aether:design: a bare feature path is not enough.'
 
 function readArgs(raw) {
   // The args may arrive as an object or as JSON, and a Lead may quote the JSON once more.
@@ -270,7 +270,9 @@ function readArgs(raw) {
   // The seats and lanes options retired with superdelegation: args that still carry them are refused, not ignored.
   for (const retired of ['seats', 'lanes']) if (hasOwn(input, retired)) bad.push(`${retired} (retired: use superdelegation)`)
   if (!SWITCH.includes(input.superdelegation)) bad.push('superdelegation')
-  if (!matches(HARNESSES, input.harnesses)) bad.push('harnesses')
+  // With superdelegation off the list may be empty: no external pair is asked for, and the seat command says `none`.
+  const emptyOk = input.superdelegation === 'off' && input.harnesses === ''
+  if (!emptyOk && !matches(HARNESSES, input.harnesses)) bad.push('harnesses')
   const mode = absent(input.mode) ? 'full' : input.mode
   if (!MODES.includes(mode)) bad.push('mode')
   const author = absent(input.author) ? 'sonnet' : input.author
@@ -715,7 +717,9 @@ async function seatRound({ seat, doc, step, text, schema, nativeSchema = schema,
   const base = step ? `${doc}: ${seat} ${step}` : `${doc}: ${seat}`
   const record = { document: doc, seat, provider: 'native', id: null, lane: null, note: null }
   rounds.push(record)
-  const options = `--superdelegation ${input.superdelegation} --harnesses ${input.harnesses}`
+  // An empty list (superdelegation off) goes to the seat command as `none`, the value that names no harness.
+  const harnessList = input.harnesses === '' ? 'none' : input.harnesses
+  const options = `--superdelegation ${input.superdelegation} --harnesses ${harnessList}`
   const modeFlag = seat === 'examiner' && input.mode === 'short' ? ' --mode short' : ''
   const flags = seat === 'writer'
     ? `--session ${session} --feature ${feature} --doc ${writes} ${options}`

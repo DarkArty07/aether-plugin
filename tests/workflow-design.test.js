@@ -734,6 +734,44 @@ test('a seat round is started with --superdelegation and --harnesses, and never 
   }
 })
 
+test('harnesses "" with superdelegation off is accepted and the first seat round runs', async () => {
+  const run = await go({ ...ARGS, superdelegation: 'off', harnesses: '' })
+  assert.equal(run.error, null, run.error && run.error.stack)
+  assert.notEqual(run.result && run.result.step, 'validation')
+  const starts = opsCalls(run, 'seat-start')
+  assert.ok(starts.length > 0, 'the first seat round is started')
+  for (const start of starts) {
+    assert.equal(flag(start, '--superdelegation'), 'off')
+    assert.equal(flag(start, '--harnesses'), 'none', start.command.line)
+  }
+})
+
+test('harnesses "" with superdelegation on is rejected', async () => {
+  const run = await go({ ...ARGS, superdelegation: 'on', harnesses: '' })
+  assert.equal(run.result.status, 'failed')
+  assert.equal(run.result.step, 'validation')
+  assert.equal(run.calls.length, 0)
+  assert.match(run.result.reason, /^aether:design args are missing or invalid: harnesses\. /)
+  const bad = await go({ ...ARGS, superdelegation: 'on', harnesses: 'AGY' })
+  assert.equal(run.result.reason, bad.result.reason)
+})
+
+test("'AGY' is rejected with superdelegation off", async () => {
+  const run = await go({ ...ARGS, superdelegation: 'off', harnesses: 'AGY' })
+  assert.equal(run.result.status, 'failed')
+  assert.equal(run.result.step, 'validation')
+  assert.match(run.result.reason, /^aether:design args are missing or invalid: harnesses\. /)
+  assert.equal(run.calls.length, 0)
+})
+
+test('a non-empty valid list keeps its value in the seat command', async () => {
+  const run = await go({ ...ARGS, superdelegation: 'off', harnesses: 'agy,codex' })
+  assert.equal(run.error, null, run.error && run.error.stack)
+  const starts = opsCalls(run, 'seat-start')
+  assert.ok(starts.length > 0, 'the first seat round is started')
+  for (const start of starts) assert.equal(flag(start, '--harnesses'), 'agy,codex', start.command.line)
+})
+
 test('args with seats or lanes, or a superdelegation that is neither on nor off, are refused before any agent starts', async () => {
   for (const bad of [{ ['sea' + 'ts']: 'bal' + 'anced' }, { lanes: 'on' }, { superdelegation: 'maybe' }, { superdelegation: undefined }]) {
     const run = await go({ ...ARGS, superdelegation: 'on', ...bad })

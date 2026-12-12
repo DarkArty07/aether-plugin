@@ -9,7 +9,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { git, repoPaths, currentBranch, head } = require('./git.js')
-const { matchesAny } = require('./globs.js')
+const { ownsCover } = require('./globs.js')
 const run = require('./run.js')
 const { killGroup, killMarked } = require('./lanes.js')
 const { judge } = require('./baseline.js')
@@ -147,7 +147,7 @@ function ensure(cwd, runId, taskId) {
 // worktree root (isWorktreeRoot), or git would act on the enclosing checkout.
 function commitOwnedWork(worktree, task, taskId) {
   const pending = uncommittedFiles(worktree)
-  const committed = pending.filter((file) => matchesAny(file, task.owns))
+  const committed = pending.filter((file) => ownsCover(file, task.owns, task.generated))
   const left = pending.filter((file) => !committed.includes(file))
   if (committed.length > 0) {
     // -A with paths also stages a deletion. Without an identity of its own, the repository's commit would fail.
@@ -912,7 +912,7 @@ function mergeUnit(mainRoot, graph, runId, taskId, { timeoutMs = 15 * 60 * 1000 
   // Paths the Lead's delivered fix widens outside the unit's Owns (issue #258): the merge
   // takes exactly those, nothing else. Only a record still waiting for its merge counts: once
   // the wait ends, or without a delivery, the widening dies with it and nothing is removed.
-  const outside = files.filter((f) => !matchesAny(f, task.owns) && !deliveredWiden(mainRoot, runId, taskId).includes(f))
+  const outside = files.filter((f) => !ownsCover(f, task.owns, task.generated) && !deliveredWiden(mainRoot, runId, taskId).includes(f))
   if (outside.length) return { merged: false, reason: 'ownership', files: outside }
 
   const before = head(integration)

@@ -166,3 +166,45 @@ test('observe-calibrate.js uses no network or process module (R12)', () => {
   const source = fs.readFileSync(path.join(PLUGIN, 'lib', 'observe-calibrate.js'), 'utf8')
   assert.doesNotMatch(source, /node:(http|https|http2|net|tls|dgram|dns|child_process)|child_process|\bfetch\s*\(/)
 })
+
+// The calibration window (R16): only the last CALIBRATION_DAYS days of the delegate log and of the
+// durable summary feed the calibration signals. The clock is injected, so the cases are exact.
+const DAY = 24 * 60 * 60 * 1000
+const NOW = Date.UTC(2026, 11, 11)
+const iso = (ms) => new Date(ms).toISOString()
+
+test('CALIBRATION_DAYS is 30', () => {
+  assert.equal(c.CALIBRATION_DAYS, 30)
+})
+
+test('recentEntries keeps a line of 10 days and drops one of 40 days, as a number or an ISO time', () => {
+  const entries = [
+    { line: 1, time: NOW - 10 * DAY },
+    { line: 2, time: NOW - 40 * DAY },
+    { line: 3, time: iso(NOW - 10 * DAY) },
+    { line: 4, time: iso(NOW - 40 * DAY) },
+  ]
+  assert.deepEqual(c.recentEntries(entries, NOW, 30).map((e) => e.line), [1, 3])
+})
+
+test('recentEntries keeps a line exactly 30 days old', () => {
+  const entries = [{ line: 1, time: NOW - 30 * DAY }, { line: 2, time: iso(NOW - 30 * DAY) }, { line: 3, time: NOW - 30 * DAY - 1 }]
+  assert.deepEqual(c.recentEntries(entries, NOW, 30).map((e) => e.line), [1, 2])
+})
+
+test('recentEntries drops a line with no usable time and does not mutate its input', () => {
+  const entries = [{ line: 1 }, { line: 2, time: 'not a date' }, { line: 3, time: NOW }]
+  const before = JSON.stringify(entries)
+  assert.deepEqual(c.recentEntries(entries, NOW, 30).map((e) => e.line), [3])
+  assert.equal(JSON.stringify(entries), before)
+})
+
+test('recentSessions keeps the sessions whose last is within 30 days and drops the older ones', () => {
+  const sessions = {
+    fresh: { first: NOW - 12 * DAY, last: NOW - 10 * DAY, lanes: {} },
+    edge: { first: NOW - 31 * DAY, last: NOW - 30 * DAY, lanes: {} },
+    old: { first: NOW - 50 * DAY, last: NOW - 40 * DAY, lanes: {} },
+  }
+  assert.deepEqual(Object.keys(c.recentSessions(sessions, NOW, 30)).sort(), ['edge', 'fresh'])
+  assert.equal(c.recentSessions(sessions, NOW, 30).fresh, sessions.fresh)
+})

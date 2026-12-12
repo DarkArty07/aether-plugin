@@ -49,6 +49,23 @@ test('begin saves the unit work, names the files outside Owns, and records the w
   assert.ok(fs.existsSync(s.unit.path), 'the worktree is kept while the unit waits')
 })
 
+// A unit that owns res/a.gd, in a plan that declares `*.uid` as generated (spec 056, R14).
+function generatedScenario(t) {
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1, { owns: '`res/a.gd`' }), task(2)], { execution: ['- Test command: `true`', '- Generated files: `*.uid`'] }))
+  const unit = wt.ensure(repo.dir, args.runId, 'task-1')
+  return { repo, args, unit }
+}
+
+test('a generated .uid next to the Owns is not outside Owns, one far from it is (spec 056, R14)', (t) => {
+  const near = generatedScenario(t)
+  commitIn(near.repo, near.unit.path, 'res/a.gd.uid', 'uid://a\n', 'the uid next to a')
+  assert.deepEqual(begin(near).outside, [])
+  const far = generatedScenario(t)
+  commitIn(far.repo, far.unit.path, 'otra/b.gd.uid', 'uid://b\n', 'a uid far from a')
+  assert.deepEqual(begin(far).outside, ['otra/b.gd.uid'])
+})
+
 test('begin refuses a payload at another path, a wrong digest, an unknown unit and a unit that already waits', (t) => {
   const s = scenario(t)
   const other = path.join(s.args.runDir, 'ladder', 'task-2-stuck.json')

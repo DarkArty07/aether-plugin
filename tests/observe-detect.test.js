@@ -86,6 +86,32 @@ test('a ScheduleWakeup while a delegate task of its session is open breaks the r
   assert.deepEqual(found[0].sessions, ['s-1'])
 })
 
+test('a summary wakeup of an open delegate is not a broken rule (R22)', () => {
+  const delegateEntries = [launch(1, 't1', 'haiku', 'first', 100, 1)]
+  const events = [{ time: 200, session: 's-1', kind: 'PostToolUse', tool: 'ScheduleWakeup', summary: true }]
+  assert.deepEqual(d.detectRuleBroken({ events, delegateEntries }), [])
+})
+
+test('a wakeup with no mark of an open delegate is still a broken rule (R22)', () => {
+  const delegateEntries = [launch(1, 't1', 'haiku', 'first', 100, 1)]
+  const events = [{ time: 200, session: 's-1', kind: 'PostToolUse', tool: 'ScheduleWakeup' }]
+  const found = d.detectRuleBroken({ events, delegateEntries })
+  assert.equal(found.length, 1)
+  assert.equal(found[0].id, 'rule-broken:no-wakeup-for-delegate:s-1')
+})
+
+test('a summary wakeup and an ordinary one count only the ordinary one (R22)', () => {
+  const delegateEntries = [launch(1, 't1', 'haiku', 'first', 100, 1)]
+  const events = [
+    { time: 200, session: 's-1', kind: 'PostToolUse', tool: 'ScheduleWakeup', summary: true },
+    { time: 300, session: 's-1', kind: 'PostToolUse', tool: 'ScheduleWakeup' },
+  ]
+  const found = d.detectRuleBroken({ events, delegateEntries })
+  assert.equal(found.length, 1)
+  assert.equal(found[0].id, 'rule-broken:no-wakeup-for-delegate:s-1')
+  assert.equal(found[0].numbers.count, 1)
+})
+
 test('a rise with cause exhausted leaves the task open; a verdict of exhausted closes it', () => {
   const delegateEntries = [
     launch(1, 't1', 'haiku', 'first', 100, 1, 's-1'),
