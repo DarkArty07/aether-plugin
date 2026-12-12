@@ -96,6 +96,37 @@ test('a tick sleeps its seconds, writes the heartbeat and reports the state', as
   await assert.rejects(() => stuck.stuckTick(s.repo.dir, s.args.runId, 'task-2', 5, quick), /task-2 has no stuck record/)
 })
 
+// The wait counter of task-1: the seconds its ticks have paused, in a file of its own beside the record.
+const waitedOf = (s) => JSON.parse(fs.readFileSync(path.join(run.stuckDir(s.repo.dir, s.args.runId), 'task-1.waited.json'), 'utf8'))
+
+test('each tick adds its paused seconds to the wait counter, and a tick never rewrites a delivered record (spec 056, #358 review 2, finding 1)', async (t) => {
+  const s = scenario(t)
+  commitIn(s.repo, s.unit.path, 'src/t1/a.js', 'one\n', 'first')
+  begin(s)
+  await stuck.stuckTick(s.repo.dir, s.args.runId, 'task-1', 30, quick)
+  await stuck.stuckTick(s.repo.dir, s.args.runId, 'task-1', 60, quick)
+  assert.deepEqual(waitedOf(s), { seconds: 90 })
+  assert.equal(record(s).state, 'waiting')
+  stuck.deliverFix(s.repo.dir, s.args.runId, 'task-1', { commit: tip(s), reason: 'fixed' })
+  const delivered = record(s)
+  await stuck.stuckTick(s.repo.dir, s.args.runId, 'task-1', 60, quick)
+  assert.deepEqual(waitedOf(s), { seconds: 150 })
+  assert.deepEqual(record(s), delivered, 'the tick left the delivered record as it was')
+})
+
+test('a new wait of the same unit starts its counter at zero (spec 056, #358 review 2, finding 1)', async (t) => {
+  const s = scenario(t)
+  commitIn(s.repo, s.unit.path, 'src/t1/a.js', 'one\n', 'first')
+  begin(s)
+  await stuck.stuckTick(s.repo.dir, s.args.runId, 'task-1', 120, quick)
+  assert.deepEqual(waitedOf(s), { seconds: 120 })
+  stuck.declineUnit(s.repo.dir, s.args.runId, 'task-1', { reason: 'no' })
+  begin(s, 'the ladder is spent again')
+  assert.equal(fs.existsSync(path.join(run.stuckDir(s.repo.dir, s.args.runId), 'task-1.waited.json')), false, 'the old counter is gone')
+  await stuck.stuckTick(s.repo.dir, s.args.runId, 'task-1', 30, quick)
+  assert.deepEqual(waitedOf(s), { seconds: 30 })
+})
+
 test('deliver takes the tip of the unit branch, and the next tick reports it with the Lead reason', async (t) => {
   const s = scenario(t)
   commitIn(s.repo, s.unit.path, 'src/t1/a.js', 'one\n', 'first')
