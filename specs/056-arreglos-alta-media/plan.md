@@ -1,0 +1,216 @@
+# Plan 056: los issues abiertos de prioridad alta y media
+
+- **Date:** 2026-12-11
+- **Status:** Draft
+- **Spec:** `specs/056-arreglos-alta-media/spec.md` (C1 a C14, R1 a R22). Este plan no repite la spec: cada decisión nombra los requisitos y criterios que sirve.
+
+## Technical context
+
+- **Pila.** Node.js 22, CommonJS, sin dependencias (`AGENTS.md`). La lógica va en `plugins/aether/lib/`, los bins solo leen argumentos (`tests/bins-thin.test.js`: cada bin de 160 líneas o menos y sin `fs` ni `child_process`). El mod (`plugins/aether/hooks/*.js|mjs|jsx`) nunca importa `lib/`: llama a los bins con `$.process.run`, y se prueba con `claude plugin test` (`npm run test:mod`), no con `npm test`.
+- **Pruebas.** `npm test` (`node --test "tests/*.test.js"`) sobre repos desechables de `tests/helpers.js` (`tempDir`, `makeRepo`, que ya apunta `AETHER_LANES_CONFIG` a un archivo inexistente); los workflows corren con agentes de mentira. `npm run check` = `npm test` + `npm run test:mod` + `npm run validate`.
+- **Reglas del plan** (`.specify/plan-rules.json`): todo módulo nuevo de `plugins/aether/lib/**` y todo bin nuevo se declara en `docs/reference/components.md`; una decisión nueva en `docs/decisions.md` mueve el rango que fijan `docs/index.md` y las pruebas de docs (hoy `A1–A143`, en `tests/docs-032.test.js`, `tests/docs-facts.test.js`, `tests/defect-045-docs.test.js`, `tests/defect-046-docs.test.js` y `tests/aether-ext-docs.test.js`).
+- **API del mod comprobada** en `plugins/aether/.claude-plugin/types/claude-code/index.d.ts`: `$.ui.status(text|undefined)` es **una por plugin** («One per plugin; `undefined` removes it»); `$.clock.every(ms, fn)` arma un temporizador que se cancela solo al recargar el plugin; `$.fs.write`, `$.process.run(argv, {cwd, env, timeoutMs})`; `mock.clock` existe para probar (`hooks/quota-brake.test.ts`).
+- **Estructura.** Sin constitución del proyecto (`.specify/memory/constitution.md` no existe). Una sola rama, `feat/056-arreglos-alta-media`, en su worktree.
+
+## Gate
+
+Sin constitución, los dos controles de la plantilla:
+
+- `Nothing speculative, and nothing for a hypothetical need.` Resultado: **pasa.** Cada cambio sale de un criterio de la spec; lo que la spec deja a este plan (el nombre de la marca del despertador, la forma del comando de `--owns`, el valor de la lista vacía) se resuelve con el valor más pequeño que sirve y queda en Assumptions.
+- `No abstraction, option, file or dependency that no requirement asks for.` Resultado: **pasa con cuatro piezas justificadas en Complexity**: un verbo nuevo de `aether-autonomy` (R2), un módulo y un verbo de `aether-report` (R17), un tipo de línea del log de delegados (R9) y una marca booleana en el evento de observación (R22). Ninguna es opcional para su requisito; se anotan porque la spec no las nombra.
+
+## Design
+
+Las decisiones van por requisito. Al final de la sección, «Orden y propiedad de archivos» dice qué decisiones comparten archivo, para que el reparto en tareas no ponga a dos escritores sobre el mismo.
+
+### D1. `aether-wt watch` avisa mientras la espera sigue abierta (R1; Serves: C1)
+
+Hoy `watchCommand` (`lib/wt-watch.js:145-165`) busca los registros `waiting` solo cuando la corrida no está en silencio (`if (!silent)`), y no mira si la espera sigue abierta: un registro `waiting` viejo cuya espera ya cerró se anuncia como atasco abierto, y uno abierto se esconde si el reloj saltó y los archivos de la corrida parecen viejos.
+
+- Una espera está **abierta** cuando su registro está en `waiting` y `Date.parse(record.at) + stuckWaitSeconds * 1000 > now` (con el reloj inyectado de la vigilancia; `stuckWaitSeconds` de `loadSwarmConfig()`, que ya lo lee `wt-config.js`).
+- La vigilancia avisa de la primera espera abierta **aunque la corrida parezca en silencio**: una espera abierta es señal de vida de la corrida (el flujo está en su pausa). Un registro `waiting` cuya espera ya cerró no se avisa; la regla de silencio y el cierre `ended` quedan como están.
+- Primero se escribe la prueba de la secuencia del issue (la vigilancia termina en silencio, se relanza, el registro nace después): si el código actual ya la pasa, se informa y se entrega igual el caso de la espera abierta con corrida en silencio y el de la espera cerrada, que son los que R1 fija.
+- No se toca `wt-stuck.js`: `stuckBegin` y `stuckWaitSeconds` conservan nombres y duración (Assumptions de la spec).
+
+### D2. Las horas de la corrida no cuentan la suspensión (R2, R3; Serves: C2)
+
+Elección del dueño pendiente (pregunta 1); se construye la recomendada: una **marca de vida del mod**, porque en WSL Windows pausa toda la máquina virtual y los relojes de Linux pueden no mostrar la pausa.
+
+- **Quien escribe.** Un temporizador del mod (`plugins/aether/hooks/awake.mjs`, `registerAwake(on)`, una línea en `register.js`) que arma `$.clock.every(60_000, …)` cuando empieza la sesión del Lead (`classic.SessionStart` con `agent_type` `aether:lead`, como `registerPanel`) y lo cancela en `session.end`. Cada tick llama `node bin/aether-autonomy beat --session <id>` con `$.process.run`; no llama al modelo ni lee `lib/`.
+- **Qué escribe.** El verbo `beat` (lógica en `lib/autonomy.js`, bin delgado) busca la corrida abierta de esa sesión y escribe `awake.json` en la carpeta de la corrida (`.aether/autonomy/<id>/awake.json`; el nombre aparte evita chocar con el `heartbeat.json` que el enjambre escribe en `lib/run.js:68`). Forma: `{ "last": <ms>, "gaps": [[desde, hasta], …] }`. Si el hueco entre `last` y ahora pasa de 10 minutos, añade `[last, now]` a `gaps`; luego pone `last = now`. Sin corrida abierta de esa sesión no hace nada. `awake.json` no cuenta como actividad para `lastActivity` (que solo mira `diary` y `run.json`).
+- **Quién descuenta.** `pausedMsOf(run, now)` de `lib/autonomy.js:825` suma hoy los intervalos de `quotaPauses`; pasa a unir (`mergeWindows`, ya usado) esos intervalos con los `gaps` de `awake.json`, de modo que una suspensión dentro de una pausa de cuota no se cuenta dos veces. `statusOfRun` (`:1275-1295`) lee `awake.json` con el `paths` que ya recibe y entrega la unión; `hours.elapsed` baja por ello y `hours.paused` (R3) la incluye, sin campo nuevo.
+- **Sin hueco no se descuenta nada**, y una espera larga con la máquina despierta cuenta completa: el temporizador sigue escribiendo la marca cada minuto, así que no hay hueco. Si el mod no corre (sesión cerrada, sesión sin mod) no hay marca y todo queda como hoy.
+- **No se espeja en `lib/run-timings.js`**: sus intervalos (`quotaIntervals`, `timingWallMs`) miden esperas del enjambre, no las horas de la corrida autónoma, y R3 pide solo la cifra `paused` del estado de la corrida.
+
+### D3. El paso de ops no depende del directorio de la shell del Lead (R4; Serves: C3)
+
+El mod ya corre el comando en `command.cwd` y, si ese directorio no existe, en la raíz del proyecto (`hooks/register.js` `opsCwd`, probado en `hooks/ops.test.ts:247`). El fallo del issue («Working directory … no longer exists») ocurre en la **ruta del modelo**: cuando el mod declina el prompt (`opsCommand` devuelve null si `binDir` no es el del propio mod), el agente ops lo corre con su Bash, y el Bash muere antes de ejecutar el `cd` si la shell del agente quedó en un worktree borrado. `agent()` de un workflow no admite `cwd` (la spec de `agent.spawn` no lo trae: `docs/claude-code-research.md` F26), así que el workflow no puede fijar el directorio del agente; sí controla el comando y la reacción al fallo.
+
+- **Reproducir primero**, con una prueba del workflow del enjambre cuyo agente ops de mentira responde con el texto del Bash («Working directory … no longer exists»).
+- **Cambio.** `NOT_RUN` (`workflows/run.workflow.js:385`) reconoce ese texto, de modo que `ops()` reintente el paso una vez (el reintento ya existe y es el que el issue describe: «se relanzó sin cambios y pasó»). Las dos llamadas directas a `agent()` con `aether:ops` (la pausa de plazo, `:339`, y `stuck-tick`, `:1775`) hoy abandonan el paso al primer fallo (la espera de entrega se da por vencida); pasan por el mismo reintento.
+- `opsPrompt` conserva `cd '<repoRoot>' && …` (sigue siendo la forma exacta que `hooks/ops-command.mjs` acepta, `COMMAND_LINE`). El mod no cambia.
+
+### D4. `time --output` cuenta como escritura de su destino (R5; Serves: C4)
+
+- `lib/bash-parse.js`: `time` deja de estar en `PLAIN_WRAPPERS` (hoy `time -o f cat x` lee `f` como el comando, `:48-51`). Una función de opciones de `time` reconoce las formas de R5: `-o <ruta>`, `-o<ruta>`, `--output=<ruta>`, `--output <ruta>`, las abreviaturas únicas de `getopt` (`--o`, `--ou`, `--out`, `--outp`, `--outpu`), `-a`/`--append` (sin valor), `-p`, `-v`, `-q`, y los grupos (`-ao <ruta>`); `-f`/`--format` toman un valor que no es destino. Devuelve el resto de palabras (lo que hoy da `dropWrappers`) y los destinos de salida; se exporta una vista de esos destinos (`wrapperOutputs(words)`).
+- `lib/guard.js`: `writeTargets` (`:1003-1007`) añade esos destinos también cuando el comando es de lectura (`READ_COMMANDS`, hoy solo cuentan las redirecciones), y `segmentTargets` (`:1144-1151`) los añade en la rama `exempt` (un `find` de solo lectura tras `time`). Con eso `claudeConfigWrite` (`:1010-1023`) y las demás reglas de escritura los ven como a una redirección. `isReadSegment` (`:784-800`) ya trata el prefijo con `-` como «no es lectura»: no cambia, y `time` sin opción sobre una lectura sigue pasando.
+- Los demás envoltorios (`sudo`, `env`, `timeout`, `nice`, `nohup`, `exec`, `command`, `builtin`) no cambian.
+
+### D5. `/aether:design` acepta `harnesses: ""` con superdelegation apagada (R6; Serves: C5)
+
+Elección del dueño pendiente (pregunta 3); se construye la recomendada.
+
+- `workflows/design.workflow.js:273`: `harnesses` se acepta si `HARNESSES` lo cumple, o si es la cadena vacía y `superdelegation` es `off`; con superdelegation `on` la lista vacía se sigue rechazando. `ARGS_SHAPE` (`:250`) lo dice.
+- `:718`: con la lista vacía el comando del asiento lleva `--harnesses none` en lugar de una opción sin valor. Con superdelegation apagada la lista no la lee nadie (los asientos solo la consultan con `on`), y `none` cumple el formato que ya validan `hooks/ops-command.mjs:51`, `lib/seat-calls.js:37` y `:95`, de modo que **el mod y el comando del asiento no cambian**.
+
+### D6. El rescate detiene todo el árbol del intento (R7; Serves: C6)
+
+`stopRunFile` (`lib/delegate-run.js:502-540`) manda `SIGTERM` al pid y `killGroup(pid)`; un hijo que salió de su grupo (agy lanza sus comandos en sesiones propias) se queda vivo, y `wait` entrega `died` (`:436-455`) sin detener nada.
+
+- `lib/lane-process.js` (familia `lane`, ya con `markedProcesses`/`killMarked`) gana el recorrido de descendientes por `/proc` (`descendantsOf(pid)`), tomado **antes** de enviar señales (un hijo huérfano pierde su padre al morir este).
+- `stopRunFile` termina el árbol: el pid, sus descendientes, y los procesos que llevan la marca del intento (`AETHER_LANE_CALL`, que heredan hijos y nietos aunque cambien de sesión), con `SIGTERM`, la espera de gracia y `SIGKILL` a los que sigan.
+- `wait` que devuelve `died`, y `start` que detiene la corrida de un intento anterior (`:119`), llaman ese cierre antes de entregar el control al rescate. Un intento que dejó un proceso hijo vivo en la prueba: al lanzar el rescate el hijo ya no corre.
+
+### D7. Los resultados de `.aether/tmp/` se guardan antes de limpiar (R8; Serves: C6)
+
+Hay dos limpiezas de worktree de un intento: la del delegado de solo lectura en otro harness (`lib/delegate-calls.js` `cleanUp`, `:293-300`, que hoy hace `removeWorktree`) y la del delegado que edita (`lib/lane-delegate.js` `salvagePatch`, `:208`, que hoy llama `wt.removeUnit`). Elección pendiente (pregunta 7): se cubren las dos.
+
+- Un ayudante en `lib/common.js` copia `<worktree>/.aether/tmp/` a `<data dir>/delegates/kept/<clave-de-sesión-y-tarea>-<intento>/` (la clave que ya usa `delegate-log.fileKey` para los archivos del lanzamiento), antes de quitar el worktree, y devuelve la ruta o `null` si no había nada. Un fallo al copiar no impide la limpieza ni el resultado del intento.
+- La ruta viaja en el `entry` del resultado como `kept` (`delegate-run.js`: `runReadOnly` y `runEdits` ya devuelven `entry`, que `runTask` esparce en la línea `result`), de modo que **la línea del log que cierra el intento dice dónde quedó**.
+
+### D8. El log anota el inicio de cada corrida (R9; Serves: C6)
+
+Elección del dueño pendiente (pregunta 2). «Corrida» es un proceso `aether-delegate run` (así numera el issue sus cuatro corridas). `runTask` (`lib/delegate-run.js:366`) escribe, antes de hacer nada, una línea `{ kind: 'run-start', time, session, task, attempt, run }` con `appendEntry` (no `appendOnce`: cada corrida deja la suya), donde `run` es `<pid>-<time>`. No se cambia la línea `launch` (una por intento, no por corrida).
+
+- Los lectores del log que iteran por `kind` (`delegate-report.js`, `observe-*`, `spend.js`) deben ignorar el tipo nuevo; la tarea comprueba cada uno y lo fija con pruebas (`tests/delegate-report.test.js`).
+
+### D9. Aprobar corrigiendo el Owns (R10, R11, R12; Serves: C7)
+
+- **Comando** (forma que fija el plan, pregunta 6): `aether-delegate approve --task <id> [--worktree <path>] --owns <glob> [--owns <glob>]… --owns-reason <text>` y la misma pareja de opciones en `aether-delegate verdict --verdict approve`. Las dos opciones van juntas: una sola se rechaza.
+- `lib/delegate-task.js` `verdict` y `approveError` (`:957-998`, `:860-900`) reciben `owns` y `ownsReason`. Con ellos, `approveError` **no usa el resultado en caché**: vuelve a medir `changedFiles(worktree, base)` contra el Owns corregido y **vuelve a correr las pruebas** (R11); sin worktree (o sin el de la unidad externa, `result.worktree`) rechaza con `NO_WORKTREE`. Un archivo fuera del Owns corregido rechaza la aprobación igual que hoy. El Owns corregido pasa por `ownsProblem` (`:66-72`).
+- La línea `verdict` (`:994-997`) añade `ownsFix: { reason, from: <Owns del lanzamiento>, to: <Owns corregido> }`. No se llama a `ladderLib.judge` con otra cosa que `approve`: no hay intento nuevo ni cambio de peldaño.
+- `lib/delegate-approve.js` `approve` (`:226-255`) pasa las opciones a `verdict`; una tarea de solo lectura con `--owns` se rechaza con un mensaje claro («el Owns solo se corrige en una tarea que edita; juzga esta con `aether-delegate verdict`»).
+- **Hook de parada** (`lib/continuity-hook.js:87-121`, `delegate-report.js` `unverdictedDelegates`): una línea `verdict` aprobada ya cuenta como veredicto; la tarea lo fija con una prueba y solo toca el código si no fuera así.
+
+### D10. Archivos generados por patrón (R13, R14, R15; Serves: C8)
+
+- **Declaración** (R13): en `## Aether Execution` de `tasks.md`, una línea `- Generated files: \`*.uid\`` (uno o varios patrones separados por comas). `lib/plan.js` `parseExecution` la lee a `execution.generated` (lista, vacía por defecto) y añade error si un patrón está vacío, es absoluto, lleva `..` o `\`. `lib/plan-compile.js` (`:502`) escribe la lista en cada tarea compilada (`task.generated`), de modo que viaja en `graph.json`/`units.json` a todas las unidades.
+- **Una sola regla** (R14, R15), en `lib/globs.js`: `ownsCover(file, owns, generated = [])` es verdadero si `matchesAny(file, owns)`, o si el archivo coincide con un patrón de `generated` y está **junto a un archivo del Owns**. «Coincide» compara el nombre base (el patrón `*.uid` casa `res/a.gd.uid`); un patrón con `/` se compara con la ruta entera. «Junto a» (supuesto de la spec: la misma carpeta) se calcula con la carpeta estática de cada entrada del Owns (la ruta hasta el primer segmento con comodín; si hay un `**` después, también sus subcarpetas): `res/a.gd` y `res/*.gd` dan `res`; `res/a.gd.uid` está junto, `otra/b.gd.uid` no.
+- **Enjambre** (R14): `ownsCover(file, task.owns, task.generated)` en el filtro `outside` del merge (`lib/worktrees.js:915`), en `commitOwnedWork` (`:150`, para que el `.uid` se confirme con su unidad y no quede en `left`), en `wt-stuck.js:59-60`, en el control de `wt-gate.js:174` y en `lane-work.js:441`.
+- **Delegados** (R15): `lib/delegate-checks.js` `checkEdits` gana el parámetro `generated`; sus tres llamadas (`delegate-run.js:235`, `delegate-task.js:874` y `:892`) lo pasan. Un delegado no tiene plan propio: lee la lista del plan de la feature actual con `readGenerated(cwd)` (en `lib/plan.js`: `.specify/feature.json` → `<feature_directory>/tasks.md` → `execution.generated`; sin archivo, sin línea o con error de lectura devuelve `[]`, que es el comportamiento de hoy).
+
+### D11. Las propuestas de calibración usan 30 días (R16; Serves: C9)
+
+`calibrationSignals` es pura y no conoce el reloj; el recorte va donde se arman sus entradas. `lib/observe-calibrate.js` exporta `CALIBRATION_DAYS = 30` y dos ayudantes puros, `recentEntries(delegateEntries, now, days)` (por `time`, número o ISO) y `recentSessions(sessions, now, days)` (por el `last` de cada sesión del resumen). `lib/observe-read.js` `readObservations` (`:329-345`) los aplica a `delegateEntries` y a las `sessions` que alimentan `totalsOf(…, 'lanes' | 'seats')` **solo para la calibración** (los demás detectores de `readObservations` no se tocan). Reutiliza la ventana de la poda (`pruneObserve`, `days = 30` en `observe-digest.js`) sin cambiarla.
+
+### D12. El despertador del resumen no es una falta (R22; Serves: C14)
+
+Elección pendiente (pregunta 4). La observación estándar no guarda texto (spec 014 R10), así que se guarda una **clase**, no el texto: `lib/observe-hook.js` (`:80-86`) pone `raw.summary = true` en el evento de un `ScheduleWakeup` cuyo `tool_input.prompt` empieza por el prefijo fijo `aether-summary:` (la regla del Lead de D14 lo escribe así) y no guarda más. `lib/observe-detect.js` `detectRuleBroken` (`:182-200`) salta los eventos con `summary === true`; cualquier otro `ScheduleWakeup` con un delegado abierto se cuenta como hoy, con el mismo id `rule-broken:no-wakeup-for-delegate:<session>`. Los casos existentes de `tests/observe-detect.test.js` (incluido el de dos despertadores) siguen pasando sin cambio; `tests/observe-issue.test.js` lee el mismo id.
+
+### D13. Barra de avance del mod (R17, R18; Serves: C10)
+
+`$.ui.status` es una por plugin y `aether-ext` ya usa la suya (`plugins/aether-ext/hooks/register.mjs:125-131`): **no hay conflicto y no se hace nada para evitarlo** (el supuesto de la spec lo prevé). La barra de Aether es la de su plugin.
+
+- **Estado en disco, sin modelo.** Un módulo nuevo `lib/progress.js`, `progressOf({ cwd, dataDir, session, now })`, devuelve `{ active, text }`: 
+  - **enjambre** de la sesión (`.aether/runs/*/state.json` con `session` igual, con `graph.json`, sin `launch-end.json`): unidades hechas = `worktrees.mergedUnits`, en curso = worktrees de unidad existentes (`.aether/worktrees/<run>/`) no fusionados, y el tiempo desde lo último que pasó = la escritura más reciente de la carpeta de la corrida (`wt-watch.newestWriteMs`);
+  - **delegado** abierto de la sesión (línea `launch` sin veredicto de cierre en `log.jsonl`): solo el conteo de abiertos y el tiempo desde su última línea;
+  - **corrida autónoma** abierta de la sesión: sus horas de `autonomy.status` y su tope.
+  `active` es falso sin ninguno. El texto es una línea corta, p. ej. `Aether · enjambre 3 hechas, 2 en curso · último hace 4 min`.
+- **Verbo.** `aether-report --progress [--session <id>]` imprime una línea JSON (mismo patrón que `--spend`, `bin/aether-report`).
+- **Mod.** `plugins/aether/hooks/progress.mjs` (`registerProgress(on)`, una línea en `register.js`): en la sesión del Lead arma `$.clock.every(60_000, …)` que llama el verbo y hace `$.ui.status(text)` si `active`, o `$.ui.status(undefined)` si no (aparece sola con trabajo largo y se va al terminar, R18); se cancela en `session.end`. Cero llamadas al modelo.
+
+### D14. Reglas del Lead: resumen cada 30 minutos (R19; Serves: C11)
+
+`skills/using-aether/SKILL.md:116` («schedule no wakeup … The exception is the fallback of the `aether:autonomous-runs` skill») añade la excepción: mientras corre trabajo largo (un enjambre, un delegado o una corrida autónoma) el Lead programa **un** `ScheduleWakeup` de 1800 segundos cuyo `prompt` empieza por `aether-summary:`, escribe al dueño un resumen corto cuando despierta, reprograma otro mientras el trabajo siga y deja de hacerlo cuando termina; fuera de eso la regla no cambia. `skills/autonomous-runs/SKILL.md` repite la excepción para la corrida autónoma (la línea exacta se confirma al editar: el archivo no menciona `ScheduleWakeup` hoy). La skill de `using-aether` se inyecta en partes de 9 800 caracteres como máximo (`tests/session-start-parts.test.js`): el texto añadido va corto y la tarea mide el margen. Nada del sistema programa el aviso: lo único comprobable es el texto (`tests/using-aether-030.test.js`, `tests/skill-rules.test.js`, `tests/skill-idle.test.js`).
+
+### D15. Documentación y registros (R20; Serves: C12)
+
+- `docs/guide/delegates.md` (Owns corregido, `kept`, `run-start`, árbol detenido), `docs/guide/observe.md` (30 días, el despertador del resumen), `docs/guide/lanes.md` (archivos generados del plan, la barra, `watch`), `docs/guide/autonomy.md` (la suspensión no cuenta, `aether-autonomy beat`), `docs/guide/troubleshooting.md` (ops, `--harnesses none`), `docs/reference/components.md` (módulo `lib/progress.js`, verbo `beat`, verbo `--progress`, `hooks/awake.mjs`, `hooks/progress.mjs`).
+- `docs/decisions.md`: **una** decisión nueva, **A144**, con las palabras del dueño de la tarjeta; mueve el rango a `A1–A144` en `docs/index.md` y en las cinco pruebas que lo fijan (ver Technical context).
+- Sin cambio de versión ni de `docs/changelog.md`: el `Version X.Y.Z` de la primera línea lo fijan `plugin.json`, el pin de `tests/launcher.test.js` y el README, y la spec no sube la versión (Assumptions de la spec).
+
+### D16. Pruebas sin llamadas reales (R21; Serves: C13)
+
+Las pruebas nuevas usan `tests/helpers.js` (repos desechables, `AETHER_LANES_CONFIG` a un archivo inexistente), procesos de mentira y relojes inyectados (`now`, `sleep`, `mock.clock`). Ninguna llama a `scripts/lane-smoke.js` ni a un harness real. Al cerrar no hay etiqueta ni push.
+
+### Orden y propiedad de archivos
+
+Dos tareas de una misma ola no pueden poseer el mismo archivo; estos son los cruces, y el reparto en tareas los sirve con dependencias:
+
+| Archivo | Decisiones | Orden |
+| --- | --- | --- |
+| `lib/delegate-run.js` | D6, D8, D7, D10 (R15, `:235`) | D6 → D8 → D7 → D10-delegados |
+| `lib/delegate-task.js`, `lib/delegate-approve.js` | D9, D10 (R15) | D9 → D10-delegados |
+| `lib/globs.js`, `lib/delegate-checks.js`, `lib/plan.js` | D10 (enjambre) y D10 (delegados) | D10-enjambre → D10-delegados |
+| `hooks/register.js` (una línea de cada una) | D2-mod, D13-mod | D2-mod → D13-mod |
+| `lib/autonomy.js`, `bin/aether-autonomy`, `lib/autonomy-command.js` | D2 | sola |
+| `lib/observe-hook.js`, `lib/observe-detect.js` | D12 | sola; independiente de D14 porque el prefijo `aether-summary:` está fijado aquí |
+| `docs/**` y las pruebas que fijan el rango | D15 | al final, tras todo el código |
+
+Independientes entre sí desde el principio: D1, D2-lib, D3, D4, D5, D6, D10-enjambre, D11, D12, D13-lib, D14.
+
+## Files
+
+Creados: `plugins/aether/hooks/awake.mjs` y `plugins/aether/hooks/awake.test.ts` (D2), `plugins/aether/hooks/progress.mjs` y `plugins/aether/hooks/progress.test.ts` (D13), `plugins/aether/lib/progress.js` (D13), y las pruebas nuevas de `tests/` de cada decisión.
+
+Cambiados, con la decisión que los toca:
+
+- `lib/wt-watch.js` (D1) · `lib/autonomy.js`, `lib/autonomy-command.js`, `bin/aether-autonomy` (D2) · `hooks/register.js` (D2, D13: solo el `import` y la llamada de registro) · `workflows/run.workflow.js` (D3) · `lib/bash-parse.js`, `lib/guard.js` (D4) · `workflows/design.workflow.js` (D5) · `lib/lane-process.js`, `lib/delegate-run.js` (D6, D7, D8, D10) · `lib/common.js`, `lib/delegate-calls.js`, `lib/lane-delegate.js` (D7) · `lib/delegate-task.js`, `lib/delegate-approve.js`, `bin/aether-delegate` (D9, D10) · `lib/plan.js`, `lib/plan-compile.js`, `lib/globs.js`, `lib/delegate-checks.js`, `lib/worktrees.js`, `lib/wt-stuck.js`, `lib/wt-gate.js`, `lib/lane-work.js` (D10) · `lib/observe-calibrate.js`, `lib/observe-read.js` (D11) · `lib/observe-hook.js`, `lib/observe-detect.js` (D12) · `bin/aether-report` (D13) · `skills/using-aether/SKILL.md`, `skills/autonomous-runs/SKILL.md` (D14) · las guías, `docs/reference/components.md`, `docs/decisions.md`, `docs/index.md` (D15).
+- **Pruebas existentes que fijan lo que cambia** (van en el `Owns` de la tarea que lo cambia): `tests/wt-watch.test.js`, `tests/wt-stuck.test.js`, `tests/wt-stuck-sessions.test.js` (D1); `tests/autonomy.test.js`, `tests/autonomy-quota-sessions.test.js`, `tests/aether-autonomy.test.js`, `tests/report-timings.test.js` (D2); `tests/run-workflow-paths.test.js`, `tests/ops-command.test.js`, `tests/ops-command-stuck.test.js`, `hooks/ops.test.ts` (D3); `tests/guard-readonly.test.js`, `tests/guard-claude.test.js`, `tests/bash-parse.test.js`, `tests/guard.test.js` (D4); `tests/workflow-design.test.js` (D5); `tests/delegate-run.test.js`, `tests/delegate-task.test.js`, `tests/delegate-report.test.js` (D6 a D8); `tests/delegate-approve.test.js`, `tests/delegate-approve-rerun.test.js`, `tests/continuity-posttool.test.js` (D9); `tests/aether-plan.test.js`, `tests/plan-rules.test.js`, `tests/plan-scope.test.js`, `tests/worktrees-merge.test.js`, `tests/delegate-checks.test.js`, `tests/workflow-stuck.test.js` (D10); `tests/observe-calibrate.test.js`, `tests/observe-digest.test.js` (D11); `tests/observe-detect.test.js`, `tests/observe-hook.test.js`, `tests/observe-issue.test.js` (D12); `tests/spend-bin.test.js` y las que fijan el uso de `aether-report` (D13); `tests/using-aether-030.test.js`, `tests/skill-rules.test.js`, `tests/skill-idle.test.js`, `tests/session-start-parts.test.js` (D14); `tests/docs-facts.test.js`, `tests/docs-032.test.js`, `tests/defect-045-docs.test.js`, `tests/defect-046-docs.test.js`, `tests/aether-ext-docs.test.js`, `tests/observe-docs.test.js` (D15). El Writer de las tareas busca en `tests/` el texto viejo y los `readdirSync` de cada cambio antes de fijar los `Owns`.
+
+## Verification
+
+Comando de prueba del plan: `npm test`. Las pruebas del mod se corren con `npm run test:mod` (`claude plugin test plugins/aether` y `plugins/aether-ext`); lo corre el Lead al integrar, junto con `npm run validate`; el cierre es `npm run check` con código 0 (C12).
+
+| Criterio | Qué lo prueba |
+| --- | --- |
+| C1 | `tests/wt-watch.test.js`: registro `waiting` con `at` reciente y carpeta de la corrida vieja → `stuck`; registro `waiting` con la espera cerrada → no se avisa; relanzamiento tras el inicio del atasco → el aviso sale. |
+| C2 | `tests/autonomy.test.js`: reloj de mentira que salta 11 h sin marca → `hours.elapsed` no sube esas 11 h y `hours.paused` las incluye; mismo reloj sin salto → horas completas; marcas cada minuto durante varias horas → horas completas. `hooks/awake.test.ts` (`claude plugin test`): el temporizador llama a `beat` cada minuto y se cancela con la sesión, sin llamar al modelo. |
+| C3 | `tests/run-workflow-paths.test.js`: agente ops de mentira que responde el error del Bash; el paso reintenta y el comando corre; las llamadas de `stuck-tick` y de la pausa de plazo lo reintentan igual. |
+| C4 | `tests/guard-claude.test.js`, `tests/guard-readonly.test.js`, `tests/bash-parse.test.js`: cada forma de R5 hacia la configuración de Claude Code se rechaza como una redirección; `time cat x` pasa. |
+| C5 | `tests/workflow-design.test.js`: `harnesses: ""` con `off` se acepta y la ronda del asiento corre con `--harnesses none`; con `on` se rechaza; `'AGY'` se sigue rechazando. |
+| C6 | `tests/delegate-run.test.js`, `tests/delegate-task.test.js`: intento de mentira con un hijo vivo en otra sesión y un archivo en `.aether/tmp/` → al lanzar el rescate el hijo ya no corre; la copia existe bajo `<data dir>/delegates/kept/` tras la limpieza y la línea `result` la nombra; una línea `run-start` por corrida. |
+| C7 | `tests/delegate-approve.test.js`, `tests/delegate-task.test.js`: aprobación con Owns corregido → verdict con `ownsFix`, sin intento ni cambio de peldaño; prueba en rojo → rechazada; archivo fuera del Owns corregido → rechazada; tarea de solo lectura → mensaje claro; el hook de parada deja de pedir el veredicto (`tests/continuity-posttool.test.js` o el de Stop que se localice). |
+| C8 | `tests/aether-plan.test.js` (la línea se valida y llega a cada tarea), `tests/worktrees-merge.test.js` y `tests/delegate-checks.test.js` con un plan que declara `*.uid`: `res/a.gd.uid` junto al Owns pasa, `otra/b.gd.uid` no. |
+| C9 | `tests/observe-calibrate.test.js` y un caso de `readObservations`: fallos de hace 40 días no producen propuesta, los mismos de hace 10 días sí. |
+| C10 | `hooks/progress.test.ts`: estado de mentira con 3 hechas y 2 en curso → `$.ui.status` con los números y el tiempo; sin trabajo → `undefined`; cero peticiones al modelo. `tests/progress.test.js`: `progressOf` y `aether-report --progress`. |
+| C11 | `tests/using-aether-030.test.js`, `tests/skill-rules.test.js`: el texto nombra los 30 minutos, el fin con el trabajo, la excepción y el prefijo; `tests/session-start-parts.test.js`: las partes siguen en 9 800 caracteres. |
+| C12 | `npm run check` con código 0; `tests/docs-facts.test.js`, `tests/observe-docs.test.js`. |
+| C13 | Todas las pruebas nuevas usan harnesses de mentira; `git tag` no gana etiquetas y la rama no está publicada. |
+| C14 | `tests/observe-detect.test.js` (casos nuevos: despertador con `summary: true` no da hallazgo, uno cualquiera sí; los existentes sin cambio), `tests/observe-hook.test.js` (se guarda la marca y no el texto), `tests/observe-issue.test.js`. |
+
+## Assumptions
+
+- **D2.** Marca cada 60 s y umbral de hueco de 10 min; son constantes, reversibles. Una sesión cerrada y retomada (`aether-autonomy continue`) deja un hueco que no cuenta contra el tope: es el mismo criterio («la máquina no estuvo trabajando para la corrida»).
+- **D5.** El valor que lleva el comando del asiento con lista vacía es `none`, no la omisión de la opción. Reversible (pregunta 3).
+- **D6.** Los hijos de un intento se reconocen por el árbol de `/proc` y por la marca `AETHER_LANE_CALL` que ya heredan; solo Linux, como `lane-process.js`.
+- **D7.** La carpeta de resultados guardados es `<data dir>/delegates/kept/<clave>-<intento>/`.
+- **D8.** La línea nueva se llama `run-start` y su campo `run` es `<pid>-<time>`.
+- **D9.** `--owns` repetible y `--owns-reason` en `approve` y en `verdict`; los dos juntos o ninguno.
+- **D10.** La declaración vive en `## Aether Execution` de `tasks.md` como `- Generated files:`; «junto a» es la misma carpeta (o debajo, con `**`) de una entrada del Owns, como dice la spec; un patrón sin `/` se compara con el nombre base.
+- **D11.** Los 30 días se cuentan desde el `now` con que se arma la lectura.
+- **D12.** La marca del despertador del resumen es el prefijo `aether-summary:` en su `prompt`, guardado como el booleano `summary`.
+- **D13.** La barra se refresca cada 60 s y es una línea; la unidad de un enjambre es la tarea del plan, la de un delegado suelto es solo el tiempo (supuesto de la spec).
+- **D15.** Una sola decisión nueva, A144, para todo el lote.
+
+## Risks
+
+- **D1 puede no reproducir el fallo del issue.** El código ya avisa de un registro `waiting` cuando la corrida no está en silencio; la causa real (el reloj saltó 11 h, la vigilancia terminó en silencio y se relanzó) no se ve desde el código. La tarea empieza por la prueba de esa secuencia y, si ya pasa, entrega igual la regla de «espera abierta» y lo dice, en lugar de inventar otra causa. Riesgo residual: un salto de reloj hace que `at + stuckWaitSeconds` parezca vencido (la suspensión también estira esa espera); D2 no lo corrige y queda como observación.
+- **D3 no puede fijar el directorio del agente.** La causa está en el Bash del agente ops, fuera del alcance del workflow; el reintento cubre el síntoma que el issue describe, no lo evita en el primer intento. Si el dueño prefiere que el mod cubra también las corridas con `binDir` distinto (pregunta 5, opción b), eso afloja la regla de la issue 008 y pide su propio sí.
+- **D4.** Los destinos de `time` se leen por la gramática de `getopt` de GNU `time`; una variante BSD (`time -l`) no los tiene y no se trata. Riesgo de falsos rechazos si una opción valorada se interpreta mal: las pruebas de lectura (`time cat x` pasa) lo acotan.
+- **D6.** Matar por marca alcanza a procesos del mismo usuario que hereden `AETHER_LANE_CALL` del intento; es la misma marca que `killMarked` ya usa para las llamadas de lane.
+- **D7.** La limpieza de un delegado que edita pasa por `wt.removeUnit` en `lane-delegate.js`; si el borrado ocurre también en otro camino (`aether-wt remove`) quedaría sin cubrir. Se declara en la prueba y en la guía, no se amplía.
+- **D8.** Un tipo de línea nuevo en `log.jsonl` puede romper un lector que asume los tipos conocidos; por eso la tarea revisa cada lector y lo prueba.
+- **D10.** `generated` viaja en `graph.json`; las corridas compiladas antes del cambio no lo traen y se comportan como hoy. Un delegado sin `.specify/feature.json` apuntando a un plan con la línea no cambia.
+- **D13.** `mergedUnits` ejecuta git cada minuto por enjambre abierto; si pesa, el refresco se alarga (constante). `aether-ext` y Aether tendrán cada una su línea: si el cliente remoto del dueño no dibuja dos, el mensaje de 30 minutos (D14) cubre el hueco (supuesto de la spec).
+- **D14.** El texto nuevo compite por los 9 800 caracteres de cada parte del arranque; si no cabe, se acorta el texto, no se sube el límite.
+- **Validación.** La spec manda que `npm run check` pase, y `npm run validate` ya acepta dos advertencias nombradas (spec 054 R47); no se toca (#335 queda fuera).
+
+## Complexity
+
+| Violation | Why needed | Simpler alternative rejected because |
+| --- | --- | --- |
+| Verbo nuevo `aether-autonomy beat` y `awake.json` (D2). | R2: la marca de vida de la sesión debe escribirla algo que viva con la sesión (el mod) sin importar `lib/`; el mod solo puede llamar a un bin. | Comparar el reloj con `/proc/uptime` dentro de `statusOfRun` no necesita bin, pero en WSL los relojes de Linux pueden no mostrar la pausa de Windows: no cumple C2 (pregunta 1). |
+| Módulo `lib/progress.js` y verbo `aether-report --progress`; módulos `hooks/progress.mjs` y `hooks/awake.mjs` (D2, D13). | R17 y R18: la barra se arma con el estado en disco y el mod nunca importa `lib/`; sin un verbo que junte los tres orígenes (enjambre, delegados, corrida), el mod tendría que repetir su lectura. | Poner la lectura en `register.js` rompe la regla de que el mod no lee `lib/` y repite lógica que ya viven en `worktrees.js`, `delegate-log.js` y `autonomy.js`. |
+| Tipo de línea `run-start` en `log.jsonl` (D8). | R9: contar corridas y su solapamiento exige guardar su inicio, que hoy no se guarda (issue 336). | Reutilizar `launch` cuenta intentos, no corridas, y no muestra el solapamiento que el issue mide (pregunta 2). |
+| Marca booleana `summary` en el evento de observación (D12). | R22: el detector debe distinguir el despertador del resumen sin guardar texto de la conversación (spec 014 R10). | Excepcionar por la hora o por el texto del prompt obliga a guardar uno de los dos; el booleano guarda una clase. |
