@@ -111,10 +111,16 @@ function endedMessage(records) {
   return `hubo ${records.length} unidades trabadas`
 }
 
-// Polls the run until the end mark, a waiting unit or the silence cap ends the watch. Each poll
+// A wait is open while its record is waiting and its `at` plus the stuck wait of the swarm config is
+// still ahead of now. A waiting record whose wait has closed is not announced as stuck.
+function waitIsOpen(record, nowMs, stuckWaitSeconds) {
+  return Date.parse(record.at) + stuckWaitSeconds * 1000 > nowMs
+}
+
+// Polls the run until the end mark, an open wait or the silence cap ends the watch. Each poll
 // probes in this order: the end mark first (once it exists the watch ends as ended, and a unit still
-// waiting is listed there, since R4 says the end attended it), then the stuck units while the run is
-// alive, then the silence cap.
+// waiting is listed there, since R4 says the end attended it), then the open stuck waits while the run
+// is alive, then the silence cap.
 // interval counts the seconds between polls (a number or a numeric text above 0, default 5);
 // silence counts the seconds without a sign of life that end the watch as silent (a whole number
 // or a whole-number text from 1, default loadSwarmConfig().watchSilenceSeconds). sleep(ms) and
@@ -122,7 +128,8 @@ function endedMessage(records) {
 async function watchCommand(cwd, runId, { interval, silence, sleep, now } = {}) {
   run.assertRunId(runId)
   const intervalSeconds = interval === undefined || interval === null ? DEFAULT_INTERVAL_SECONDS : parseInterval(interval)
-  const silenceCap = silence === undefined || silence === null ? loadSwarmConfig().watchSilenceSeconds : parseSilence(silence)
+  const config = loadSwarmConfig()
+  const silenceCap = silence === undefined || silence === null ? config.watchSilenceSeconds : parseSilence(silence)
   const wait = typeof sleep === 'function' ? sleep : (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   const clock = typeof now === 'function' ? now : () => Date.now()
   const { mainRoot } = repoPaths(cwd)
@@ -147,7 +154,9 @@ async function watchCommand(cwd, runId, { interval, silence, sleep, now } = {}) 
     const silentSeconds = (nowMs - newestActivityMs(mainRoot, runId, nowMs - silenceCap * 1000)) / 1000
     const silent = silentSeconds > silenceCap
     if (!silent) {
-      const waiting = readStuckRecords(mainRoot, runId).filter((record) => record.state === 'waiting')
+      const waiting = readStuckRecords(mainRoot, runId).filter((record) => (
+        record.state === 'waiting' && waitIsOpen(record, nowMs, config.stuckWaitSeconds)
+      ))
       if (waiting.length > 0) {
         const found = waiting[0]
         return {

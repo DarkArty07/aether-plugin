@@ -27,7 +27,7 @@ function put(s, taskId, extra = {}) {
     head: 'abc1234',
     outside: ['docs/x.md'],
     left: [],
-    at: '2026-11-12T00:00:00.000Z',
+    at: new Date().toISOString(),
     state: 'waiting',
     ...extra,
   })
@@ -68,6 +68,45 @@ test('the watch waits while the run lives and ends when a unit gets stuck', asyn
   })
   assert.equal(polls, 3)
   assert.deepEqual([out.watch, out.task], ['stuck', 'task-1'])
+})
+
+test('a waiting record whose wait is closed is not announced as stuck', async (t) => {
+  const s = scenario(t)
+  put(s, 'task-1', { at: new Date(Date.now() - 31 * 60 * 1000).toISOString() })
+  let polls = 0
+  const out = await watchCommand(s.repo.dir, s.args.runId, {
+    ...BIG,
+    sleep: async () => {
+      polls++
+      if (polls === 3) fs.writeFileSync(run.launchEndFile(s.repo.dir, s.args.runId), '{}\n')
+    },
+  })
+  assert.equal(out.watch, 'ended')
+  assert.ok(polls >= 3, `the watch polled ${polls} times`)
+})
+
+test('a wait that is open and one that has closed, with an injected clock', async (t) => {
+  const s = scenario(t)
+  const at = Date.now()
+  put(s, 'task-1', { at: new Date(at).toISOString() })
+  const open = await watchCommand(s.repo.dir, s.args.runId, { ...BIG, now: () => at + 29 * 60 * 1000, sleep: async () => {} })
+  assert.equal(open.watch, 'stuck')
+  const closed = await watchCommand(s.repo.dir, s.args.runId, {
+    ...BIG,
+    now: () => at + 31 * 60 * 1000,
+    sleep: async () => fs.writeFileSync(run.launchEndFile(s.repo.dir, s.args.runId), '{}\n'),
+  })
+  assert.equal(closed.watch, 'ended')
+})
+
+test('a watch that ends silent and is relaunched after a record is born announces that unit as stuck', async (t) => {
+  const s = scenario(t)
+  age(s.args.runDir, 2)
+  const silent = await watchCommand(s.repo.dir, s.args.runId, { interval: 0.001, silence: 600, sleep: async () => {} })
+  assert.equal(silent.watch, 'silent')
+  put(s, 'task-1')
+  const relaunched = await watchCommand(s.repo.dir, s.args.runId, quick)
+  assert.deepEqual([relaunched.watch, relaunched.task], ['stuck', 'task-1'])
 })
 
 test('at the end of the run the watch ends by itself and says whether anything got stuck', async (t) => {
