@@ -12,7 +12,7 @@ const MERGE = 'apruebo merge a main en todas las futuras ocasiones'
 const HOURS = 'trabaja por horas y no cuentes conmigo hasta acabar'
 const REVOKE = 'ya no fusiones a main sin preguntarme'
 const USAGE =
-  'usage: aether-autonomy grant --class <class> --quote <text> [--session <id>] [--scope repo|session] | revoke --class <class> --quote <text> [--session <id>] [--all] | check <class> [--session <id>] | list | start --quote <text> [--session <id>] [--hours N] [--usd N] | extend --hours N --usd N|unlimited --quote <text> [--session <id>] | spend <usd> --source <label> [--session <id>] | status [<id>] [--session <id>] | end [<id>] --outcome done|ceiling|incomplete [--session <id>] | continue <id> [--session <id>] | brake-settings [--session <id>] | brake-off --quote <text> [--session <id>] | brake-crossing --kind five_hour|seven_day --percent <n> --resets-at <iso> --threshold <n> --notify sent|failed [--notify-reason <text>] [--session <id>] | quota-saved --from <saved.json> | quota-brake [--session <id>] [--run <swarmRunId>]… (does not stop workflows or lane calls) | quarantine grants|run <id> | trust --author <autor> --quote <texto> [--session <id>] [--remove]'
+  'usage: aether-autonomy grant --class <class> --quote <text> [--session <id>] [--scope repo|session] | revoke --class <class> --quote <text> [--session <id>] [--all] | check <class> [--session <id>] | list | start --quote <text> [--session <id>] [--hours N] [--usd N] | extend --hours N --usd N|unlimited --quote <text> [--session <id>] | spend <usd> --source <label> [--session <id>] | status [<id>] [--session <id>] | end [<id>] --outcome done|ceiling|incomplete [--session <id>] | continue <id> [--session <id>] | brake-settings [--session <id>] | brake-off --quote <text> [--session <id>] | brake-crossing --kind five_hour|seven_day --percent <n> --resets-at <iso> --threshold <n> --notify sent|failed [--notify-reason <text>] [--session <id>] | quota-saved --from <saved.json> | quota-brake [--session <id>] [--run <swarmRunId>]… (does not stop workflows or lane calls) | beat --session <id> | quarantine grants|run <id> | trust --author <autor> --quote <texto> [--session <id>] [--remove]'
 
 const human = (text, time, extra = {}) =>
   JSON.stringify({ type: 'user', isSidechain: false, origin: { kind: 'human' }, entrypoint: 'sdk-cli', timestamp: time, message: { role: 'user', content: text }, ...extra })
@@ -251,6 +251,7 @@ test('bad input exits 1 with an error', (t) => {
     [['end', '--outcome', 'finished'], 'unknown outcome: finished'],
     [['end'], USAGE],
     [['end', '--outcome'], '--outcome needs a value'],
+    [['beat'], USAGE],
   ]
   for (const [args, error] of cases) {
     const r = cli(args)
@@ -269,6 +270,19 @@ test('the registry stays out of git status', (t) => {
   const { repo, cli } = setup(t)
   assert.equal(cli(['grant', '--class', 'merge-main', '--quote', MERGE]).status, 0)
   assert.equal(repo.git('status', '--porcelain'), '')
+})
+
+test('beat --session prints the open run of the session, and {"beat":false} once it has none (R2)', (t) => {
+  const { cli } = setup(t)
+  assert.deepEqual(cli(['beat', '--session', SESSION]).json, { beat: false })
+  const s = cli(['start', '--quote', HOURS, '--usd', '20'])
+  assert.equal(s.status, 0, s.stdout + s.stderr)
+  const b = cli(['beat', '--session', SESSION])
+  assert.equal(b.status, 0, b.stdout + b.stderr)
+  assert.deepEqual(b.json, { beat: true, run: s.json.started.id })
+  assert.deepEqual(cli(['beat', '--session', 'sess-other']).json, { beat: false })
+  assert.equal(cli(['end', '--outcome', 'done']).status, 0)
+  assert.deepEqual(cli(['beat', '--session', SESSION]).json, { beat: false })
 })
 
 test('quarantine through the bin: a corrupt grants.json is set aside, a readable one is refused with exit 2 (R26)', (t) => {
