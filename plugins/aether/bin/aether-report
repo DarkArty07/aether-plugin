@@ -8,6 +8,7 @@
 // aether-report --seats [--session <id>] [--since <ms>]
 // aether-report --delegates [--session <id>] [--since <ms>]
 // aether-report --spend [--session <id>] [--line [--run]]
+// aether-report --progress [--session <id>]
 //   aether-report --skills [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]
 
 const path = require('node:path')
@@ -18,9 +19,10 @@ const { dataDir } = require(path.join(lib, 'run.js'))
 const { delegatesReport } = require(path.join(lib, 'delegate-report.js'))
 const { loadPrices, priceModelUsage } = require(path.join(lib, 'prices.js'))
 const { spendReport, spendLine, isSessionId } = require(path.join(lib, 'spend.js'))
+const { progressCommand } = require(path.join(lib, 'progress.js'))
 
 const USAGE =
-  'usage: aether-report [finalize] --run <id> [--session <id>] [--no-tests] | aether-report finding --run <id> --finding <n> --fate fixed|deferred|discarded [--issue <n>] [--reason <text>] [--review <k>] | aether-report --seats [--session <id>] [--since <ms>] | aether-report price <claude-json> [--main-model <id>] | aether-report --spend [--session <id>] [--line [--run]] | aether-report --skills [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]'
+  'usage: aether-report [finalize] --run <id> [--session <id>] [--no-tests] | aether-report finding --run <id> --finding <n> --fate fixed|deferred|discarded [--issue <n>] [--reason <text>] [--review <k>] | aether-report --seats [--session <id>] [--since <ms>] | aether-report price <claude-json> [--main-model <id>] | aether-report --spend [--session <id>] [--line [--run]] | aether-report --progress [--session <id>] | aether-report --skills [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]'
 
 // The value after a flag, or null when the flag is absent.
 function value(args, flag) {
@@ -125,6 +127,7 @@ function main(argv) {
   if (argv[0] === 'finding') return finding(argv.slice(1))
   if (argv.includes('--skills')) return skills(argv)
   if (argv.includes('--spend')) return spend(argv)
+  if (argv.includes('--progress')) return progressCommand(argv)
   if (argv[0] === 'price') {
     if (!argv[1] || argv[1].startsWith('--')) throw new Error(USAGE)
     const output = readJson(argv[1])
