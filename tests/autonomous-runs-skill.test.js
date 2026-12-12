@@ -128,3 +128,12 @@ test('autonomous-runs and swarm skills describe automatic ceiling refusal and #2
   assert.match(swarmText, /900/)
   assert.match(swarmText, /first file in the task's `Owns`|first path in the task's `Owns`/i)
 })
+
+test('a run schedules the same 30-minute summary wakeup, marked aether-summary:, and stops it when the work ends (R19)', () => {
+  const summary = SKILL.split('\n').find((line) => line.startsWith('**The summary.**'))
+  assert.ok(summary, 'the skill has the summary paragraph')
+  for (const token of ['`ScheduleWakeup`', '1800 seconds', '30 minutes', '`aether-summary:`', 'stops when the work ends', 'exception to the no-wakeup rule of `using-aether`']) {
+    assert.ok(summary.includes(token), `the summary paragraph names ${token}`)
+  }
+  assert.ok(SKILL.indexOf('**The summary.**') > SKILL.indexOf('**Keep going.**'), 'the summary sits where the skill speaks of waiting')
+})
