@@ -12,6 +12,8 @@ const path = require('node:path')
 const { tempDir } = require('./helpers.js')
 
 const scope = require('../plugins/aether/lib/plan-scope.js')
+const { readGenerated } = require('../plugins/aether/lib/plan.js')
+const { task, plan } = require('./plan-fixtures.js')
 
 const defs = (units) => Object.fromEntries(units.map((u) => [u.id, u]))
 const def = (id, over = {}) => ({
@@ -135,4 +137,36 @@ test('carried units sort by task number', (t) => {
     scope.earlierMergedUnits(dir, {}).map((u) => u.id),
     ['task-2', 'task-9', 'task-10'],
   )
+})
+
+// R13: readGenerated reads the generated-file patterns of the current feature's tasks.md.
+function featureRepo(t, { feature, tasksMd } = {}) {
+  const dir = tempDir(t, 'aether-generated-')
+  if (feature !== undefined) {
+    fs.mkdirSync(path.join(dir, '.specify'), { recursive: true })
+    fs.writeFileSync(path.join(dir, '.specify', 'feature.json'), feature)
+  }
+  if (tasksMd !== undefined) {
+    fs.mkdirSync(path.join(dir, 'specs', '001-demo'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'specs', '001-demo', 'tasks.md'), tasksMd)
+  }
+  return dir
+}
+const FEATURE = JSON.stringify({ feature_directory: 'specs/001-demo' })
+
+test('readGenerated returns the patterns the feature plan declares (R13)', (t) => {
+  const tasksMd = plan([task(1)], { execution: ['- Test command: `true`', '- Generated files: `*.uid`, `*.import`'] })
+  const dir = featureRepo(t, { feature: FEATURE, tasksMd })
+  assert.deepEqual(readGenerated(dir), ['*.uid', '*.import'])
+})
+
+test('readGenerated returns [] with no feature file, no line, or a broken file (R13)', (t) => {
+  const withoutLine = featureRepo(t, { feature: FEATURE, tasksMd: plan([task(1)]) })
+  assert.deepEqual(readGenerated(withoutLine), [])
+  assert.deepEqual(readGenerated(featureRepo(t, { tasksMd: plan([task(1)]) })), [])
+  assert.deepEqual(readGenerated(featureRepo(t, { feature: '{"feature_directory":', tasksMd: plan([task(1)]) })), [])
+  assert.deepEqual(readGenerated(featureRepo(t, { feature: FEATURE })), [])
+  const unreadable = featureRepo(t, { feature: FEATURE })
+  fs.mkdirSync(path.join(unreadable, 'specs', '001-demo', 'tasks.md'), { recursive: true })
+  assert.deepEqual(readGenerated(unreadable), [])
 })
