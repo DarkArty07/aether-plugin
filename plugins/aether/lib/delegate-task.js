@@ -33,6 +33,7 @@ const { startRenewal } = require('./router-renewal.js')
 const { slowPairIds } = require('./router-slow.js')
 const { readDelegateSettings } = require('./session.js')
 const { matchesAny } = require('./globs.js')
+const { readGenerated } = require('./plan.js')
 const { selectSkills, skillsSection, parseSkillNames } = require('./skill-brief.js')
 const { recordUse } = require('./skill-registry.js')
 const { validAlternates } = require('./delegate-chain.js')
@@ -881,7 +882,7 @@ function correctedOwnsError(entries, launch, worktree, owns) {
   const dir = isText(worktree) ? worktree : isText(result?.worktree) ? result.worktree : null
   if (!dir) return NO_WORKTREE
   const tests = isText(launch.tests) ? checks.runTests(dir, launch.tests) : null
-  const check = checks.checkEdits({ files: checks.changedFiles(dir, checks.worktreeBase(dir, launch.base)), owns, tests })
+  const check = checks.checkEdits({ files: checks.changedFiles(dir, checks.worktreeBase(dir, launch.base)), owns, tests, generated: readGenerated(dir) })
   return check.ok ? null : `checks failed: ${editsFailure(check, tests).join('; ')}`
 }
 
@@ -900,7 +901,7 @@ function approveError(r, entries, launch, worktree, ignore = [], fix = null) {
     if (isText(worktree) && isObject(own) && own.kind === 'edits' && (!Array.isArray(own.outside) || own.outside.length === 0) && (failedOnlyOnTests(own) || own.empty === true)) {
       const owns = Array.isArray(launch.owns) ? launch.owns : []
       const tests = isText(launch.tests) ? checks.runTests(worktree, launch.tests) : null
-      const check = checks.checkEdits({ files: checks.changedFiles(worktree, checks.worktreeBase(worktree, launch.base)), owns, tests })
+      const check = checks.checkEdits({ files: checks.changedFiles(worktree, checks.worktreeBase(worktree, launch.base)), owns, tests, generated: readGenerated(worktree) })
       if (check.ok) return null
       if (own.empty === true && check.empty === true && own.tests !== 'fail' && Array.isArray(own.reasons) && own.reasons.length > 0) {
         return `checks failed: ${own.reasons.join('; ')}`
@@ -918,7 +919,7 @@ function approveError(r, entries, launch, worktree, ignore = [], fix = null) {
   if (editsOf(launch)) {
     if (!isText(worktree)) return NO_WORKTREE
     const tests = isText(launch.tests) ? checks.runTests(worktree, launch.tests) : null
-    const check = checks.checkEdits({ files: checks.changedFiles(worktree, checks.worktreeBase(worktree, launch.base)), owns, tests })
+    const check = checks.checkEdits({ files: checks.changedFiles(worktree, checks.worktreeBase(worktree, launch.base)), owns, tests, generated: readGenerated(worktree) })
     return check.ok ? null : `checks failed: ${editsFailure(check, tests).join('; ')}`
   }
   const answer = lastOf(entries, (e) => e.kind === 'answer' && e.attempt === launchAttempt).entry

@@ -6,7 +6,7 @@
 
 const { nulEntries, runShell } = require('./common.js')
 const { git, repoPaths } = require('./git.js')
-const { matchesAny } = require('./globs.js')
+const { ownsCover } = require('./globs.js')
 const { failureSignatures } = require('./baseline.js')
 
 const MAX_FAILURES = 5
@@ -133,10 +133,10 @@ function isPythonBytecode(filePath) {
   return /(?:^|[\\/])__pycache__(?:[\\/]|$)/.test(filePath) || filePath.endsWith('.pyc') || filePath.endsWith('.pyo')
 }
 
-function checkEdits({ files = [], owns = [], tests = null } = {}) {
+function checkEdits({ files = [], owns = [], tests = null, generated = [] } = {}) {
   const fileList = (files || []).filter((f) => !isPythonBytecode(f))
   const empty = fileList.length === 0
-  const outside = fileList.filter((f) => !matchesAny(f, owns || []))
+  const outside = fileList.filter((f) => !ownsCover(f, owns || [], generated))
   let testStatus = 'none'
   if (tests && typeof tests.passed === 'boolean') {
     testStatus = tests.passed ? 'pass' : 'fail'
