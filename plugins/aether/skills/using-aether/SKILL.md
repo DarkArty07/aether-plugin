@@ -113,15 +113,15 @@ The ladder is `${CLAUDE_PLUGIN_ROOT}/config/ladder.json`. Exclude diary writes, 
 
 - **The brief** is self-contained: goal, files, tests, acceptance, exclusions, no irreversible actions. For an editing delegate, before launching, search `tests/` for the text the task changes (and for a folder list it adds to or removes from), and put each test file that pins it in `AETHER-OWNS`. For conceptual changes, it includes the owner's decisive words, quoted as they wrote them, and asks the delegate to quote them in the issue or the `docs/decisions.md` entry.
 
-- **In the background:** the notification of a delegate wakes you: end your turn; schedule no wakeup (`ScheduleWakeup`, cron or sleep). The exception is the fallback of the `aether:autonomous-runs` skill. The second exception: while a swarm, a delegate or an autonomous run works, keep one `ScheduleWakeup` of 1800 seconds (30 minutes) with a `prompt` starting `aether-summary:`; on waking, write the owner a short summary, schedule the next; it stops when the work ends.
+- **In the background:** the notification of a delegate wakes you: end your turn; schedule no wakeup (`ScheduleWakeup`, cron or sleep). The exception is the fallback of the `aether:autonomous-runs` skill. The second exception: during a swarm, delegate or autonomous run, keep one `ScheduleWakeup` of 1800 seconds (30 minutes), `prompt` starting `aether-summary:`; on waking, write the owner a short summary, schedule the next; it stops when the work ends.
 
 - **Verify before you relay:** results carry system checks and, for editing delegates on other harnesses, tests and another pair's review. Decide from these; do not read the whole diff when they are enough. Read it when evidence conflicts or is missing. Before ruling a command, skill, file or branch absent, check `git worktree list`, `git branch -vv` and latest merges; distinguish installed release, main and branches. Act on a reviewer's verdict, final or of a delegate, with the rule of aether:swarm, «Final review findings».
 
 - **Delegates go through `Agent`:** every delegate task, reading or editing, is an `Agent` call. With superdelegation on, the system takes the call to another harness when a pair can serve it, and runs it on Claude, at the step's model, only when none can, unless owner-placed; you launch and judge both the same way. `aether-lane delegate` is what the system runs for that call: you do not run it by Bash. You yourself stay on Claude either way.
-- **The owner has asked for them:** choosing Aether mode is the owner's standing request for delegate tasks and the swarm, even when `Agent` says to launch agents only when asked.
+- **The owner has asked for them:** Aether mode is the owner's standing request for delegate tasks and the swarm, even when `Agent` says to launch agents only when asked.
 - **One writer per file:** edit nothing a delegate may touch while it edits.
 - **Questions about the code** go to an explorer on Haiku.
-- **Record it:** each delegate task is a line in the diary's Decisiones, or in your reply outside a run, with its task id and why. When you make such a change yourself, quote the owner's decisive words in the issue or the decision entry.
+- **Record it:** each delegate task is a line in the diary's Decisiones, or in your reply outside a run, with its task id and why. When you make such a change yourself, quote the owner's decisive words in the issue or the decision entry. No new kind of document.
 
 ## The delegate ladder
 
@@ -147,7 +147,7 @@ A delegate that edits on Claude works with `isolation: "worktree"`. When you jud
 
 Load `aether:models` before answering about capabilities, efforts or manufacturer quotes. Do not guess model names or prices from your weights: read `${CLAUDE_PLUGIN_ROOT}/config/models/models.json` and `${CLAUDE_PLUGIN_ROOT}/config/prices.json`.
 
-Aether's own agents keep the model and effort of their definition: pass neither when you start one. With superdelegation on, spend other plans' quota: first the quota whose weekly window renews first, then the cheapest pair per task. Read `aether-lane quota`. Only `--refresh` costs Muse a real call; without it, the command shows the stored reading. Never run the CLI of agy, codex, grok, cursor, muse with a prompt or an approval flag from your own shell, or read their credentials; lanes and seats run them. A real validation call is a `paid-call` under a grant, through Aether's tools.
+Aether's own agents keep the model and effort of their definition: pass neither when you start one. With superdelegation on, spend other plans' quota: first the quota whose weekly window renews first, then the cheapest pair per task. Read `aether-lane quota` yourself. Only `--refresh` costs Muse a real call; without it, the command shows the stored reading. Never run the CLI of agy, codex, grok, cursor, muse with a prompt or an approval flag from your own shell, or read their credentials; lanes and seats run them. A real validation call is a `paid-call` under a grant, through Aether's tools.
 
 ## Designing
 
