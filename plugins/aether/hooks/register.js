@@ -63,6 +63,7 @@ import { FAULT_KINDS, errorKind, readDataDir, recordFault } from './fault-trace.
 import { withoutSpawnRule } from './agent-text.mjs'
 import { NO_WORKFLOW_TEXT, NO_WORKFLOW_TITLE, workflowToolState } from './workflow-check.mjs'
 import { registerAwake } from './awake.mjs'
+import { registerProgress } from './progress.mjs'
 
 const PART_SIZE = 1000
 const FLUSH_EVERY = 20
@@ -614,6 +615,7 @@ export function register(on, options) {
   registerPanel(on, options)
   registerSpend(on)
   registerAwake(on)
+  registerProgress(on)
 
   on('classic.SessionStart', async ($, e, next) => {
     if (e && e.agent_type === LEAD && typeof e.session_id === 'string' && SESSION_ID.test(e.session_id)) {
