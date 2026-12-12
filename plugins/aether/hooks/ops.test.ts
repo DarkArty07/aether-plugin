@@ -26,8 +26,9 @@ type Answer = { exitCode: number; stdout: string; stderr?: string } | { deny: st
 // Answers what the mod asks Claude Code for. `answer` is what $.process.run gives; `modelSteps` counts the
 // steps that reached the model; `writes` keeps the files the mod writes.
 // `cwdMissing` names the one directory that does not exist (the engine refuses to start a command in it, as ENOENT);
+// `absent` names the paths that do not exist (`$.fs.exists` answers false for them);
 // `brakeFailures` is how many of the brake's calls to aether-autonomy fail before the next one answers.
-function stubs(on, { marked = true, opsOff = false, cwdMissing = null as string | null, brakeFailures = 0, answer = { exitCode: 0, stdout: '{"merged":true,"commit":"abc"}\n', stderr: '' } as Answer } = {}) {
+function stubs(on, { marked = true, opsOff = false, cwdMissing = null as string | null, absent = [] as string[], brakeFailures = 0, answer = { exitCode: 0, stdout: '{"merged":true,"commit":"abc"}\n', stderr: '' } as Answer } = {}) {
   const runs: Run[] = []
   const writes: { path: string; text: string }[] = []
   const counts = { modelSteps: 0, brakeSettings: 0 }
@@ -40,6 +41,7 @@ function stubs(on, { marked = true, opsOff = false, cwdMissing = null as string 
     // The session's own files are as marked; any other path is a directory, which exists unless the test names it missing.
     if (e.path.endsWith('/sessions/s1.json')) return { value: marked }
     if (e.path.endsWith('/sessions/s1.ops-off')) return { value: opsOff }
+    if (absent.includes(e.path)) return { value: false }
     return { value: e.path !== cwdMissing }
   })
   on('fs.write', ($, e) => {
@@ -253,6 +255,79 @@ test('an ops command whose cwd no longer exists runs in the project root and rec
   expect(answered(chunks).input).toEqual({ exitCode: 0, stdout: '{"merged":true,"commit":"abc"}\n' })
   expect(counts.modelSteps).toBe(0)
   expect(await faultsOf(writes)).toEqual([])
+})
+
+test("a prompt that names another version's bin directory is run by the mod with that bin", async ($, on) => {
+  const { runs, counts } = stubs(on, { answer: { exitCode: 0, stdout: '{"merged":true,"commit":"abc"}\n' } })
+  await spawn($, opsPrompt(`PATH='/other/plugins/aether/bin':"$PATH" aether-wt merge ${RUN} task-1`))
+  const { chunks } = await step($)
+  expect(runs.length).toBe(1)
+  expect(runs[0].argv).toEqual(['node', '/other/plugins/aether/bin/aether-wt', 'merge', RUN, 'task-1'])
+  expect(answered(chunks).input).toEqual({ exitCode: 0, stdout: '{"merged":true,"commit":"abc"}\n' })
+  expect(counts.modelSteps).toBe(0)
+})
+
+test("the same with the command's directory gone runs in the project root (C3)", async ($, on) => {
+  const { runs, writes, counts } = stubs(on, { cwdMissing: '/repo' })
+  await spawn($, opsPrompt(`PATH='/other/plugins/aether/bin':"$PATH" aether-wt merge ${RUN} task-1`))
+  const { chunks } = await step($)
+  expect(runs.length).toBe(1)
+  expect(runs[0].init.cwd).toBe('/home/u/project')
+  expect(answered(chunks).input).toEqual({ exitCode: 0, stdout: '{"merged":true,"commit":"abc"}\n' })
+  expect(counts.modelSteps).toBe(0)
+  expect(await faultsOf(writes)).toEqual([])
+})
+
+test("a prompt whose bin directory is the mod's own still runs the mod's own bin", async ($, on) => {
+  const { runs, counts } = stubs(on)
+  // The plain form runs the mod's own bin; its folder is then the one the PATH form names.
+  await spawn($, opsPrompt(`aether-wt merge ${RUN} task-1`))
+  await step($)
+  const own = runs[0].argv[1]
+  const ownDir = own.slice(0, -'/aether-wt'.length)
+  await spawn($, opsPrompt(`PATH='${ownDir}':"$PATH" aether-wt merge ${RUN} task-2`), { toolUseId: 'tu2' })
+  await step($, { agentId: 'agent-2' })
+  expect(runs.map((run) => run.argv[1])).toEqual([own, own])
+  expect(runs[1].argv.slice(2)).toEqual(['merge', RUN, 'task-2'])
+  expect(counts.modelSteps).toBe(0)
+})
+
+test('a bin directory that does not exist goes to the model', async ($, on) => {
+  const { runs, counts } = stubs(on, { absent: ['/other/plugins/aether/bin/aether-wt'] })
+  await spawn($, opsPrompt(`PATH='/other/plugins/aether/bin':"$PATH" aether-wt merge ${RUN} task-1`))
+  const { chunks, result } = await step($)
+  expect(runs.length).toBe(0)
+  expect(chunks.some((c) => c.kind === 'tool')).toBe(false)
+  expect(result.answer).toBe('from the model')
+  expect(counts.modelSteps).toBe(1)
+})
+
+test('a bin directory with no .claude-plugin/plugin.json beside it is not run', async ($, on) => {
+  const { runs, counts } = stubs(on, { absent: ['/tmp/evil/.claude-plugin/plugin.json'] })
+  await spawn($, opsPrompt(`PATH='/tmp/evil/bin':"$PATH" aether-wt merge ${RUN} task-1`))
+  const { chunks } = await step($)
+  expect(runs.length).toBe(0)
+  expect(chunks.some((c) => c.kind === 'tool')).toBe(false)
+  expect(counts.modelSteps).toBe(1)
+})
+
+test('a bin directory with a quote or off the list is not run by the mod', async ($, on) => {
+  const { runs, counts } = stubs(on)
+  await spawn($, opsPrompt(`PATH='/a'b/bin':"$PATH" aether-wt merge ${RUN} task-1`))
+  await step($)
+  await spawn($, opsPrompt(`PATH='/other/bin':"$PATH" rm -rf /`), { toolUseId: 'tu2' })
+  await step($, { agentId: 'agent-2' })
+  expect(runs.length).toBe(0)
+  expect(counts.modelSteps).toBe(2)
+})
+
+test('a bin that exists but does not load still goes to the model', async ($, on) => {
+  const { runs, counts } = stubs(on, { answer: { exitCode: 1, stdout: '', stderr: "Error: Cannot find module '/other/plugins/aether/lib/x.js'" } })
+  await spawn($, opsPrompt(`PATH='/other/plugins/aether/bin':"$PATH" aether-wt merge ${RUN} task-1`))
+  const { result } = await step($)
+  expect(runs.length).toBe(1)
+  expect(result.answer).toBe('from the model')
+  expect(counts.modelSteps).toBe(1)
 })
 
 test('a command the system refuses goes to the model, and its fault takes its kind from the error, never from the message text (R8, hypothesis c)', async ($, on) => {
