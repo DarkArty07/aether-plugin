@@ -291,17 +291,24 @@ async function opsOff($, state) {
 
 // The command an ops agent carries, when the mod may run it, else null. Only an agent a workflow spawned
 // with a schema has the StructuredOutput tool the answer calls; workflows always pass one.
-function opsCommand(e, $) {
+// The PATH form names the bins of the version that compiled the run (issue 008), which the mod runs itself.
+async function opsCommand(e, $) {
   if (e.subagentType !== OPS || !e.workflow) return null
   try {
     const command = parseOpsPrompt(e.prompt)
-    // The PATH form names the compiling version's bins (issue 008): when they are not this
-    // mod's own, the model runs the prompt, and its PATH puts that version's bin first.
-    if (command && command.binDir !== undefined && command.binDir !== `${$.plugin.root}/bin`) return null
+    if (command && !(await installedBin($, command))) return null
     return command
   } catch {
     return null
   }
+}
+
+// A bin directory that is not the mod's own must look like an installed Aether plugin: its plugin.json beside
+// its bin folder, and the bin itself. An existence check only (plan Risks); otherwise the model runs the prompt.
+async function installedBin($, command) {
+  if (command.binDir === undefined || command.binDir === `${$.plugin.root}/bin`) return true
+  const pluginDir = command.binDir.slice(0, -'/bin'.length)
+  return (await $.fs.exists(`${pluginDir}/.claude-plugin/plugin.json`)) === true && (await $.fs.exists(`${command.binDir}/${command.bin}`)) === true
 }
 
 // The three calls the delegate ladder makes, spelled here: the engine follows $ only into this file's own functions.
@@ -689,7 +696,7 @@ export function register(on, options) {
       // The delegate ladder keeps an external delegate for its first step and a read-only one on Claude for its last.
       const ctx = await delegateContext($, state)
       if (ctx) delegates.bind(delegateCalls($), e, result.agentId, ctx)
-      const command = opsCommand(e, $)
+      const command = await opsCommand(e, $)
       if (command && !(await opsOff($, state))) state.ops.set(result.agentId, command)
       // Clears a stale ops command if the test stub reuses an agentId across spawns.
       else state.ops.delete(result.agentId)
@@ -730,7 +737,9 @@ export function register(on, options) {
         began = null
       }
       try {
-        out = await $.process.run(['node', `${$.plugin.root}/bin/${command.bin}`, ...command.args], { cwd: await opsCwd($, command.cwd), timeoutMs: command.timeoutMs })
+        // The bin of the version that compiled the run, when the prompt names one; PATH is not changed.
+        const binDir = command.binDir ?? `${$.plugin.root}/bin`
+        out = await $.process.run(['node', `${binDir}/${command.bin}`, ...command.args], { cwd: await opsCwd($, command.cwd), timeoutMs: command.timeoutMs })
         // The bins print a JSON line whenever they finish. A failure without it is a bin that failed to load,
         // which changed nothing, so the model runs the prompt through the Bash tool's environment; or one
         // that ended mid-way, killed for instance, which is reported and never run again.
