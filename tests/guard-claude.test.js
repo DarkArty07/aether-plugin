@@ -109,6 +109,8 @@ test('GNU time writes its -o destination: each spelling is refused as a redirect
   const D = path.join(w.claude, 'settings.json')
   const reference = bash(w, `echo hi > ${D}`)
   assert.ok(reference && REASON.test(reference.reason))
+  // The old parse read the word after time's options as the command, so a destination in its own word was refused
+  // by chance; --output=D, -oD and --out=D were not, and they are what this test pins.
   for (const command of [
     `/usr/bin/time --output=${D} cat x`,
     `time -o ${D} cat x`,
