@@ -333,6 +333,7 @@ test('a read-only delegate on Claude goes through the model untouched, and its l
   assert.equal(asked, 2, 'every step still goes to the model')
   const run = calls.runs.at(-1)
   assert.deepEqual(run.argv.slice(2, 4), ['answer', '--session'])
+  assert.deepEqual(run.argv.slice(run.argv.indexOf('--session'), run.argv.indexOf('--task')), ['--session', 's1', '--stop-reason', 'end_turn'])
   assert.deepEqual(run.argv.slice(run.argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--input'])
   assert.equal(answerText(run, calls), 'found it')
   assert.ok(run.init.timeoutMs <= 15000)

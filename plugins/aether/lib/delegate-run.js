@@ -155,11 +155,11 @@ function judgeLine(id) {
 }
 
 // A stop reason that keeps a read-only delegate pending for the Lead's verdict:
-// the turn was cut off or refused before it ended (`max_tokens`, `length`,
-// `incomplete`, `refusal`, `content_filter`, or any other), so its answer may be
-// partial. With `end_turn`, `tool_use` or no stop reason the automatic closing is
-// unchanged.
-const held = (reason) => typeof reason === 'string' && reason !== '' && reason !== 'end_turn' && reason !== 'tool_use'
+// anything other than `end_turn` or `tool_use` (a cut-off or refused turn such
+// as `max_tokens`, `length`, `incomplete`, `refusal`, `content_filter`, or no
+// stop reason at all, as with agy, codex and muse), so an unknown or partial
+// answer stays pending (A143, issue #320).
+const held = (reason) => reason !== 'end_turn' && reason !== 'tool_use'
 
 // The judge line of a read-only result whose checks pass: the answer below already closed the task (spec 044, D11),
 // so the Lead only judges again when the answer itself is wrong.
@@ -351,11 +351,12 @@ async function runReadOnly(external, { cwd, dataDir }, runChain) {
   } catch {
     // The Lead still reads the answer in the text.
   }
-  // A chain the turn cut off or refused stays pending: its text names the judge
-  // instead of the automatic closing, and `runTask` below does not close it.
+  // A chain the turn cut off, refused, or ended with no stop reason stays pending:
+  // its text names the judge instead of the automatic closing, and `runTask`
+  // below does not close it.
   const heldBack = held(chain.stopReason)
   const text = [chain.attribution, '', answer, '', checksLine(checks), checks.ok && !heldBack ? readOnlyClosedLine(external.id) : judgeLine(external.id)].filter((part) => part !== null && part !== undefined).join('\n')
-  return { result: { ok: true, status: chain.status ?? 'ok', text, checks, reason: null, ...(heldBack ? { stopReason: chain.stopReason } : {}) }, entry: { ...none, answer: saved } }
+  return { result: { ok: true, status: chain.status ?? 'ok', text, checks, reason: null, ...(heldBack && typeof chain.stopReason === 'string' && chain.stopReason !== '' ? { stopReason: chain.stopReason } : {}) }, entry: { ...none, answer: saved }, heldBack }
 }
 
 // Runs the attempt the external file of `id` describes, and writes its result to results/<session-task-key>.json and to the log. The
@@ -398,7 +399,7 @@ async function runTask({ id, session = null, cwd, dataDir, now = Date.now }, { d
     // A read-only delegate whose checks pass is closed by the system, without the Lead's verdict (spec 044, R23).
     // An editing attempt, a red check, or a read-only result the turn cut off or refused is left pending for
     // `aether-delegate verdict`, as today.
-    if (wrote && result.ok === true && !held(result.stopReason)) delegateTask.closeReadOnly({ task: id, session, cwd: workDir, dataDir, now })
+    if (wrote && result.ok === true && !outcome.heldBack) delegateTask.closeReadOnly({ task: id, session, cwd: workDir, dataDir, now })
   }
   try {
     if (typeof id === 'string' && ID.test(id)) writeAtomic(resultFile(dataDir, id, pathSession), `${JSON.stringify(result)}\n`)

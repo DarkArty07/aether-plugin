@@ -20,7 +20,7 @@ test('decision A121 is recorded with the owner\'s words, and the index names the
   assert.match(decisions, /^\| A121 \|/m)
   assert.match(decisions, /como lo trasladamos como ley o puntaje o regla o benchmark/)
   assert.match(decisions, /Decided 2026-11-10; spec 032/)
-  assert.match(read('docs/index.md'), /A1–A142/)
+  assert.match(read('docs/index.md'), /A1–A143/)
 })
 
 test('the changelog has the Pareto ladder entry for version 0.37.0 (R16)', () => {
@@ -82,12 +82,12 @@ test('the decision of spec 038 is recorded with the owner\'s words, and the inde
 
 const decisionRow = (id) => read('docs/decisions.md').split('\n').find((line) => line.startsWith(`| ${id} |`))
 
-test('the decisions table has A142 and the range is A1–A142 in docs/index.md (#351)', () => {
+test('the decisions table has A142 and the range is A1–A143 in docs/index.md (#351)', () => {
   const row = decisionRow('A142')
   assert.ok(row, 'A142 is recorded')
   assert.ok(row.includes('si a las dos recomendaciones'), 'A142 quotes the owner words')
   assert.match(row, /Decided 2026-12-10/)
-  assert.match(read('docs/index.md'), /A1–A142/)
+  assert.match(read('docs/index.md'), /A1–A143/)
 })
 
 test('A142 names .aether/worktrees, .claude/worktrees/agent- and #351: the cleanup of a worktree of Aether is not delete', () => {

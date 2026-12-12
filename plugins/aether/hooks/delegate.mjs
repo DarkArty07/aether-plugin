@@ -242,10 +242,10 @@ async function* runAnswering($, e, next, ctx, answerOf, route = null, seen = { t
           'answer',
           '--session',
           ctx.session,
-          // A turn that ended on anything but `end_turn` may hold a partial answer:
-          // the system must not close the task, so the stop reason goes along, with
-          // its spaces as underscores (the CLI takes one token). An empty one is not sent.
-          ...(result.stopReason !== 'end_turn' && result.stopReason !== '' ? ['--stop-reason', result.stopReason.replace(/\s+/g, '_')] : []),
+          // Pass every non-empty stop reason (`end_turn` included) so only an answer
+          // with a truly unknown stop reason is held pending; spaces become underscores
+          // (the CLI takes one token).
+          ...(result.stopReason !== '' ? ['--stop-reason', result.stopReason.replace(/\s+/g, '_')] : []),
           '--task',
           answerOf.task,
           '--attempt',
