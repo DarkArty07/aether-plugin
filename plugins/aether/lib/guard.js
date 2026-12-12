@@ -1161,10 +1161,11 @@ function segmentTargets(segment, writes, segments = [], redirects = redirectTarg
 // `/usr/bin/npx ...` are the install of `npx skills add`. A call to aether-autonomy names the folders in its quotes
 // without writing there: only its redirections count. A read-only find or gh read keeps that narrowed reading only
 // when nothing else in the line writes (writes): piped through `xargs rm`, `xargs sed -i` or a `while` loop that
-// removes, the found folder is written, so the whole line keeps the skill-install class.
+// removes, the found folder is written, so the whole line keeps the skill-install class. The file that a wrapper
+// option writes (time -o FILE) is read there like a redirection.
 function isSkillInstallSegment(words, named, here, env, writes = false) {
   const home = (env && env.HOME) || os.homedir()
-  const naming = !writes && (isAutonomyCall(words, here) || isReadOnlySegment(named)) ? redirectTargets(words) : writeTargets(words)
+  const naming = !writes && (isAutonomyCall(words, here) || isReadOnlySegment(named)) ? [...redirectTargets(words), ...wrapperWrites(words)] : writeTargets(words)
   if (naming.some((target) => isPersonalSkillPath(target, home))) return true
   return installClass(named.map(spelledWord).join(' '), { dataDir: getDataDir(env) }) === 'skill-install'
 }
