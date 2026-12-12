@@ -35,6 +35,8 @@ function put(s, taskId, extra = {}) {
 
 const BIG = { interval: 0.001, silence: 100000 }
 const quick = { ...BIG, sleep: async () => {} }
+// For a watch that must end at its first poll: a watch that sleeps fails the test instead of polling forever.
+const failOnSleep = async () => { throw new Error('the watch slept on an open wait instead of announcing it') }
 
 test('a unit that is already stuck ends the watch at once, with the run, the unit and the reason, and a second watch ends with it again', async (t) => {
   const s = scenario(t)
@@ -89,7 +91,7 @@ test('a wait that is open and one that has closed, with an injected clock', asyn
   const s = scenario(t)
   const at = Date.now()
   put(s, 'task-1', { at: new Date(at).toISOString() })
-  const open = await watchCommand(s.repo.dir, s.args.runId, { ...BIG, now: () => at + 29 * 60 * 1000, sleep: async () => {} })
+  const open = await watchCommand(s.repo.dir, s.args.runId, { ...BIG, now: () => at + 29 * 60 * 1000, sleep: failOnSleep })
   assert.equal(open.watch, 'stuck')
   const closed = await watchCommand(s.repo.dir, s.args.runId, {
     ...BIG,
@@ -105,7 +107,7 @@ test('watch that ends silent, relaunched, with the record born afterwards', asyn
   const silent = await watchCommand(s.repo.dir, s.args.runId, { interval: 0.001, silence: 600, sleep: async () => {} })
   assert.equal(silent.watch, 'silent')
   put(s, 'task-1')
-  const relaunched = await watchCommand(s.repo.dir, s.args.runId, quick)
+  const relaunched = await watchCommand(s.repo.dir, s.args.runId, { ...BIG, sleep: failOnSleep })
   assert.deepEqual([relaunched.watch, relaunched.task], ['stuck', 'task-1'])
 })
 
