@@ -180,3 +180,23 @@ test('a pre-0.50.0 session in the summary does not block cost and speed proposal
   assert.equal(calibration.find((i) => i.type === 'pair-slow').numbers.observed, 10)
   for (const item of calibration) assert.deepEqual(item.sessions, ['s-new'])
 })
+
+// Calibration signals read only the last 30 days (R16): a pair that failed 40 days ago is not proposed again, and a
+// friction read from the same old session is still shown, since only the calibration is windowed.
+test('a calibration proposal from failures 40 days old is not shown; the same failures 10 days old are (R16)', (t) => {
+  const NOW = Date.UTC(2026, 11, 11)
+  const DAY = 24 * 60 * 60 * 1000
+  const failing = { calls: 10, ok: 2, quota: 0, account: 0, outputTokens: 0, durationMs: 0, usd: 0, pricedCalls: 0, tasks: 0 }
+  const summaryWith = (last) => JSON.stringify({ version: 1, sessions: { 's-p': {
+    first: last - 1000, last, events: {}, toolFailures: { Bash: 3 }, faults: {}, seats: {}, lanes: { 'agy/flash@medium': failing } } } })
+  const readAt = (last) => {
+    const dataDir = tempDir(t)
+    write(path.join(dataDir, 'observe', 'summary.json'), summaryWith(last))
+    return readObservations({ dataDir, repoRoot: null, now: NOW, pairs: PAIRS, cfg: observe.loadObserveConfig() }).items
+  }
+  const old = readAt(NOW - 40 * DAY)
+  assert.equal(old.some((i) => i.kind === 'calibration'), false, 'no calibration item from 40-day-old failures')
+  assert.equal(old.some((i) => i.type === 'tool-failures'), true, 'a friction from the same old session is unchanged')
+  const recent = readAt(NOW - 10 * DAY)
+  assert.equal(recent.some((i) => i.type === 'pair-failing-rate'), true, 'the same failures 10 days old are proposed')
+})
