@@ -54,7 +54,7 @@ test('a server that errors, exits, does not answer or is not there is a failure,
   assert.throws(() => readCodexQuota({ command: '/nowhere/codex', env: process.env, groups: GROUPS }), /codex rate limits/)
   const pidFile = path.join(tempDir(t), 'pid')
   const started = Date.now()
-  assert.throws(() => readCodexQuota({ command: FAKE, env: envFor(t, { AETHER_FAKE_CODEX_APPSERVER: 'hang', AETHER_FAKE_CODEX_PID: pidFile }), groups: GROUPS, timeoutMs: 2000 }), /codex rate limits.*timed out/)
+  assert.throws(() => readCodexQuota({ command: FAKE, env: envFor(t, { AETHER_FAKE_CODEX_APPSERVER: 'hang', AETHER_FAKE_CODEX_PID: pidFile }), groups: GROUPS, timeoutMs: 500 }), /codex rate limits.*timed out/)
   assert.ok(Date.now() - started < 6000)
   const pid = Number(fs.readFileSync(pidFile, 'utf8'))
   const deadline = Date.now() + 3000
