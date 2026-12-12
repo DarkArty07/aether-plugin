@@ -132,6 +132,16 @@ test('aether-report --progress --session S prints the JSON line and exits 0, wit
   assert.match(busy.json.text, /^Aether · 1 delegate open · last \d+ min ago$/)
 })
 
+test('aether-report --progress refuses a --session with no value and an unknown argument, with its usage', (t) => {
+  const repo = makeRepo(t)
+  const dataDir = useDataDir(t)
+  for (const args of [['--progress', '--session'], ['--progress', '--session', '--line'], ['--progress', '--line']]) {
+    const r = runBin(BIN, args, repo.dir, { AETHER_DATA_DIR: dataDir })
+    assert.equal(r.status, 1, args.join(' '))
+    assert.deepEqual(r.json, { error: 'usage: aether-report --progress [--session <id>]' }, args.join(' '))
+  }
+})
+
 test('no model request is made: progressOf starts only git, and reads files', (t) => {
   const repo = makeRepo(t)
   const dataDir = useDataDir(t)
