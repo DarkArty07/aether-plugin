@@ -499,3 +499,35 @@ for (const [tool, count] of [['Read', 12], ['Edit', 6]]) {
     assert.equal(fs.readdirSync(dir).filter((name) => name.endsWith('.notice')).length, 1)
   })
 }
+
+// R12: the Stop hook asks for a verdict of each result that has none. An approved verdict that corrects the Owns (ownsFix)
+// is a verdict like any other, so the corrected task is not asked again; the same log without that line is asked.
+test('the Stop hook no longer asks for the verdict of the corrected task', (t) => {
+  const repo = makeRepo(t)
+  const data = tempDir(t, 'aether-data-')
+  const configDir = tempDir(t, 'aether-config-')
+  const log = require('../plugins/aether/lib/delegate-log.js')
+  const stop = (session) => spawnSync(process.execPath, [path.join(PLUGIN, 'bin', 'aether-continuity'), 'stop'], {
+    input: JSON.stringify({ session_id: session, cwd: repo.dir, last_assistant_message: 'done' }),
+    encoding: 'utf8',
+    env: { ...process.env, AETHER_DATA_DIR: data, CLAUDE_CONFIG_DIR: configDir, LANG: 'en_US.UTF-8' },
+  })
+  const editing = (session, time) => [
+    { time, session, task: 'owns-task', attempt: 1, step: 'haiku', launchKind: 'first', description: 'owns task', effort: 'high', edits: true, kind: 'launch' },
+    { time: time + 1, session, task: 'owns-task', attempt: 1, ok: true, status: 'done', kind: 'result' },
+  ]
+  for (const session of ['s-corrected', 's-plain']) markSession(data, session, 1000, { repo: repo.dir, claude: null })
+  for (const entry of editing('s-corrected', 10)) log.appendEntry(data, entry)
+  log.appendEntry(data, {
+    time: 20, session: 's-corrected', task: 'owns-task', attempt: 1, step: 'haiku', verdict: 'approved', reason: null,
+    ownsFix: { reason: 'the Owns missed a file', from: ['src/a.js'], to: ['src/a.js', 'src/b.js'] }, kind: 'verdict',
+  })
+  for (const entry of editing('s-plain', 30)) log.appendEntry(data, entry)
+
+  const corrected = stop('s-corrected')
+  assert.equal(corrected.status, 0, corrected.stderr)
+  assert.equal(corrected.stdout, '')
+  const plain = stop('s-plain')
+  assert.equal(plain.status, 0, plain.stderr)
+  assert.match(JSON.parse(plain.stdout).hookSpecificOutput.additionalContext, /owns-task \(attempt 1\)/)
+})
