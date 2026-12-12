@@ -923,3 +923,28 @@ test('stopAll ignores the .marks files', (t) => {
   assert.deepEqual(dr.stopAll(dataDir, { sessions: ['s1'] }, { graceMs: 100 }), { stopped: 0, skipped: [] })
   assert.equal(isAlive(marked), true)
 })
+
+// Spec 056, R7 and C6 (review 1, finding 6): in a real session the attempt's processes carry the mark of the file key
+// (delegate/<fileKey(session, id)>, lib/delegate-chain.js), so the marks file must hold that same mark for the rescue to find them.
+test('a session attempt: the marks runTask writes find the processes of its chain, and the rescue of a dead runner ends them (spec 056, R7, C6)', async (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const key = log.fileKey('s1', 't1')
+  writeJsonFile(path.join(dataDir, 'delegates', 'external', `${key}.json`), { id: 't1', session: 's1', attempt: 1, edits: false, task: {}, owns: [] })
+  let markOfChain
+  const started = new Promise((resolve) => { markOfChain = resolve })
+  // The chain starts a marked process, as a real read-only delegate does, and never returns: its runner dies here.
+  const runChain = async () => {
+    const child = spawnSleep(t, lanePs.laneEnv(process.env, `delegate/${key}`))
+    markOfChain(child)
+    return new Promise(() => {})
+  }
+  dr.runTask({ id: 't1', session: 's1', cwd: dataDir, dataDir }, { runChain })
+  const timer = setTimeout(() => markOfChain(null), 5000)
+  const child = await started
+  clearTimeout(timer)
+  assert.notEqual(child, null, 'the chain started its process')
+  assert.equal(isAlive(child), true)
+  writeJsonFile(runFileOf(dataDir, 't1', 's1'), { pid: 99999999, startedAt: Date.now(), attempt: 1 })
+  assert.deepEqual(await dr.wait({ id: 't1', session: 's1', dataDir, seconds: 0 }), { done: true, ok: false, status: 'died', text: null })
+  assert.equal(isAlive(child), false, 'the rescue ends the process the chain started')
+})
