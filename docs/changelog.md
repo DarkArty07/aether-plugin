@@ -18,7 +18,7 @@ Version 0.50.0: the fixes of the usage analysis of 18 November to 10 December 20
   - An `AETHER-OWNS` entry with a space now refuses the launch with a message naming commas as the separator (issue 325).
   - `aether-report finalize` now refuses while a critical or important finding from the final review has no fate (`fixed`, `deferred` or `discarded`) (issue 349).
 - **Skill downloads per topic (issue 321, minor 43, amends A137).** `/aether:design` now allows up to 3 download attempts per topic instead of 1, so a rejected skill moves on to the topic's next result (the cap of 3 per design stays).
-- **aether-ext 0.3.5 (issues 331, 333 and 332).** Bumps `plugins/aether-ext` to `0.3.5` for the fixes in `stream.mjs`, `protocol.mjs`, `models.mjs`, `register.mjs`, `lib/setup.mjs`, `bin/aeth-ext-setup` and `/aether-ext:setup`.
+- **aether-ext 0.3.6 (issues 331, 333 and 332).** Bumps `plugins/aether-ext` to `0.3.6` (0.3.5 went out on `main` with the live discovery of MCP tool schemas, pull request 352) for the fixes in `stream.mjs`, `protocol.mjs`, `models.mjs`, `register.mjs`, `lib/setup.mjs`, `bin/aeth-ext-setup` and `/aether-ext:setup`.
 - **The rest of the list.** The minor fixes of issues 325, 330, 336, 346, 348, 349, 341, 342, 344, 319, 327, 340, 339, 320, 321, 331, 333, 332 and 335 are in spec 054's criteria C5 to C18, each with its test or its documentation check.
 
 Version 0.49.0: the Lead can run on another model through the second plugin aether-ext, Gemini 4 Neon replaces Argon on agy, the new-models notice repeats until it is resolved, and a harness the owner stopped paying is marked unpaid at its first billing refusal (specs 047 and 048, decisions A138 and A139, issues 324, 328 and 329). What changed since 0.48.0:
