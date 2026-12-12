@@ -120,3 +120,13 @@ test('an attempt that left nothing has no kept field', async (t) => {
   assert.equal(fs.existsSync(w.keptDir), false)
   assert.equal(Object.hasOwn(resultLines(w.dataDir).at(-1), 'kept'), false)
 })
+
+test('a kept folder that cannot be read leaves the attempt with its outcome and no kept field', async (t) => {
+  const w = readOnlyWorld(t, { writes: true })
+  useFakeAgy(t, w.env)
+  fs.mkdirSync(path.dirname(w.keptDir), { recursive: true })
+  fs.writeFileSync(w.keptDir, 'a file where the folder goes\n')
+  const result = await dr.runTask({ id: 't1', session: 's1', cwd: w.repo.dir, dataDir: w.dataDir }, { runChain: w.runChain })
+  assert.equal(result.status, 'ok', result.reason)
+  assert.equal(Object.hasOwn(resultLines(w.dataDir).at(-1), 'kept'), false)
+})

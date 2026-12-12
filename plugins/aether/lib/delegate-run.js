@@ -295,11 +295,16 @@ function editsText(external, done, checks, patch, checkBase) {
   ].join('\n')
 }
 
-// The folder of the attempt's kept results, when it holds any; null when the attempt left nothing.
+// The folder of the attempt's kept results, when it holds any; null when the attempt left nothing. It never throws:
+// a folder that cannot be read is not reported, and the attempt keeps its outcome.
 function keptFolder(dataDir, key, attempt) {
   if (!Number.isInteger(attempt)) return null
   const dir = keptDirOf(dataDir, key, attempt)
-  return fs.existsSync(dir) && fs.readdirSync(dir).length > 0 ? dir : null
+  try {
+    return fs.existsSync(dir) && fs.readdirSync(dir).length > 0 ? dir : null
+  } catch {
+    return null
+  }
 }
 
 async function runEdits(external, { cwd, dataDir, marks }, delegateCommand) {
