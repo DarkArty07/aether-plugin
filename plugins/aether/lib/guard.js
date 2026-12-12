@@ -23,6 +23,7 @@ const {
   dropWrappers,
   nameOf,
   redirectTargets,
+  wrapperWrites,
   segmentsOf,
   scriptOf,
   shellReadsStdin,
@@ -999,11 +1000,13 @@ function claudeConfigPath(str) {
 }
 
 // The words of a segment that a write can name: its redirection targets, then, unless the command is read-only
-// (READ_COMMANDS, by its name after the wrappers), every word of the segment.
+// (READ_COMMANDS, by its name after the wrappers), every word of the segment. The file that an option of a wrapper
+// writes (time -o FILE) is a target too, as a redirection is, also when the command reads.
 function writeTargets(segment, redirects = redirectTargets(segment)) {
   const unwrapped = dropWrappers(segment)
   const cmd = unwrapped.length ? nameOf(unwrapped[0]) : ''
-  return READ_COMMANDS.has(cmd) ? redirects : [...redirects, ...messageTextless(segment)]
+  if (READ_COMMANDS.has(cmd)) return [...redirects, ...wrapperWrites(segment)]
+  return [...redirects, ...messageTextless(segment)]
 }
 
 // Limit A14 (spec 030): commands that assemble the path at runtime (e.g. a script building .claude/ dynamically) cannot be detected.
@@ -1147,7 +1150,7 @@ function segmentTargets(segment, writes, segments = [], redirects = redirectTarg
   const exempt = readOnly
     && segments.every((other) => other === segment || isKnownReaderSegment(other))
     && !hasUnresolvedRedirect(segments)
-  if (exempt) return redirects
+  if (exempt) return [...redirects, ...wrapperWrites(segment)]
   return writeTargets(segment, redirects)
 }
 
@@ -1158,10 +1161,11 @@ function segmentTargets(segment, writes, segments = [], redirects = redirectTarg
 // `/usr/bin/npx ...` are the install of `npx skills add`. A call to aether-autonomy names the folders in its quotes
 // without writing there: only its redirections count. A read-only find or gh read keeps that narrowed reading only
 // when nothing else in the line writes (writes): piped through `xargs rm`, `xargs sed -i` or a `while` loop that
-// removes, the found folder is written, so the whole line keeps the skill-install class.
+// removes, the found folder is written, so the whole line keeps the skill-install class. The file that a wrapper
+// option writes (time -o FILE) is read there like a redirection.
 function isSkillInstallSegment(words, named, here, env, writes = false) {
   const home = (env && env.HOME) || os.homedir()
-  const naming = !writes && (isAutonomyCall(words, here) || isReadOnlySegment(named)) ? redirectTargets(words) : writeTargets(words)
+  const naming = !writes && (isAutonomyCall(words, here) || isReadOnlySegment(named)) ? [...redirectTargets(words), ...wrapperWrites(words)] : writeTargets(words)
   if (naming.some((target) => isPersonalSkillPath(target, home))) return true
   return installClass(named.map(spelledWord).join(' '), { dataDir: getDataDir(env) }) === 'skill-install'
 }

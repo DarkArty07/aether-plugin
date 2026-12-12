@@ -56,6 +56,10 @@ function lists(repoDir) {
     `timeout 5 cat ${A}/run.json`,
     // A word that holds `rm` or `exec` inside it is not a write call of node: only a whole API name is.
     `node -e "console.log(require('${A}/run.json').germ)"`,
+    // GNU time with no destination (or one that is not protected) is a read of what it runs.
+    'time cat x',
+    '/usr/bin/time -p cat x',
+    'time -v git status',
   ]
   const REFUSE = [
     `echo x > ${A}/run.json`,
@@ -113,6 +117,14 @@ function lists(repoDir) {
     `env -S'sh -c "cp /tmp/x ${A}/run.json"' cat y`,
     `GH_BROWSER="sh -c 'cp /tmp/x ${A}/run.json'" gh issue view 1 --web`,
     `/usr/bin/time --output=${A}/../grants.json sort x`,
+    // The destination of GNU time -o is a write, also in front of a read-only find or gh (the exempt branch).
+    'time -o ~/.claude/settings.json cat x',
+    '/usr/bin/time --output=~/.claude/settings.json cat x',
+    'time -ao~/.claude/hooks/a.sh cat x',
+    'time -o ~/.claude/hooks/a.sh find .',
+    'time --output=~/.claude/settings.json gh issue list',
+    `time -o ${A}/run.json find .`,
+    `time --output=${A}/../grants.json gh issue list`,
     // A read-write redirection opens its file for writing: a read or an authorized call does not exempt it.
     `printf '%-4096s' '{}' 1<> ${A}/grants.json`,
     `cat /tmp/x 1<>${A}/run.json`,
@@ -214,4 +226,22 @@ test('an authorized aether-autonomy call still has its redirections examined (R3
   assert.ok(substituted && /trusted skill authors/.test(substituted.reason), 'a process substitution that writes the trusted authors list is a write')
   assert.equal(bash('aether-autonomy grant --class push --quote "no toques grants.json"', repo.dir, LEAD), null)
   assert.equal(bash('aether-autonomy status 2>&1 > /dev/null', repo.dir, LEAD), null)
+})
+
+test('GNU time options that name a registry or run file are writes, for the Lead and a read-only agent (#355, R3)', (t) => {
+  const repo = makeRepo(t)
+  const { A, grants } = pathsOf(repo.dir)
+  for (const target of [`${A}/run.json`, grants]) {
+    for (const command of [`time -o ${target} cat x`, `time -ao${target} cat x`, `time --out=${target} cat x`, `time -a -o ${target} cat x`]) {
+      for (const who of [LEAD, READ_ONLY_AGENT]) {
+        // The reason names the words it found (the command's own), so the two are compared up to that naming.
+        const reasonOf = (decision) => decision && decision.reason.split(' instead of ')[0]
+        const reference = bash(`echo hi > ${target}`, repo.dir, who)
+        assert.ok(reference, `the redirection is refused for ${JSON.stringify(who)}`)
+        const decision = bash(command, repo.dir, who)
+        assert.ok(decision, `${command} ${JSON.stringify(who)}`)
+        assert.equal(reasonOf(decision), reasonOf(reference), `${command} ${JSON.stringify(who)}`)
+      }
+    }
+  }
 })
