@@ -417,6 +417,17 @@ async function runTask({ id, session = null, cwd, dataDir, now = Date.now }, { d
     assertId(id)
     const read = readJson(externalFile(dataDir, id, session))
     const external = isObject(read.value) ? { ...read.value, id } : null
+    // The start of this run, before anything else it does (spec 056, R9): every run leaves its own line, which the
+    // readers of the log ignore by kind and spend.js does not count.
+    const started = now()
+    log.appendEntry(dataDir, {
+      kind: 'run-start',
+      time: started,
+      session: isText(external?.session) ? external.session : null,
+      task: id,
+      attempt: Number.isInteger(external?.attempt) ? external.attempt : null,
+      run: `${process.pid}-${started}`,
+    })
     if (!external) {
       outcome = { result: { ok: false, status: 'unavailable', text: null, checks: null, reason: reasonOf('the external file of the task is missing or unreadable') }, entry: {} }
     } else {
