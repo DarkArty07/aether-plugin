@@ -13,7 +13,7 @@ const crypto = require('node:crypto')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { isObject, isText, messageOf, sleep: realSleep } = require('./common.js')
+const { isObject, isText, messageOf, readJsonOrNull, sleep: realSleep } = require('./common.js')
 const log = require('./delegate-log.js')
 const { isLaunch } = log
 const ladderLib = require('./ladder.js')
@@ -28,7 +28,8 @@ const { loadPairs } = require('./pairs.js')
 const { pairStep } = require('./router-pick.js')
 const { readAllMarks } = require('./router-marks.js')
 const { peekReadings, EXTERNAL } = require('./router-quota.js')
-const { EXCLUDES } = require('./run.js')
+const run = require('./run.js')
+const { EXCLUDES } = run
 const { startRenewal } = require('./router-renewal.js')
 const { slowPairIds } = require('./router-slow.js')
 const { readDelegateSettings } = require('./session.js')
@@ -85,6 +86,33 @@ function ownsFixOf({ owns, ownsReason } = {}) {
   const to = globs.map((glob) => glob.trim())
   const problem = ownsProblem(to)
   return problem ? { error: problem } : { fix: { reason, to } }
+}
+
+// The run and task of an external pair's unit branch, aether/<runId>/<taskId>, or null.
+const UNIT_BRANCH = /^aether\/([^/]+)\/(task-\d+)$/
+function unitOf(branch) {
+  const match = typeof branch === 'string' ? UNIT_BRANCH.exec(branch) : null
+  if (!match || !run.isRunId(match[1]) || branch !== run.unitBranch(match[1], match[2])) return null
+  return { runId: match[1], taskId: match[2] }
+}
+
+// Puts the corrected Owns where aether-wt merge reads the unit's Owns: graph.json of the delegate's run, the task's
+// `owns` (worktrees.js mergeUnit checks the files against it). Called only by an approve that carries --owns and whose
+// attempt is an external unit, so no other merge reads a fix. The delivered-fix widening (deliveredWiden) is the way a
+// swarm unit's stuck record widens its Owns; a delegate has no stuck record, so this is the smallest path. Returns null
+// when the Owns is written, or the reason it is not: nothing throws, since the verdict is already recorded.
+function setUnitOwns(cwd, { runId, taskId }, owns) {
+  try {
+    const file = path.join(run.runDir(repoPaths(cwd).mainRoot, runId), 'graph.json')
+    const graph = readJsonOrNull(file)
+    if (!isObject(graph) || !isObject(graph.tasks)) return `the run's graph.json is missing or unreadable: the corrected Owns of ${taskId} is not written`
+    if (!isObject(graph.tasks[taskId])) return `graph.json of the run has no task ${taskId}: the corrected Owns is not written`
+    graph.tasks[taskId].owns = owns
+    run.writeJson(file, graph)
+    return null
+  } catch (err) {
+    return `the corrected Owns of ${taskId} was not written: ${messageOf(err)}`
+  }
 }
 
 function parseBrief(prompt) {
@@ -1030,10 +1058,15 @@ async function verdict(input, deps = {}) {
       kind: 'verdict', time: r.now(), session, task, attempt: launch.attempt, step: state.step, verdict: label,
       input: verdictInput, reason: verdictInput.reason, cause: next.cause, next, ignore: ignored.globs, repo, ownsFix,
     })
-    return { ok: true, task, verdict: label, step: judged.state.step, next }
+    // An approved external unit's corrected Owns goes into the unit's graph here, so every way of merging it reads the
+    // same Owns (issue #325). Its reason, when the Owns cannot be written, comes back with the verdict already recorded.
+    const result = lastOf(entries, (e) => e.kind === 'result' && e.attempt === launch.attempt).entry
+    const unit = kind === 'approve' && fixed.fix ? unitOf(result?.branch) : null
+    const unitOwnsReason = unit ? setUnitOwns(r.cwd, unit, fixed.fix.to) : null
+    return { ok: true, task, verdict: label, step: judged.state.step, next, ...(unitOwnsReason ? { unitOwnsReason } : {}) }
   } catch (err) {
     return refuse(messageOf(err))
   }
 }
 
-module.exports = { parseBrief, ownsProblem, ownsFixOf, editsOf, READ_ONLY_OWNS, begin, verdict, closeReadOnly, ignoreOf, findingsSection }
+module.exports = { parseBrief, ownsProblem, ownsFixOf, editsOf, unitOf, READ_ONLY_OWNS, begin, verdict, closeReadOnly, ignoreOf, findingsSection }

@@ -18,7 +18,6 @@ const { nulEntries, runShell } = require('./common.js')
 // The refusal text of `verdict --verdict approve` for an editing task with no worktree (lib/delegate-task.js).
 const NO_WORKTREE = 'approve needs the worktree of the attempt (--worktree) or the checks of its result'
 const MERGE_MAIN = 'merge-main needs a grant: record it with aether-autonomy grant --class merge-main --quote "<their words>" once the owner gives it, then run approve again; in an autonomous run the merge goes to "Espera tu sí" of the brief and the owner is not asked at that moment'
-const UNIT_BRANCH = /^aether\/([^/]+)\/(task-\d+)$/
 // The file in the main checkout's .aether directory whose testCommand replaces npm test. Aether only reads it and never
 // writes it, so it is not in the map of what Aether writes there (lib/tree-map.js).
 const SETTINGS_FILE = 'settings.json'
@@ -38,13 +37,6 @@ function attemptOf(dataDir, task) {
   if (!launch) return { launch: null, result: null }
   const result = entries.filter((entry) => entry.kind === 'result' && entry.attempt === launch.attempt && (entry.session ?? null) === (launch.session ?? null)).at(-1) ?? null
   return { launch, result }
-}
-
-// The run and task of an external pair's unit branch, aether/<runId>/<taskId>, or null.
-function unitOf(branch) {
-  const match = typeof branch === 'string' ? UNIT_BRANCH.exec(branch) : null
-  if (!match || !run.isRunId(match[1]) || branch !== run.unitBranch(match[1], match[2])) return null
-  return { runId: match[1], taskId: match[2] }
 }
 
 // testCommand of SETTINGS_FILE in the main checkout's .aether directory, or null when it names none.
@@ -220,18 +212,6 @@ function stopped(branch, reason) {
   return { approved: false, merged: false, reason, branch }
 }
 
-// Puts the corrected Owns where aether-wt merge reads the unit's Owns: graph.json of the delegate's run, the task's
-// `owns` (worktrees.js mergeUnit checks the files against it). Only an approve that has passed its verdict gets here,
-// and only for that run's one task, so no other merge reads a fix. The delivered-fix widening (deliveredWiden) is
-// the way a swarm unit's stuck record widens its Owns; a delegate has no stuck record, so this is the smallest path.
-function setUnitOwns(cwd, { runId, taskId }, owns) {
-  const file = path.join(run.runDir(repoPaths(cwd).mainRoot, runId), 'graph.json')
-  const graph = run.readJson(file)
-  if (!graph.tasks || !graph.tasks[taskId]) return
-  graph.tasks[taskId].owns = owns
-  run.writeJson(file, graph)
-}
-
 // Gives the approve verdict, merges the edit into cwd's current branch, and runs the project's tests.
 // A refusal writes no verdict; it leaves one approve-refused line of its attempt with the reason (R16), which the
 // readers ignore. A task with no launch has no attempt to name, so its refusal writes nothing.
@@ -253,7 +233,7 @@ async function approve(cwd, { task, worktree, ignore = [], owns, ownsReason, env
   // A task saved before the AETHER-OWNS space check may hold an entry with a space: refused before any verdict (R11).
   const ownsError = Array.isArray(launch.owns) ? taskLib.ownsProblem(launch.owns) : null
   if (ownsError) return refuse(ownsError)
-  const unit = unitOf(result?.branch)
+  const unit = taskLib.unitOf(result?.branch)
   const hasWorktree = typeof worktree === 'string' && worktree.trim() !== ''
   if (!unit && !hasWorktree) return refuse(NO_WORKTREE)
   const ignored = taskLib.ignoreOf(ignore)
@@ -267,10 +247,10 @@ async function approve(cwd, { task, worktree, ignore = [], owns, ownsReason, env
   }
   if ((branch === 'main' || branch === 'master') && !mergeMainAllows(cwd, env)) return refuse(MERGE_MAIN)
 
-  const judged = await taskLib.verdict({ task, verdict: 'approve', worktree: targetWorktree, owns, ownsReason }, { dataDir })
+  const judged = await taskLib.verdict({ task, verdict: 'approve', worktree: targetWorktree, owns, ownsReason }, { dataDir, cwd })
   if (!judged.ok) return refuse(judged.error || 'approve was refused')
-
-  if (unit && fixed.fix) setUnitOwns(cwd, unit, fixed.fix.to)
+  // The verdict has put the corrected Owns into the unit's graph; without it the file cannot merge, so the merge stops here.
+  if (judged.unitOwnsReason) return { approved: true, merged: false, reason: judged.unitOwnsReason, branch: currentBranch(cwd) }
   const merged = unit ? mergeExternal(cwd, env, unit) : mergeWorktree(cwd, targetWorktree, task)
   const landed = currentBranch(cwd)
   if (!merged.ok) return { approved: true, merged: false, reason: merged.reason, branch: landed }
