@@ -752,8 +752,9 @@ function protectedMention(command, cwd = process.cwd(), agentType) {
   // Output redirections also protect other files and directories beneath autonomy. A `>` inside
   // quotes is text, not a redirection (issue 180): only an unquoted one counts. The text after a
   // `>` read inside an unterminated quote starts with its space, which the matchers must not see.
-  // A target that names a variable is read with the assignments before it (spec 054 R4).
-  for (const targets of resolvedRedirects(segments)) {
+  // A target that names a variable is read with the assignments before it (spec 054 R4). The destination of a wrapper
+  // option (time -o FILE) is a redirection too, with the same rules (#355, R5, review 3 finding 19).
+  for (const targets of resolvedRedirects(segments, (segment) => [...redirectTargets(segment), ...wrapperWrites(segment)])) {
     for (const target of targets) {
       if (PROTECTED_NAME.test(target) || patternMention(target) || directoryMention(target, agentType)) return target
     }
@@ -971,11 +972,11 @@ function commandPosition(segment) {
 
 // The redirection targets of each segment, in order, with the VAR=value assignments that come before them in the
 // line substituted for $VAR and ${VAR} (spec 054 R4). A name without a value before it stays as it is.
-function resolvedRedirects(segments) {
+function resolvedRedirects(segments, targetsOf = redirectTargets) {
   const values = new Map()
   return segments.map((segment) => {
     for (const [name, value] of leadingAssignments(segment)) values.set(name, value)
-    return redirectTargets(segment).map((target) => target.replace(/\$\{(\w+)\}|\$(\w+)/g, (match, braced, bare) => {
+    return targetsOf(segment).map((target) => target.replace(/\$\{(\w+)\}|\$(\w+)/g, (match, braced, bare) => {
       const key = braced ?? bare
       return values.has(key) ? values.get(key) : match
     }))
