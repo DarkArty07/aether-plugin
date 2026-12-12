@@ -22,6 +22,7 @@ const autonomy = require('./autonomy.js')
 const checksLib = require('./delegate-checks.js')
 const delegateChain = require('./delegate-chain.js')
 const laneDelegate = require('./lane-delegate.js')
+const { readGenerated } = require('./plan.js')
 const lanes = require('./lanes.js')
 const laneProcess = require('./lane-process.js')
 const { delegateMarker, keptDirOf } = require('./delegate-calls.js')
@@ -271,7 +272,7 @@ function savePatch(worktree, base, file) {
 
 function editsChecks(worktree, base, owns, tests) {
   try {
-    return checksLib.checkEdits({ files: checksLib.changedFiles(worktree, base), owns, tests })
+    return checksLib.checkEdits({ files: checksLib.changedFiles(worktree, base), owns, tests, generated: readGenerated(worktree) })
   } catch (err) {
     const testStatus = isObject(tests) && typeof tests.passed === 'boolean' ? (tests.passed ? 'pass' : 'fail') : 'none'
     return { kind: 'edits', ok: false, empty: false, outside: [], tests: testStatus, reasons: [`the worktree ${worktree} cannot be read: ${messageOf(err)}`] }

@@ -50,6 +50,16 @@ test('Python bytecode in the changed-file list does not count outside Owns (issu
   assert.match(bad.reasons.join(' '), /docs\/x\.md/)
 })
 
+test('a generated file next to an Owns entry is the unit\'s own; one in another folder is outside (spec 056, R15)', () => {
+  const generated = ['*.uid']
+  const next = checks.checkEdits({ files: ['res/a.gd', 'res/a.gd.uid'], owns: ['res/a.gd'], generated, tests: { passed: true } })
+  assert.deepEqual([next.ok, next.outside], [true, []])
+  const other = checks.checkEdits({ files: ['res/a.gd', 'otra/b.gd.uid'], owns: ['res/a.gd'], generated, tests: { passed: true } })
+  assert.deepEqual([other.ok, other.outside], [false, ['otra/b.gd.uid']])
+  const undeclared = checks.checkEdits({ files: ['res/a.gd', 'res/a.gd.uid'], owns: ['res/a.gd'], tests: { passed: true } })
+  assert.deepEqual([undeclared.ok, undeclared.outside], [false, ['res/a.gd.uid']])
+})
+
 test('an empty task fails the check (E9)', () => {
   const result = checks.checkEdits({ files: [], owns: ['src/**'], tests: null })
   assert.deepEqual([result.ok, result.empty], [false, true])
