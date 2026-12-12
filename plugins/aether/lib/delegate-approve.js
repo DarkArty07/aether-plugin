@@ -223,7 +223,7 @@ function stopped(branch, reason) {
 // Gives the approve verdict, merges the edit into cwd's current branch, and runs the project's tests.
 // A refusal writes no verdict; it leaves one approve-refused line of its attempt with the reason (R16), which the
 // readers ignore. A task with no launch has no attempt to name, so its refusal writes nothing.
-async function approve(cwd, { task, worktree, ignore = [], env: given = {} } = {}) {
+async function approve(cwd, { task, worktree, ignore = [], owns, ownsReason, env: given = {} } = {}) {
   const env = { ...process.env, ...given }
   const dataDir = run.dataDir(env)
   const branch = gitOrNull(['branch', '--show-current'], cwd)?.stdout ?? ''
@@ -233,6 +233,9 @@ async function approve(cwd, { task, worktree, ignore = [], env: given = {} } = {
     return stopped(branch, reason)
   }
   if (!launch) return refuse('unknown task')
+  const fixed = taskLib.ownsFixOf({ owns, ownsReason })
+  if (fixed.error) return refuse(fixed.error)
+  if (fixed.fix && !taskLib.editsOf(launch)) return refuse(taskLib.READ_ONLY_OWNS)
   // An editing task is one with AETHER-OWNS, as delegate-task.js reads it.
   if (launch.edits !== true && !(Array.isArray(launch.owns) && launch.owns.length > 0)) return refuse('the task did not edit: judge it with aether-delegate verdict')
   // A task saved before the AETHER-OWNS space check may hold an entry with a space: refused before any verdict (R11).
@@ -252,7 +255,7 @@ async function approve(cwd, { task, worktree, ignore = [], env: given = {} } = {
   }
   if ((branch === 'main' || branch === 'master') && !mergeMainAllows(cwd, env)) return refuse(MERGE_MAIN)
 
-  const judged = await taskLib.verdict({ task, verdict: 'approve', worktree: targetWorktree }, { dataDir })
+  const judged = await taskLib.verdict({ task, verdict: 'approve', worktree: targetWorktree, owns, ownsReason }, { dataDir })
   if (!judged.ok) return refuse(judged.error || 'approve was refused')
 
   const merged = unit ? mergeExternal(cwd, env, unit) : mergeWorktree(cwd, targetWorktree, task)
