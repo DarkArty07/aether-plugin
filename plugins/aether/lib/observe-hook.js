@@ -19,11 +19,19 @@ const EVENTS = Object.freeze({
 })
 
 const NOTHING = Object.freeze({ recorded: false, fragment: null })
+// The prompt of the Lead's summary wakeup starts with this prefix (D12); only the mark is kept, never the text (R10).
+const SUMMARY_WAKEUP_PREFIX = 'aether-summary:'
 const FRAGMENT_EVENTS = new Set(['PostToolUseFailure', 'StopFailure', 'PostToolUse'])
 // Texts a PostToolUseFailure carries when the tool in fact succeeded (R28): they are no failure.
 const SUCCESS_TEXTS = Object.freeze(['(Bash completed with no output)', 'ok', 'Async agent launched successfully'])
 
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key)
+
+// True when the ScheduleWakeup of this hook input is the Lead's summary wakeup, by the prefix of its prompt.
+function isSummaryWakeup(input) {
+  const prompt = input.tool_input && input.tool_input.prompt
+  return typeof prompt === 'string' && prompt.startsWith(SUMMARY_WAKEUP_PREFIX)
+}
 
 // The main checkout of the repository that holds cwd (a worktree or a subfolder gives the main one), or null.
 function mainRootOf(cwd) {
@@ -79,6 +87,7 @@ function handleHook(input, { dataDir = run.dataDir(), env = process.env, now = D
 
     const raw = { time: now, session, kind: event }
     if (event === 'PostToolUse' || event === 'PostToolUseFailure') raw.tool = input.tool_name
+    if (event === 'PostToolUse' && isSummaryWakeup(input)) raw.summary = true
     if (event === 'PostToolUseFailure') raw.interrupted = input.is_interrupt
     if (event === 'StopFailure') raw.class = input.error
     if (event === 'PreCompact') raw.trigger = input.trigger
@@ -98,4 +107,4 @@ function handleHook(input, { dataDir = run.dataDir(), env = process.env, now = D
   }
 }
 
-module.exports = { EVENTS, handleHook }
+module.exports = { EVENTS, SUMMARY_WAKEUP_PREFIX, handleHook }
