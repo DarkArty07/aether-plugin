@@ -14,7 +14,7 @@ const childProcess = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { isObject, isText, killGroup, messageOf, pidAlive, sleep: realSleep, sleepSync } = require('./common.js')
+const { isObject, isText, messageOf, pidAlive, sleep: realSleep } = require('./common.js')
 const { pairId, nativeModels, loadPairs } = require('./pairs.js')
 const log = require('./delegate-log.js')
 const delegateTask = require('./delegate-task.js')
@@ -23,6 +23,9 @@ const checksLib = require('./delegate-checks.js')
 const delegateChain = require('./delegate-chain.js')
 const laneDelegate = require('./lane-delegate.js')
 const lanes = require('./lanes.js')
+const laneProcess = require('./lane-process.js')
+const { delegateMarker } = require('./delegate-calls.js')
+const { newRunId } = require('./run.js')
 const { loadLadder } = require('./ladder.js')
 const { readDelegateSettings } = require('./session.js')
 
@@ -41,6 +44,9 @@ const externalFile = (dataDir, id, session) => path.join(delegatesDir(dataDir), 
 const resultFile = (dataDir, id, session) => path.join(delegatesDir(dataDir), 'results', `${log.fileKey(session, id)}.json`)
 const runFile = (dataDir, id, session) => path.join(delegatesDir(dataDir), 'run', `${log.fileKey(session, id)}.json`)
 const runLog = (dataDir, id, session) => path.join(delegatesDir(dataDir), 'run', `${log.fileKey(session, id)}.log`)
+// The marks of an attempt sit next to its run file, with the same key and never a .json name, so stopAll does not read them as a run.
+const marksFile = (dataDir, id, session) => path.join(delegatesDir(dataDir), 'run', `${log.fileKey(session, id)}.marks`)
+const marksOfRunFile = (file) => file.replace(/\.json$/, '.marks')
 
 function assertId(id) {
   if (typeof id !== 'string' || !ID.test(id)) throw new Error(`the delegate id must be letters, digits, - and _, not ${JSON.stringify(id)}`)
@@ -88,6 +94,34 @@ function claudeModelOf(step) {
   return rung ? rung.model : null
 }
 
+// ---- the marks of an attempt ----
+
+// The processes of an attempt that a walk of the process tree cannot find once its runner is gone (their parent is init):
+// the marker every process of the attempt inherits, `delegate/<id>` (one for each attempt of the task), and the prefix of
+// each lane run of an editing attempt, `<laneRunId>/`. The file is written when the attempt begins, and again with the
+// prefix of the lane run before its command starts.
+function writeMarks(dataDir, id, session, attempt, prefixes) {
+  writeAtomic(marksFile(dataDir, id, session), `${JSON.stringify({ attempt, markers: [delegateMarker(id)], prefixes })}\n`)
+}
+
+// The pids of the live processes that carry the marks in the file at marksPath; none when the file is missing or unreadable.
+function markedPidsOf(marksPath) {
+  const marks = readJson(marksPath).value
+  if (!isObject(marks)) return []
+  return laneProcess.markedProcessesOf({ markers: Array.isArray(marks.markers) ? marks.markers : [], prefixes: Array.isArray(marks.prefixes) ? marks.prefixes : [] }).map((found) => found.pid)
+}
+
+// Ends the marked processes of the attempt whose marks are in marksPath, if it has any.
+function sweepMarkFile(marksPath, { graceMs = STOP_GRACE_MS } = {}) {
+  const pids = markedPidsOf(marksPath)
+  if (pids.length > 0) laneProcess.endProcesses(pids, { graceMs })
+}
+
+// Ends the marked processes of an attempt: the rescue of a dead runner (`wait`) and the start of the next attempt use it.
+function sweepMarks(dataDir, id, session, options) {
+  sweepMarkFile(marksFile(dataDir, id, session), options)
+}
+
 // ---- start ----
 
 // The pid and recorded attempt of the run file of `id` when that run is alive, else null. Alive is what `wait` takes
@@ -118,6 +152,10 @@ function start({ id, session = null, cwd, dataDir }, { spawn = childProcess.spaw
     if (sameAttempt) return { started: false, alive: true, id, pid: alive.pid }
     stopRunFile(rFile)
   }
+  // With no runner left, the marked processes of the earlier attempt go before the new one launches. A runner that was
+  // stopped above swept its own marks already; the marks file of the earlier attempt goes at this launch either way.
+  if (alive === null) sweepMarks(dataDir, id, session)
+  fs.rmSync(marksFile(dataDir, id, session), { force: true })
   fs.rmSync(resultFile(dataDir, id, session), { force: true })
   const logPath = runLog(dataDir, id, session)
   fs.mkdirSync(path.dirname(logPath), { recursive: true })
@@ -256,7 +294,7 @@ function editsText(external, done, checks, patch, checkBase) {
   ].join('\n')
 }
 
-async function runEdits(external, { cwd, dataDir }, delegateCommand) {
+async function runEdits(external, { cwd, dataDir, marks }, delegateCommand) {
   // Like the read-only chain, an editing run starts no pair while the quota brake holds the run: the pause is its own
   // outcome (status `paused`), not a failure, and the task is relaunched with the same AETHER-TASK after the reset.
   const pause = autonomy.launchRefusal(cwd, { session: external.session ?? null, dataDir })
@@ -281,7 +319,12 @@ async function runEdits(external, { cwd, dataDir }, delegateCommand) {
   // This process was started detached by `start`, without the Lead's Bash environment, so the lane gate would read no
   // switch and no harnesses. The session's delegate file has them: with superdelegation on, the command gets them in its environment.
   const settings = readDelegateSettings(dataDir, external.session)
-  const deps = settings && settings.lanes === true ? { env: { ...process.env, AETHER_SUPERDELEGATION: 'on', AETHER_LANE_HARNESSES: settings.harnesses.join(',') } } : undefined
+  const settingsDeps = settings && settings.lanes === true ? { env: { ...process.env, AETHER_SUPERDELEGATION: 'on', AETHER_LANE_HARNESSES: settings.harnesses.join(',') } } : {}
+  // The lane run has its id before its command starts, so its processes carry the `<runId>/` mark that a rescue sweeps (the
+  // mark is written first). lib/lane-delegate.js takes the id from deps.newRunId.
+  const laneRunId = newRunId()
+  marks([`${laneRunId}/`])
+  const deps = { ...settingsDeps, newRunId: () => laneRunId }
 
   let done
   try {
@@ -382,7 +425,10 @@ async function runTask({ id, session = null, cwd, dataDir, now = Date.now }, { d
       // The Lead's cwd, as `begin` recorded it: this process may have started in the isolation worktree of the delegate's
       // agent, and the unit branch and its integration worktree belong to the Lead's checkout (issue 94).
       workDir = isText(external.cwd) && fs.existsSync(external.cwd) ? external.cwd : cwd
-      outcome = external.edits ? await runEdits(external, { cwd: workDir, dataDir }, delegateCommand) : await runReadOnly(external, { cwd: workDir, dataDir }, runChain)
+      // The marks of the attempt are written when it begins: a rescue after a dead runner reaches its processes through them.
+      const marks = (prefixes) => writeMarks(dataDir, id, pathSession, attempt, prefixes)
+      marks([])
+      outcome = external.edits ? await runEdits(external, { cwd: workDir, dataDir, marks }, delegateCommand) : await runReadOnly(external, { cwd: workDir, dataDir }, runChain)
     }
   } catch (err) {
     outcome = { result: { ok: false, status: 'failed', text: null, checks: null, reason: reasonOf(messageOf(err)) }, entry: {} }
@@ -450,7 +496,10 @@ async function wait({ id, session = null, dataDir, seconds, now = Date.now, slee
     if (!alive(pid)) {
       // The result may have landed between the two reads.
       const late = readJson(resultFile(dataDir, id, session))
-      return isObject(late.value) ? finished(late) : { done: true, ok: false, status: 'died', text: null }
+      if (isObject(late.value)) return finished(late)
+      // The runner died with no result: its marked processes end before the rescue takes the task, so none outlives the attempt.
+      sweepMarks(dataDir, id, session)
+      return { done: true, ok: false, status: 'died', text: null }
     }
     const left = deadline - now()
     if (left <= 0) return { done: false }
@@ -460,7 +509,8 @@ async function wait({ id, session = null, dataDir, seconds, now = Date.now, slee
 
 // ---- stop ----
 
-const STOP_POLL_MS = 50
+// The grace a stop gives the processes of an attempt before SIGKILL, when the caller does not say otherwise.
+const STOP_GRACE_MS = 5000
 const START_SLACK_MS = 5000
 const CLK_TCK = 100
 
@@ -473,11 +523,6 @@ function readProcStat(pid) {
   } catch (err) {
     return { missing: err.code === 'ENOENT', fields: null }
   }
-}
-
-function isProcRunning(pid) {
-  const { fields } = readProcStat(pid)
-  return fields !== null && fields[0] !== 'Z'
 }
 
 function bootTimeSeconds() {
@@ -499,16 +544,23 @@ function procStartMs(fields) {
   return (btime + ticks / CLK_TCK) * 1000
 }
 
-// Stops the process recorded in `file` after verifying that the live process is the one that file started.
-function stopRunFile(file, { graceMs = 5000 } = {}) {
+// Stops the attempt whose run file is `file`: the runner after verifying that the live process is the one the file
+// started, its children and every process marked with the attempt (its marks file, next to the run file). Its children
+// are read while the runner lives, because a child of a dead runner is an orphan. When the runner is already gone, its
+// marked processes are still ended. Only processes of this user are signalled.
+function stopRunFile(file, { graceMs = STOP_GRACE_MS } = {}) {
   const read = readJson(file)
   if (!read.found || !isObject(read.value)) return { stopped: false }
   const { pid, startedAt } = read.value
   if (!Number.isInteger(pid) || pid <= 0) return { stopped: false }
   if (pid === process.pid) return { stopped: false, pid, reason: 'self' }
 
+  const marks = marksOfRunFile(file)
   const proc = readProcStat(pid)
-  if (proc.missing || (proc.fields !== null && proc.fields[0] === 'Z')) return { stopped: false, pid }
+  if (proc.missing || (proc.fields !== null && proc.fields[0] === 'Z')) {
+    sweepMarkFile(marks, { graceMs })
+    return { stopped: false, pid }
+  }
   if (proc.fields === null) return { stopped: false, pid, reason: 'unverified' }
   const started = procStartMs(proc.fields)
   if (started === null || typeof startedAt !== 'number' || !Number.isFinite(startedAt)) {
@@ -518,24 +570,9 @@ function stopRunFile(file, { graceMs = 5000 } = {}) {
     return { stopped: false, pid, reason: 'unverified' }
   }
 
-  try {
-    process.kill(pid, 'SIGTERM')
-  } catch {
-    return { stopped: false, pid }
-  }
-  const waitMs = Math.max(0, Number(graceMs) || 0)
-  const deadline = Date.now() + waitMs
-  while (isProcRunning(pid) && Date.now() < deadline) {
-    sleepSync(Math.min(STOP_POLL_MS, Math.max(0, deadline - Date.now())))
-  }
-  if (isProcRunning(pid)) {
-    killGroup(pid)
-    try {
-      process.kill(pid, 'SIGKILL')
-    } catch {
-      // Already exited.
-    }
-  }
+  const children = laneProcess.descendantsOf(pid)
+  const marked = markedPidsOf(marks)
+  laneProcess.endProcesses([pid, ...children, ...marked], { graceMs })
   return { stopped: true, pid }
 }
 

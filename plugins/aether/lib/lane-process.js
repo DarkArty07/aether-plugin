@@ -1,7 +1,8 @@
 'use strict'
 
 // The process helpers of a lane: finding a harness command, the environment a lane may inherit, and the
-// kills that stop a lane's processes, by pid file group and by environment marker. lib/lanes.js asks for them.
+// kills that stop a lane's processes, by pid file group and by environment marker, and the children of a process
+// (descendantsOf), which a run's stop ends with its marked processes. lib/lanes.js asks for them.
 // Family: lane.
 
 const fs = require('node:fs')
@@ -115,6 +116,20 @@ function ownedBy(pid, uid) {
 // inherits is the only thread to all of them. Reads /proc: Linux only.
 function markedProcesses(marker, { prefix = false } = {}) {
   if (typeof marker !== 'string' || marker === '') return []
+  return scanMarked((value) => (prefix ? value.startsWith(marker) : value === marker))
+}
+
+// The live processes of this user whose mark is one of markers or starts with one of prefixes: one pass over /proc for all
+// of them, where markedProcesses would make one pass for each.
+function markedProcessesOf({ markers = [], prefixes = [] } = {}) {
+  const exact = markers.filter((item) => typeof item === 'string' && item !== '')
+  const starts = prefixes.filter((item) => typeof item === 'string' && item !== '')
+  if (exact.length === 0 && starts.length === 0) return []
+  return scanMarked((value) => exact.includes(value) || starts.some((prefix) => value.startsWith(prefix)))
+}
+
+// The live processes of this user, this one aside, whose mark matches (see markedProcesses). Reads /proc: Linux only.
+function scanMarked(matches) {
   let names
   try {
     names = fs.readdirSync('/proc')
@@ -128,8 +143,41 @@ function markedProcesses(marker, { prefix = false } = {}) {
     const pid = Number(name)
     if (pid === process.pid || !ownedBy(pid, uid)) continue
     const value = markerOf(pid)
-    if (value === null || !(prefix ? value.startsWith(marker) : value === marker)) continue
+    if (value === null || !matches(value)) continue
     if (isRunning(pid)) found.push({ pid, marker: value })
+  }
+  return found
+}
+
+// The pids of every process that descends from pid, whatever its process group or session: a detached child is still
+// its parent's child in /proc. Empty for a pid that does not exist, and once the parent is gone its children are
+// orphans that no walk finds, which is why a delegate's attempt is also marked (lib/delegate-run.js). Linux only.
+function descendantsOf(pid) {
+  let names
+  try {
+    names = fs.readdirSync('/proc')
+  } catch {
+    return []
+  }
+  const children = new Map()
+  for (const name of names) {
+    if (!/^\d+$/.test(name)) continue
+    const stat = procRead(name, 'stat')
+    if (stat === null) continue
+    const parent = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])
+    if (!children.has(parent)) children.set(parent, [])
+    children.get(parent).push(Number(name))
+  }
+  const found = []
+  const seen = new Set([pid])
+  const queue = [pid]
+  while (queue.length > 0) {
+    for (const child of children.get(queue.shift()) ?? []) {
+      if (seen.has(child)) continue
+      seen.add(child)
+      found.push(child)
+      queue.push(child)
+    }
   }
   return found
 }
@@ -162,6 +210,31 @@ function killMarked(marker, { prefix = false } = {}) {
   while (found.some(({ pid }) => isRunning(pid)) && Date.now() < deadline) sleepSync(KILL_POLL_MS)
   signalMarked(markedProcesses(marker, { prefix }), 'SIGKILL')
   return [...new Set(found.map((entry) => entry.marker))].sort()
+}
+
+// Whether pid still has to exit: it runs, or it is a zombie whose parent is another process, which will reap it. A zombie
+// of this process is not waited for, since this process reaps its children only when it returns to the event loop.
+function awaitingExit(pid) {
+  const stat = procRead(pid, 'stat')
+  if (stat === null) return false
+  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+  if (fields[0] !== 'Z') return true
+  return Number(fields[1]) !== process.pid
+}
+
+// Ends the processes of pids, with their process groups: SIGTERM, then SIGKILL after graceMs to those still running.
+// It waits until each has exited (see awaitingExit). Only processes of this user are signalled, never this process;
+// a pid that is not alive is skipped.
+function endProcesses(pids, { graceMs = KILL_WAIT_MS } = {}) {
+  const uid = process.getuid()
+  const targets = [...new Set(pids)]
+    .filter((pid) => Number.isInteger(pid) && pid > 0 && pid !== process.pid && isRunning(pid) && ownedBy(pid, uid))
+    .map((pid) => ({ pid }))
+  if (targets.length === 0) return
+  signalMarked(targets, 'SIGTERM')
+  const deadline = Date.now() + Math.max(0, Number(graceMs) || 0)
+  while (targets.some(({ pid }) => awaitingExit(pid)) && Date.now() < deadline) sleepSync(KILL_POLL_MS)
+  signalMarked(targets.filter(({ pid }) => isRunning(pid)), 'SIGKILL')
 }
 
 function isLaneProcess(pid, marker) {
@@ -201,7 +274,10 @@ function killGroup(pidFile, marker) {
 module.exports = {
   commandPath,
   commandInstalled,
+  descendantsOf,
+  endProcesses,
   laneEnv,
   killGroup,
   killMarked,
+  markedProcessesOf,
 }
