@@ -17,8 +17,8 @@ const PLACEHOLDER = '${CLAUDE_PLUGIN_ROOT}'
 const read = (...parts) => fs.readFileSync(path.join(PLUGIN, ...parts), 'utf8')
 const json = (...parts) => JSON.parse(read(...parts))
 
-// Words that start with aether- and are not commands: the repository's name and the marketplace's.
-const NOT_COMMANDS = new Set(['aether-plugin', 'aether-aether-plugin'])
+// Words that start with aether- and are not commands: the repository's name, the marketplace's, and the prefix of the summary wakeup's prompt.
+const NOT_COMMANDS = new Set(['aether-plugin', 'aether-aether-plugin', 'aether-summary'])
 // A run's own files are named relative to its folder, never by a path of the plugin.
 const RUN_FILES = /^(run|result|result-[\w-]+|grants|baseline)\.json$/
 
