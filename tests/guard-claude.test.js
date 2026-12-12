@@ -131,3 +131,14 @@ test('GNU time reads pass, and an unprotected -o destination follows the rules o
   }
   assert.deepEqual(bash(w, 'time -o /tmp/t.txt cat x'), bash(w, 'cat x > /tmp/t.txt'))
 })
+
+test('GNU time -o on a read-only find or gh read is a write of its destination too (#355, R5, exempt branch)', (t) => {
+  const w = world(t)
+  const D = path.join(w.claude, 'settings.json')
+  const reference = bash(w, `echo hi > ${D}`)
+  assert.ok(reference && REASON.test(reference.reason))
+  for (const command of [`time -o ${D} find .`, `time --output=${D} find .`, `time -o ${D} gh issue list`]) {
+    assert.deepEqual(bash(w, command), reference, command)
+  }
+  for (const command of ['time find .', 'time -v gh issue list']) assert.equal(bash(w, command), null, command)
+})
