@@ -104,8 +104,13 @@ function specObjective(markdown) {
   return text.length > MAX_OBJECTIVE_CHARS ? `${text.slice(0, MAX_OBJECTIVE_CHARS - 1)}…` : text
 }
 
+// A generated-file pattern is relative and names no path out of the tree: no "..", no backslash, not empty.
+function badGeneratedPattern(pattern) {
+  return pattern === '' || pattern.startsWith('/') || pattern.includes('..') || pattern.includes('\\')
+}
+
 function parseExecution(body, errors, warnings) {
-  const execution = { testCommand: null, maxAgents: DEFAULT_MAX_AGENTS }
+  const execution = { testCommand: null, maxAgents: DEFAULT_MAX_AGENTS, generated: [] }
   if (body === null) {
     errors.push('The plan has no "## Aether Execution" section.')
     return execution
@@ -118,6 +123,15 @@ function parseExecution(body, errors, warnings) {
       warnings.push(`Aether Execution: Ladder ${IGNORED}.`)
     } else if ((m = line.match(/^\s*-\s*Max agents:\s*(\d+)\s*$/i))) {
       execution.maxAgents = Number(m[1])
+    } else if ((m = line.match(/^\s*-\s*Generated files:(.*)$/i))) {
+      for (const raw of m[1].trim().split(',')) {
+        const pattern = stripTicks(raw)
+        if (badGeneratedPattern(pattern)) {
+          errors.push(`Generated files: "${pattern}" must be a relative pattern with no "..", no backslash and no empty entry.`)
+        } else {
+          execution.generated.push(pattern)
+        }
+      }
     }
   }
   if (!execution.testCommand) errors.push('Aether Execution: "Test command" is missing.')
@@ -381,6 +395,7 @@ function buildGraph(parsed, { only = null } = {}) {
       review: t.review ?? DEFAULT_REVIEW,
       area: t.area,
       owns: t.owns,
+      generated: parsed.execution.generated,
       dependsOn: deps,
       ...(t.members ? { members: t.members } : {}),
     }
@@ -500,12 +515,26 @@ function renderBrief(task, { planPath, spec, globalConstraints, objective = null
   return parts.join('\n')
 }
 
+// The generated-file patterns that the current feature's tasks.md declares. A missing feature, plan or line,
+// and a file that cannot be read, give [].
+function readGenerated(cwd) {
+  try {
+    const feature = JSON.parse(fs.readFileSync(path.join(cwd, '.specify', 'feature.json'), 'utf8'))
+    if (typeof feature.feature_directory !== 'string' || !feature.feature_directory) return []
+    const tasksFile = path.join(cwd, feature.feature_directory, 'tasks.md')
+    return parsePlan(fs.readFileSync(tasksFile, 'utf8')).execution.generated
+  } catch {
+    return []
+  }
+}
+
 module.exports = {
   DEFAULT_REVIEW,
   MAX_OWNED_PATHS,
   MAX_NAMED_READS,
   parsePlan,
   buildGraph,
+  readGenerated,
   renderBrief,
   specObjective,
   requirementsOf,

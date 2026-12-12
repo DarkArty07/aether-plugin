@@ -124,4 +124,30 @@ function matchesAny(filePath, patterns) {
   })
 }
 
-module.exports = { normalizePattern, isGlob, staticPrefix, patternsOverlap, globToRegExp, matchesAny }
+// The folder that a pattern's files sit in: the static prefix of a glob (`res/*.gd` is `res`), or the
+// folder of a plain path (`res/a.gd` is `res`).
+function folderOf(pattern) {
+  const p = normalizePattern(pattern)
+  if (isGlob(p)) return staticPrefix(p)
+  const cut = p.lastIndexOf('/')
+  return cut === -1 ? '' : p.slice(0, cut)
+}
+
+// Whether `file` is covered: it matches an Owns pattern, or it is a generated file (it matches a generated
+// pattern, compared with the base name when the pattern has no `/` and with the whole path when it has one)
+// that sits next to an Owns entry: in the entry's folder, or below it when the entry has `**`.
+function ownsCover(file, owns, generated = []) {
+  if (matchesAny(file, owns)) return true
+  const f = normalizePattern(file)
+  const cut = f.lastIndexOf('/')
+  const dir = cut === -1 ? '' : f.slice(0, cut)
+  const base = f.slice(cut + 1)
+  const isGenerated = generated.some((pattern) => matchesAny(normalizePattern(pattern).includes('/') ? f : base, [pattern]))
+  if (!isGenerated) return false
+  return owns.some((entry) => {
+    const folder = folderOf(entry)
+    return dir === folder || (normalizePattern(entry).includes('**') && within(dir, folder))
+  })
+}
+
+module.exports = { normalizePattern, isGlob, staticPrefix, patternsOverlap, globToRegExp, matchesAny, ownsCover }

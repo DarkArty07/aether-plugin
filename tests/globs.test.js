@@ -4,7 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { normalizePattern, isGlob, staticPrefix, patternsOverlap, matchesAny, globToRegExp } = require('../plugins/aether/lib/globs.js')
+const { normalizePattern, isGlob, staticPrefix, patternsOverlap, matchesAny, globToRegExp, ownsCover } = require('../plugins/aether/lib/globs.js')
 
 test('normalizePattern strips backticks, ./ and trailing slashes', () => {
   assert.equal(normalizePattern('`src/api/**`'), 'src/api/**')
@@ -66,4 +66,31 @@ test('the glob functions that run.workflow.js copies behave as lib/globs.js on e
       assert.equal(copy.globToRegExp(pattern).test(file), lib.globToRegExp(pattern).test(file), `${pattern} against ${file}`)
     }
   }
+})
+
+test('ownsCover covers a generated file that sits next to an Owns file (R13)', () => {
+  const owns = ['res/a.gd']
+  const generated = ['*.uid']
+  assert.equal(ownsCover('res/a.gd.uid', owns, generated), true)
+  assert.equal(ownsCover('otra/b.gd.uid', owns, generated), false)
+  assert.equal(ownsCover('res/a.gd', owns, generated), true)
+  assert.equal(ownsCover('res/c.txt', owns, generated), false)
+})
+
+test('ownsCover counts the subfolders of a ** Owns entry for a generated file', () => {
+  assert.equal(ownsCover('res/sub/d.gd.uid', ['res/**'], ['*.uid']), true)
+  assert.equal(ownsCover('res/sub/d.gd.uid', ['res/*.gd'], ['*.uid']), false)
+  assert.equal(ownsCover('res/d.gd.uid', ['res/*.gd'], ['*.uid']), true)
+})
+
+test('ownsCover without generated patterns is matchesAny (a generated file is not covered)', () => {
+  assert.equal(ownsCover('res/a.gd.uid', ['res/a.gd'], []), false)
+  assert.equal(ownsCover('res/a.gd.uid', ['res/a.gd']), false)
+  assert.equal(ownsCover('res/a.gd', ['res/a.gd'], []), true)
+})
+
+test('a generated pattern with a slash is compared with the whole path', () => {
+  const owns = ['gen/y.gd', 'res/a.gd']
+  assert.equal(ownsCover('gen/x.uid', owns, ['gen/*.uid']), true)
+  assert.equal(ownsCover('res/x.uid', owns, ['gen/*.uid']), false)
 })
