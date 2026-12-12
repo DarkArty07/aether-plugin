@@ -69,3 +69,10 @@ test('the swarm skill formats the watch command, names the blocked outcome, and 
   assert.ok(skill.includes('act on it as a blocked unit'), 'the untimely delivery names the blocked outcome')
   assert.ok(skill.includes('no second wait'), 'the stuck-unit entry names no second wait')
 })
+
+test('spec 056 C1: the page that speaks of watch says an open wait is announced, also when the watch is relaunched', () => {
+  const troubleshooting = read('docs', 'guide', 'troubleshooting.md')
+  assert.ok(troubleshooting.includes('aether-wt watch'), 'the page speaks of watch')
+  assert.ok(troubleshooting.includes('an open wait is announced'), 'the page says an open wait is announced')
+  assert.match(troubleshooting, /relaunch[^.]*watch|watch[^.]*relaunch/, 'the page says the relaunched watch announces it too')
+})

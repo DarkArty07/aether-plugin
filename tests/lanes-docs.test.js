@@ -165,3 +165,9 @@ test('the Lanes guide names the five harnesses in the order of the option, Muse 
   assert.ok(lanes.includes('Codex, Grok, Cursor and Muse'), 'the prose list')
   assert.ok(lanes.includes('## Muse'), 'its own section')
 })
+
+test('spec 056 R20: the Lanes guide names the Generated files line of a plan and the progress bar of the session', () => {
+  const text = read('docs', 'guide', 'lanes.md')
+  assert.ok(text.includes('Generated files'), 'lanes.md names Generated files')
+  assert.ok(text.includes('progress bar'), 'lanes.md names the progress bar')
+})
