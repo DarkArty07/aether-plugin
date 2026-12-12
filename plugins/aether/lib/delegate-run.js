@@ -97,11 +97,12 @@ function claudeModelOf(step) {
 // ---- the marks of an attempt ----
 
 // The processes of an attempt that a walk of the process tree cannot find once its runner is gone (their parent is init):
-// the marker every process of the attempt inherits, `delegate/<id>` (one for each attempt of the task), and the prefix of
-// each lane run of an editing attempt, `<laneRunId>/`. The file is written when the attempt begins, and again with the
-// prefix of the lane run before its command starts.
+// the marker every process of the attempt inherits, `delegate/<fileKey(session, id)>` (the key lib/delegate-chain.js gives
+// the harness call, one for each attempt of the task; with no session the key is the id), and the prefix of each lane run
+// of an editing attempt, `<laneRunId>/`. The file is written when the attempt begins, and again with the prefix of the lane
+// run before its command starts.
 function writeMarks(dataDir, id, session, attempt, prefixes) {
-  writeAtomic(marksFile(dataDir, id, session), `${JSON.stringify({ attempt, markers: [delegateMarker(id)], prefixes })}\n`)
+  writeAtomic(marksFile(dataDir, id, session), `${JSON.stringify({ attempt, markers: [delegateMarker(log.fileKey(session ?? null, id))], prefixes })}\n`)
 }
 
 // The pids of the live processes that carry the marks in the file at marksPath; none when the file is missing or unreadable.
