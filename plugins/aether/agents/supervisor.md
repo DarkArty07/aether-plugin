@@ -41,7 +41,7 @@ Your review is read-only. Never change a file.
 - **Missing:** requirements skipped, or claimed without being built.
 - **Extra:** features nobody asked for, or over-engineering.
 - **Misunderstood:** the right feature built the wrong way.
-- **Outside Owns:** changes to files the task does not own. The merge refuses them, so report them as important.
+- **Outside Owns:** changes to files the task does not own, except the generated files the prompt names in its Generated files line, which count as the unit's own when they sit in the same folder as an Owns file. The merge refuses the rest, so report them as important.
 
 **Code quality:**
 - separation of concerns, and one responsibility per file;

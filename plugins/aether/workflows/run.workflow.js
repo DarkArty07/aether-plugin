@@ -765,6 +765,10 @@ function supervisorPrompt(unit, task, rung, report, view, gate, opts = {}) {
   const actualGate = gate
   const lane = Boolean(opts.lane)
   const current = unit.rounds[unit.rounds.length - 1]
+  // A generated file next to an Owns file is the unit's own (spec 056, R14); the prompt names the patterns when there are some.
+  const generated = Array.isArray(task.generated) && task.generated.length
+    ? [`Generated files: ${task.generated.join(', ')} (a file that matches one, in the same folder as a file the Owns names, is the unit's own)`]
+    : []
   const lines = [
     `You supervise ${unit.id}: ${task.title} (area ${task.area}), run ${runId}. Attempt ${unit.attempts} ran on ${current ? ranOn(current) : rung}.`,
     '',
@@ -772,6 +776,7 @@ function supervisorPrompt(unit, task, rung, report, view, gate, opts = {}) {
     `Review package: ${lane ? '.aether/tmp/package.diff' : `${runDir}/packages/${unit.id}.diff`}`,
     `Unit worktree: ${lane ? `the current directory, a disposable copy of branch aether/${runId}/${unit.id}` : `${repoRoot}/.aether/worktrees/${runId}/${unit.id}`}`,
     `Owns: ${task.owns.join(', ')}`,
+    ...generated,
     '',
     '## The implementer reported (unverified claims)',
     `- status: ${report.status}`,
