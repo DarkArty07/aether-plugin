@@ -99,7 +99,7 @@ test('a wait that is open and one that has closed, with an injected clock', asyn
   assert.equal(closed.watch, 'ended')
 })
 
-test('a watch that ends silent and is relaunched after a record is born announces that unit as stuck', async (t) => {
+test('watch that ends silent, relaunched, with the record born afterwards', async (t) => {
   const s = scenario(t)
   age(s.args.runDir, 2)
   const silent = await watchCommand(s.repo.dir, s.args.runId, { interval: 0.001, silence: 600, sleep: async () => {} })
