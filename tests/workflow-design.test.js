@@ -734,7 +734,7 @@ test('a seat round is started with --superdelegation and --harnesses, and never 
   }
 })
 
-test('harnesses "" with superdelegation off is accepted, and every seat round runs with --harnesses none', async () => {
+test('harnesses "" with superdelegation off is accepted and the first seat round runs', async () => {
   const run = await go({ ...ARGS, superdelegation: 'off', harnesses: '' })
   assert.equal(run.error, null, run.error && run.error.stack)
   assert.notEqual(run.result && run.result.step, 'validation')
@@ -746,7 +746,7 @@ test('harnesses "" with superdelegation off is accepted, and every seat round ru
   }
 })
 
-test('harnesses "" with superdelegation on is rejected with the validator message for a bad list', async () => {
+test('harnesses "" with superdelegation on is rejected', async () => {
   const run = await go({ ...ARGS, superdelegation: 'on', harnesses: '' })
   assert.equal(run.result.status, 'failed')
   assert.equal(run.result.step, 'validation')
@@ -756,7 +756,7 @@ test('harnesses "" with superdelegation on is rejected with the validator messag
   assert.equal(run.result.reason, bad.result.reason)
 })
 
-test("harnesses 'AGY' is rejected with superdelegation off too", async () => {
+test("'AGY' is rejected with superdelegation off", async () => {
   const run = await go({ ...ARGS, superdelegation: 'off', harnesses: 'AGY' })
   assert.equal(run.result.status, 'failed')
   assert.equal(run.result.step, 'validation')
@@ -764,7 +764,7 @@ test("harnesses 'AGY' is rejected with superdelegation off too", async () => {
   assert.equal(run.calls.length, 0)
 })
 
-test('a non-empty harness list keeps its value in the seat command, with superdelegation off too', async () => {
+test('a non-empty valid list keeps its value in the seat command', async () => {
   const run = await go({ ...ARGS, superdelegation: 'off', harnesses: 'agy,codex' })
   assert.equal(run.error, null, run.error && run.error.stack)
   const starts = opsCalls(run, 'seat-start')
