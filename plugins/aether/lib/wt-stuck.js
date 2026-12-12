@@ -10,7 +10,7 @@ const run = require('./run.js')
 const worktrees = require('./worktrees.js')
 const { digest: computeDigest } = require('./lanes.js')
 const autonomy = require('./autonomy.js')
-const { matchesAny } = require('./globs.js')
+const { matchesAny, ownsCover } = require('./globs.js')
 const { sleep: commonSleep } = require('./common.js')
 
 const OUTCOMES = ['expired', 'ceiling', 'declined', 'merged', 'rejected']
@@ -56,8 +56,8 @@ function stuckBegin(cwd, runId, taskId, { payload, digest } = {}) {
   if (current && current.state === 'waiting') throw new Error(`${taskId} is already waiting for a fix`)
   const task = tasks[taskId]
   const salvaged = worktrees.salvageUnit(cwd, runId, taskId)
-  const outside = (salvaged.files || []).filter((file) => !matchesAny(file, task.owns))
-  const left = (salvaged.left || []).filter((file) => !matchesAny(file, task.owns))
+  const outside = (salvaged.files || []).filter((file) => !ownsCover(file, task.owns, task.generated))
+  const left = (salvaged.left || []).filter((file) => !ownsCover(file, task.owns, task.generated))
   const branch = run.unitBranch(runId, taskId)
   let head = salvaged.head || null
   if (!head) {

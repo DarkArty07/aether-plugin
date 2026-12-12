@@ -97,6 +97,42 @@ function deliverWidened(t, repo, args, unit, widen) {
   stuck.deliverFix(repo.dir, args.runId, 'task-1', { commit: repo.git('-C', unit.path, 'rev-parse', 'HEAD'), reason: 'the test lives outside Owns', ...(widen === undefined ? {} : { widen }) })
 }
 
+// A unit that owns res/a.gd, in a plan that declares `*.uid` as generated (spec 056, R14), or not.
+function generatedSetup(t, { generated = true } = {}) {
+  const repo = makeRepo(t)
+  const execution = ['- Test command: `true`', ...(generated ? ['- Generated files: `*.uid`'] : [])]
+  const args = compile(repo, plan([task(1, { owns: '`res/a.gd`' }), task(2)], { execution }))
+  const unit = ensure(repo.dir, args.runId, 'task-1')
+  return { repo, args, unit }
+}
+
+test('a .uid next to the Owns merges with its unit (spec 056, R14)', (t) => {
+  const { repo, args, unit } = generatedSetup(t)
+  fs.mkdirSync(path.join(unit.path, 'res'), { recursive: true })
+  fs.writeFileSync(path.join(unit.path, 'res', 'a.gd'), 'extends Node\n')
+  fs.writeFileSync(path.join(unit.path, 'res', 'a.gd.uid'), 'uid://a\n')
+  ensure(repo.dir, args.runId, 'task-1')
+  assert.equal(repo.git('-C', unit.path, 'status', '--porcelain'), '', 'nothing is left uncommitted')
+  assert.deepEqual(repo.git('-C', unit.path, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort(), ['res/a.gd', 'res/a.gd.uid'])
+  assert.equal(merge(repo.dir, args.runId, 'task-1').merged, true)
+  assert.equal(fs.existsSync(path.join(repo.dir, 'res', 'a.gd.uid')), true)
+})
+
+test('a .uid far from the Owns is outside, and the merge refuses it (spec 056, R14)', (t) => {
+  const { repo, args, unit } = generatedSetup(t)
+  commitIn(repo, unit.path, 'res/a.gd', 'extends Node\n', 'add a')
+  commitIn(repo, unit.path, 'res/a.gd.uid', 'uid://a\n', 'add the uid next to a')
+  commitIn(repo, unit.path, 'otra/b.gd.uid', 'uid://b\n', 'add a uid far from a')
+  assert.deepEqual(merge(repo.dir, args.runId, 'task-1'), { merged: false, reason: 'ownership', files: ['otra/b.gd.uid'] })
+})
+
+test('without generated, the .uid next to the Owns is outside as today (spec 056, R14)', (t) => {
+  const { repo, args, unit } = generatedSetup(t, { generated: false })
+  commitIn(repo, unit.path, 'res/a.gd', 'extends Node\n', 'add a')
+  commitIn(repo, unit.path, 'res/a.gd.uid', 'uid://a\n', 'add the uid next to a')
+  assert.deepEqual(merge(repo.dir, args.runId, 'task-1'), { merged: false, reason: 'ownership', files: ['res/a.gd.uid'] })
+})
+
 test('merge takes the widened file of a delivered fix (issue #258)', (t) => {
   const { repo, args, unit } = setup(t)
   commitIn(repo, unit.path, 'src/t1/a.js', 'one\n', 'add a')
