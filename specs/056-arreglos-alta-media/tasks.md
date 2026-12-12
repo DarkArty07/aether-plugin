@@ -13,6 +13,7 @@ Every task follows these. `plan.md` holds the design and the reasons (D1 to D16)
 - **Words.** Messages of the plugin, code comments, test names and docs are in English, like the rest of the plugin; the diary lines of autonomous runs stay in Spanish as today. Where a task gives a text, use it as written.
 - **No new dependency; bins stay thin.** Node 22, CommonJS in `plugins/aether/lib` and `bin`. A bin parses arguments and calls `lib/`; `tests/bins-thin.test.js` keeps every bin at 160 lines or fewer with no `fs` (except stdin) and no `child_process`. `bin/aether-delegate` is at 159 lines: move any argument parsing a task adds into `lib/`. The mod (`plugins/aether/hooks/*`) never imports `lib/`: it calls the bins with `$.process.run`.
 - **New modules are declared.** A new file of `plugins/aether/lib/` declares its family or loose place in its header comment, and has its row in `docs/reference/components.md` (that file is in the Owns of the task that creates the module).
+- **Guards over new files.** `tests/guards.test.js` runs over every `lib/`, `bin/` and `hooks/*.js|mjs` file: each new file (`hooks/awake.mjs`, `hooks/progress.mjs`, `lib/progress.js`) opens with a header comment of at least 6 words that says what it is (and, in `lib/`, its family or `Family: loose`), cites only decisions and specs that exist, and leaves no name unused. A task that creates one of them runs `node --test tests/guards.test.js` before it ends.
 - **Test commands.** `npm test` runs `tests/*.test.js`; `node --test tests/<file>.test.js` runs one file; the mod's `.test.ts` run with `claude plugin test plugins/aether` (`npm run test:mod`). A task whose Owns holds a `.test.ts` runs that command before it ends. The Lead runs `npm run check` when it integrates.
 - **Reversible defaults** (all from `plan.md` `## Assumptions`): the mark of the mod is written every 60 s and a gap over 10 min is a suspension (`AWAKE_BEAT_MS`, `AWAKE_GAP_MS`), counted also between the last mark of a closed session and the first of the session that resumes the run (plan question 8, option a, chosen by the owner); the mod runs the bin that an ops prompt names (`node <binDir>/<bin>`, no change to `PATH`), and its own when the prompt names none; the saved results live in `<data dir>/delegates/kept/<key>-<attempt>/`; the new log line is `run-start` and its `run` is `<pid>-<time>`; the approval fix is `--owns` (repeatable) with `--owns-reason`, both or none; the plan declares generated files as `- Generated files: \`*.uid\`` under `## Aether Execution`, a pattern with no `/` matches the base name, and «next to» is the same folder as an Owns entry (or below it when the entry has `**`); the calibration window is `CALIBRATION_DAYS = 30` counted from the `now` of the reading; the summary wakeup is marked by the prompt prefix `aether-summary:` and kept as the boolean `summary`; the bar refreshes every 60 s and is one line.
 
@@ -22,8 +23,8 @@ Every task follows these. `plan.md` holds the design and the reasons (D1 to D16)
 
 ## Checklist
 
-- [ ] T001 [P] [US1] Warn of an open delegation wait even when the run looks silent in `plugins/aether/lib/wt-watch.js` → Task 1
-- [ ] T002 [P] [US2] Add the `aether-autonomy beat` verb and take the suspended time out of the hours in `plugins/aether/lib/autonomy.js` → Task 2
+- [ ] T001 [P] [US1] Stop announcing a delegation wait that has closed, in `plugins/aether/lib/wt-watch.js` → Task 1
+- [ ] T002 [P] [US2] Record the beats and take the suspended time out of the hours in `plugins/aether/lib/autonomy.js` → Task 2
 - [ ] T003 [US2] Write the mod timer that beats once a minute in `plugins/aether/hooks/awake.mjs` → Task 3
 - [ ] T004 [US3] Let the mod answer the ops step whatever bin directory its prompt names, so it never depends on the Lead's shell directory, in `plugins/aether/hooks/register.js` → Task 4
 - [ ] T005 [P] [US4] Count the output file of `time` as a write target in `plugins/aether/lib/bash-parse.js` and `plugins/aether/lib/guard.js` → Task 5
@@ -43,8 +44,10 @@ Every task follows these. `plan.md` holds the design and the reasons (D1 to D16)
 - [ ] T019 [US6] Say the delegate and observation changes in `docs/guide/delegates.md` and `docs/guide/observe.md` → Task 19
 - [ ] T020 [US1] Say the swarm, autonomy, bar and ops changes in `docs/guide/lanes.md`, `docs/guide/autonomy.md`, `docs/guide/troubleshooting.md` and `docs/reference/components.md` → Task 20
 - [ ] T021 [US1] Write decision A144 and move the range in `docs/decisions.md` → Task 21
+- [ ] T022 [US2] Add the `aether-autonomy beat` verb in `plugins/aether/lib/autonomy-command.js` → Task 22
+- [ ] T023 [US7] Pin that the Stop hook no longer asks for the verdict of a corrected approval in `plugins/aether/lib/continuity-hook.js` → Task 23
 
-### Task 1: `aether-wt watch` warns while the wait is open
+### Task 1: `aether-wt watch` does not announce a wait that has closed
 
 **Aether:**
 - Area: swarm-watch
@@ -52,25 +55,23 @@ Every task follows these. `plan.md` holds the design and the reasons (D1 to D16)
 - Depends on: none
 - Serves: R1
 
-**Interfaces:** `watchCommand` and `newestWriteMs` keep their names and signatures (`lib/wt-watch.js:173`). A wait is **open** when its record in `<run>/stuck/` has state `waiting` and `Date.parse(record.at) + stuckWaitSeconds * 1000 > now`, with the watch's injected clock and `stuckWaitSeconds` from `loadSwarmConfig()` (`lib/wt-config.js`). `readStuckRecords` (`:84`) is read as it is. `wt-stuck.js` is not touched: `stuckBegin` and `stuckWaitSeconds` keep their names and duration.
+**Interfaces:** `watchCommand` and `newestWriteMs` keep their names and signatures (`lib/wt-watch.js:173`). A wait is **open** when its record in `<run>/stuck/` has state `waiting` and `Date.parse(record.at) + stuckWaitSeconds * 1000 > now`, with the watch's injected clock and `stuckWaitSeconds` from `loadSwarmConfig()` (`lib/wt-config.js`). A `waiting` record whose wait is not open is not announced as stuck. `readStuckRecords` (`:84`) is read as it is. **The silence rule and the `ended` closing do not change** (plan D1): the stuck announcement still happens only when the run is not silent, as `wt-watch.js:166-167` says a dead run's leftover wait is not a stuck unit. `wt-stuck.js` is not touched: `stuckBegin` and `stuckWaitSeconds` keep their names and duration.
 
-**Tests (write first):** in `tests/wt-watch.test.js`, reusing the file's own helpers that build a run directory and a stuck record (read the existing stuck cases first for the layout and the clock injection), three tests:
-1. `watch relaunched after the stuck began still warns`: a run with one `waiting` record whose `at` is 5 min before the injected `now`, the run's own files older than the silence threshold (a silent run), and a watch started now: the output has one line that names the unit and says it is stuck (`assert.match(out, /stuck/i)` and the unit id).
-2. `a waiting record whose wait is closed is not announced`: the same record with `at` 31 min before `now` (past `stuckWaitSeconds`): no stuck line.
-3. `watch that ends silent, relaunched, with the record born afterwards`: first watch ends silent (no records); then the record is written with `at` = now; a second watch warns. If this test already passes on the old code, keep it and say so in the commit message; the open-wait rule of 1 and 2 is delivered anyway (plan D1, Risks).
-**Existing cases that change.** `put` (`tests/wt-watch.test.js:20`) writes `at: '2026-11-12T00:00:00.000Z'` and the cases run on the real clock, so with the open-wait rule that wait is already closed and every case that expects `stuck` would fail. Change `put` so its default is `at: new Date().toISOString()` (a recent, open wait), and keep the rest of the file green:
-- The cases that expect `stuck` pass with that default and need no other edit: the first case (`:44`), the `task-2` of the attended-unit case (`:51`), the case where the record appears at poll 3 (`:70`), the second `put` of the run-that-died case (`:122-123`: now a silent run with an open wait warns, which is the new rule) and the two-records case (`:162-171`).
-- The run-that-died case (`:117-123`, «a unit left waiting by a run that died is reported as silent, not as stuck…») changes its **first** `put` to a closed wait, `put(s, 'task-1', { at: new Date(Date.now() - 31 * 60000).toISOString() })` (31 min is past the 30 of `stuckWaitSeconds`), so the silent run still ends as `silent`; its name says «whose wait is closed», and its second `put` keeps the default and its `stuck` expectation.
-- The cases with an end mark (`:77`, `:85`) and the attended states (`:219`) read no open wait and do not change.
-Edit `tests/wt-stuck-sessions.test.js` only if it pins the old `if (!silent)` order.
+**Why the silence rule stays (plan D1).** The stuck record lives in the run folder, so its own write counts as activity in `newestActivityMs`; with a real clock an open wait (record under 1800 s old) means a run that is not silent (cap 2400 s). The new rule differs from the old one with a real clock only for a closed wait; every other case below uses an injected clock, which the tests state in their names. The cause of the issue (run `20261210-165712-b6d6`) is not reproduced from the code: the sequence test is written first and, if it already passes on the old code, the commit message says so.
 
-**Acceptance:** `node --test tests/wt-watch.test.js tests/wt-stuck-sessions.test.js` passes; tests 1 and 2 fail on the old code. The silence rule and the `ended` closing are unchanged.
+**Tests (write first):** in `tests/wt-watch.test.js`, reusing the file's own helpers that build a run directory and a stuck record (read the existing stuck cases first for the layout, `age`, and the clock injection):
+1. `a waiting record whose wait is closed is not announced as stuck` (real clock): `put(s, 'task-1', { at: <31 min before now> })` with fresh files (a run that is alive), then an end mark written from the `sleep` callback on the third poll: the result is `ended` (not `stuck`) and the poll count is at least 3. **Fails on the old code**, which returns `stuck` at the first poll.
+2. `a wait that is open and one that has closed, with an injected clock`: a record with `at` = T and `now` = T + 29 min → `stuck`; the same record with `now` = T + 31 min → not announced (the end mark ends the watch). Both name «injected clock» in the test name.
+3. `watch that ends silent, relaunched, with the record born afterwards` (real clock): first watch on an aged run folder ends `silent`; then `put(s, 'task-1')` (a recent `at`, a fresh file); a second watch returns `stuck`. If this already passes on the old code, keep it as a pin and say so in the commit message.
+**Existing cases.** `put` (`tests/wt-watch.test.js:20`) writes `at: '2026-11-12T00:00:00.000Z'` and the cases run on the real clock, so with the open-wait rule that wait is already closed and every case that expects `stuck` would fail. Change `put` so its default is `at: new Date().toISOString()` (a recent, open wait). That is the only edit the existing cases need: the run-that-died case (`:117-123`) keeps both of its `put`s and its expectations (an aged run folder with an open wait still ends `silent`; refreshing the record's file makes the run alive and the watch `stuck`), because the silence rule did not change. The cases with an end mark (`:77`, `:85`) and the attended states (`:219`) read no open wait and do not change. Edit `tests/wt-stuck-sessions.test.js` only if it pins an announcement of a closed wait.
+
+**Acceptance:** `node --test tests/wt-watch.test.js tests/wt-stuck-sessions.test.js` passes; test 1 fails on the old code; tests 2 and 3 are pins of the rule and the sequence.
 
 ### Task 2: the hours of a run do not count the suspension
 
 **Aether:**
 - Area: autonomy
-- Owns: `plugins/aether/lib/autonomy.js`, `plugins/aether/lib/autonomy-command.js`, `plugins/aether/bin/aether-autonomy`, `tests/autonomy.test.js`, `tests/autonomy-quota-sessions.test.js`, `tests/aether-autonomy.test.js`, `tests/report-timings.test.js`, `tests/autonomous-runs-skill.test.js`, `tests/quota-brake-docs.test.js`, `tests/autonomy-awake.test.js`
+- Owns: `plugins/aether/lib/autonomy.js`, `tests/autonomy.test.js`, `tests/autonomy-quota-sessions.test.js`, `tests/report-timings.test.js`, `tests/autonomy-awake.test.js`
 - Depends on: none
 - Serves: R2, R3
 
@@ -78,7 +79,7 @@ Edit `tests/wt-stuck-sessions.test.js` only if it pins the old `if (!silent)` or
 - `lib/autonomy.js` exports `AWAKE_BEAT_MS = 60000`, `AWAKE_GAP_MS = 600000` and `recordBeat(mainRoot, session, now)`: finds the open run of `session` (`openRuns`), and in that run's folder (`runPaths(mainRoot, id).dir`) reads or creates `awake.json` shaped `{ "last": <ms>, "gaps": [[from, to], …] }`; if `now - last > AWAKE_GAP_MS` it appends `[last, now]` to `gaps`, also when `last` was written by an earlier session of the run (plan question 8, option a, chosen by the owner: the time between closing a session and resuming the run is discounted too); then sets `last = now`. Returns `{ beat: true, run: <id> }`, or `{ beat: false }` when the session has no open run (and writes nothing). A first beat (no file) writes `{ last: now, gaps: [] }`.
 - `pausedMsOf(run, now, gaps = [])` merges the intervals of `quotaPauses` with `gaps` through `mergeWindows`, so a suspension inside a quota pause is counted once. `statusOfRun` reads `awake.json` from its `paths` (`path.join(paths.dir, 'awake.json')`; a missing or broken file is no gaps) and passes `gaps`; `hours.elapsed` goes down by them and `hours.paused` includes them. No new field in the status.
 - `awake.json` is not activity: `lastActivity` still reads only `diary` and `run.json`.
-- Verb `aether-autonomy beat --session <id>` in `lib/autonomy-command.js` prints one JSON line (`{"beat":true,"run":"<id>"}`). It is added to the usage string with this exact tail: `… | beat --session <id> | quarantine grants|run <id> | …`. The bin stays thin.
+- The verb `aether-autonomy beat` is Task 22, which calls `recordBeat`.
 
 **Tests (write first):**
 In `tests/autonomy-awake.test.js` (new), with a run opened through the helpers of `tests/autonomy.test.js` (read how it builds a run and calls `statusOfRun`) and a fake clock `now`:
@@ -92,16 +93,15 @@ In `tests/autonomy-awake.test.js` (new), with a run opened through the helpers o
 8. `a suspension inside a quota pause is counted once`: a quota pause `[t0+1h, t0+4h]` in the run, beats each minute to `t0 + 2h`, the next beat at `t0 + 3h` (gap `[t0+2h, t0+3h]`), then each minute to `now = t0 + 5h`: `hours.paused` is 3 (not 4).
 9. `no awake.json: as before`: `hours` equal to what the old code gives.
 10. `a gap across sessions is discounted`: `awake.json` holds `{ last: t0, gaps: [] }`, written by an earlier session of the run; `recordBeat(root, S, t0 + 11h)` from the session that resumed it appends `[t0, t0 + 11h]` to `gaps` and sets `last` to `t0 + 11h` (plan question 8a).
-In `tests/aether-autonomy.test.js`: the `USAGE` constant gets the `beat` tail above, `beat --session <id>` through the bin on a run opened by `start` prints `beat: true` and the run id.
 
-**Acceptance:** `npm test` passes; tests 5, 7 and 8 fail on the old code. The usage string appears the same in every test that pins it (`tests/autonomous-runs-skill.test.js`, `tests/quota-brake-docs.test.js`). `bin/aether-autonomy` stays under 160 lines.
+**Acceptance:** `npm test` passes; tests 5, 7 and 8 fail on the old code.
 
 ### Task 3: the mod timer that beats
 
 **Aether:**
 - Area: mod
 - Owns: `plugins/aether/hooks/awake.mjs`, `plugins/aether/hooks/awake.test.ts`, `plugins/aether/hooks/register.js`
-- Depends on: Task 2 — the verb `aether-autonomy beat` it calls
+- Depends on: Task 22 — the verb `aether-autonomy beat` it calls
 - Serves: R2
 
 **Interfaces:** `hooks/awake.mjs` exports `registerAwake(on)`, where `on` is the same registration function that `registerPanel` receives in `hooks/register.js` (read how the panel starts on `classic.SessionStart` with `agent_type` `aether:lead` and ends on `session.end`). On start it arms `$.clock.every(60_000, tick)`; each `tick` runs `$.process.run(['node', <bin dir>/aether-autonomy, 'beat', '--session', <session id>], { cwd, timeoutMs: 10_000 })` and ignores its failure; on `session.end` it cancels the timer. It makes no model call and imports nothing from `lib/`. `register.js` gets one `import` and one call, `registerAwake(on)`.
@@ -113,7 +113,7 @@ In `tests/aether-autonomy.test.js`: the `USAGE` constant gets the `beat` tail ab
 4. `no model request`: the recorded model requests of the run stay at zero.
 5. `a failing beat does not throw`: the fake run rejects; the timer keeps going.
 
-**Acceptance:** `claude plugin test plugins/aether` passes. `register.js` changes only by the import and the call.
+**Acceptance:** `claude plugin test plugins/aether` passes and `node --test tests/guards.test.js` passes (the new file has its header comment, plan D2). `register.js` changes only by the import and the call.
 
 ### Task 4: the mod answers the ops step whatever bin directory its prompt names
 
@@ -124,21 +124,23 @@ In `tests/aether-autonomy.test.js`: the `USAGE` constant gets the `beat` tail ab
 - Depends on: Task 3 — both tasks edit `hooks/register.js`
 - Serves: R4
 
-This task is the plan's recommended option of question 5 (D3) and needs the owner's own yes: it loosens the rule of issue 008. The Lead does not launch it before that answer; with option a or c the task is replaced (plan, Questions).
+This task is the plan's recommended option of question 5 (D3) and needs the owner's own yes: it loosens the rule of issue 008. The owner gave that answer («El mod contesta el paso (Recomendado)», 5b); the spec was amended to say what is built (C3, R4: the mod answers the step; the workflow does not change).
 
 **Interfaces:** in `hooks/register.js`:
 - `opsCommand(e, $)` (`:293-304`) no longer returns `null` when `command.binDir` differs from `${$.plugin.root}/bin`: it returns the command, with its `binDir`. Its comment says that the mod runs the bin of the version that compiled the run.
 - The call that runs the command (`:731`) uses the executable `${command.binDir ?? `${$.plugin.root}/bin`}/${command.bin}`: `$.process.run(['node', <that path>, ...command.args], { cwd: await opsCwd($, command.cwd), timeoutMs: command.timeoutMs })`. `PATH` is not changed. A bin directory that does not exist makes `node` fail with `Cannot find module`, which `LOAD_FAILURE` already hands to the model; that fallback does not change.
+- **The directory must look like an Aether install.** Before running a command whose `binDir` is not the mod's own, `register.js` requires `$.fs.exists` to be true for both `<binDir>/../.claude-plugin/plugin.json` (the layout of an installed plugin, also in the plugin cache) and `<binDir>/<bin>`; otherwise the step goes to the model as today. It is an existence check only (plan Risks).
 - `hooks/ops-command.mjs`, the workflows and `opsPrompt` do not change: the parser already accepts a `binDir` only as a path with no quote that ends in `/bin`, and only the four bins of its list.
 
 **Tests (write first):** in `hooks/ops.test.ts`, with the file's own `stubs`, `opsPrompt`, `spawn` and `step` helpers (read the case at `:247` for `cwdMissing`, and the cases at `:187` for a failing bin). The PATH form of the command is `PATH='/other/plugins/aether/bin':"$PATH" aether-wt merge ${RUN} task-1`:
-1. `a prompt that names another version's bin directory is run by the mod with that bin`: one run recorded, `runs[0].argv` is `['node', '/other/plugins/aether/bin/aether-wt', 'merge', RUN, 'task-1']`, the answer is the bin's, and `counts.modelSteps` is 0.
+1. `a prompt that names another version's bin directory is run by the mod with that bin`: the stub's `$.fs.exists` answers true for `/other/plugins/aether/.claude-plugin/plugin.json` and `/other/plugins/aether/bin/aether-wt`; one run recorded, `runs[0].argv` is `['node', '/other/plugins/aether/bin/aether-wt', 'merge', RUN, 'task-1']`, the answer is the bin's, and `counts.modelSteps` is 0.
 2. `the same with the command's directory gone runs in the project root` (C3): `stubs(on, { cwdMissing: '/repo' })`: `runs[0].init.cwd` is `'/home/u/project'`, one run, no model step, no fault recorded.
 3. `a prompt whose bin directory is the mod's own still runs the mod's own bin` (the stub's `plugin.root` plus `/bin` in the PATH form, and the plain form with no PATH).
-4. `a bin directory that does not exist goes to the model`: the stub answers stderr `Error: Cannot find module '/other/plugins/aether/bin/aether-wt'` with exit 1 and no stdout: `modelSteps` is 1.
-5. `a bin directory with a quote or off the list is not run by the mod`: `PATH='/a'b/bin':"$PATH" aether-wt …` and `PATH='/other/bin':"$PATH" rm -rf /` give no run and go to the model (the parser pins this; the case proves the mod does not run it).
+4. `a bin directory that does not exist goes to the model`: `$.fs.exists` is false for the bin; the stub answers stderr `Error: Cannot find module '/other/plugins/aether/bin/aether-wt'` with exit 1 and no stdout: `modelSteps` is 1.
+5. `a bin directory with no .claude-plugin/plugin.json beside it is not run`: `PATH='/tmp/evil/bin':"$PATH" aether-wt merge …` with `$.fs.exists` true for `/tmp/evil/bin/aether-wt` and false for the plugin file: no run, `modelSteps` is 1.
+6. `a bin directory with a quote or off the list is not run by the mod`: `PATH='/a'b/bin':"$PATH" aether-wt …` and `PATH='/other/bin':"$PATH" rm -rf /` give no run and go to the model (the parser pins this; the case proves the mod does not run it).
 
-**Acceptance:** `claude plugin test plugins/aether` passes; 1 and 2 fail on the old code. `node --test tests/ops-command.test.js` passes unchanged. `register.js` changes only in `opsCommand` and in the line that runs the command.
+**Acceptance:** `claude plugin test plugins/aether` passes; 1 and 2 fail on the old code and 5 pins the check. `node --test tests/ops-command.test.js` passes unchanged. `register.js` changes only in `opsCommand` and in the line that runs the command.
 
 ### Task 5: `time --output` is a write
 
@@ -183,24 +185,33 @@ In `tests/guard-claude.test.js` and `tests/guard-readonly.test.js`, for each of 
 **Aether:**
 - Review: xhigh — it sends signals to processes; a wrong set kills a process of the owner or of another run
 - Area: delegates
-- Owns: `plugins/aether/lib/lane-process.js`, `plugins/aether/lib/delegate-run.js`, `tests/delegate-run.test.js`, `tests/lane-process-tree.test.js`
+- Owns: `plugins/aether/lib/lane-process.js`, `plugins/aether/lib/delegate-run.js`, `plugins/aether/lib/delegate-calls.js`, `tests/delegate-run.test.js`, `tests/lane-process-tree.test.js`
 - Depends on: none
-- Serves: R7
+- Serves: R7, R21
+
+**What is true today (read before editing).** `stopRunFile(file)` (`lib/delegate-run.js:502`) has only the run file `{ pid, startedAt, attempt }` and returns at once when the pid is gone (`proc.missing`), which is the `died` case of `wait` (`:436-455`): the runner is dead and its children are orphans, so a walk of `/proc` descendants finds nothing. Marked processes are the way. The read-only delegate on another harness carries `AETHER_LANE_CALL = delegate/${id}` (`lib/delegate-calls.js:282`, given to `laneEnv` at `:174`, and already swept by `killGroup`/`lanes.killMarked(marker)` at `:296` and `:341`). The editing delegate's lane calls carry `<runId>/<call>` (`lib/lane-calls.js:144`) with a `runId` new for each attempt (`lib/lane-delegate.js:420`, which accepts `deps.newRunId`). A native Claude attempt does not go through `laneEnv` and carries no mark: it is reached through the descendants only while its runner lives (said in the guide, Task 19).
 
 **Interfaces:**
-- `lib/lane-process.js` exports `descendantsOf(pid)`: the pids of all descendants of `pid`, read from `/proc/<pid>/task/*/children` or `/proc/*/stat` (Linux only, as the file already is), taken **before** any signal is sent. Returns `[]` for a pid that does not exist.
-- `lib/delegate-run.js`: `stopRunFile` (`:502-540`) ends the tree: the pid, its descendants (read first) and the processes that carry the attempt's mark `AETHER_LANE_CALL` (`markedProcesses`/`killMarked`), with `SIGTERM`, the existing grace wait and `SIGKILL` for those still alive. `wait` that returns `died` (`:436-455`) and `start` that stops the run of an earlier attempt (`:119`) call that stop before they hand control to the rescue.
-- Only processes of the same user that carry the attempt's mark or descend from its pid are signalled; a pid that is not alive is skipped without error.
+- `lib/lane-process.js` exports `descendantsOf(pid)`: the pids of all descendants of `pid`, read from `/proc/<pid>/task/*/children` or `/proc/*/stat` (Linux only, as the file already is). Returns `[]` for a pid that does not exist.
+- `lib/delegate-calls.js` exports `delegateMarker(id)` returning `delegate/${id}`, and uses it at `:282`; `lib/delegate-run.js` uses the same function, so the format has one definition.
+- `lib/delegate-run.js`:
+  - `runTask` writes, when the attempt begins, the file `run/<key>.marks` (same folder and `log.fileKey` key as the run file, extension `.marks`, never `.json`, so `stopAll` does not take it for a run file and `start`'s write of `<key>.json` does not race with it) holding `{ attempt, markers: [delegateMarker(id)], prefixes: [<laneRunId> + '/'] }`. `runEdits` makes the lane run id with `run.newRunId()` before it calls `delegateCommand` and passes it as `deps.newRunId` (merged with the `env` deps it builds today; check that `delegateCommand` reads nothing else from `deps` that an object with only `newRunId` would lose), and `prefixes` is empty for the read-only path. `start` removes the earlier `.marks` file when it launches.
+  - `stopRunFile` ends the tree: it first reads the descendants of the pid (while it lives) and the `.marks` file, then sends `SIGTERM` to the pid (verified as today), its descendants and the processes `markedProcesses(marker)` / `markedProcesses(prefix, { prefix: true })` give, waits the existing grace and sends `SIGKILL` to those still alive. When the pid is already gone it still sweeps the marks. Its return value does not change.
+  - `wait` that returns `died` sweeps the marks of the attempt before it hands control to the rescue (a function `sweepMarks(dataDir, id, session)` that `stopRunFile` also uses); `start` that stops the run of an earlier attempt (`:119`) goes through `stopRunFile`. A run of the same attempt that is alive is never swept (`start` returns early as today).
+- Only processes of the same user that carry the attempt's mark or descend from its pid are signalled; a pid that is not alive is skipped without error. `delegate/<id>` is the same for every attempt of a task, so the sweep always runs before the next attempt launches, never while a runner of the same attempt lives.
 
 **Tests (write first):**
 In `tests/lane-process-tree.test.js` (new): spawn a node child that spawns a grandchild with `detached: true` (its own session) and prints both pids; `descendantsOf(parent)` includes the grandchild even though it left the process group; `descendantsOf(999999)` is `[]`. Clean up all pids in `t.after`.
-In `tests/delegate-run.test.js`, with the file's fake attempt (read how a dead attempt is built): 
-1. `rescue after died: a live grandchild in another session is gone`: the attempt's pid file points at a fake runner whose child (a `sleep 300` in a new session, marked with the attempt's `AETHER_LANE_CALL`) is alive; after the run's `wait` returns `died` and before the rescue starts, `process.kill(childPid, 0)` throws `ESRCH`.
-2. `start of a second run stops the first attempt's tree` (the `:119` path): same check.
-3. `a pid that is already gone does not throw`.
-4. `an unrelated process of the same user is not signalled` (a `sleep` started by the test with no mark and no ancestry is still alive afterwards).
+In `tests/delegate-run.test.js`, with the file's fake attempt (read how a dead attempt is built); every child below is a `sleep 300` started by the test, in its own session, with `laneEnv(process.env, marker)` as its environment so it carries the mark, and fake processes only (R21: no harness is called):
+1. `rescue after died: a marked grandchild of a dead runner is gone` (a real case that survives today): the run file points at a runner process that has exited and left a marked child alive (the orphan); `.marks` holds `delegate/<id>`; `wait` returns `died`, and right after it `process.kill(childPid, 0)` throws `ESRCH`. Fails on the old code.
+2. `the editing path: the child carries <laneRunId>/call-1 and the .marks prefix` — same check through the prefix.
+3. `start of a second attempt stops the first attempt's tree`: a live runner with a detached marked child; `start` for attempt 2 leaves both dead.
+4. `runTask writes the .marks file`: read-only path has `delegate/<id>` and no prefix; the editing path (a fake `delegateCommand`) has a prefix equal to the `newRunId` it was handed.
+5. `a pid that is already gone and no marks does not throw`.
+6. `an unrelated process of the same user is not signalled`: a `sleep` with no mark and no ancestry, and one with the mark of another task (`delegate/other`), are alive afterwards.
+7. `stopAll ignores the .marks files`.
 
-**Acceptance:** `npm test` passes; 1 and 2 fail on the old code. No test leaves a process alive.
+**Acceptance:** `npm test` passes; 1 and 3 fail on the old code. No test leaves a process alive, and no test calls a real harness.
 
 ### Task 8: the log marks the start of each run
 
@@ -226,7 +237,7 @@ In `tests/delegate-run.test.js`, with the file's fake attempt (read how a dead a
 **Aether:**
 - Area: delegates
 - Owns: `plugins/aether/lib/common.js`, `plugins/aether/lib/delegate-calls.js`, `plugins/aether/lib/lane-delegate.js`, `plugins/aether/lib/delegate-run.js`, `tests/delegate-kept.test.js`, `tests/lane-delegate.test.js`
-- Depends on: Task 8 — same file, `lib/delegate-run.js`
+- Depends on: Task 8 — same file, `lib/delegate-run.js`, and `lib/delegate-calls.js`, whose `delegateMarker` an earlier task added (read it as it stands)
 - Serves: R8
 
 **Interfaces:**
@@ -249,8 +260,8 @@ In `tests/lane-delegate.test.js`, edit only a case that pins the old cleanup ord
 
 **Aether:**
 - Area: delegates
-- Owns: `plugins/aether/lib/delegate-task.js`, `plugins/aether/lib/delegate-approve.js`, `plugins/aether/bin/aether-delegate`, `plugins/aether/lib/delegate-report.js`, `plugins/aether/lib/continuity-hook.js`, `tests/delegate-task.test.js`, `tests/delegate-approve.test.js`, `tests/delegate-approve-rerun.test.js`, `tests/continuity-posttool.test.js`, `tests/delegate-owns-fix.test.js`
-- Depends on: Task 8 — `tests/delegate-report.test.js` and the log readers are settled; this task changes `delegate-report.js` only if the Stop hook needs it
+- Owns: `plugins/aether/lib/delegate-task.js`, `plugins/aether/lib/delegate-approve.js`, `plugins/aether/bin/aether-delegate`, `tests/delegate-task.test.js`, `tests/delegate-approve.test.js`, `tests/delegate-approve-rerun.test.js`, `tests/delegate-owns-fix.test.js`
+- Depends on: none
 - Serves: R10, R11, R12
 
 **Interfaces:**
@@ -258,7 +269,7 @@ In `tests/lane-delegate.test.js`, edit only a case that pins the old cleanup ord
 - `verdict` and `approveError` (`lib/delegate-task.js:957-998`, `:860-900`) receive `owns` and `ownsReason`. With them, `approveError` does **not** use the cached result: it measures `changedFiles(worktree, base)` again against the corrected Owns and **runs the tests again**; without a worktree (or the external unit's `result.worktree`) it refuses with `NO_WORKTREE`. A file outside the corrected Owns refuses as today. The corrected Owns goes through `ownsProblem` (`:66-72`).
 - The `verdict` line adds `ownsFix: { reason, from: <Owns of the launch>, to: <corrected Owns> }`. `ladderLib.judge` is called as for any `approve`: no new attempt and no rung change.
 - `lib/delegate-approve.js` `approve` (`:226-255`) passes the options to `verdict`; for a read-only task, `--owns` is refused with the exact message `the Owns is corrected only on a task that edits; judge this one with aether-delegate verdict`.
-- Stop hook (`lib/continuity-hook.js`, `delegate-report.js` `unverdictedDelegates`): an approved `verdict` line already counts as a verdict; the test pins it and the code changes only if it does not.
+- The Stop hook is Task 23.
 
 **Tests (write first):** `tests/delegate-owns-fix.test.js` (new), with the fake editing task of `tests/delegate-approve.test.js` (read how it builds the launch, the worktree and a green test command), and cases in the existing files where they pin the changed paths:
 1. `approve with a corrected Owns closes the task`: a task whose launch Owns was `src/a/**` and whose work changed `src/b/x.js`; `approve --owns 'src/b/**' --owns-reason 'typo in AETHER-OWNS'` is accepted; the log's last line is a `verdict` with `verdict: 'approved'` and `ownsFix` equal to `{ reason: 'typo in AETHER-OWNS', from: ['src/a/**'], to: ['src/b/**'] }`; the log has no new `launch` and no `rise`.
@@ -267,10 +278,9 @@ In `tests/lane-delegate.test.js`, edit only a case that pins the old cleanup ord
 4. `--owns without --owns-reason (and the reverse) is refused` with `--owns and --owns-reason go together`.
 5. `a read-only task is refused` with the exact message above.
 6. `no worktree refuses with NO_WORKTREE` and `the tests ran again` (a counter in the fake test command is 1 after the call even though the cached result was green).
-7. `the Stop hook no longer asks for the verdict of the corrected task` (use the helper of `tests/continuity-posttool.test.js` or the Stop notice test that lists unverdicted results; the task is not listed after the fix).
-8. `verdict --verdict approve --owns … --owns-reason …` behaves as `approve`.
+7. `verdict --verdict approve --owns … --owns-reason …` behaves as `approve`.
 
-**Acceptance:** `npm test` passes; 1 and 7 fail on the old code (7 if the hook needs a change; otherwise it is kept as a pin). `bin/aether-delegate` stays at 160 lines or fewer.
+**Acceptance:** `npm test` passes; 1 fails on the old code. `bin/aether-delegate` stays at 160 lines or fewer.
 
 ### Task 11: a plan declares generated files once
 
@@ -411,14 +421,14 @@ In `tests/spend-bin.test.js`, change only a case that pins the usage of `aether-
 5. `a rejected or malformed call changes nothing and does not throw`.
 6. `no model request` (zero requests recorded).
 
-**Acceptance:** `claude plugin test plugins/aether` passes. `register.js` changes only by the import and the call.
+**Acceptance:** `claude plugin test plugins/aether` passes and `node --test tests/guards.test.js` passes (the new file has its header comment, plan D13). `register.js` changes only by the import and the call.
 
 ### Task 18: the Lead's rules say the 30-minute summary
 
 **Aether:**
 - Area: lead-rules
 - Owns: `plugins/aether/skills/using-aether/SKILL.md`, `plugins/aether/skills/autonomous-runs/SKILL.md`, `tests/using-aether-030.test.js`, `tests/skill-rules.test.js`, `tests/skill-idle.test.js`, `tests/session-start-parts.test.js`, `tests/autonomous-runs-skill.test.js`
-- Depends on: Task 2 — `tests/autonomous-runs-skill.test.js` is also in its Owns (usage string)
+- Depends on: Task 22 — `tests/autonomous-runs-skill.test.js` is also in its Owns (usage string)
 - Serves: R19
 
 **Interfaces:** the text. In `skills/using-aether/SKILL.md` (the rule near line 116, «schedule no wakeup … The exception is the fallback of the `aether:autonomous-runs` skill») add the second exception: while long work runs (a swarm, a delegate or an autonomous run) the Lead schedules **one** `ScheduleWakeup` of 1800 seconds whose `prompt` starts with `aether-summary:`, writes the owner a short summary when it wakes, schedules another while the work goes on, and stops when it ends; outside that the rule does not change. `skills/autonomous-runs/SKILL.md` repeats the exception for an autonomous run (it does not mention `ScheduleWakeup` today; put it where the skill speaks of waiting). Nothing in the system schedules the notice: the text is the only check. The part that holds the rule must stay within 9,800 characters (`tests/session-start-parts.test.js`): write it short and measure the margin; if it does not fit, shorten the text, never raise the limit.
@@ -443,7 +453,7 @@ In `tests/using-aether-030.test.js` (or `tests/skill-rules.test.js`, where the L
 - Serves: R20
 
 **Interfaces:** pages and what each says (in the words of the code, English, like the rest of the docs):
-- `docs/guide/delegates.md`: the Owns correction (`--owns` and `--owns-reason`, the `ownsFix` line), the `kept` path of the result line and `<data dir>/delegates/kept/`, the `run-start` line, the stop of the whole tree before the rescue, that `aether-wt remove` does not keep results, and the generated-files rule for delegates (read from the feature's plan).
+- `docs/guide/delegates.md`: the Owns correction (`--owns` and `--owns-reason`, the `ownsFix` line), the `kept` path of the result line and `<data dir>/delegates/kept/`, the `run-start` line, the stop of the whole tree before the rescue (by descendants while the runner lives and by the `AETHER_LANE_CALL` marks, `run/<key>.marks`, after it died; a native Claude attempt carries no mark, so a dead runner's children are not reached there), that `aether-wt remove` does not keep results, and the generated-files rule for delegates (read from the feature's plan).
 - `docs/guide/observe.md`: calibration on the last 30 days and the summary wakeup that is not counted (a class, not text).
 
 **Tests (write first):** in `tests/observe-docs.test.js` and `tests/delegate-docs.test.js`, one assertion each that the page names its new text (`30 days` and `aether-summary` in observe; `--owns-reason` and `run-start` in delegates), and run them to see them fail. Keep every other docs test green: each page with `title`, `description` and an integer `order`, every link and anchor resolving, every `` `aether-<name>` `` span a file of `plugins/aether/bin/`.
@@ -456,7 +466,8 @@ In `tests/using-aether-030.test.js` (or `tests/skill-rules.test.js`, where the L
 - Area: docs
 - Owns: `docs/guide/lanes.md`, `docs/guide/autonomy.md`, `docs/guide/troubleshooting.md`, `docs/reference/components.md`, `tests/lanes-docs.test.js`, `tests/swarm-stuck-docs.test.js`
 - Depends on: Task 1 — what `watch` says now
-- Depends on: Task 2 — the verb `beat` and the hours
+- Depends on: Task 2 — the hours and `awake.json`
+- Depends on: Task 22 — the verb `beat`
 - Depends on: Task 3 — the file `hooks/awake.mjs`
 - Depends on: Task 4 — the ops step answered by the mod
 - Depends on: Task 6 — `--harnesses none`
@@ -468,8 +479,8 @@ In `tests/using-aether-030.test.js` (or `tests/skill-rules.test.js`, where the L
 
 **Interfaces:** pages and what each says:
 - `docs/guide/lanes.md`: the `- Generated files:` line of a plan, the progress bar and what `aether-wt watch` warns of (an open wait, also when the watch is relaunched).
-- `docs/guide/autonomy.md`: the suspension does not count, the `awake.json` mark, `aether-autonomy beat`, the 10-minute gap, that the time between closing a session and resuming the run is discounted too (the owner's choice, plan question 8a), and the 30-minute summary of the Lead.
-- `docs/guide/troubleshooting.md`: the mod answers the ops step even when the prompt names another version's bins (and the model path remains with the `ops` option off), and `--harnesses none`.
+- `docs/guide/autonomy.md`: the suspension does not count, the `awake.json` mark, `aether-autonomy beat`, the 10-minute gap, that the time between closing a session and resuming the run is discounted too (the owner's choice, plan question 8a), that a run the owner leaves closed for days does not spend its hour ceiling on that time (the consequence of 8a), and the 30-minute summary of the Lead.
+- `docs/guide/troubleshooting.md`: the mod answers the ops step even when the prompt names another version's bins, provided the directory has `.claude-plugin/plugin.json` beside it and holds the bin (and the model path remains with the `ops` option off), and `--harnesses none`.
 - `docs/reference/components.md`: the verb `beat`, the verb `--progress`, `hooks/awake.mjs` and `hooks/progress.mjs` (the module `lib/progress.js` is already there from Task 16).
 
 **Tests (write first):** in `tests/lanes-docs.test.js` one assertion that `lanes.md` names `Generated files` and the progress bar, and in `tests/swarm-stuck-docs.test.js` one that the page that speaks of `watch` says an open wait is announced; run them to see them fail. Keep every other docs test green (README of 160 lines or fewer, links, anchors, `aether-<name>` spans, and the test that checks every module and hook file is declared in `components.md`).
@@ -482,7 +493,7 @@ In `tests/using-aether-030.test.js` (or `tests/skill-rules.test.js`, where the L
 - Area: docs
 - Owns: `docs/decisions.md`, `docs/index.md`, `tests/docs-032.test.js`, `tests/docs-facts.test.js`, `tests/defect-045-docs.test.js`, `tests/defect-046-docs.test.js`, `tests/aether-ext-docs.test.js`
 - Depends on: none
-- Serves: R20
+- Serves: R20, R21
 
 **Interfaces:**
 - `docs/decisions.md`: one new row, **A144**, after A143, with the owner's words from the intent card, «Como me recomiendas resolver los 12 issues de alta y media» and «Una spec con todo», what was decided (the points of plan D1 to D14 in a sentence each, with the owner's answers to the plan's questions 1 to 8) and `| Decided 2026-12-11; spec 056; issues #358, #357, #356, #355, #353, #336, #325, #350, #341, #343 |`.
@@ -491,4 +502,33 @@ In `tests/using-aether-030.test.js` (or `tests/skill-rules.test.js`, where the L
 
 **Tests (write first):** change the five range pins first to `A1–A144` (they fail), then add the row and the range in `docs/index.md` until they pass.
 
-**Acceptance:** `npm test` passes, including `tests/docs-facts.test.js`; the Lead then runs `npm run check` (code 0) on the branch.
+**Acceptance:** `npm test` passes, including `tests/docs-facts.test.js`; the Lead then runs `npm run check` (code 0) on the branch. Closing check of R21: no test added by this branch names `lane-smoke.js` or calls a real harness (`git diff main --stat -- tests` and a search of the new files for `lane-smoke`).
+
+### Task 22: the `aether-autonomy beat` verb
+
+**Aether:**
+- Area: autonomy
+- Owns: `plugins/aether/lib/autonomy-command.js`, `plugins/aether/bin/aether-autonomy`, `tests/aether-autonomy.test.js`, `tests/autonomous-runs-skill.test.js`, `tests/quota-brake-docs.test.js`
+- Depends on: Task 2 — `recordBeat` it calls
+- Serves: R2
+
+**Interfaces:** the verb `aether-autonomy beat --session <id>` in `lib/autonomy-command.js` calls `recordBeat(mainRoot, session, Date.now())` and prints one JSON line (`{"beat":true,"run":"<id>"}`, or `{"beat":false}`); `--session` is required. It is added to the usage string with this exact tail: `… | beat --session <id> | quarantine grants|run <id> | …`. The bin stays thin.
+
+**Tests (write first):** in `tests/aether-autonomy.test.js`: the `USAGE` constant gets the `beat` tail above; `beat --session <id>` through the bin on a run opened by `start` prints `beat: true` and the run id, and for a session with no open run prints `{"beat":false}`; without `--session` it fails with the usage. The usage string appears the same in every test that pins it (`tests/autonomous-runs-skill.test.js`, `tests/quota-brake-docs.test.js`).
+
+**Acceptance:** `npm test` passes; the `beat` cases fail on the old code. `bin/aether-autonomy` stays under 160 lines.
+
+### Task 23: the Stop hook no longer asks for the verdict of a corrected approval
+
+**Aether:**
+- Area: delegates
+- Owns: `plugins/aether/lib/continuity-hook.js`, `plugins/aether/lib/delegate-report.js`, `tests/continuity-posttool.test.js`
+- Depends on: Task 8 — `tests/delegate-report.test.js` and the readers of the log are settled; this task changes `delegate-report.js` only if the Stop hook needs it
+- Depends on: Task 10 — the approval that corrects the Owns
+- Serves: R12
+
+**Interfaces:** Stop hook (`lib/continuity-hook.js:87-121`, `delegate-report.js` `unverdictedDelegates`): an approved `verdict` line already counts as a verdict, so the one that carries `ownsFix` does too. The test pins it and the code changes only if it does not.
+
+**Tests (write first):** in `tests/continuity-posttool.test.js` (or the Stop notice test that lists unverdicted results, where its helper lives; keep its name in the Owns): `the Stop hook no longer asks for the verdict of the corrected task`: a log with a `launch` and a `result` of an editing task and then a `verdict` line with `verdict: 'approved'` and `ownsFix` → the task is not listed as unverdicted; the same log without the `verdict` line lists it.
+
+**Acceptance:** `npm test` passes; the test fails on the old code only if the hook needed a change, and otherwise stays as a pin (the commit message says which).
