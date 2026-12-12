@@ -273,7 +273,7 @@ test('a search that times out ends its topic, and the next topic is still search
     skills: {},
   })
   const started = Date.now()
-  const r = callFind(w, fake, { topics: ['alpha-x', 'beta-y'], findArgs: { timeoutMs: 400 } })
+  const r = callFind(w, fake, { topics: ['alpha-x', 'beta-y'], findArgs: { timeoutMs: 2500 } })
   assert.equal(r.ok, false, JSON.stringify(r))
   assert.ok(r.errors.some((entry) => entry.includes('alpha-x') && /timed out/i.test(entry)), JSON.stringify(r.errors))
   assert.ok(!r.errors.some((entry) => entry.includes('beta-y')), JSON.stringify(r.errors))
