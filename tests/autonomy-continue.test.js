@@ -21,6 +21,9 @@ test('R15: continue makes the named run the run of the session that calls, and t
   const diary = fs.readFileSync(a.diary, 'utf8')
   assert.ok(diary.includes('## Continuación') && diary.includes(A) && diary.includes(B), diary)
   assert.equal(autonomy.status(repo.dir, { session: B, dataDir, now: T0 + 20 * MIN }).id, a.run.id)
+  // B works the run awake: the mod beats every minute (spec 056 R2). Without beats the time since the last one is a
+  // suspension and would not count toward the ceiling.
+  for (let at = T0 + 11 * MIN; at <= LATER; at += MIN) autonomy.recordBeat(repo.dir, B, at)
   assert.equal(autonomy.launchRefusal(repo.dir, { session: B, dataDir, now: LATER }).stop, 'time')
   assert.equal(autonomy.spend(repo.dir, 2, 'seat/y', { session: B, dataDir, now: LATER }).id, a.run.id)
   assert.equal(autonomy.extend(repo.dir, { hours: 5, quote: QUOTE, session: B }, { configDir, now: LATER }).ok, true)

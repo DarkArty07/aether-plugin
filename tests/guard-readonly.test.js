@@ -263,3 +263,23 @@ test('GNU time options that name a registry or run file are writes, for the Lead
     }
   }
 })
+
+test('GNU time -o to an autonomy directory gets the same decision as a redirection to it (#355, R5, review 3 finding 19)', (t) => {
+  const repo = makeRepo(t)
+  const target = '.aether/autonomy/auto-x/foo'
+  const reasonOf = (decision) => decision && decision.reason.split(' instead of ')[0]
+  for (const who of [LEAD, READ_ONLY_AGENT]) {
+    const reference = bash(`cat y > ${target}`, repo.dir, who)
+    assert.ok(reference, `the redirection into the autonomy directory is refused for ${JSON.stringify(who)}`)
+    for (const command of [`time -o ${target} cat y`, `time --output=${target} cat y`]) {
+      const decision = bash(command, repo.dir, who)
+      assert.ok(decision, `${command} ${JSON.stringify(who)}`)
+      assert.equal(reasonOf(decision), reasonOf(reference), `${command} ${JSON.stringify(who)}`)
+    }
+    // A variable in the destination is read with the assignments before it, as it is for a redirection (spec 054 R4).
+    const viaVariable = bash(`X=.aether/autonomy; time -o $X/auto-x/foo cat y`, repo.dir, who)
+    const viaVariableRedirect = bash(`X=.aether/autonomy; cat y > $X/auto-x/foo`, repo.dir, who)
+    assert.ok(viaVariableRedirect, 'the redirection through a variable is refused')
+    assert.equal(reasonOf(viaVariable), reasonOf(viaVariableRedirect), `time -o through a variable ${JSON.stringify(who)}`)
+  }
+})

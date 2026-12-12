@@ -16,6 +16,12 @@ test('the rules tell the Lead how to handle skills, continuity and the order of 
   assert.ok(!/onboard/i.test(text))
 })
 
+test('the Verify before you relay rule keeps the sentence that makes the Lead give a verdict before relaying claims (spec 056 R19, final review 3, finding 16)', () => {
+  const bullet = text.split('\n').find((line) => line.startsWith('- **Verify before you relay:**'))
+  assert.ok(bullet, 'the rules have the Verify before you relay bullet')
+  assert.ok(bullet.includes('Give a verdict before relaying claims.'), 'the bullet keeps «Give a verdict before relaying claims.»')
+})
+
 test('the Lead checks its tools first and waits for the owner when one is missing (issue 187)', () => {
   const tools = text.split(/\n(?=## )/).find((section) => section.startsWith('## Tools'))
   assert.ok(tools, 'the bootstrap has a ## Tools section')

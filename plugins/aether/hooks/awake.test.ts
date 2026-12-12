@@ -6,16 +6,21 @@ const NOW = Date.parse('2026-12-12T10:00:00.000Z')
 const MINUTE = 60_000
 const SESSION = 's1'
 const PROJECT = '/home/u/project'
+// A session's working directory that was deleted, as when the Lead's shell stays inside a removed worktree.
+const GONE = '/home/u/worktree-gone'
 
 type Run = { argv: string[]; init: any }
 
 // Answers what the timer asks Claude Code for: the session's working directory and the bin's run, which is
 // recorded. A model request of the session would be counted too; the timer must make none.
-function stubs(on, { runFails = false } = {}) {
+function stubs(on, { runFails = false, sessionCwdMissing = false } = {}) {
   const clock = mock.clock(on, { now: NOW })
   const runs: Run[] = []
   let models = 0
-  on('session.cwd', () => ({ value: PROJECT }))
+  on('session.cwd', () => ({ value: sessionCwdMissing ? GONE : PROJECT }))
+  // The beat asks whether the session's cwd exists: every directory does, except GONE.
+  on('fs.exists', ($, e) => ({ value: e.path !== GONE }))
+  if (sessionCwdMissing) mock.env(on, { HOME: '/home/u', CLAUDE_PROJECT_DIR: PROJECT })
   on('classic.SessionStart', () => ({}))
   on('session.end', () => ({ sessionId: SESSION }))
   on('agent.offer', () => ({ isOffered: true }))
@@ -87,6 +92,18 @@ test('a failing beat does not throw, and the timer keeps going', async ($, on) =
   await s.clock.advance(0)
   await s.clock.advance(MINUTE * 3)
   expect(beatsOf(s.runs)).toHaveLength(4)
+})
+
+// #357 (spec 056, final review 3): a beat in a deleted session cwd used to fail in silence, and the next good beat
+// then counted the gap as suspension. It runs in the project root instead, as the ops commands do (opsCwd).
+test('a beat whose session cwd no longer exists runs in the project root', async ($, on) => {
+  const s = stubs(on, { sessionCwdMissing: true })
+  await startLead($)
+  await s.clock.advance(0)
+  await s.clock.advance(MINUTE)
+  const beats = beatsOf(s.runs)
+  expect(beats).toHaveLength(2)
+  expect(beats.map((run) => run.init.cwd)).toEqual([PROJECT, PROJECT])
 })
 
 test('a second start of the same session keeps one timer', async ($, on) => {
