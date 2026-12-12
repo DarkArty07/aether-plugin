@@ -1362,12 +1362,14 @@ function statusOfRun(run, paths, now, { mainRoot = null, dataDir = runDataDir() 
   }
 }
 
-function status(mainRoot, { now = Date.now(), dataDir = runDataDir(), session = null, id = null } = {}) {
+// The status of a run. With `settle` it ends the pause whose resumeAt has passed and writes run.json (the run's own
+// command does that); without it, it only reads, so a reader such as the progress line never ends a pause.
+function readStatus(mainRoot, { now = Date.now(), dataDir = runDataDir(), session = null, id = null } = {}, { settle }) {
   const sel = selectRun(mainRoot, { session, id })
   const resolvedDataDir = resolveDataDir(dataDir)
   if (sel.ok) {
     const ownRun = id === null || id === undefined || (session && sel.item.run.session === session)
-    if (ownRun && resumeAfterWait(sel.item.run, now)) writeJsonFile(sel.item.paths.runFile, sel.item.run)
+    if (settle && ownRun && resumeAfterWait(sel.item.run, now)) writeJsonFile(sel.item.paths.runFile, sel.item.run)
     return statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir: resolvedDataDir })
   }
   if (sel.code === 'no-run' || sel.code === 'not-open') return { open: false }
@@ -1376,6 +1378,15 @@ function status(mainRoot, { now = Date.now(), dataDir = runDataDir(), session = 
     return { ...statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir: resolvedDataDir }), foreign: true }
   }
   return { open: true, selected: false, code: sel.code, runs: sel.runs, message: sel.message }
+}
+
+function status(mainRoot, opts = {}) {
+  return readStatus(mainRoot, opts, { settle: true })
+}
+
+// The same status as status(), read only: it writes nothing and ends no pause.
+function statusPeek(mainRoot, opts = {}) {
+  return readStatus(mainRoot, opts, { settle: false })
 }
 
 function launchRefusal(cwd, { session = null, dataDir = runDataDir(), now = Date.now() } = {}) {
@@ -1790,6 +1801,7 @@ module.exports = {
   launchRefusal,
   spend,
   status,
+  statusPeek,
   end,
   continueRun,
   AWAKE_BEAT_MS,

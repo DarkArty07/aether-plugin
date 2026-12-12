@@ -9,6 +9,7 @@ const { PLUGIN, makeRepo, runBin, tempDir, useDataDir } = require('./helpers.js'
 const { A, HOUR, T0, setupRuns } = require('./run-session-fixture.js')
 const { progressOf } = require('../plugins/aether/lib/progress.js')
 const delegateLog = require('../plugins/aether/lib/delegate-log.js')
+const autonomy = require('../plugins/aether/lib/autonomy.js')
 const { writeJson } = require('../plugins/aether/lib/run.js')
 
 const LIB = path.join(PLUGIN, 'lib', 'progress.js')
@@ -170,4 +171,44 @@ test('no model request is made: progressOf starts only git, and reads files', (t
   assert.equal(r.status, 0, r.stderr)
   assert.equal(JSON.parse(r.stdout).active, true)
   assert.deepEqual([...new Set(fs.readFileSync(spawnLog, 'utf8').trim().split('\n'))], ['git'])
+})
+
+// The run folder of a delegate, shaped as lane-delegate.js writes it: no plan, one task-1 with area and tierReason 'delegate'.
+function makeDelegateRun(repo, runId, { session = SESSION, written = NOW - 2 * MIN } = {}) {
+  const dir = path.join(repo.dir, '.aether', 'runs', runId)
+  writeJson(path.join(dir, 'graph.json'), {
+    runId,
+    plan: null,
+    spec: null,
+    integration: { branch: 'feature/x', base: 'abc', firstBase: 'abc', watched: false },
+    tasks: { 'task-1': { number: 1, title: 'delegate', tier: 'haiku', tierReason: 'delegate', effort: 'low', review: 'high', area: 'delegate', owns: [], dependsOn: [] } },
+    waves: [['task-1']],
+    maxAgents: 1,
+  })
+  writeJson(path.join(dir, 'state.json'), { runId, status: 'compiled', plan: null, compiledAt: new Date(written).toISOString(), launches: 1, session })
+  fs.mkdirSync(path.join(repo.dir, '.aether', 'worktrees', runId, 'task-1'), { recursive: true })
+  ageTree(dir, written)
+  return dir
+}
+
+test('an external delegate run, with the shape lane-delegate.js writes, is not a swarm', (t) => {
+  const repo = makeRepo(t)
+  const dataDir = useDataDir(t)
+  makeDelegateRun(repo, RUN)
+  assert.deepEqual(progressOf({ cwd: repo.dir, dataDir, session: SESSION, now: NOW }), { active: false, text: '' })
+})
+
+test('reading the progress of a run paused for quota, past its resumeAt, writes nothing and does not end the pause', (t) => {
+  const s = setupRuns(t, { ids: [A] })
+  const id = s.open(A, { hours: 8 }, T0).run.id
+  const crossing = { kind: 'five_hour', percentUsed: 96, resetsAt: new Date(T0 + 3 * HOUR).toISOString(), threshold: 95, notify: { sent: true, reason: null } }
+  autonomy.recordCrossing(s.repo.dir, crossing, { now: T0 + MIN, dataDir: s.dataDir, session: A })
+  const resumeAt = Date.parse(s.read(id).quotaPauses[0].resumeAt)
+  assert.equal(s.read(id).quotaPauses[0].resumed, null)
+  const before = s.raw(id)
+  const now = resumeAt + 5 * MIN
+  const out = progressOf({ cwd: s.repo.dir, dataDir: s.dataDir, session: A, now })
+  assert.equal(out.active, true)
+  assert.equal(s.raw(id), before)
+  assert.equal(s.read(id).quotaPauses[0].resumed, null)
 })
