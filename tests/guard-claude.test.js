@@ -103,3 +103,31 @@ test('a repository that git cannot read still refuses the settings and the hooks
   }
   for (const who of agents) assert.equal(decide(file(broken, path.join(dir, 'src', 'a.js'), who)), null, JSON.stringify(who))
 })
+
+test('GNU time writes its -o destination: each spelling is refused as a redirection to the same file (#355, R5)', (t) => {
+  const w = world(t)
+  const D = path.join(w.claude, 'settings.json')
+  const reference = bash(w, `echo hi > ${D}`)
+  assert.ok(reference && REASON.test(reference.reason))
+  for (const command of [
+    `/usr/bin/time --output=${D} cat x`,
+    `time -o ${D} cat x`,
+    `time -o${D} cat x`,
+    `time --output ${D} cat x`,
+    `time --out=${D} cat x`,
+    `time -a -o ${D} cat x`,
+    `time -ao ${D} cat x`,
+    `time -p -o ${D} cat x`,
+    `ls | time -o ${D} cat x`,
+  ]) {
+    assert.deepEqual(bash(w, command), reference, command)
+  }
+})
+
+test('GNU time reads pass, and an unprotected -o destination follows the rules of a redirection (#355, R5)', (t) => {
+  const w = world(t)
+  for (const command of ['time cat x', '/usr/bin/time -p cat x', 'time -v git status']) {
+    assert.equal(bash(w, command), null, command)
+  }
+  assert.deepEqual(bash(w, 'time -o /tmp/t.txt cat x'), bash(w, 'cat x > /tmp/t.txt'))
+})

@@ -215,3 +215,21 @@ test('an authorized aether-autonomy call still has its redirections examined (R3
   assert.equal(bash('aether-autonomy grant --class push --quote "no toques grants.json"', repo.dir, LEAD), null)
   assert.equal(bash('aether-autonomy status 2>&1 > /dev/null', repo.dir, LEAD), null)
 })
+
+test('GNU time options that name a registry or run file are writes, for the Lead and a read-only agent (#355, R3)', (t) => {
+  const repo = makeRepo(t)
+  const { A, grants } = pathsOf(repo.dir)
+  for (const target of [`${A}/run.json`, grants]) {
+    for (const command of [`time -o ${target} cat x`, `time -ao${target} cat x`, `time --out=${target} cat x`, `time -a -o ${target} cat x`]) {
+      for (const who of [LEAD, READ_ONLY_AGENT]) {
+        // The reason names the words it found (the command's own), so the two are compared up to that naming.
+        const reasonOf = (decision) => decision && decision.reason.split(' instead of ')[0]
+        const reference = bash(`echo hi > ${target}`, repo.dir, who)
+        assert.ok(reference, `the redirection is refused for ${JSON.stringify(who)}`)
+        const decision = bash(command, repo.dir, who)
+        assert.ok(decision, `${command} ${JSON.stringify(who)}`)
+        assert.equal(reasonOf(decision), reasonOf(reference), `${command} ${JSON.stringify(who)}`)
+      }
+    }
+  }
+})

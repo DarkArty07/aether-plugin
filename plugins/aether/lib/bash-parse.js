@@ -4,8 +4,9 @@
 // that split a command line into words. guard.js requires this module and re-exports
 // its four public functions, and continuity-posttool.js requires it directly, so the
 // parser no longer lives inside the guard. The four public functions are
-// commandSegments, dropWrappers, nameOf and redirectTargets; the rest is shared
-// with guard.js, which classifies the segments this module reads.
+// commandSegments, dropWrappers, nameOf and redirectTargets; wrapperOutputs and wrapperWrites read the
+// options of GNU time that write a file (-o, --output). The rest is shared with guard.js, which classifies
+// the segments this module reads.
 // Family: none.
 
 const path = require('node:path')
@@ -17,7 +18,14 @@ const TIMEOUT_VALUED = ['-s', '--signal', '-k', '--kill-after']
 const NICE_VALUED = ['-n']
 const EXEC_VALUED = ['-a']
 // The wrappers whose only options take no value.
-const PLAIN_WRAPPERS = new Set(['nohup', 'time', 'command'])
+const PLAIN_WRAPPERS = new Set(['nohup', 'command'])
+// The long options of GNU time, by name, and whether each takes a value. A name is read in full or as a unique prefix.
+const TIME_LONG = new Map([
+  ['append', false], ['format', true], ['output', true], ['portability', false],
+  ['verbose', false], ['quiet', false], ['help', false], ['version', false],
+])
+// The short options of GNU time that take a value: -o is the file it writes, -f is a format.
+const TIME_SHORT_VALUED = new Set(['o', 'f'])
 // The shells that run the script after -c, and eval, which runs its words joined by spaces.
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash'])
 // A script that a shell or eval runs is classed this many levels deep, the command itself being level 0.
@@ -35,10 +43,65 @@ function nameOf(word) {
   return word.includes('/') ? path.posix.basename(word) : word
 }
 
-// The words that the wrappers in front of a command leave: sudo, env, timeout, nice, exec and the plain
-// wrappers, each with its options, and NAME=value assignments. timeout also takes its duration.
-function dropWrappers(words) {
+// The options of GNU time that start at index i of words (the words after time), and the paths they write. The index
+// returned is the first word after the options. -o and --output take the path that they write, -f and --format take a
+// format, -a, -p, -v and -q take nothing, and -- ends the options. A long name may be a unique prefix of its option.
+function timeOptions(words, i) {
+  const outputs = []
+  let at = i
+  while (at < words.length && words[at].startsWith('-') && words[at] !== '-') {
+    const word = words[at]
+    if (word === '--') return { at: at + 1, outputs }
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=')
+      const full = timeLongName(eq === -1 ? word.slice(2) : word.slice(2, eq))
+      if (eq !== -1) {
+        if (full === 'output') outputs.push(word.slice(eq + 1))
+        at++
+      } else if (full !== null && TIME_LONG.get(full)) {
+        if (full === 'output' && at + 1 < words.length) outputs.push(words[at + 1])
+        at += 2
+      } else {
+        at++
+      }
+      continue
+    }
+    // A cluster of short options (-ao, -ap) reads its first valued option: the rest of the word is its value, or else the next word.
+    let j = 1
+    while (j < word.length && !TIME_SHORT_VALUED.has(word[j])) j++
+    if (j === word.length) {
+      at++
+    } else if (j + 1 < word.length) {
+      if (word[j] === 'o') outputs.push(word.slice(j + 1))
+      at++
+    } else {
+      if (word[j] === 'o' && at + 1 < words.length) outputs.push(words[at + 1])
+      at += 2
+    }
+  }
+  return { at, outputs }
+}
+
+// The full name of a GNU time long option, given its name or a unique prefix of it, or null.
+function timeLongName(name) {
+  if (TIME_LONG.has(name)) return name
+  const matches = [...TIME_LONG.keys()].filter((full) => full.startsWith(name))
+  return matches.length === 1 ? matches[0] : null
+}
+
+// The options of GNU time at the start of words (the words after time): the words after them, and the paths
+// that the options write, in order. A destination is a write of the command, as a redirection is.
+function wrapperOutputs(words) {
+  const { at, outputs } = timeOptions(words, 0)
+  return { rest: words.slice(at), outputs }
+}
+
+// The words that the wrappers in front of a command leave, and the paths that the options of time in front of it
+// write. The wrappers are sudo, env, timeout, nice, exec and the plain wrappers, each with its options, and NAME=value
+// assignments. timeout also takes its duration.
+function unwrap(words) {
   let i = 0
+  const outputs = []
   while (i < words.length) {
     // An assignment is read as it is written; a wrapper by its name, so /usr/bin/sudo is sudo.
     const word = nameOf(words[i])
@@ -48,10 +111,23 @@ function dropWrappers(words) {
     else if (word === 'timeout') i = skipOptions(words, i + 1, TIMEOUT_VALUED) + 1
     else if (word === 'nice') i = skipOptions(words, i + 1, NICE_VALUED)
     else if (word === 'exec') i = skipOptions(words, i + 1, EXEC_VALUED)
-    else if (PLAIN_WRAPPERS.has(word)) i = skipOptions(words, i + 1, [])
+    else if (word === 'time') {
+      const read = timeOptions(words, i + 1)
+      i = read.at
+      outputs.push(...read.outputs)
+    } else if (PLAIN_WRAPPERS.has(word)) i = skipOptions(words, i + 1, [])
     else break
   }
-  return words.slice(i)
+  return { rest: words.slice(i), outputs }
+}
+
+function dropWrappers(words) {
+  return unwrap(words).rest
+}
+
+// The paths that the options of the wrappers in front of a command write (GNU time -o and --output).
+function wrapperWrites(words) {
+  return unwrap(words).outputs
 }
 
 // The script that a shell or eval runs, or null. A shell runs the word after its first single-dash
@@ -547,6 +623,8 @@ module.exports = {
   dropWrappers,
   nameOf,
   redirectTargets,
+  wrapperOutputs,
+  wrapperWrites,
   // Shared with guard.js, which classifies the segments this module reads.
   segmentsOf,
   unquotedRedirection,

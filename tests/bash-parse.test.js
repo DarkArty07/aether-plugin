@@ -59,3 +59,34 @@ test('continuity-posttool.js no longer mentions guard.js', () => {
   assert.equal(text.includes('guard.js'), false)
   assert.ok(text.includes("require('./bash-parse.js')"))
 })
+
+test('wrapperOutputs reads the destinations of GNU time options, and the words after them (#355)', () => {
+  const D = '/home/u/.claude/settings.json'
+  const cases = [
+    [['-o', D, 'cat', 'x'], [D], ['cat', 'x']],
+    [['-o' + D, 'cat', 'x'], [D], ['cat', 'x']],
+    [['--output=' + D, 'cat', 'x'], [D], ['cat', 'x']],
+    [['--output', D, 'cat', 'x'], [D], ['cat', 'x']],
+    [['--out=' + D, 'cat', 'x'], [D], ['cat', 'x']],
+    [['--outp', D, 'cat', 'x'], [D], ['cat', 'x']],
+    [['-a', '-o', D, 'cat', 'x'], [D], ['cat', 'x']],
+    [['-ao', D, 'cat', 'x'], [D], ['cat', 'x']],
+    [['-p', 'cat', 'x'], [], ['cat', 'x']],
+    [['-ap', 'cat', 'x'], [], ['cat', 'x']],
+    [['-f', '%e', 'cat', 'x'], [], ['cat', 'x']],
+    [['--', 'cat', 'x'], [], ['cat', 'x']],
+  ]
+  for (const [words, outputs, rest] of cases) {
+    const got = parse.wrapperOutputs(words)
+    assert.deepEqual(got.outputs, outputs, JSON.stringify(words))
+    assert.deepEqual(got.rest, rest, JSON.stringify(words))
+  }
+})
+
+test('dropWrappers takes the options of time and keeps its command, and the other wrappers are unchanged', () => {
+  const D = '/home/u/.claude/settings.json'
+  assert.deepEqual(parse.dropWrappers(['/usr/bin/time', '-o', D, 'cat', 'x']), ['cat', 'x'])
+  assert.deepEqual(parse.dropWrappers(['time', '--output=' + D, 'cat', 'x']), ['cat', 'x'])
+  assert.deepEqual(parse.dropWrappers(['nohup', '-p', 'cat', 'x']), ['cat', 'x'])
+  assert.deepEqual(parse.dropWrappers(['command', '-v', 'cat']), ['cat'])
+})
