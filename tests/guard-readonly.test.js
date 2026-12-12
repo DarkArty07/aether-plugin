@@ -56,6 +56,10 @@ function lists(repoDir) {
     `timeout 5 cat ${A}/run.json`,
     // A word that holds `rm` or `exec` inside it is not a write call of node: only a whole API name is.
     `node -e "console.log(require('${A}/run.json').germ)"`,
+    // GNU time with no destination (or one that is not protected) is a read of what it runs.
+    'time cat x',
+    '/usr/bin/time -p cat x',
+    'time -v git status',
   ]
   const REFUSE = [
     `echo x > ${A}/run.json`,
@@ -113,6 +117,14 @@ function lists(repoDir) {
     `env -S'sh -c "cp /tmp/x ${A}/run.json"' cat y`,
     `GH_BROWSER="sh -c 'cp /tmp/x ${A}/run.json'" gh issue view 1 --web`,
     `/usr/bin/time --output=${A}/../grants.json sort x`,
+    // The destination of GNU time -o is a write, also in front of a read-only find or gh (the exempt branch).
+    'time -o ~/.claude/settings.json cat x',
+    '/usr/bin/time --output=~/.claude/settings.json cat x',
+    'time -ao~/.claude/hooks/a.sh cat x',
+    'time -o ~/.claude/hooks/a.sh find .',
+    'time --output=~/.claude/settings.json gh issue list',
+    `time -o ${A}/run.json find .`,
+    `time --output=${A}/../grants.json gh issue list`,
     // A read-write redirection opens its file for writing: a read or an authorized call does not exempt it.
     `printf '%-4096s' '{}' 1<> ${A}/grants.json`,
     `cat /tmp/x 1<>${A}/run.json`,
