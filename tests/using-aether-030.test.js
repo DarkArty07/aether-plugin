@@ -150,3 +150,17 @@ test('the AETHER-OWNS globs are separated by commas, never by spaces, and the br
   assert.ok(task, 'the call names AETHER-TASK')
   assert.ok(task.includes("the task's name. "), 'the AETHER-TASK line gives the task name')
 })
+
+test('long work gets one summary wakeup of 30 minutes that stops when the work ends, as the second exception to the no-wakeup rule (R19)', () => {
+  const background = text.split('\n').find((line) => line.startsWith('- **In the background:**'))
+  assert.ok(background, 'the rules have the In the background bullet')
+  // The old rule sentence stays as it was; the exception goes after it.
+  assert.ok(background.includes('the notification of a delegate wakes you: end your turn; schedule no wakeup (`ScheduleWakeup`, cron or sleep). The exception is the fallback of the `aether:autonomous-runs` skill.'))
+  assert.match(background, /exception/i)
+  assert.match(background, /ScheduleWakeup/)
+  assert.ok(background.includes('The second exception:'), 'the bullet names the second exception')
+  assert.ok(text.includes('aether-summary:'), 'the summary wakeup is marked by the prompt prefix aether-summary:')
+  assert.ok(text.includes('1800 seconds'), 'the summary wakeup waits 1800 seconds')
+  assert.ok(text.includes('30 minutes'), 'the summary wakeup is every 30 minutes')
+  assert.ok(text.includes('stops when the work ends'), 'the Lead stops the summary when the work ends')
+})
