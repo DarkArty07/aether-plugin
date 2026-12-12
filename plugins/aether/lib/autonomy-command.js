@@ -21,6 +21,7 @@
 // aether-autonomy brake-crossing --kind five_hour|seven_day --percent <n> --resets-at <iso> --threshold <n> --notify sent|failed [--notify-reason <text>] [--session <id>]
 // aether-autonomy quota-saved --from <saved.json>
 // aether-autonomy quota-brake [--session <id>] [--run <swarmRunId>]…
+// aether-autonomy beat   --session <id>
 // aether-autonomy quarantine grants|run <id>
 // aether-autonomy trust --author <autor> --quote <texto> [--session <id>] [--remove]
 
@@ -35,7 +36,7 @@ const { stopAll } = require('./delegate-run.js')
 const WT_BIN = path.join(__dirname, '..', 'bin', 'aether-wt')
 
 const USAGE =
-  'usage: aether-autonomy grant --class <class> --quote <text> [--session <id>] [--scope repo|session] | revoke --class <class> --quote <text> [--session <id>] [--all] | check <class> [--session <id>] | list | start --quote <text> [--session <id>] [--hours N] [--usd N] | extend --hours N --usd N|unlimited --quote <text> [--session <id>] | spend <usd> --source <label> [--session <id>] | status [<id>] [--session <id>] | end [<id>] --outcome done|ceiling|incomplete [--session <id>] | continue <id> [--session <id>] | brake-settings [--session <id>] | brake-off --quote <text> [--session <id>] | brake-crossing --kind five_hour|seven_day --percent <n> --resets-at <iso> --threshold <n> --notify sent|failed [--notify-reason <text>] [--session <id>] | quota-saved --from <saved.json> | quota-brake [--session <id>] [--run <swarmRunId>]… (does not stop workflows or lane calls) | quarantine grants|run <id> | trust --author <autor> --quote <texto> [--session <id>] [--remove]'
+  'usage: aether-autonomy grant --class <class> --quote <text> [--session <id>] [--scope repo|session] | revoke --class <class> --quote <text> [--session <id>] [--all] | check <class> [--session <id>] | list | start --quote <text> [--session <id>] [--hours N] [--usd N] | extend --hours N --usd N|unlimited --quote <text> [--session <id>] | spend <usd> --source <label> [--session <id>] | status [<id>] [--session <id>] | end [<id>] --outcome done|ceiling|incomplete [--session <id>] | continue <id> [--session <id>] | brake-settings [--session <id>] | brake-off --quote <text> [--session <id>] | brake-crossing --kind five_hour|seven_day --percent <n> --resets-at <iso> --threshold <n> --notify sent|failed [--notify-reason <text>] [--session <id>] | quota-saved --from <saved.json> | quota-brake [--session <id>] [--run <swarmRunId>]… (does not stop workflows or lane calls) | beat --session <id> | quarantine grants|run <id> | trust --author <autor> --quote <texto> [--session <id>] [--remove]'
 
 const AUTO_RUN_ID_RE = /^auto-[0-9]{8}-[0-9]{6}-[0-9a-f]+$/
 
@@ -116,7 +117,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
   const remove = sub === 'trust' && argv.includes('--remove')
   const rest = argv.slice(1).filter((a) => !((sub === 'revoke' && a === '--all') || (sub === 'trust' && a === '--remove')))
 
-  if (!sub || !['grant', 'revoke', 'check', 'list', 'start', 'extend', 'spend', 'status', 'end', 'continue', 'brake-settings', 'brake-off', 'brake-crossing', 'quota-saved', 'quota-brake', 'quarantine', 'trust'].includes(sub)) {
+  if (!sub || !['grant', 'revoke', 'check', 'list', 'start', 'extend', 'spend', 'status', 'end', 'continue', 'brake-settings', 'brake-off', 'brake-crossing', 'quota-saved', 'quota-brake', 'beat', 'quarantine', 'trust'].includes(sub)) {
     throw new Error(USAGE)
   }
 
@@ -139,6 +140,13 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
   }
 
   const { mainRoot, gitCommonDir } = repoPaths(cwd)
+
+  if (sub === 'beat') {
+    // The mark of life of a session's open run (R2); --session is required, the environment is not read.
+    const session = value(rest, '--session')
+    if (!session) throw new Error(USAGE)
+    return { code: 0, out: autonomy.recordBeat(mainRoot, session, Date.now()) }
+  }
 
   if (sub === 'quarantine') {
     ensureExcluded(gitCommonDir)
