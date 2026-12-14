@@ -403,7 +403,7 @@ test('R11: aether-first-setup and aether-doctor are executable files of bin/, th
   }
   assert.ok(commandsIn(read('docs/reference/components.md')).includes('aether-doctor'), 'docs/reference/components.md names `aether-doctor`')
   const components = read('docs/reference/components.md')
-  for (const text of ['`plugins/aether/launcher/aether-lead`', '`setup` skill', '`doctor` skill', '`help` skill', 'sixteen commands of `bin/`']) {
+  for (const text of ['`plugins/aether/launcher/aether-lead`', '`setup` skill', '`doctor` skill', '`help` skill', 'seventeen commands of `bin/`']) {
     assert.ok(components.includes(text), `docs/reference/components.md has ${text}`)
   }
 })
@@ -458,7 +458,7 @@ test('C3: the repository paths in code spans exist', () => {
   }
 })
 
-const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16 }
+const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17 }
 
 test('R12: the count of commands of bin/ that the pages give is the count of its files', () => {
   let seen = 0
@@ -859,7 +859,7 @@ test('decisions A117 to A120 are recorded with the owner quotes, the index names
     assert.ok(rowOf(id).includes(quote), `${id} quotes the owner: ${quote}`)
   }
   assert.match(decisions, /about five tool calls/)
-  assert.match(read('docs/index.md'), /A1–A146/)
+  assert.match(read('docs/index.md'), /A1–A147/)
 })
 
 test('the canonical countable rule is identical across the six places of R6, AGENTS.md says three parts, and the components page measures PostToolUse on reads (R6, R8, R12)', () => {

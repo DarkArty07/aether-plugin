@@ -109,7 +109,7 @@ Aether mantiene la continuidad entre sesiones ante cortes de terminal, reinicios
 
 ### Notas de sesión y privacidad
 
-Durante una sesión del Lead, cada turno, compactación o finalización registra una nota de sesión agnóstica de harness en `.aether/continuity/` bajo la raíz del proyecto (con lectura perezosa de notas heredadas en `memory/continuity/` del directorio de memoria de Claude).
+Durante una sesión del Lead, cada turno, compactación o finalización registra una nota de sesión agnóstica de harness en `.aether/continuity/` bajo la raíz del proyecto (con lectura perezosa de notas heredadas en `memory/continuity/` del directorio de memoria de Claude). El estado y la memoria compartidos entre harnesses residen en `~/.aether/` (`runs.jsonl`, `skills/trusted.json`, `exams/` y `~/.aether/memory/{OWNER.md,<repoKey>/MEMORY.md}`), administrados con `aether-memory` (`path`, `show`, `init-owner`, `link`) para enlazar de forma segura la memoria de Claude Code sin duplicarla.
 - Qué guarda: el harness (`claude`, `agy` o `codex`), el último mensaje del Lead, el resumen de la última compactación, la rama git y commit actuales, fecha y hora, id de sesión y proceso, y motivo de corte o cierre.
 - Privacidad: el texto de la conversación y las notas se guardan solo en la máquina del dueño dentro de `.aether/continuity/` (con respaldo heredado de `memory/continuity/`). Nunca salen del entorno local ni se envían a servidores externos.
 

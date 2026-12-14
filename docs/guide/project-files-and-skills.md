@@ -112,7 +112,7 @@ During an active Lead session, every turn, context compaction, and session termi
 - What it stores: the harness that ran the session, the Lead's most recent response, the latest compaction summary, the current git branch and commit hash, session and process IDs, startup timestamp, and termination or interruption reasons.
 - Privacy: conversation snippets and working notes remain exclusively on your local machine in `.aether/continuity/`. They are never transmitted over the network or uploaded to external registries.
 
-User-level cross-harness state (`runs.jsonl`, `skills/trusted.json`, `exams/`) lives in `~/.aether/` by default (with lazy fallback reads from the legacy plugin data directories so existing data keeps working without moving files at startup).
+User-level cross-harness state (`runs.jsonl`, `skills/trusted.json`, `exams/`) lives in `~/.aether/` by default (with lazy fallback reads from the legacy plugin data directories so existing data keeps working without moving files at startup). Shared cross-harness memory lives under `~/.aether/memory/` (`OWNER.md` included from `~/.claude/CLAUDE.md` via `@~/.aether/memory/OWNER.md`, plus `<repoKey>/MEMORY.md` and topic files), managed by `aether-memory` (`path`, `show`, `init-owner`, `link`) so Claude Code and Agy CLI read the same memory without copying files.
 
 ### Startup status notice
 

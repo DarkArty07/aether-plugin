@@ -647,6 +647,13 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
       lessonsLine = require('./lessons.js').startupNotice(mainRoot, { spanish: isSpanish(env) })
     } catch { lessonsLine = '' }
   }
+  let memoryLine = ''
+  if (source === 'startup' && mainRoot !== null) {
+    try {
+      const { isSpanish } = require('./continuity-store.js')
+      memoryLine = require('./memory.js').startupNotice(mainRoot, { env, spanish: isSpanish(env) })
+    } catch { memoryLine = '' }
+  }
   // The open run's note stays the last thing of the context (tests/session-start-autonomy.test.js): the continuity notice
   // goes before it.
   const runNote = autonomyNote(cwd, input.session_id)
@@ -659,7 +666,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   // The continuity notice that goes to the Lead's context (none for a project's first session), and the whole context.
   const contextOf = (lines) => {
     const contextNotice = firstSession ? '' : lines.join('\n')
-    const additionalContext = [baseContext, contextNotice, tidyLines.join('\n'), idleLines.join('\n'), topicLines.join('\n'), calibrationNote, modelLine, billingLines.join('\n'), lessonsLine, runNote]
+    const additionalContext = [baseContext, contextNotice, tidyLines.join('\n'), idleLines.join('\n'), topicLines.join('\n'), calibrationNote, modelLine, billingLines.join('\n'), lessonsLine, memoryLine, runNote]
       .filter(Boolean)
       .join('\n\n')
     return { contextNotice, additionalContext }
@@ -679,12 +686,14 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   }
 
   // The payload holds the whole context, so its length is the one to check: the model notice goes first, then the
-  // lessons notice, disorder, idle and topic lines.
-  while ((modelLine !== '' || lessonsLine !== '' || topicLines.length > 0 || idleLines.length > 0 || tidyLines.length > 0) && buildPayload(noticeLines).length > PART_LIMIT) {
+  // lessons and memory notices, disorder, idle and topic lines.
+  while ((modelLine !== '' || lessonsLine !== '' || memoryLine !== '' || topicLines.length > 0 || idleLines.length > 0 || tidyLines.length > 0) && buildPayload(noticeLines).length > PART_LIMIT) {
     if (modelLine !== '') {
       modelLine = ''
     } else if (lessonsLine !== '') {
       lessonsLine = ''
+    } else if (memoryLine !== '') {
+      memoryLine = ''
     } else if (topicLines.length > 0) {
       topicLines.pop()
     } else if (idleLines.length > 0) {
