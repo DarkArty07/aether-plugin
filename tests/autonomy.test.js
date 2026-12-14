@@ -105,7 +105,7 @@ test("verifyQuote needs 12 characters, the owner's own words, and the session's 
 test("grant records a verified quote with the time of the owner's message, and check covers its class", (t) => {
   const { configDir, mainRoot } = setup(t)
   const r = autonomy.grant(mainRoot, { class: 'merge-main', quote: MERGE, session: SESSION }, { configDir, now: T0 })
-  const expected = { class: 'merge-main', scope: 'repo', quote: MERGE, session: SESSION, time: '2026-10-09T19:32:31.611Z', added: '2026-10-09T20:00:00.000Z' }
+  const expected = { class: 'merge-main', scope: 'repo', quote: MERGE, harness: 'claude', session: SESSION, time: '2026-10-09T19:32:31.611Z', added: '2026-10-09T20:00:00.000Z' }
   assert.deepEqual(r, { ok: true, grant: expected })
   assert.deepEqual(JSON.parse(fs.readFileSync(grantsFile(mainRoot), 'utf8')), { grants: [expected], revoked: [] })
   assert.deepEqual(autonomy.check(mainRoot, 'merge-main', { configDir }), { ...expected, status: 'verified' })
@@ -231,6 +231,7 @@ test('start opens a run with the default ceilings and writes the diary skeleton'
   assert.deepEqual(run, {
     id: run.id,
     session: SESSION,
+    harness: 'claude',
     quote: HOURS,
     quoteTime: '2026-10-09T19:50:00.000Z',
     started: '2026-10-09T20:00:00.000Z',

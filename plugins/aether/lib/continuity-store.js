@@ -59,7 +59,14 @@ function memoryDir({ cwd, env = process.env, home = os.homedir() }) {
   return path.join(projects, encodeProjectPath(projectRoot(cwd)), 'memory')
 }
 
-const continuityDir = (options) => path.join(memoryDir(options), 'continuity')
+const legacyContinuityDir = (options) => path.join(memoryDir(options), 'continuity')
+const continuityDir = (options) => {
+  try {
+    return path.join(repoPaths(options.cwd).mainRoot, '.aether', 'continuity')
+  } catch {
+    return legacyContinuityDir(options)
+  }
+}
 
 // One process of /proc: its name, its parent and its start time (field 22 of stat), or null when it cannot be read.
 // The name sits between the parentheses, which may hold spaces, so the fields are counted after the last one.
@@ -76,19 +83,36 @@ function readStat(procRoot, pid) {
   }
 }
 
-// The claude process above the hook: the first process, climbing parents from `from`, whose name is claude. Null without
-// /proc, without such a process, or when the parent chain ends or loops.
-function claudeProcess({ procRoot = '/proc', from = process.ppid } = {}) {
+const HARNESS_PROCESSES = {
+  claude: ['claude'],
+  agy: ['agy', 'antigravity'],
+  codex: ['codex'],
+}
+
+// The host harness process above the hook: the first ancestor matching any known harness comm name.
+function harnessProcess({ procRoot = '/proc', from = process.ppid, names = HARNESS_PROCESSES } = {}) {
+  const byComm = new Map()
+  for (const [harness, list] of Object.entries(names)) {
+    for (const comm of list) byComm.set(comm, harness)
+  }
   const seen = new Set()
   let pid = from
   while (Number.isInteger(pid) && pid > 0 && !seen.has(pid)) {
     seen.add(pid)
     const stat = readStat(procRoot, pid)
     if (!stat) return null
-    if (stat.comm === 'claude') return { pid, start: stat.start }
+    const harness = byComm.get(stat.comm)
+    if (harness) return { pid, start: stat.start, harness }
     pid = stat.ppid
   }
   return null
+}
+
+// The claude process above the hook: the first process, climbing parents from `from`, whose name is claude. Null without
+// /proc, without such a process, or when the parent chain ends or loops.
+function claudeProcess({ procRoot = '/proc', from = process.ppid } = {}) {
+  const found = harnessProcess({ procRoot, from, names: { claude: HARNESS_PROCESSES.claude } })
+  return found ? { pid: found.pid, start: found.start } : null
 }
 
 // 'unknown' without /proc or without a process to look for; 'alive' when the process runs with the start time saved;
@@ -160,6 +184,22 @@ function readEntries(dir) {
 
 const readNotes = (dir) => readEntries(dir).map((entry) => entry.note)
 
+// Merges readable notes from multiple directories, keeping the newest copy per session id.
+function readNotesMerged(dirs) {
+  if (!Array.isArray(dirs)) return []
+  const bySession = new Map()
+  for (const dir of dirs) {
+    if (typeof dir !== 'string' || dir === '') continue
+    for (const note of readNotes(dir)) {
+      const existing = bySession.get(note.session)
+      if (!existing || numberOrZero(note.updatedAt) > numberOrZero(existing.updatedAt)) {
+        bySession.set(note.session, note)
+      }
+    }
+  }
+  return [...bySession.values()].sort((a, b) => numberOrZero(b.updatedAt) - numberOrZero(a.updatedAt))
+}
+
 // The main branch's tip commit, or null when none of the main branch names exists.
 function mainTip(cwd) {
   for (const ref of MAIN_REFS) {
@@ -213,7 +253,10 @@ module.exports = {
   NOTE_DAYS,
   isSpanish,
   memoryDir,
+  legacyContinuityDir,
   continuityDir,
+  HARNESS_PROCESSES,
+  harnessProcess,
   claudeProcess,
   processState,
   noteFile,
@@ -221,5 +264,6 @@ module.exports = {
   readNote,
   updateNote,
   readNotes,
+  readNotesMerged,
   pruneNotes,
 }

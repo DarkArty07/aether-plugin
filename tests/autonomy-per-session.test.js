@@ -135,7 +135,7 @@ test('R12: with one session the keys of start, status and run.json are those of 
   const { repo, dataDir, open, read } = setupRuns(t)
   const a = open(A)
   assert.deepEqual(Object.keys(a).sort(), ['diary', 'ok', 'run', 'runFile'])
-  assert.deepEqual(Object.keys(read(a.run.id)).sort(), ['brakeOff', 'ceilingChanges', 'ceilings', 'ended', 'id', 'outcome', 'quotaCrossings', 'quotaPauses', 'quote', 'quoteTime', 'session', 'spend', 'started'])
+  assert.deepEqual(Object.keys(read(a.run.id)).sort(), ['brakeOff', 'ceilingChanges', 'ceilings', 'ended', 'harness', 'id', 'outcome', 'quotaCrossings', 'quotaPauses', 'quote', 'quoteTime', 'session', 'spend', 'started'])
   const st = autonomy.status(repo.dir, { session: A, dataDir, now: T0 + MIN })
   assert.deepEqual(Object.keys(st).sort(), ['diary', 'hours', 'id', 'idle', 'idleMinutes', 'open', 'quota', 'session', 'started', 'stop', 'swarms', 'usd'])
 })

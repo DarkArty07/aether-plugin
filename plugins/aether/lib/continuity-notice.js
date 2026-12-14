@@ -7,7 +7,7 @@
 
 const path = require('node:path')
 const { git, repoPaths, currentBranch } = require('./git.js')
-const { isSpanish, readNotes, processState } = require('./continuity-store.js')
+const { isSpanish, readNotesMerged, processState } = require('./continuity-store.js')
 const { repoSessions, readMark } = require('./session.js')
 const { readEntries, isLaunch } = require('./delegate-log.js')
 
@@ -91,6 +91,12 @@ function sinceLine(note, { cwd, branch, t }) {
   return `${change} ${t(`The branch moved from ${note.branch} to ${branch}.`, `La rama pasó de ${note.branch} a ${branch}.`)}`
 }
 
+function resumeCommand(note) {
+  if (note?.harness === 'agy') return `agy --resume ${note.session}`
+  if (note?.harness === 'codex') return `codex resume ${note.session}`
+  return `claude --resume ${note.session}`
+}
+
 // Line 3: the state of the earlier session, from its close mark and its claude process. Only a process that is gone
 // is called cut off, and only then the resume command is given (spec 030 R6).
 function stateLine(note, { selfProcess, procRoot, t }) {
@@ -102,9 +108,10 @@ function stateLine(note, { selfProcess, procRoot, t }) {
   if (state === 'alive') return t('That session is still active in another window.', 'Esa sesión sigue activa en otra ventana.')
   if (state === 'gone') {
     const reason = note.cut && typeof note.cut.reason === 'string' && note.cut.reason !== '' ? note.cut.reason : null
+    const resume = resumeCommand(note)
     return t(
-      `The session was cut off (${reason ?? 'no close mark'}): claude --resume ${note.session}`,
-      `La sesión se cortó (${reason ?? 'sin marca de cierre'}): claude --resume ${note.session}`,
+      `The session was cut off (${reason ?? 'no close mark'}): ${resume}`,
+      `La sesión se cortó (${reason ?? 'sin marca de cierre'}): ${resume}`,
     )
   }
   return t(
@@ -139,13 +146,13 @@ function workLine({ cwd, dataDir, session, t }) {
 
 // Line 5, only when there are other sessions active: the marked ones of this repository whose process is alive, and the
 // notes of the folder without a mark whose process is alive. The earlier session and this process's own sessions are left out.
-function otherLine({ cwd, dataDir, dir, session, previous, selfProcess, procRoot, t }) {
+function otherLine({ cwd, dataDir, dirs, session, previous, selfProcess, procRoot, t }) {
   const active = new Set(
     repoSessions(dataDir, repoKey(cwd), { except: session, exceptProcess: selfProcess, procRoot })
       .filter((row) => row.state === 'alive')
       .map((row) => row.session),
   )
-  for (const note of readNotes(dir)) {
+  for (const note of readNotesMerged(dirs)) {
     if (note.session === session || readMark(dataDir, note.session)) continue
     if (isSameClaude(note.process, selfProcess)) continue
     if (processState(note.process ?? null, { procRoot }) === 'alive') active.add(note.session)
@@ -159,12 +166,13 @@ function otherLine({ cwd, dataDir, dir, session, previous, selfProcess, procRoot
 
 // The notice of a session: { lines }. Nothing from a compact (A11), and one line when there is no earlier session.
 // The earlier session is the most recent note of the folder that is not this session's own.
-function notice({ cwd, session, source, dataDir, dir, env = process.env, procRoot = '/proc', selfProcess = null } = {}) {
+function notice({ cwd, session, source, dataDir, dir, legacyDir = null, env = process.env, procRoot = '/proc', selfProcess = null } = {}) {
   try {
     if (source === 'compact') return { lines: [] }
     const spanish = isSpanish(env)
     const t = (english, spanishText) => (spanish ? spanishText : english)
-    const previous = readNotes(dir).find((note) => note.session !== session)
+    const dirs = legacyDir && legacyDir !== dir ? [dir, legacyDir] : [dir]
+    const previous = readNotesMerged(dirs).find((note) => note.session !== session)
     // `first` lets session start show this one line to the person only: there is nothing to tell the Lead.
     if (!previous) return { lines: [t('No earlier session in this project.', 'No hay una sesión anterior en este proyecto.')], first: true }
     const branch = safely(() => currentBranch(cwd) || DETACHED, DETACHED)
@@ -176,7 +184,7 @@ function notice({ cwd, session, source, dataDir, dir, env = process.env, procRoo
     ]
     const work = safely(() => workLine({ cwd, dataDir, session: previous.session, t }), null)
     if (work) lines.push(work)
-    const others = safely(() => otherLine({ cwd, dataDir, dir, session, previous, selfProcess, procRoot, t }), null)
+    const others = safely(() => otherLine({ cwd, dataDir, dirs, session, previous, selfProcess, procRoot, t }), null)
     if (others) lines.push(others)
     return { lines: lines.map((line) => fit(line, LINE_MAX)) }
   } catch {
@@ -184,4 +192,4 @@ function notice({ cwd, session, source, dataDir, dir, env = process.env, procRoo
   }
 }
 
-module.exports = { notice }
+module.exports = { notice, resumeCommand }

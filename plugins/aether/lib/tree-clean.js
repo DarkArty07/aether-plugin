@@ -32,6 +32,7 @@ function isSafeToDelete(target, mainRoot) {
   const forbidden = [
     path.join(aether, 'runs'),
     path.join(aether, 'autonomy'),
+    path.join(aether, 'continuity'),
     path.join(aether, 'worktrees'),
     path.join(aether, 'pending.jsonl'),
   ]

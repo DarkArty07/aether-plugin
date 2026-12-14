@@ -29,7 +29,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { repoPaths } = require('./git.js')
-const { ensureExcluded, dataDir, isRunId, assertRunId, runDir, launchEndFile } = require('./run.js')
+const { ensureExcluded, dataDir, sharedDir, isRunId, assertRunId, runDir, launchEndFile } = require('./run.js')
 const autonomy = require('./autonomy.js')
 const { stopAll } = require('./delegate-run.js')
 
@@ -97,10 +97,10 @@ function parseNumber(raw, name) {
   return n
 }
 
-// --session, or else CLAUDE_CODE_SESSION_ID; an empty value counts as none.
+// --session, or else CLAUDE_CODE_SESSION_ID / AGY_SESSION_ID / CODEX_SESSION_ID; an empty value counts as none.
 function getSession(args, required = false, env = process.env) {
   const flag = value(args, '--session')
-  const envId = env?.CLAUDE_CODE_SESSION_ID
+  const envId = env?.CLAUDE_CODE_SESSION_ID || env?.AGY_SESSION_ID || env?.CODEX_SESSION_ID
   const id = flag !== null ? flag : envId
   if (!id) {
     if (required) throw new Error('no session id; pass --session <id> or set CLAUDE_CODE_SESSION_ID')
@@ -130,7 +130,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     const quote = value(rest, '--quote')
     if (author === null || !quote) throw new Error(USAGE)
     const session = getSession(rest, false, env)
-    const targetDataDir = env.AETHER_DATA_DIR || dataDir(env)
+    const targetDataDir = sharedDir(env)
     const res = autonomy.trustAuthor(targetDataDir, { author, quote, session, remove }, { configDir: env.CLAUDE_CONFIG_DIR })
     if (!res.ok) {
       if (res.reason.startsWith('invalid author')) return { code: 1, out: { error: res.reason } }

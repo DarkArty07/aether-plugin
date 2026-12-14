@@ -7,6 +7,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 const { git, repoPaths } = require('./git.js')
+const { sharedDir, sharedReadDirs } = require('./run.js')
 const { realResolve } = require('./tree-paths.js')
 
 const ALIASES = {
@@ -23,24 +24,35 @@ if (process.env.CLAUDE_PLUGIN_ROOT && !defaultRoots.includes(process.env.CLAUDE_
 const SKILLS_PACKAGE = /^skills(?:@.+)?$/
 const VALUE_OPTIONS = new Set(['-s', '--skill', '-a', '--agent', '--ref'])
 
-function trustedFile(dataDir) {
+function trustedFile(dataDir = sharedDir()) {
   return path.join(dataDir, 'skills', 'trusted.json')
 }
 
-function readTrusted(dataDir) {
-  if (!dataDir) return []
-  try {
-    const file = trustedFile(dataDir)
-    if (!fs.existsSync(file)) return []
-    const raw = fs.readFileSync(file, 'utf8')
-    const data = JSON.parse(raw)
-    if (data && Array.isArray(data.authors)) {
-      return data.authors.filter((a) => typeof a === 'string').map((a) => a.toLowerCase())
+function readTrusted(dataDir = null, env = process.env) {
+  const dirs = sharedReadDirs(env, dataDir || null)
+  const seen = new Set()
+  const authors = []
+  for (const dir of dirs) {
+    const file = trustedFile(dir)
+    if (!fs.existsSync(file)) continue
+    try {
+      const raw = fs.readFileSync(file, 'utf8')
+      const data = JSON.parse(raw)
+      if (data && Array.isArray(data.authors)) {
+        for (const a of data.authors) {
+          if (typeof a !== 'string') continue
+          const lower = a.toLowerCase()
+          if (!seen.has(lower)) {
+            seen.add(lower)
+            authors.push(lower)
+          }
+        }
+      }
+    } catch {
+      // Malformed JSON or unreadable
     }
-  } catch {
-    // Malformed JSON or unreadable
   }
-  return []
+  return authors
 }
 
 function authorOf(source) {

@@ -9,11 +9,11 @@ const fs = require('node:fs')
 const crypto = require('node:crypto')
 const path = require('node:path')
 const { ownerMessages, findTranscript } = require('./voice.js')
-const { newRunId, isRunId, dataDir: runDataDir, aetherDir, runDir, installDirs, isDelegateRunGraph } = require('./run.js')
+const { newRunId, isRunId, dataDir: runDataDir, sharedDir: runSharedDir, sharedReadDirs, currentHarness, aetherDir, runDir, isDelegateRunGraph } = require('./run.js')
 const { readBrakeSettings, isAetherSession } = require('./session.js')
 const { repoPaths, isRepository } = require('./git.js')
 const { isObject } = require('./common.js')
-const { trustedFile } = require('./skill-rules.js')
+const { trustedFile, readTrusted } = require('./skill-rules.js')
 const { report: reportRun, runStartOf, finalizedRecords, readUsage } = require('./report.js')
 const { loadPrices, priceEntry } = require('./prices.js')
 const { delegateAttemptWindows, attemptBriefText } = require('./delegate-log.js')
@@ -84,13 +84,42 @@ function isHeadlessTranscript(records) {
 
 const PLAN_HEADING = '## Approved Plan:'
 
+function unwrapAgyPlanText(raw) {
+  if (typeof raw !== 'string') return null
+  if (raw.startsWith('"') && raw.endsWith('"')) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (typeof parsed === 'string') return parsed
+    } catch {}
+  }
+  return raw
+}
+
 function approvedPlanEntry(records, latestStarted) {
   const uses = new Set()
   const counted = new Set()
   let matched = null
-  for (const record of records) {
-    if (record && record.isSidechain === true) continue
-    const content = record && record.message && record.message.content
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i]
+    if (!record || record.isSidechain === true) continue
+    if (record.source === 'MODEL' && record.type === 'PLANNER_RESPONSE' && record.status === 'DONE' && Array.isArray(record.tool_calls)) {
+      const exitCall = record.tool_calls.find((tc) => tc && tc.name === 'exit_plan_mode')
+      if (exitCall) {
+        for (let j = i + 1; j < records.length; j++) {
+          const next = records[j]
+          if (!next) continue
+          if (next.type === 'PLANNER_RESPONSE') break
+          if (next.type === 'GENERIC' && next.status === 'DONE' && typeof next.content === 'string' && next.content.includes('Plan mode is off.')) {
+            const ts = Date.parse(next.created_at || record.created_at || '')
+            if (latestStarted === null || (Number.isFinite(ts) && ts > latestStarted)) {
+              matched = { planText: unwrapAgyPlanText(exitCall.args?.plan) }
+            }
+            break
+          }
+        }
+      }
+    }
+    const content = record.message && record.message.content
     if (!Array.isArray(content)) continue
     for (const block of content) {
       if (!block || typeof block !== 'object') continue
@@ -393,7 +422,7 @@ function grant(mainRoot, { class: cls, quote, session, scope = 'repo' }, { confi
   const registry = readGrants(mainRoot)
   const verified = verifyQuote(session, quote, { configDir })
   if (!verified.ok) return { ok: false, reason: verified.reason }
-  const record = { class: cls, scope, quote, session, time: verified.time, added: new Date(now).toISOString() }
+  const record = { class: cls, scope, quote, harness: currentHarness(), session, time: verified.time, added: new Date(now).toISOString() }
   registry.grants.push(record)
   writeGrants(mainRoot, registry)
   return { ok: true, grant: record }
@@ -680,6 +709,7 @@ function start(mainRoot, { quote, session, hours = null, usd = null } = {}, { co
   const run = {
     id: `auto-${newRunId(new Date(now))}`,
     session,
+    harness: currentHarness(),
     quote,
     quoteTime: verified.time,
     started: new Date(now).toISOString(),
@@ -937,9 +967,9 @@ function recordTime(record) {
 // Swarm runs of `mainRoot` whose latest record in runs.jsonl (by record time across all install
 // files) is `abandoned` and whose run folder shows no activity after `sweptAt` (other than
 // `saved.json`), mapped to their `sweptAt` timestamp in ms (or NaN when absent/invalid).
-function abandonedRuns(mainRoot, dataDir = runDataDir()) {
+function abandonedRuns(mainRoot, dataDir = null) {
   const latest = new Map()
-  for (const install of installDirs(dataDir)) {
+  for (const install of sharedReadDirs(process.env, dataDir || null)) {
     let text
     try {
       text = fs.readFileSync(path.join(install, 'runs.jsonl'), 'utf8')
@@ -1728,7 +1758,8 @@ function trustAuthor(dataDir, { author, quote, session, remove = false }, { conf
   const verified = verifyQuote(session, quote, { configDir, allowNegation: remove })
   if (!verified.ok) return { ok: false, reason: verified.reason }
 
-  const file = trustedFile(dataDir)
+  const targetDir = dataDir || runSharedDir()
+  const file = trustedFile(targetDir)
   let data = { authors: [], log: [] }
   if (fs.existsSync(file)) {
     try {
@@ -1740,6 +1771,8 @@ function trustAuthor(dataDir, { author, quote, session, remove = false }, { conf
     } catch {
       data = { authors: [], log: [] }
     }
+  } else {
+    data.authors = readTrusted(!dataDir || path.resolve(targetDir) === path.resolve(runSharedDir()) ? null : targetDir)
   }
 
   const normalizedAuthor = author.toLowerCase()

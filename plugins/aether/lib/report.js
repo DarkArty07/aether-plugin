@@ -772,11 +772,11 @@ function runStartOf(dir) {
   return state && state.compiledAt ? Date.parse(state.compiledAt) : fs.statSync(path.join(dir, 'graph.json')).mtimeMs
 }
 
-// The records of the swarm runs finalized into the data directory's runs.jsonl, of every install (run.installDirs). A
+// The records of the swarm runs finalized into the data directory's runs.jsonl across shared and legacy dirs. A
 // line that is not JSON is skipped, and so is a file that cannot be read.
-function finalizedRecords(dataDir) {
+function finalizedRecords(dataDir = null) {
   const records = []
-  for (const install of run.installDirs(dataDir)) {
+  for (const install of run.sharedReadDirs(process.env, dataDir || null)) {
     let text
     try {
       text = fs.readFileSync(path.join(install, 'runs.jsonl'), 'utf8')
@@ -1055,7 +1055,7 @@ function finalize(cwd, runId, options = {}) {
     report: r,
     ...(pending ? { finalReviewPending: true, finalReviewReason: pending } : {}),
   }
-  run.appendRecord(record, dataDir)
+  run.appendRecord(record, options.dataDir ?? run.sharedDir())
   return { record, cleanup: sweepRun(cwd, runId, { finish: true }) }
 }
 

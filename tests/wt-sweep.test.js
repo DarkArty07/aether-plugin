@@ -183,7 +183,7 @@ test('after save, sweep keeps the branch and stale records the run once', (t) =>
   assert.deepEqual(second.json, { swept: [] })
   const log = fs.readFileSync(path.join(data, 'runs.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   assert.deepEqual(log.map((e) => e.status), ['interrupted-saved'])
-  assert.deepEqual(Object.keys(log[0]).sort(), ['repo', 'runId', 'status', 'sweptAt'])
+  assert.deepEqual(Object.keys(log[0]).sort(), ['harness', 'repo', 'runId', 'status', 'sweptAt'])
   assert.equal(log[0].runId, args.runId)
   assert.ok(repo.git('branch', '--list', one.branch).includes(one.branch))
   assert.equal(fs.existsSync(args.runDir), true)

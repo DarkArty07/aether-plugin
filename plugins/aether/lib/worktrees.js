@@ -1369,21 +1369,25 @@ function modifiedSince(dir, cutoff) {
 }
 
 // The status of the last record of `runId` in runs.jsonl, or null. Lines that are not JSON are skipped.
-function lastRecordStatus(runId, dir = run.dataDir()) {
-  const text = orEmpty(() => fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8'), '')
+function lastRecordStatus(runId, dir = null) {
   let status = null
-  for (const line of text.split('\n')) {
-    const record = orEmpty(() => JSON.parse(line), null)
-    if (record && record.runId === runId) status = record.status
+  for (const base of run.sharedReadDirs(process.env, dir || null).slice().reverse()) {
+    const text = orEmpty(() => fs.readFileSync(path.join(base, 'runs.jsonl'), 'utf8'), '')
+    for (const line of text.split('\n')) {
+      const record = orEmpty(() => JSON.parse(line), null)
+      if (record && record.runId === runId) status = record.status
+    }
   }
   return status
 }
 
-function hasRecordStatus(runId, status, dir = run.dataDir()) {
-  const text = orEmpty(() => fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8'), '')
-  return text.split('\n').some((line) => {
-    const record = orEmpty(() => JSON.parse(line), null)
-    return record && record.runId === runId && record.status === status
+function hasRecordStatus(runId, status, dir = null) {
+  return run.sharedReadDirs(process.env, dir || null).some((base) => {
+    const text = orEmpty(() => fs.readFileSync(path.join(base, 'runs.jsonl'), 'utf8'), '')
+    return text.split('\n').some((line) => {
+      const record = orEmpty(() => JSON.parse(line), null)
+      return record && record.runId === runId && record.status === status
+    })
   })
 }
 
@@ -1417,9 +1421,11 @@ function sessionActive(dataDir, session, cutoff) {
 // A run whose sweep keeps retained branches, patches, worktrees, branches or a live marker (R7)
 // keeps its run directory too, is not counted in `swept`, and is recorded as abandoned only once.
 // A second call within SWEEP_STALE_INTERVAL_MS of the last sweep does nothing.
-function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = run.dataDir() } = {}) {
+function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = null } = {}) {
+  const resolvedDataDir = dataDir ?? run.dataDir()
+  const recordDir = dataDir ?? run.sharedDir()
   const { mainRoot } = repoPaths(cwd)
-  if (!stampDue(dataDir, mainRoot, 'stale', now)) return { swept: [] }
+  if (!stampDue(resolvedDataDir, mainRoot, 'stale', now)) return { swept: [] }
   const ids = new Set()
   for (const sub of ['runs', 'worktrees', 'lanes']) {
     const dir = path.join(run.aetherDir(mainRoot), sub)
@@ -1454,7 +1460,7 @@ function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = run.dataDir()
     const session = runSessionOf(mainRoot, id)
     const active = fs.existsSync(dir) && (
       modifiedSince(dir, cutoff) || modifiedSince(worktreesDir, cutoff) ||
-      callsWithin(dataDir, session, cutoff) || sessionActive(dataDir, session, cutoff)
+      callsWithin(resolvedDataDir, session, cutoff) || sessionActive(resolvedDataDir, session, cutoff)
     )
     if (active) continue
     const sweptAt = new Date(now).toISOString()
@@ -1479,11 +1485,11 @@ function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = run.dataDir()
       branches: branches.filter(({ branch }) => removed.has(branch)),
     }
     const alreadyAbandoned = hasRecordStatus(id, 'abandoned', dataDir)
-    if (swarm && !interrupted && !alreadyAbandoned && lastStatus !== 'finalized') run.appendRecord(abandoned, dataDir)
+    if (swarm && !interrupted && !alreadyAbandoned && lastStatus !== 'finalized') run.appendRecord(abandoned, recordDir)
     const { savedBranches } = sweep
     if (savedBranches.length > 0) {
       // Its branches wait for the relaunch: the run is recorded once, and its directory stays.
-      if (!hasRecordStatus(id, 'interrupted-saved', dataDir)) run.appendRecord({ runId: id, status: 'interrupted-saved', sweptAt, repo: mainRoot }, dataDir)
+      if (!hasRecordStatus(id, 'interrupted-saved', dataDir)) run.appendRecord({ runId: id, status: 'interrupted-saved', sweptAt, repo: mainRoot }, recordDir)
       continue
     }
     if (live.length > 0) continue
@@ -1495,13 +1501,13 @@ function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = run.dataDir()
     if (sweep.remaining.worktrees.length > 0 || sweep.remaining.branches.length > 0) continue
     // An interrupted or paused run is recorded once as paused, never as abandoned.
     if (interrupted && lastStatus !== 'finalized' && !alreadyAbandoned && !hasRecordStatus(id, 'paused', dataDir)) {
-      run.appendRecord({ runId: id, status: 'paused', sweptAt, repo: mainRoot }, dataDir)
+      run.appendRecord({ runId: id, status: 'paused', sweptAt, repo: mainRoot }, recordDir)
     }
     assertInside(dir, path.join(run.aetherDir(mainRoot), 'runs'))
     fs.rmSync(dir, { recursive: true, force: true })
     swept.push(id)
   }
-  writeStamp(dataDir, mainRoot, 'stale', now)
+  writeStamp(resolvedDataDir, mainRoot, 'stale', now)
   return { swept }
 }
 

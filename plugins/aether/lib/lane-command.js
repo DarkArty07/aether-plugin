@@ -118,7 +118,11 @@ function seatRoundCommand(verb, cwd, [id, ...rest]) {
 function billingClearCommand(args, env) {
   if (args.length !== 1 || args[0].startsWith('-')) throw new Error(`usage: aether-lane ${BILLING_CLEAR_USAGE}`)
   const [harness] = args
-  const removed = laneMarks.clearBilling(run.dataDir(env), harness)
+  let removed = null
+  for (const dir of run.sharedReadDirs(env)) {
+    const cleared = laneMarks.clearBilling(dir, harness)
+    if (removed === null && cleared !== null) removed = cleared
+  }
   if (removed === null) return `${harness}: no billing mark, nothing to clear\n`
   return `${harness}: billing mark cleared (sin pago desde ${String(removed.at).slice(0, 10)}, «${removed.message}»). Its pairs are chosen again from the next call.\n`
 }

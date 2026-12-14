@@ -13,10 +13,10 @@ This guide covers the file organization and continuity model of Aether: how proj
 Aether organizes project instructions into three distinct tiers so every coding harness and agent finds what it needs without context bloat:
 
 1. `AGENTS.md` is the map that any agent reads when entering the project. It describes the project's purpose, architecture, working rules, and shared conventions across coding harnesses, delegates, and swarm units.
-2. `CLAUDE.md` is the `@AGENTS.md` line plus instructions that are only Claude-specific (only claude). Any general rule belongs in `AGENTS.md` so external harnesses and other agents see it too; only tool-specific or Claude Code-specific directives belong in `CLAUDE.md`. When `CLAUDE.md` contains only `@AGENTS.md`, external harnesses receive `AGENTS.md` directly.
+2. `CLAUDE.md` is `@AGENTS.md` plus what is only Claude's; `GEMINI.md` is `@AGENTS.md` plus instructions specific to Gemini/Antigravity. Any general rule belongs in `AGENTS.md` so external harnesses and other agents see it too; only harness-specific directives belong in `CLAUDE.md` or `GEMINI.md`. When those files contain only `@AGENTS.md`, external harnesses receive `AGENTS.md` directly.
 3. Path-specific rules live in `.claude/rules/`. These modular rules are loaded by Claude Code only when interacting with matching file paths, keeping instructions targeted and avoiding bloated system prompts.
 
-Both `CLAUDE.md` and `AGENTS.md` observe a guideline limit of 200 lines. If either file exceeds 200 lines, the Lead's post-edit hook issues an advisory notification. This limit only warns and never blocks your work.
+Both `CLAUDE.md`, `GEMINI.md` and `AGENTS.md` observe a guideline limit of 200 lines. If any of them exceeds 200 lines (or `CLAUDE.md` / `GEMINI.md` omits `@AGENTS.md`), the Lead's post-edit hook issues an advisory notification. This limit only warns and never blocks your work.
 
 ## The map of .aether/
 
@@ -28,6 +28,7 @@ The state directory follows a documented layout maintained by `plugins/aether/li
 |---|---|---|---|---|
 | `README.md` | Map of the .aether state directory layout and policies | aether-session-start | permanent | never |
 | `autonomy/` | Autonomy grants, runs, ceilings and diaries | aether-autonomy | permanent | never |
+| `continuity/` | Harness-agnostic session continuity notes | aether-session-start, aether-continuity | 30 days or until branch merged | never |
 | `broken-runs/` | Quarantined state of corrupted or interrupted runs | aether-plan | until cleaned | never |
 | `pending.jsonl` | Log of irreversible commands pending owner grant | aether-guard | permanent | never |
 | `runs/` | State directories for active and completed runs | aether-plan | until cleaned | never |
@@ -98,18 +99,20 @@ Aether provides seamless session continuity across restarts, compactions, and un
 
 ### Session notes and privacy
 
-During an active Lead session, every turn, context compaction, and session termination writes a session note to `memory/continuity/` inside the project's Claude memory directory.
-- What it stores: the Lead's most recent response, the latest compaction summary, the current git branch and commit hash, session and process IDs, startup timestamp, and termination or interruption reasons.
-- Privacy: conversation snippets and working notes remain exclusively on your local machine in `memory/continuity/`. They are never transmitted over the network or uploaded to external registries.
+During an active Lead session, every turn, context compaction, and session termination writes a session note in the harness-agnostic `.aether/continuity/` directory under the project root (excluded from Git; legacy notes in `memory/continuity/` inside the project's Claude memory directory are still read lazily as a fallback).
+- What it stores: the harness that ran the session, the Lead's most recent response, the latest compaction summary, the current git branch and commit hash, session and process IDs, startup timestamp, and termination or interruption reasons.
+- Privacy: conversation snippets and working notes remain exclusively on your local machine in `.aether/continuity/`. They are never transmitted over the network or uploaded to external registries.
+
+User-level cross-harness state (`runs.jsonl`, `skills/trusted.json`, `exams/`) lives in `~/.aether/` by default (with lazy fallback reads from the legacy plugin data directories so existing data keeps working without moving files at startup).
 
 ### Startup status notice
 
-When starting a new Lead session, Aether reads the most recent session note and prints a concise 3-to-5-line status notice:
+When starting a new Lead session, Aether reads the most recent session note across `.aether/continuity/` and legacy `memory/continuity/` and prints a concise 3-to-5-line status notice:
 - Where work left off in the previous session.
 - Git changes and commits made since the last note.
 - Any branches with unmerged work or incomplete delegate tasks.
-- If the previous session closed unexpectedly due to a terminal crash, the notice reports the interruption and provides the exact command to resume:
-  `claude --resume <id>`
+- If the previous session closed unexpectedly due to a terminal crash, the notice reports the interruption and provides the exact resume command for that session's harness:
+  `claude --resume <id>` (or `agy --resume <id>` / `codex resume <id>`)
 
 ### 30-day pruning
 

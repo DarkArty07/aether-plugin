@@ -145,18 +145,22 @@ function isSpanish(env) {
 // paying for it (its billing mark, lane-marks.js). Empty when none, or when the marks cannot be read.
 function billingNotice(env) {
   const { enabledHarnesses } = require('./lanes.js')
-  const { dataDir } = require('./run.js')
+  const { sharedReadDirs } = require('./run.js')
   const { billingMarks } = require('./lane-marks.js')
   const names = enabledHarnesses({ AETHER_LANE_HARNESSES: env.CLAUDE_PLUGIN_OPTION_HARNESSES ?? env.AETHER_LANE_HARNESSES })
   const spanish = isSpanish(env)
-  return billingMarks(dataDir(env))
-    .filter((mark) => names.includes(mark.harness))
-    .map((mark) => {
-      const date = String(mark.at).slice(0, 10)
-      const message = String(mark.message)
-      if (spanish) return `Aether: ${mark.harness} sin pago desde ${date} («${message}»). No se usa hasta que corras aether-lane billing-clear ${mark.harness} o lo quites de la opción harnesses.`
-      return `Aether: ${mark.harness} unpaid since ${date} ("${message}"). It is not used until you run aether-lane billing-clear ${mark.harness} or remove it from the harnesses option.`
-    })
+  const seen = new Map()
+  for (const dir of sharedReadDirs(env)) {
+    for (const mark of billingMarks(dir)) {
+      if (names.includes(mark.harness) && !seen.has(mark.harness)) seen.set(mark.harness, mark)
+    }
+  }
+  return [...seen.values()].map((mark) => {
+    const date = String(mark.at).slice(0, 10)
+    const message = String(mark.message)
+    if (spanish) return `Aether: ${mark.harness} sin pago desde ${date} («${message}»). No se usa hasta que corras aether-lane billing-clear ${mark.harness} o lo quites de la opción harnesses.`
+    return `Aether: ${mark.harness} unpaid since ${date} ("${message}"). It is not used until you run aether-lane billing-clear ${mark.harness} or remove it from the harnesses option.`
+  })
 }
 
 function welcome(root, env) {
@@ -245,6 +249,13 @@ function pruneOldFiles(env) {
   }
 }
 
+// Host harness pid and start time, projected to { pid, start } for processState comparisons.
+function hostProcess({ procRoot, from }) {
+  const { harnessProcess } = require('./continuity-store.js')
+  const proc = harnessProcess({ procRoot, from })
+  return proc ? { pid: proc.pid, start: proc.start } : null
+}
+
 // The sources that calculate and display a continuity notice (spec 030 R5, R7).
 const NOTICE_SOURCES = ['startup', 'clear', 'fork']
 
@@ -254,7 +265,6 @@ function mark(sessionId, env, { cwd = process.cwd(), procRoot = '/proc', from = 
     const { markSession, delegateSettingsFrom, brakeSettingsFrom, readMark, markerFile } = require('./session.js')
     const { dataDir } = require('./run.js')
     const { repoPaths } = require('./git.js')
-    const { claudeProcess } = require('./continuity-store.js')
     const { writeFileAtomic } = require('./common.js')
     const dir = dataDir(env)
     const noteDir = readMark(dir, sessionId)?.noteDir
@@ -264,7 +274,7 @@ function mark(sessionId, env, { cwd = process.cwd(), procRoot = '/proc', from = 
     } catch {
       repo = null
     }
-    const claude = repo !== null ? claudeProcess({ procRoot, from }) : null
+    const claude = repo !== null ? hostProcess({ procRoot, from }) : null
     // The ops option is on unless it is exactly false: the mod reads the session's ops-off file.
     // The superdelegation option, the harnesses and the quota deadline go to the session's delegate file, which
     // aether-delegate reads.
@@ -354,13 +364,12 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   if (mainRoot !== null && injects) {
     try {
       const { migrationGate } = require('./tree-migrate.js')
-      const { claudeProcess } = require('./continuity-store.js')
       const { dataDir } = require('./run.js')
       gate = migrationGate(mainRoot, {
         dataDir: dataDir(env),
         now,
         selfSession: input.session_id,
-        selfProcess: claudeProcess({ procRoot, from }),
+        selfProcess: hostProcess({ procRoot, from }),
         procRoot,
       })
     } catch {}
@@ -375,14 +384,25 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   // Resume gives no notice and prints nothing, but refreshes its session note process (spec 030 R5).
   if (source === 'resume') {
     try {
-      const { continuityDir, claudeProcess, readNote, updateNote } = require('./continuity-store.js')
+      const { continuityDir, legacyContinuityDir, readNote, updateNote, writeNote } = require('./continuity-store.js')
       const { openNote } = require('./continuity-hook.js')
+      const { ensureExcluded } = require('./run.js')
+      const { repoPaths } = require('./git.js')
       const dir = continuityDir({ cwd, env })
+      const legacyDir = legacyContinuityDir({ cwd, env })
       const id = input.session_id
       if (!readNote(dir, id)) {
-        openNote(noteInput, { env, procRoot, from, source: 'resume', fork: false })
+        const legacy = legacyDir !== dir ? readNote(legacyDir, id) : null
+        if (legacy) {
+          try {
+            ensureExcluded(repoPaths(cwd).gitCommonDir)
+          } catch {}
+          writeNote(dir, legacy)
+        } else {
+          openNote(noteInput, { env, procRoot, from, source: 'resume', fork: false })
+        }
       }
-      const selfProcess = claudeProcess({ procRoot, from })
+      const selfProcess = hostProcess({ procRoot, from })
       const refreshed = updateNote(dir, id, { source: 'resume', process: selfProcess, closed: null, cut: null })
       // A note can outlive its session marker. Reconnect it so SessionEnd can close it without git.
       if (refreshed) {
@@ -416,13 +436,14 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   if (source === 'fork') {
     let noticeLines = []
     try {
-      const { continuityDir, claudeProcess } = require('./continuity-store.js')
+      const { continuityDir, legacyContinuityDir } = require('./continuity-store.js')
       const { notice } = require('./continuity-notice.js')
       const { openNote } = require('./continuity-hook.js')
       const { dataDir } = require('./run.js')
       const dir = continuityDir({ cwd, env })
-      const selfProcess = claudeProcess({ procRoot, from })
-      const res = notice({ cwd, session: input.session_id, source, dataDir: dataDir(env), dir, env, procRoot, selfProcess })
+      const legacyDir = legacyContinuityDir({ cwd, env })
+      const selfProcess = hostProcess({ procRoot, from })
+      const res = notice({ cwd, session: input.session_id, source, dataDir: dataDir(env), dir, legacyDir, env, procRoot, selfProcess })
       // A fork with no earlier session has nothing to tell anyone.
       noticeLines = Array.isArray(res?.lines) && !res.first ? [...res.lines] : []
       openNote(noteInput, { env, procRoot, from, source, fork: true })
@@ -507,13 +528,14 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   let dir = null
   if (NOTICE_SOURCES.includes(source)) {
     try {
-      const { continuityDir, claudeProcess } = require('./continuity-store.js')
+      const { continuityDir, legacyContinuityDir } = require('./continuity-store.js')
       const { notice } = require('./continuity-notice.js')
       const { openNote } = require('./continuity-hook.js')
       const { dataDir } = require('./run.js')
       dir = continuityDir({ cwd, env })
-      const selfProcess = claudeProcess({ procRoot, from })
-      const res = notice({ cwd, session: input.session_id, source, dataDir: dataDir(env), dir, env, procRoot, selfProcess })
+      const legacyDir = legacyContinuityDir({ cwd, env })
+      const selfProcess = hostProcess({ procRoot, from })
+      const res = notice({ cwd, session: input.session_id, source, dataDir: dataDir(env), dir, legacyDir, env, procRoot, selfProcess })
       noticeLines = Array.isArray(res?.lines) ? [...res.lines] : []
       firstSession = Boolean(res?.first)
       openNote(noteInput, { env, procRoot, from, source, fork: false })

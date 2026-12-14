@@ -178,9 +178,38 @@ function isDelegateRunGraph(graph) {
   )
 }
 
-function appendRecord(record, dir = dataDir()) {
+// Which coding harness hosts the current session: explicit override first, then harness environment variables.
+function currentHarness(env = process.env) {
+  if (typeof env?.AETHER_HARNESS === 'string' && env.AETHER_HARNESS.trim() !== '') {
+    return env.AETHER_HARNESS.trim().toLowerCase()
+  }
+  if (env?.ANTIGRAVITY_CLI_ALIAS || env?.AGY_SESSION_ID || env?.GEMINI_CLI) return 'agy'
+  if (env?.CODEX_SESSION_ID) return 'codex'
+  return 'claude'
+}
+
+// Cross-harness user-level shared directory (~/.aether/), honoring AETHER_SHARED_DIR and AETHER_DATA_DIR isolation.
+function sharedDir(env = process.env) {
+  if (env && env.AETHER_SHARED_DIR) return env.AETHER_SHARED_DIR
+  if (env && env.AETHER_DATA_DIR) return env.AETHER_DATA_DIR
+  return path.join((env && env.HOME) || os.homedir(), '.aether')
+}
+
+// Shared user directories ordered for lazy fallback reads: shared dir first, then legacy plugin install dirs.
+function sharedReadDirs(env = process.env, explicitDir = null) {
+  const dirs = []
+  if (explicitDir) {
+    if (env && env.AETHER_SHARED_DIR) dirs.push(env.AETHER_SHARED_DIR)
+    dirs.push(...installDirs(explicitDir))
+  } else {
+    dirs.push(sharedDir(env), ...installDirs(dataDir(env)))
+  }
+  return [...new Set(dirs.filter(Boolean))]
+}
+
+function appendRecord(record, dir = sharedDir()) {
   fs.mkdirSync(dir, { recursive: true })
-  fs.appendFileSync(path.join(dir, 'runs.jsonl'), JSON.stringify(record) + '\n')
+  fs.appendFileSync(path.join(dir, 'runs.jsonl'), JSON.stringify({ harness: currentHarness(), ...record }) + '\n')
 }
 
 // Keeps Aether's directories out of git without touching the project's .gitignore.
@@ -216,6 +245,9 @@ module.exports = {
   unitWorktree,
   unitBranch,
   dataDir,
+  sharedDir,
+  sharedReadDirs,
+  currentHarness,
   installDirs,
   writeJson,
   readJson,

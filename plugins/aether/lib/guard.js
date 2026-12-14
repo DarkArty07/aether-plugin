@@ -32,7 +32,7 @@ const {
   MAX_NESTING,
 } = require('./bash-parse.js')
 const { isObject } = require('./common.js')
-const { dataDir: getDataDir } = require('./run.js')
+const { dataDir: getDataDir, sharedDir: getSharedDir } = require('./run.js')
 const { classifySkillPath, copyAdvice, installClass, trustedFile } = require('./skill-rules.js')
 const { classifyClaudePath } = require('./tree-paths.js')
 const { OLD_CLI_NAMES, OLD_CLI_PATTERNS } = require('./tidy-detect.js')
@@ -138,9 +138,10 @@ function isTrustedTarget(str, cwd, env = process.env) {
   if (!/(^|[^A-Za-z0-9_.-])trusted\.json(?![A-Za-z0-9_.-])/.test(clean)) return false
   const dataDir = getDataDir(env)
   const expected = dataDir ? path.resolve(trustedFile(dataDir)) : null
+  const expectedShared = path.resolve(trustedFile(getSharedDir(env)))
   const base = cwd || process.cwd()
   const resolved = path.isAbsolute(clean) ? path.resolve(clean) : path.resolve(base, clean)
-  if (expected && resolved === expected) return true
+  if ((expected && resolved === expected) || resolved === expectedShared) return true
   const normalized = resolved.split(path.sep).join('/')
   // The autonomy folder's trusted.json is a run state too (spec 054 R1), and so is the skills folder's.
   return /(^|\/)skills\/trusted\.json$/.test(normalized) || /(^|\/)\.aether\/autonomy\/(?:[^/]+\/)?trusted\.json$/.test(normalized)

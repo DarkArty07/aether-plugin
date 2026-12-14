@@ -25,6 +25,14 @@ const LAYOUT = [
     legacy: false,
   },
   {
+    path: 'continuity/',
+    what: 'Harness-agnostic session continuity notes',
+    writer: 'aether-session-start, aether-continuity',
+    lasts: '30 days or until branch merged',
+    git: 'never',
+    legacy: false,
+  },
+  {
     path: 'broken-runs/',
     what: 'Quarantined state of corrupted or interrupted runs',
     writer: 'aether-plan',
@@ -142,6 +150,7 @@ const LAYOUT_NAMES = new Set([
   'README.md',
   'autonomy',
   'broken-runs',
+  'continuity',
   'pending.jsonl',
   'runs',
   'worktrees',

@@ -5,11 +5,11 @@
 // Family: continuity.
 
 const os = require('node:os')
-const { claudeProcess, continuityDir, isSpanish, readNote, updateNote, writeNote } = require('./continuity-store.js')
+const { harnessProcess, continuityDir, isSpanish, readNote, updateNote, writeNote } = require('./continuity-store.js')
 const { currentBranch, head, repoPaths } = require('./git.js')
 const { markerFile, readMark, touchSession } = require('./session.js')
 const { writeFileAtomic } = require('./common.js')
-const { dataDir } = require('./run.js')
+const { dataDir, ensureExcluded, currentHarness } = require('./run.js')
 
 // Reads one fact of the repository at cwd; null when it cannot be read (outside git, no commit, a detached HEAD).
 function gitFact(cwd, read) {
@@ -64,9 +64,18 @@ const PATCHES = {
 // Creates the note of input.session_id and returns it. Its process is the claude process above the hook (spec 030 R1, R19);
 // it says whether the session is a fork. Outside git, repo, branch and commit are null.
 function openNote(input, { env = process.env, home = os.homedir(), now = Date.now(), procRoot = '/proc', from = process.ppid, source = input.source, fork = false } = {}) {
+  if (typeof input.cwd === 'string' && input.cwd !== '') {
+    try {
+      ensureExcluded(repoPaths(input.cwd).gitCommonDir)
+    } catch {
+      // Outside a git repository there is no .git/info/exclude to update.
+    }
+  }
   const dir = continuityDir({ cwd: input.cwd, env, home })
+  const proc = harnessProcess({ procRoot, from })
   writeNote(dir, {
     session: input.session_id,
+    harness: currentHarness(env),
     source: source ?? null,
     fork,
     cwd: input.cwd ?? null,
@@ -74,7 +83,7 @@ function openNote(input, { env = process.env, home = os.homedir(), now = Date.no
     ...branchAndCommit(input.cwd),
     startedAt: now,
     updatedAt: now,
-    process: claudeProcess({ procRoot, from }),
+    process: proc ? { pid: proc.pid, start: proc.start } : null,
     lastMessage: null,
     compactSummary: null,
     closed: null,

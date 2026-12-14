@@ -69,7 +69,8 @@ test('through the bin: the reminder is the additionalContext of PostToolUse, and
   }
   assert.equal(fs.readFileSync(index, 'utf8'), '- [One](one.md) — a lesson\n')
   assert.equal(fs.statSync(index).mtimeMs, before.mtimeMs)
-  assert.deepEqual(fs.readdirSync(w.memory).sort(), ['MEMORY.md', 'continuity'])
+  assert.deepEqual(fs.readdirSync(w.memory).sort(), ['MEMORY.md'])
+  assert.deepEqual(fs.readdirSync(store.continuityDir({ cwd: w.repo.dir, env: w.env, home: w.configDir })).sort(), ['s1.json'])
 })
 
 // A Lead session in a throwaway repository with a source file and a spec, and the PostToolUse call for it.

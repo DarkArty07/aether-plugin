@@ -36,6 +36,16 @@ function examDir(dataDir, mainRoot, feature) {
   return path.join(dataDir, 'exams', repoKey(mainRoot), path.basename(feature))
 }
 
+// Finds the first stored exam directory across sharedDir and legacy plugin installDirs.
+function resolveExamDir(mainRoot, feature, dataDir = null) {
+  assertFeature(feature)
+  for (const base of run.sharedReadDirs(process.env, dataDir || null)) {
+    const candidate = examDir(base, mainRoot, feature)
+    if (fs.existsSync(path.join(candidate, EXAM_FILE))) return candidate
+  }
+  return null
+}
+
 // The first problem of an exam's answer and files, or null.
 function examProblem(exam, dir) {
   const problem = validate(EXAMINER_SCHEMA, exam)
@@ -105,7 +115,7 @@ function mergeCollisions(stored, incoming, storedDir, incomingDir) {
 // ones by id (mergeExams); otherwise they replace the stored exam. Either way the exam replaced is kept, as the one
 // copy in <feature>.prev/, before the new one takes its place. With move, from is removed afterwards, so the exam
 // leaves the checkout it was written in.
-function store(mainRoot, feature, from, { dataDir = run.dataDir(), move = false, merge = false, replace = false } = {}) {
+function store(mainRoot, feature, from, { dataDir = run.sharedDir(), move = false, merge = false, replace = false } = {}) {
   if (merge && replace) throw new Error('merge and replace cannot be used together')
   const incoming = readExam(from)
   const problem = examProblem(incoming, from)
@@ -190,11 +200,11 @@ function recoverCheckout(cwd, feature) {
 }
 
 // Read-only list of stored exam test ids and criteria for feature; empty when no exam is stored.
-function idsCheckout(cwd, feature, { dataDir = run.dataDir() } = {}) {
+function idsCheckout(cwd, feature, { dataDir = null } = {}) {
   assertFeature(feature)
   const { mainRoot } = repoPaths(cwd)
-  const dir = examDir(dataDir, mainRoot, feature)
-  if (!fs.existsSync(path.join(dir, EXAM_FILE))) return { feature, tests: [] }
+  const dir = resolveExamDir(mainRoot, feature, dataDir)
+  if (!dir) return { feature, tests: [] }
   const exam = readExam(dir)
   const tests = Array.isArray(exam?.tests) ? exam.tests.map((t) => ({ id: t.id, criterion: t.criterion })) : []
   return { feature, tests }
@@ -211,14 +221,16 @@ function clearExamCarry(dataDir, mainRoot, feature) {
   }
 }
 
-// The stored exams of a repository, by feature.
-function list(mainRoot, { dataDir = run.dataDir() } = {}) {
-  const root = path.join(dataDir, 'exams', repoKey(mainRoot))
-  if (!fs.existsSync(root)) return []
-  return fs
-    .readdirSync(root, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !entry.name.endsWith(PREV_SUFFIX) && !entry.name.endsWith(NEXT_SUFFIX))
-    .map((entry) => {
+// The stored exams of a repository, by feature across sharedDir and legacy installDirs.
+function list(mainRoot, { dataDir = null } = {}) {
+  const byFeature = new Map()
+  for (const base of run.sharedReadDirs(process.env, dataDir || null)) {
+    const root = path.join(base, 'exams', repoKey(mainRoot))
+    if (!fs.existsSync(root)) continue
+    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.endsWith(PREV_SUFFIX) || entry.name.endsWith(NEXT_SUFFIX)) continue
+      const feature = `specs/${entry.name}`
+      if (byFeature.has(feature)) continue
       const dir = path.join(root, entry.name)
       let tests = null
       try {
@@ -226,9 +238,10 @@ function list(mainRoot, { dataDir = run.dataDir() } = {}) {
       } catch {
         tests = null
       }
-      return { feature: `specs/${entry.name}`, dir, tests }
-    })
-    .sort((a, b) => a.feature.localeCompare(b.feature))
+      byFeature.set(feature, { feature, dir, tests })
+    }
+  }
+  return [...byFeature.values()].sort((a, b) => a.feature.localeCompare(b.feature))
 }
 
 function tail(text) {
@@ -244,10 +257,10 @@ function runTest(command, cwd, timeoutSeconds) {
 
 // Runs feature's exam on ref, in a disposable worktree that gets the exam's files under .aether/exam/.
 // Every test runs; one that fails runs once more. ok is true when no test failed.
-function runExam(cwd, feature, { ref = 'HEAD', dataDir = run.dataDir(), timeoutSeconds = TEST_TIMEOUT_SECONDS } = {}) {
+function runExam(cwd, feature, { ref = 'HEAD', dataDir = null, timeoutSeconds = TEST_TIMEOUT_SECONDS } = {}) {
   const { mainRoot, gitCommonDir } = repoPaths(cwd)
-  const dir = examDir(dataDir, mainRoot, feature)
-  if (!fs.existsSync(dir)) throw new Error(`no exam is stored for ${feature}`)
+  const dir = resolveExamDir(mainRoot, feature, dataDir)
+  if (!dir) throw new Error(`no exam is stored for ${feature}`)
   const exam = readExam(dir)
   const commit = git(['rev-parse', '--verify', `${ref}^{commit}`], cwd, { allowFail: true })
   if (commit.status !== 0) throw new Error(`${ref} is not a commit`)
@@ -285,4 +298,4 @@ function runExam(cwd, feature, { ref = 'HEAD', dataDir = run.dataDir(), timeoutS
   }
 }
 
-module.exports = { EXAM_DIR, EXAM_FILE, repoKey, examDir, examProblem, store, storeCheckout, inventory, recoverCheckout, idsCheckout, list, runExam }
+module.exports = { EXAM_DIR, EXAM_FILE, repoKey, examDir, resolveExamDir, examProblem, store, storeCheckout, inventory, recoverCheckout, idsCheckout, list, runExam }

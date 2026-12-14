@@ -13,10 +13,10 @@ Esta guía explica la organización formal de archivos y la continuidad entre se
 Aether organiza las instrucciones del proyecto en tres niveles para que cualquier agente o harness encuentre lo necesario sin sobrecargar el contexto:
 
 1. `AGENTS.md` es el mapa que lee cualquier agente al entrar al proyecto. Define el propósito general, la arquitectura, las reglas de desarrollo y las convenciones compartidas por los agentes, delegados y unidades de swarm.
-2. `CLAUDE.md` es la línea `@AGENTS.md` más lo que es solo de Claude. Las directivas generales van en `AGENTS.md` para que los harnesses externos también las lean; en `CLAUDE.md` solo se colocan directivas exclusivas de Claude Code o de sus herramientas. Si `CLAUDE.md` consta únicamente de `@AGENTS.md`, los harnesses externos reciben `AGENTS.md` de forma directa.
+2. `CLAUDE.md` y `GEMINI.md` comienzan con `@AGENTS.md` más lo que es solo de Claude o de Gemini/Antigravity. Las directivas generales van en `AGENTS.md` para que todos los harnesses externos también las lean; en `CLAUDE.md` o `GEMINI.md` solo se colocan directivas exclusivas de cada harness. Si esos archivos constan únicamente de `@AGENTS.md`, los harnesses externos reciben `AGENTS.md` de forma directa.
 3. Las reglas especializadas por ruta se guardan en `.claude/rules/`. Estos archivos modulares cargan automáticamente según el archivo que toca Claude Code, manteniendo el contexto enfocado en lo que se está editando.
 
-Tanto `CLAUDE.md` como `AGENTS.md` siguen un tope de 200 renglones. Si alguno supera los 200 renglones, el hook del Lead muestra un aviso informativo. Este tope solo avisa y nunca bloquea tu trabajo.
+`CLAUDE.md`, `GEMINI.md` y `AGENTS.md` siguen un tope de 200 renglones. Si alguno supera los 200 renglones (o si `CLAUDE.md` o `GEMINI.md` omite `@AGENTS.md`), el hook del Lead muestra un aviso informativo. Este tope solo avisa y nunca bloquea tu trabajo.
 
 ## El mapa de .aether/
 
@@ -28,6 +28,7 @@ La estructura interna sigue el mapa definido en `plugins/aether/lib/tree-map.js`
 |---|---|---|---|---|
 | `README.md` | Mapa del directorio de estado .aether y políticas | aether-session-start | permanente | nunca |
 | `autonomy/` | Permisos de autonomía, corridas, topes y diarios | aether-autonomy | permanente | nunca |
+| `continuity/` | Notas de continuidad de sesión agnósticas de harness | aether-session-start, aether-continuity | 30 días o al fusionar rama | nunca |
 | `broken-runs/` | Estado en cuarentena de corridas corruptas o interrumpidas | aether-plan | hasta limpiar | nunca |
 | `pending.jsonl` | Registro de comandos irreversibles pendientes del sí del dueño | aether-guard | permanente | nunca |
 | `runs/` | Directorios de estado de corridas activas y completadas | aether-plan | hasta limpiar | nunca |
@@ -99,9 +100,9 @@ Aether mantiene la continuidad entre sesiones ante cortes de terminal, reinicios
 
 ### Notas de sesión y privacidad
 
-Durante una sesión del Lead, cada turno, compactación o finalización registra una nota de sesión en `memory/continuity/`, dentro del directorio de memoria de Claude del proyecto.
-- Qué guarda: el último mensaje del Lead, el resumen de la última compactación, la rama git y commit actuales, fecha y hora, id de sesión y proceso, y motivo de corte o cierre.
-- Privacidad: el texto de la conversación y las notas se guardan solo en la máquina del dueño dentro de `memory/continuity/`. Nunca salen del entorno local ni se envían a servidores externos.
+Durante una sesión del Lead, cada turno, compactación o finalización registra una nota de sesión agnóstica de harness en `.aether/continuity/` bajo la raíz del proyecto (con lectura perezosa de notas heredadas en `memory/continuity/` del directorio de memoria de Claude).
+- Qué guarda: el harness (`claude`, `agy` o `codex`), el último mensaje del Lead, el resumen de la última compactación, la rama git y commit actuales, fecha y hora, id de sesión y proceso, y motivo de corte o cierre.
+- Privacidad: el texto de la conversación y las notas se guardan solo en la máquina del dueño dentro de `.aether/continuity/` (con respaldo heredado de `memory/continuity/`). Nunca salen del entorno local ni se envían a servidores externos.
 
 ### Aviso de arranque
 

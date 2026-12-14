@@ -40,7 +40,8 @@ test('memoryDir follows autoMemoryDirectory, then the project name variable, the
   assert.equal(store.memoryDir({ cwd: repo.dir, env: { ...env, CLAUDE_CODE_PROJECT_DIR_NAME: 'named' }, home }), path.join(home, 'mem'))
   fs.writeFileSync(path.join(configDir, 'settings.json'), JSON.stringify({ autoMemoryDirectory: '/abs/mem' }))
   assert.equal(store.memoryDir({ cwd: repo.dir, env, home }), '/abs/mem')
-  assert.equal(store.continuityDir({ cwd: repo.dir, env, home }), path.join('/abs/mem', 'continuity'))
+  assert.equal(store.legacyContinuityDir({ cwd: repo.dir, env, home }), path.join('/abs/mem', 'continuity'))
+  assert.equal(store.continuityDir({ cwd: repo.dir, env, home }), path.join(repo.dir, '.aether', 'continuity'))
 })
 
 test('memoryDir outside git names the folder after the working directory', (t) => {
