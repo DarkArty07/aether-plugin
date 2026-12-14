@@ -27,8 +27,9 @@ function readOrNull(file) {
 // The text of an age, from the newest time of a part; null when there is no time.
 function agoText(ms, now) {
   if (!Number.isFinite(ms)) return null
-  const minutes = Math.floor(Math.max(0, now - ms) / MINUTE)
-  return minutes < 1 ? 'last just now' : `last ${minutes} min ago`
+  const elapsedMs = Math.max(0, now - ms)
+  const minutes = Math.floor(elapsedMs / MINUTE)
+  return minutes < 1 ? `last ${Math.floor(elapsedMs / 1000)} s ago` : `last ${minutes} min ago`
 }
 
 // A swarm run of the session: its state.json names the session, its graph.json is there, and it has no launch-end.json.

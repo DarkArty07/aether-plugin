@@ -16,9 +16,17 @@ const timers = new Map()
 // exists (the Lead's shell left inside a deleted worktree). It follows opsCwd in register.js; it is written here
 // because register.js imports this file.
 async function beatCwd($) {
-  const sessionCwd = await $.session.cwd()
-  if ((await $.fs.exists(sessionCwd)) === true) return sessionCwd
-  return (await $.env.get('CLAUDE_PROJECT_DIR')) || undefined
+  try {
+    const sessionCwd = await $.session.cwd()
+    if (sessionCwd && (await $.fs.exists(sessionCwd)) === true) return sessionCwd
+  } catch {
+    // Fall back to project root when the runtime has no session.cwd.
+  }
+  try {
+    return (await $.env.get('CLAUDE_PROJECT_DIR')) || undefined
+  } catch {
+    return undefined
+  }
 }
 
 // One beat: the bin of this plugin, run in the session's working directory or, when it is gone, the project root.

@@ -15,9 +15,17 @@ const timers = new Map()
 // The directory a read runs in: the session's working directory, or the project root when that directory no longer
 // exists (the Lead's shell left inside a deleted worktree). It follows beatCwd in awake.mjs.
 async function readCwd($) {
-  const sessionCwd = await $.session.cwd()
-  if ((await $.fs.exists(sessionCwd)) === true) return sessionCwd
-  return (await $.env.get('CLAUDE_PROJECT_DIR')) || undefined
+  try {
+    const sessionCwd = await $.session.cwd()
+    if (sessionCwd && (await $.fs.exists(sessionCwd)) === true) return sessionCwd
+  } catch {
+    // Fall back to project root when the runtime has no session.cwd.
+  }
+  try {
+    return (await $.env.get('CLAUDE_PROJECT_DIR')) || undefined
+  } catch {
+    return undefined
+  }
 }
 
 // The answer of the bin when it is a line {"active": boolean, "text": string} that means something; anything else is null.

@@ -124,9 +124,11 @@ async function runChain({ cwd, id, session = null, external, config, dataDir }, 
       if (maxCliSeconds === null) break
     }
     const callStart = now()
+    const callKey = fileKey(session, id)
+    const keptDir = Number.isInteger(external.attempt) ? delegateCalls.keptDirOf(dataDir, callKey, external.attempt) : null
     let result
     try {
-      result = await runDelegate({ cwd, id: fileKey(session, id), harness, rung, task: external.task, config, dataDir, ...(maxCliSeconds === null ? {} : { maxCliSeconds }) })
+      result = await runDelegate({ cwd, id: callKey, harness, rung, task: external.task, config, dataDir, ...(maxCliSeconds === null ? {} : { maxCliSeconds }), ...(keptDir === null ? {} : { keptDir }) })
     } catch (err) {
       result = thrownCall(err, rung, now() - callStart)
     }

@@ -212,3 +212,11 @@ test('reading the progress of a run paused for quota, past its resumeAt, writes 
   assert.equal(s.raw(id), before)
   assert.equal(s.read(id).quotaPauses[0].resumed, null)
 })
+
+test('ages below one minute format in whole seconds', (t) => {
+  const repo = makeRepo(t)
+  const dataDir = useDataDir(t)
+  makeSwarm(repo, RUN, { merged: ['task-1', 'task-2', 'task-3'], running: ['task-4', 'task-5'], written: NOW - 12 * 1000 })
+  assert.equal(progressOf({ cwd: repo.dir, dataDir, session: SESSION, now: NOW }).text, 'Aether · swarm 3 done, 2 running · last 12 s ago')
+  assert.equal(progressOf({ cwd: repo.dir, dataDir, session: SESSION, now: NOW - 12 * 1000 }).text, 'Aether · swarm 3 done, 2 running · last 0 s ago')
+})

@@ -13,13 +13,16 @@ type Run = { argv: string[]; init: any }
 // Answers what the bar asks Claude Code for: the session's working directory, and the progress read, whose answer the
 // test sets. A reply that is not a line of JSON, a failed exit or a rejected run are all possible. Every status
 // line is recorded; a model request of the session would be counted too, and the bar must make none.
-function stubs(on) {
+function stubs(on, { cwdThrows = false } = {}) {
   const clock = mock.clock(on, { now: NOW })
   const runs: Run[] = []
   const statuses: (string | undefined)[] = []
   let models = 0
   let reply: { stdout?: string; exitCode?: number; rejects?: boolean } = { stdout: `${JSON.stringify({ active: true, text: TEXT })}\n` }
-  on('session.cwd', () => ({ value: PROJECT }))
+  on('session.cwd', () => {
+    if (cwdThrows) throw new Error('session.cwd unavailable')
+    return { value: PROJECT }
+  })
   on('fs.exists', () => ({ value: true }))
   on('classic.SessionStart', () => ({}))
   on('session.end', () => ({ sessionId: SESSION }))
@@ -120,4 +123,13 @@ test('no model request', async ($, on) => {
   await s.clock.advance(MINUTE * 3)
   expect(s.runs).toHaveLength(3)
   expect(s.models()).toBe(0)
+})
+
+test('falls back to CLAUDE_PROJECT_DIR when session.cwd throws', async ($, on) => {
+  const s = stubs(on, { cwdThrows: true })
+  mock.env(on, { CLAUDE_PROJECT_DIR: PROJECT })
+  await startLead($)
+  await s.clock.advance(MINUTE)
+  expect(s.statuses).toEqual([TEXT])
+  expect(s.runs[0].init.cwd).toBe(PROJECT)
 })

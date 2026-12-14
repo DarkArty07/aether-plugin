@@ -34,9 +34,13 @@ function keptDirOf(dataDir, key, attempt) {
   return path.join(dataDir, 'delegates', 'kept', `${key}-${attempt}`)
 }
 
-// Keeps the .aether/tmp/ of the worktree of the task `key`, when its external file names the attempt. It never throws.
-function keepResults(worktree, dataDir, key) {
+// Keeps the .aether/tmp/ of the worktree of the task `key`, using `keptDir` when given or reading the external file. It never throws.
+function keepResults(worktree, dataDir, key, keptDir = null) {
   try {
+    if (typeof keptDir === 'string' && keptDir !== '') {
+      keepAttemptResults(worktree, keptDir)
+      return
+    }
     const external = readJsonOrNull(path.join(dataDir, 'delegates', 'external', `${key}.json`))
     if (external !== null && Number.isInteger(external.attempt)) keepAttemptResults(worktree, keptDirOf(dataDir, key, external.attempt))
   } catch {
@@ -232,7 +236,7 @@ function usageOf(usage) {
 // delegate has only the time the earlier ones left (lib/delegate-chain.js). graceSeconds is the grace before the kill;
 // only a test shortens it. `timedOut` says the call was killed at its limit: such a call is `failed`, never `quota` (it
 // says nothing of the quota), and the router keeps its pair out of the choice for a while (lib/router-slow.js).
-async function runDelegate({ cwd, id, harness, rung, task, config, dataDir, adapter = null, now = Date.now, maxCliSeconds = null, graceSeconds = KILL_GRACE_SECONDS }) {
+async function runDelegate({ cwd, id, harness, rung, task, config, dataDir, adapter = null, now = Date.now, maxCliSeconds = null, graceSeconds = KILL_GRACE_SECONDS, keptDir = null }) {
   if (typeof id !== 'string' || !ID.test(id)) throw new Error(`the delegate id must be a plain name (${ID}), not ${JSON.stringify(id)}`)
   const startedAt = now()
   let modelArg = rung.model
@@ -313,7 +317,7 @@ async function runDelegate({ cwd, id, harness, rung, task, config, dataDir, adap
   const cleanUp = () => {
     if (child !== null) killGroup(child)
     if (child !== null) lanes.killMarked(marker)
-    keepResults(worktree, dataDir, id)
+    keepResults(worktree, dataDir, id, keptDir)
     removeWorktree(mainRoot, worktree)
     fs.rmSync(indexFile, { force: true })
     fs.rmSync(dir, { recursive: true, force: true })
