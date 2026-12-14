@@ -35,7 +35,7 @@ test('every path that the code of Aether writes under .aether/ is in the map (C6
   const names = new Map()
   for (const file of sources()) {
     const text = fs.readFileSync(file, 'utf8')
-    for (const m of text.matchAll(/\.aether\/([A-Za-z][A-Za-z0-9_.-]*)/g)) names.set(m[1], file)
+    for (const m of text.matchAll(/(?<!~\/)\.aether\/([A-Za-z][A-Za-z0-9_.-]*)/g)) names.set(m[1], file)
     for (const m of text.matchAll(/(?:aetherDir\([^)]*\)|['"]\.aether['"])\s*,\s*['"]([A-Za-z][A-Za-z0-9_.-]*)['"]/g)) names.set(m[1], file)
   }
   const unknown = [...names].filter(([name]) => !map.LAYOUT_NAMES.has(name)).map(([name, file]) => `${name} (${path.relative(PLUGIN, file)})`)
