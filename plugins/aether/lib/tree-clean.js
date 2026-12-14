@@ -35,6 +35,7 @@ function isSafeToDelete(target, mainRoot) {
     path.join(aether, 'continuity'),
     path.join(aether, 'worktrees'),
     path.join(aether, 'pending.jsonl'),
+    path.join(aether, 'lessons-pending.jsonl'),
   ]
   for (const f of forbidden) {
     if (resolvedTarget === f || containsPath(f, resolvedTarget)) {

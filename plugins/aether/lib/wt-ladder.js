@@ -10,6 +10,7 @@ const run = require('./run.js')
 const { digest: computeDigest } = require('./lanes.js')
 const { loadLadder, newState, supervisorOf, judge } = require('./ladder.js')
 const { loadGraph } = require('./worktrees.js')
+const { capturePending } = require('./lessons.js')
 
 function ladderFile(runDir, taskId) {
   return path.join(runDir, 'ladder', `${taskId}.json`)
@@ -71,7 +72,7 @@ function buildView(state, next, ladder, taskId) {
 }
 
 function ladderCommand(cwd, runId, taskId, opts = {}) {
-  const { mainRoot } = repoPaths(cwd)
+  const { mainRoot, gitCommonDir } = repoPaths(cwd)
   const graph = loadGraph(mainRoot, runId)
   if (!graph.tasks || !graph.tasks[taskId]) {
     throw new Error(`task ${taskId} is not in run ${runId}`)
@@ -151,6 +152,16 @@ function ladderCommand(cwd, runId, taskId, opts = {}) {
 
   const updatedRecord = { state: result.state, next: result.next || record.next }
   run.writeJson(stateFile, updatedRecord)
+  if (opts.verdict === 'fix' && Array.isArray(body.findings) && body.findings.length > 0) {
+    for (const f of body.findings) {
+      if (typeof f === 'string') {
+        const m = /^([^:\s]+)(?::\d+(?::\d+)?)?:\s*(.+)$/.exec(f.trim())
+        capturePending(mainRoot, { scope: m ? [m[1]] : ['*'], rule: m ? m[2] : f.trim(), cause: 'swarm-fix', evidence: [`run:${runId}`, `task:${taskId}`] }, { gitCommonDir })
+      } else if (f && typeof f.what === 'string' && f.what.trim()) {
+        capturePending(mainRoot, { scope: typeof f.file === 'string' && f.file ? [f.file] : ['*'], rule: f.what, cause: 'swarm-fix', evidence: [`run:${runId}`, `task:${taskId}`] }, { gitCommonDir })
+      }
+    }
+  }
 
   return {
     accepted: true,

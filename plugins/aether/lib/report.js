@@ -19,6 +19,7 @@ const { isSessionId, newestIn } = require('./spend.js')
 const { timingsOf, quotaWaitOf, timingWallMs } = require('./run-timings.js')
 const { archiveSpend, noteFailure, clearFailure } = require('./spend-archive.js')
 const { skillsReport } = require('./skill-registry.js')
+const { capturePending } = require('./lessons.js')
 
 const TEST_TIMEOUT_MS = 15 * 60 * 1000
 const DAY_MS = 24 * 3600 * 1000
@@ -1004,6 +1005,13 @@ function recordFinding(cwd, runId, { finding, fate, issue = null, reason = null,
   if (reason !== null) entry.reason = reason
   const kept = readFates(dir).filter((item) => !(item.review === k && item.finding === n))
   run.writeJson(path.join(dir, 'findings.json'), [...kept, entry])
+  const item = (reviews[k - 1].findings || [])[n - 1]
+  const rawRule = typeof item === 'string' ? item : (item && (item.what || item.title || item.message || item.text)) || ''
+  if (typeof rawRule === 'string' && rawRule.trim()) {
+    const scope = item && typeof item.file === 'string' && item.file ? [item.file] : ['*']
+    const rule = fate === 'discarded' && reason ? `${rawRule.trim()} (discarded: ${reason.trim()})` : rawRule.trim()
+    capturePending(mainRoot, { scope, rule, cause: 'review-ruling', evidence: [`run:${runId}`, `review:${k}`, `finding:${n}`, `fate:${fate}`] })
+  }
   return entry
 }
 

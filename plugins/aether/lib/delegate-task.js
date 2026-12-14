@@ -38,6 +38,7 @@ const { readGenerated } = require('./plan.js')
 const { selectSkills, skillsSection, parseSkillNames } = require('./skill-brief.js')
 const { recordUse } = require('./skill-registry.js')
 const { validAlternates } = require('./delegate-chain.js')
+const { matchLessons, lessonsSection, capturePending } = require('./lessons.js')
 
 const ID_RE = /^[A-Za-z0-9_-]+$/
 const TASK_PREFIX = 'AETHER-TASK:'
@@ -750,6 +751,15 @@ async function begin(input, deps = {}) {
       claudePrompt = `${claudePrompt.trimEnd()}\n\n${skillsText}`
       externalPrompt = `${externalPrompt.trimEnd()}\n\n${skillsText}`
     }
+    let mainRoot = null
+    if (edits && brief.owns.length > 0) {
+      try { mainRoot = repoPaths(r.cwd).mainRoot } catch {}
+    }
+    const lessonsText = mainRoot ? lessonsSection(matchLessons(mainRoot, { paths: brief.owns })).trimEnd() : ''
+    if (lessonsText) {
+      claudePrompt = `${claudePrompt.trimEnd()}\n\n${lessonsText}`
+      externalPrompt = `${externalPrompt.trimEnd()}\n\n${lessonsText}`
+    }
     if (claudePrompt !== prompt) args.prompt = claudePrompt
     if (edits) args.isolation = 'worktree'
 
@@ -1058,6 +1068,11 @@ async function verdict(input, deps = {}) {
       kind: 'verdict', time: r.now(), session, task, attempt: launch.attempt, step: state.step, verdict: label,
       input: verdictInput, reason: verdictInput.reason, cause: next.cause, next, ignore: ignored.globs, repo, ownsFix,
     })
+    if (kind === 'fix' && repo && verdictInput.findings.length > 0) {
+      for (const f of verdictInput.findings) {
+        capturePending(repo, { scope: [f.file], rule: f.what, cause: 'verdict-fix', evidence: [`task:${task}`, `attempt:${launch.attempt}`] }, { now: r.now() })
+      }
+    }
     // An approved external unit's corrected Owns goes into the unit's graph here, so every way of merging it reads the
     // same Owns (issue #325). Its reason, when the Owns cannot be written, comes back with the verdict already recorded.
     const result = lastOf(entries, (e) => e.kind === 'result' && e.attempt === launch.attempt).entry

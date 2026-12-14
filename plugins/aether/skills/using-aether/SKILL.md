@@ -163,6 +163,8 @@ Before deleting worktrees and temporary files, and before any push, the closing 
 
 Run `aether-report --spend --session "$CLAUDE_CODE_SESSION_ID" --line` and write the line it prints (without `--session` it reports the session that wrote last, which may be another when several run at once).
 
+When a corrective finding repeats or a review settles a reusable rule, record or ingest it in `.agents/lessons.jsonl` via `aether-lessons record` / `aether-lessons ingest`, and promote recurring lessons (`aether-lessons candidates`, `aether-lessons promote`) to a project skill or `AGENTS.md`.
+
 ## The owner's list
 
 Put irreversible actions and owner-only decisions in one list atop each brief:

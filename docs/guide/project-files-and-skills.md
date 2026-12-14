@@ -31,6 +31,7 @@ The state directory follows a documented layout maintained by `plugins/aether/li
 | `continuity/` | Harness-agnostic session continuity notes | aether-session-start, aether-continuity | 30 days or until branch merged | never |
 | `broken-runs/` | Quarantined state of corrupted or interrupted runs | aether-plan | until cleaned | never |
 | `pending.jsonl` | Log of irreversible commands pending owner grant | aether-guard | permanent | never |
+| `lessons-pending.jsonl` | Auto-captured delegate and swarm rulings awaiting aether-lessons ingest | aether-delegate, aether-wt, aether-report | until ingested | never |
 | `runs/` | State directories for active and completed runs | aether-plan | until cleaned | never |
 | `worktrees/` | Unit worktrees for run tasks (<run>/<task>) | aether-wt | until the run ends | never |
 | `worktrees/lanes/` | Disposable worktrees for read-only lane calls (<run>/<call>) | aether-lane | until the call ends | never |
@@ -92,6 +93,14 @@ All skill reinforcement notices are non-blocking advisory messages that run with
 - **Suggested project skills on delegate launch:** Aether no longer suggests them in a note. When a delegate launches, the project skills that match its prompt or owned paths (`AETHER-OWNS`) are added to its brief by themselves, up to 3 with the ones named by hand first, and a skill that cannot be loaded is left out without blocking the launch.
 - **30-day idle skills counting Lead loads:** The startup check for unused skills identifies project skills with no activity in the last 30 days. This check counts both skills assigned to agents (`Skills:` or `AETHER-SKILLS:`) and direct `Skill` tool loads by the Lead, preventing frequently loaded skills from being flagged for removal.
 - **Inspecting skill performance with `aether-report --skills`:** Run `aether-report --skills [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]` in any shell to inspect created, downloaded, Lead-loaded, and agent-used skills (delegates and swarm) alongside emitted notices, grouped by project and time period (`--repo` picks the project, `--since` and `--until` bound the period, and `--session` filters one session). It operates in read-only mode over `<dataDir>/skills/*.jsonl`, never touches conversation transcripts, and deduplicates worktree copies and previously committed git skills.
+
+## Project lessons and error memory
+
+Recurring defects, review rulings, and guardrails are recorded in `.agents/lessons.jsonl` (git-tracked, shared across harnesses) via `aether-lessons`.
+
+- **Auto-capture & ingest:** Corrective verdicts (`aether-delegate verdict --verdict fix`, `aether-wt ladder`) and review rulings automatically append candidates to git-excluded `.aether/lessons-pending.jsonl`; `aether-lessons ingest` deduplicates and merges them into `.agents/lessons.jsonl` by normalized rule and scope (`hits += 1`).
+- **Surgical injection:** Only active rules matching the files touched (`*` or overlapping `Owns` globs, capped at 5 rules / 1,500 chars) are injected into editing delegate briefs and compiled swarm unit briefs (`aether-lessons match`).
+- **Promotion ladder & pruning:** `aether-lessons candidates` surfaces rules ready to graduate (`hits >= 2` to a project skill in `.agents/skills/`, `hits >= 3` to `AGENTS.md` or a guard); `aether-lessons promote` marks them `promoted`. `aether-lessons prune` retires single-hit rules older than 90 days or referencing paths no longer in the repository.
 
 ## Continuity
 

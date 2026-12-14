@@ -49,6 +49,14 @@ const LAYOUT = [
     legacy: false,
   },
   {
+    path: 'lessons-pending.jsonl',
+    what: 'Auto-captured delegate and swarm rulings awaiting aether-lessons ingest',
+    writer: 'aether-delegate, aether-wt, aether-report',
+    lasts: 'until ingested',
+    git: 'never',
+    legacy: false,
+  },
+  {
     path: 'runs/',
     what: 'State directories for active and completed runs',
     writer: 'aether-plan',
@@ -152,6 +160,7 @@ const LAYOUT_NAMES = new Set([
   'broken-runs',
   'continuity',
   'pending.jsonl',
+  'lessons-pending.jsonl',
   'runs',
   'worktrees',
   'work',

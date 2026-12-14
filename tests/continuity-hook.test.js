@@ -224,8 +224,8 @@ test('hooks.json registers one aether-continuity entry per verb, apart from the 
   assert.equal(hooks.WorktreeCreate, undefined, 'Aether registers no WorktreeCreate hook: the copies of Claude Code stay in .claude/worktrees/ (R16)')
 })
 
-test('the bin has the fifteen commands the pages count and is executable', () => {
-  assert.equal(fs.readdirSync(path.join(PLUGIN, 'bin')).length, 15)
+test('the bin has the sixteen commands the pages count and is executable', () => {
+  assert.equal(fs.readdirSync(path.join(PLUGIN, 'bin')).length, 16)
   assert.ok(fs.statSync(BIN).mode & 0o111)
 })
 

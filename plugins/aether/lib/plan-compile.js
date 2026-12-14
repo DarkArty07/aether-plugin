@@ -19,6 +19,7 @@ const { ruleWarnings } = require('./plan-rules.js')
 const { isGlob, matchesAny } = require('./globs.js')
 const { repoPaths, currentBranch, head } = require('./git.js')
 const { resolveSkill, selectSkills, recordUse } = require('./skill-brief.js')
+const { matchLessons } = require('./lessons.js')
 const run = require('./run.js')
 const autonomy = require('./autonomy.js')
 const lanes = require('./lanes.js')
@@ -464,6 +465,7 @@ function compile(planArg, rest, { cwd = process.cwd(), stdout = process.stdout, 
         globalConstraints: parsed.globalConstraints,
         objective,
         skills: unitSkills,
+        lessons: matchLessons(repo.mainRoot, { paths: t.owns }),
       }),
     )
     if (unitSkills.length > 0) {

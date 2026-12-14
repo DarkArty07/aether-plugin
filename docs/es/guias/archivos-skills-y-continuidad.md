@@ -31,6 +31,7 @@ La estructura interna sigue el mapa definido en `plugins/aether/lib/tree-map.js`
 | `continuity/` | Notas de continuidad de sesión agnósticas de harness | aether-session-start, aether-continuity | 30 días o al fusionar rama | nunca |
 | `broken-runs/` | Estado en cuarentena de corridas corruptas o interrumpidas | aether-plan | hasta limpiar | nunca |
 | `pending.jsonl` | Registro de comandos irreversibles pendientes del sí del dueño | aether-guard | permanente | nunca |
+| `lessons-pending.jsonl` | Hallazgos autocapturados de delegados y swarm en espera de aether-lessons ingest | aether-delegate, aether-wt, aether-report | hasta ingerir | nunca |
 | `runs/` | Directorios de estado de corridas activas y completadas | aether-plan | hasta limpiar | nunca |
 | `worktrees/` | Copias de trabajo de unidades de una corrida (<run>/<task>) | aether-wt | hasta el fin de la corrida | nunca |
 | `worktrees/lanes/` | Copias de trabajo desechables para llamadas de lectura (<run>/<call>) | aether-lane | hasta el fin de la llamada | nunca |
@@ -93,6 +94,14 @@ Todos los avisos de refuerzo de skills son mensajes informativos no bloqueantes 
 - **Skills sugeridas al lanzar un delegado:** Aether ya no las sugiere con una nota. Al lanzar un delegado, las skills del proyecto que coinciden con el encargo o con las rutas de `AETHER-OWNS` se añaden solas al brief, hasta 3 y primero las nombradas a mano, y una skill que no se puede cargar se omite sin bloquear el lanzamiento.
 - **Skills sin uso a 30 días computando cargas del Lead:** El aviso de arranque sobre skills inactivas identifica skills de proyecto sin uso en los últimos 30 días. Este cómputo incluye tanto las skills pasadas a agentes (`Skills:` o `AETHER-SKILLS:`) como las cargas directas de la herramienta `Skill` por parte del Lead, garantizando que las skills cargadas habitualmente por el Lead nunca se marquen para retirar.
 - **Inspección del desempeño con `aether-report --skills`:** Ejecuta `aether-report --skills [--repo <ruta>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]` en cualquier terminal para examinar las skills creadas, descargadas, cargadas por el Lead y usadas por agentes (delegados y enjambre), junto con los avisos emitidos, agrupados por proyecto y periodo (`--repo` elige el proyecto, `--since` y `--until` acotan el periodo y `--session` filtra una sesión). Funciona en modo de solo lectura sobre `<dataDir>/skills/*.jsonl`, nunca lee transcripciones de conversación y deduplica copias de worktrees y skills confirmadas previamente en git.
+
+## Lecciones de proyecto y registro de errores
+
+Los errores recurrentes, hallazgos de revisión y reglas del repositorio se guardan en `.agents/lessons.jsonl` (bajo git, compartido entre harnesses) con `aether-lessons`.
+
+- **Autocaptura e ingesta:** Los veredictos `fix` en delegados (`aether-delegate verdict`), el ladder de swarm (`aether-wt ladder`) y las resoluciones de revisión final escriben capturas en `.aether/lessons-pending.jsonl` (excluido de git); `aether-lessons ingest` las deduplica y consolida en `.agents/lessons.jsonl` sumando `hits`.
+- **Inyección quirúrgica:** Solo se inyectan hasta 5 reglas activas (<= 1 500 caracteres) cuyo alcance coincida con los archivos tocados (`*` o globs de `Owns`) al compilar briefs de swarm y al lanzar delegados de edición (`aether-lessons match`).
+- **Escalera de promoción y poda:** `aether-lessons candidates` señala reglas listas para promover (`hits >= 2` hacia skill en `.agents/skills/`, `hits >= 3` hacia `AGENTS.md` o guard); `aether-lessons promote` las marca promovidas. `aether-lessons prune` retira reglas obsoletas de 1 hit (> 90 días) o de alcance inexistente (`dead-scope`).
 
 ## Continuidad
 

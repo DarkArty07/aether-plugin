@@ -9,6 +9,7 @@ const path = require('node:path')
 const { normalizePattern, patternsOverlap } = require('./globs.js')
 const { listNumbers } = require('./plan-groups.js')
 const { parseSkillNames, skillsSection } = require('./skill-brief.js')
+const { lessonsSection } = require('./lessons.js')
 
 const DEFAULT_REVIEW = 'high'
 // A Review line names the reviewer's effort, which is never below high.
@@ -476,7 +477,7 @@ function inWorktree(file) {
   }
 }
 
-function renderBrief(task, { planPath, spec, globalConstraints, objective = null, skills = [] }) {
+function renderBrief(task, { planPath, spec, globalConstraints, objective = null, skills = [], lessons = [] }) {
   const parts = [
     // A unit of several tasks has its tasks named in the title already.
     task.members ? `# Brief: ${task.title}` : `# Brief: Task ${task.number}: ${task.title}`,
@@ -510,6 +511,10 @@ function renderBrief(task, { planPath, spec, globalConstraints, objective = null
   if (skills && skills.length > 0) {
     const section = skillsSection(skills)
     if (section) parts.push(section.trimEnd(), '')
+  }
+  if (lessons && lessons.length > 0) {
+    const lSection = lessonsSection(lessons)
+    if (lSection) parts.push(lSection.trimEnd(), '')
   }
   parts.push('## Task', '', task.text, '')
   return parts.join('\n')
