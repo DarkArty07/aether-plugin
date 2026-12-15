@@ -23,6 +23,7 @@ const NO_LANES_CONFIG = path.join(os.tmpdir(), 'aether-no-lanes', 'lanes.json')
 // tests/env-scrub.test.js fails when the code reads a name that is not listed here.
 const AETHER_VARIABLES = [
   'AETHER_AUTOISSUE',
+  'AETHER_AUTO_SKILLS',
   'AETHER_DATA_DIR',
   'AETHER_HARNESS',
   'AETHER_IRREVERSIBLE',
@@ -71,7 +72,7 @@ function run(command, args, cwd, env = {}) {
   const r = spawnSync(command, args, {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, AETHER_LANES_CONFIG: NO_LANES_CONFIG, AETHER_SUPERDELEGATION: 'on', ...env },
+    env: { ...process.env, AETHER_LANES_CONFIG: NO_LANES_CONFIG, AETHER_SUPERDELEGATION: 'on', AETHER_AUTO_SKILLS: '0', ...env },
   })
   if (r.error) throw r.error
   return r
@@ -167,7 +168,7 @@ function runSessionStart(cwd, env, input = LEAD_START, args = []) {
     cwd,
     encoding: 'utf8',
     input: typeof input === 'string' ? input : JSON.stringify(input),
-    env,
+    env: { AETHER_AUTO_SKILLS: '0', ...env },
   })
   if (r.error) throw r.error
   return r
