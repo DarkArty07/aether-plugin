@@ -863,15 +863,11 @@ function readAwake(paths) {
   }
 }
 
-// The suspensions of a run as read at `now` (spec 056 R2, issue #357, review 2 finding 16): the gaps written in
-// awake.json plus the open interval [last, now] when the last beat is over AWAKE_GAP_MS old. recordBeat would write
-// that same interval at the next beat, so the reading anticipates it and writes nothing.
-function awakeGapsAt(paths, now) {
+// The suspensions of a run as read at `now` (spec 056 R2, issue #357): only the closed gaps
+// between two beats recorded in awake.json.
+function awakeGapsAt(paths) {
   const awake = readAwake(paths)
-  if (!awake) return []
-  const gaps = awake.gaps.slice()
-  if (now - awake.last > AWAKE_GAP_MS) gaps.push([awake.last, now])
-  return gaps
+  return awake ? awake.gaps.slice() : []
 }
 
 // Records a beat of `session` for its open run (R2). The first beat writes { last, gaps: [] }; a beat more than
@@ -1400,6 +1396,7 @@ function readStatus(mainRoot, { now = Date.now(), dataDir = runDataDir(), sessio
   if (sel.ok) {
     const ownRun = id === null || id === undefined || (session && sel.item.run.session === session)
     if (settle && ownRun && resumeAfterWait(sel.item.run, now)) writeJsonFile(sel.item.paths.runFile, sel.item.run)
+    if (settle && session && sel.item.run.session === session && readAwake(sel.item.paths)) recordBeat(mainRoot, session, now)
     return statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir: resolvedDataDir })
   }
   if (sel.code === 'no-run' || sel.code === 'not-open') return { open: false }
@@ -1438,6 +1435,7 @@ function launchRefusal(cwd, { session = null, dataDir = runDataDir(), now = Date
     const sel = selectRun(mainRoot, { session })
     if (!sel.ok) return null
     if (resumeAfterWait(sel.item.run, now)) writeJsonFile(sel.item.paths.runFile, sel.item.run)
+    if (session && sel.item.run.session === session && readAwake(sel.item.paths)) recordBeat(mainRoot, session, now)
     st = statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir: resolvedDataDir })
     if (!st.open || !st.stop) return null
     others = st.stop === 'quota' ? runsFor(mainRoot, session).others : null
