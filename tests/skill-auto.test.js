@@ -222,6 +222,21 @@ test('reviewer process down: the drain and the search keep the owner entry, reco
   assert.equal(fs.existsSync(path.join(repo, '.aether', 'tmp', 'skill-review')), false)
 })
 
+test('drainPendingSkills: a stub reviewer that did not run keeps the owner entry, records nothing and reports the error', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  addPendingInstall(repo, 'npx skills add gamedev-skills/awesome-gamedev-agent-skills --skill godot-ui-control')
+  const { runner } = skillsCli({ descriptions: { 'godot-ui-control': 'Godot UI control' } })
+  const reviewer = () => ({ verdict: 'rejected', reasons: ['the reviewer did not run: stub'], unavailable: true })
+  const out = drainPendingSkills({ cwd: repo, home, dataDir, env: {}, runner, reviewer })
+  assert.deepEqual(out.installed, [])
+  assert.deepEqual(out.rejected, [])
+  assert.ok(out.errors.some((message) => /the reviewer did not run: stub/.test(message)))
+  assert.equal(readPending(repo).filter((entry) => entry.class === 'skill-install').length, 1, 'the owner entry stays')
+  assert.deepEqual(readRejections(dataDir), [])
+  assert.equal(skillInstalled(repo, 'godot-ui-control'), false)
+  assert.equal(fs.existsSync(path.join(repo, '.aether', 'tmp', 'skill-review')), false, 'the download is removed')
+})
+
 test('runAutoSkills: an unresolvable pending entry is reported after the search errors, so the first error is the search failure', (t) => {
   const { repo, dataDir, home } = setup(t)
   addPendingInstall(repo, 'npx skills add --skill github-issues')

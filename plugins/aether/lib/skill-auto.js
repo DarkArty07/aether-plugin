@@ -46,8 +46,9 @@ function errorText(err) {
 // The line of an installed skill's uninstall command, as report.js formats it.
 const uninstallCmdFor = (name) => `rm -rf .agents/skills/${name}`
 
-// One line of text: no newline survives, so a reason or a path cannot break the session-start notice.
-const oneLine = (text) => String(text ?? '').replace(/[\r\n]+/g, ' ').trim()
+// Collapses every run of whitespace, newlines included, into one space: a reason or a path cannot break the
+// session-start notice into a second line.
+const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim()
 
 // The review of one downloaded skill by `aether:skill-reviewer`, run as a separate process that reads every file of
 // the skill with Read. Fails closed: a process that fails, times out, is missing or gives no explicit verdict did not
