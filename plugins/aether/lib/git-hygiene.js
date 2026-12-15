@@ -4,7 +4,7 @@
 // branch already contains, and fast-forwards the main checkout when nothing else works in it. A removal is `git worktree
 // remove` without --force, `git branch -d` (or update-ref -d with the tip checked), and a remote branch goes only under the
 // owner's push grant (the same check the guard uses). Nothing unmerged, dirty, locked, in use or recent is removed.
-// Family: git.
+// Family: none.
 
 const fs = require('node:fs')
 const path = require('node:path')
@@ -498,6 +498,11 @@ function sweep(cwd, options = {}) {
           keep('worktree', name, msg(spanish, 'self'))
           continue
         }
+        // R2 (c): a worktree under the checkout's .aether/ is left to the runs, silently, before any other check names it.
+        if (isInside(dir, realpath(path.join(mainRoot, '.aether')))) {
+          keep('worktree', name, msg(spanish, 'aether'))
+          continue
+        }
         if (w.locked) {
           keep('worktree', name, msg(spanish, 'locked'))
           continue
@@ -523,10 +528,6 @@ function sweep(cwd, options = {}) {
         if (ignoredKept) {
           keepNamed('worktree', name, msg(spanish, 'ignoredWt', ignoredKept), 'ignored', `ignored:worktree:${name}`, w.head,
             `${name} (${msg(spanish, 'ignoredExample', ignoredKept)})`)
-          continue
-        }
-        if (isInside(dir, realpath(path.join(mainRoot, '.aether')))) {
-          keep('worktree', name, msg(spanish, 'aether'))
           continue
         }
         const oldest = oldestEntry(w.path, 'HEAD')
@@ -571,16 +572,17 @@ function sweep(cwd, options = {}) {
           keep('branch', name, msg(spanish, 'checkedOut'))
           continue
         }
+        // R3 (e): while the run's folder exists, the run's own machinery decides, silently, before any other check names it.
+        if (runOpen(mainRoot, name)) {
+          keep('branch', name, msg(spanish, 'runOpen'))
+          continue
+        }
         if (!isAncestor(mainRoot, b.tip, reference.sha)) {
           keepNamed('branch', name, msg(spanish, 'unmergedWord'), 'unmerged', `unmerged:branch:${name}`, b.tip, name)
           continue
         }
         if (checkedOut.has(name)) {
           keep('branch', name, msg(spanish, 'checkedOut'))
-          continue
-        }
-        if (runOpen(mainRoot, name)) {
-          keep('branch', name, msg(spanish, 'runOpen'))
           continue
         }
         // R4: a branch created less than a day ago, with no commit of its own, is recent.

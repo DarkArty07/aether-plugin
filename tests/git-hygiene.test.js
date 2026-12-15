@@ -229,6 +229,17 @@ test('R2 c: a worktree under the checkout .aether/ stays (its runs sweep it)', (
   assert.ok(r.kept.some((k) => k.name === 'feat-aether-wt' && /\.aether/.test(k.reason)))
 })
 
+test('R2 c: an unmerged worktree under .aether/worktrees/<run>/<unit> stays, and the line does not name it', (t) => {
+  const f = fixture(t)
+  const dir = path.join(f.dir, '.aether', 'worktrees', RUN, 'task-1')
+  git(f.dir, 'worktree', 'add', '-q', '-b', 'feat-aether-unmerged', dir, 'main')
+  commitIn(dir, 'u.txt', 'u\n', 'unmerged work')
+  const r = sweep(f.dir, old(f))
+  assert.equal(fs.existsSync(dir), true)
+  assert.ok(r.kept.some((k) => k.name === 'feat-aether-unmerged' && /\.aether/.test(k.reason)))
+  assert.doesNotMatch(linesOf(r), /feat-aether-unmerged|did not touch/)
+})
+
 test('R3 e: an aether/<run>/ branch merged into main stays while its run folder exists, and goes after', (t) => {
   const f = fixture(t)
   git(f.dir, 'branch', `aether/${RUN}/task-1`)
@@ -240,6 +251,18 @@ test('R3 e: an aether/<run>/ branch merged into main stays while its run folder 
   const gone = sweep(f.dir, old(f))
   assert.equal(branchNames(f.dir).includes(`aether/${RUN}/task-1`), false)
   assert.ok(gone.removed.branches.some((b) => b.name === `aether/${RUN}/task-1`))
+})
+
+test('R3 e: an unmerged aether/<run>/ branch whose run folder exists stays, and the line does not name it', (t) => {
+  const f = fixture(t)
+  git(f.dir, 'checkout', '-q', '-b', `aether/${RUN}/task-1`)
+  commitIn(f.dir, 'u.txt', 'u\n', 'unmerged run work')
+  git(f.dir, 'checkout', '-q', 'main')
+  fs.mkdirSync(path.join(f.dir, '.aether', 'runs', RUN), { recursive: true })
+  const r = sweep(f.dir, old(f))
+  assert.ok(branchNames(f.dir).includes(`aether/${RUN}/task-1`))
+  assert.ok(r.kept.some((k) => k.name === `aether/${RUN}/task-1` && k.reason === 'its run is still open'))
+  assert.doesNotMatch(linesOf(r), /task-1|did not touch/)
 })
 
 test('R6: a worktree is in use by the sweeping directory, a live session or a live harness process, and not otherwise', (t) => {
