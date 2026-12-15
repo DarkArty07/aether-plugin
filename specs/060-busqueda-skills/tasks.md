@@ -137,7 +137,7 @@ test('pending: removePending atomically removes matching entries and keeps other
 **Tests (write first):**
 ```js
 test('guard-skills: manual npx skills add (even trusted author) and global installs stay skill-install, project write is allowed', (t) => {
-  const repo = makeRepo(t)
+  const { dir: repo } = makeRepo(t)
   const dataDir = tempDir(t)
   assert.equal(irreversibleClass('npx skills add owner/repo --skill demo', repo, { AETHER_DATA_DIR: dataDir }), 'skill-install')
   assert.equal(irreversibleClass('npx skills add owner/repo --skill demo --global', repo, { AETHER_DATA_DIR: dataDir }), 'skill-install')
@@ -177,7 +177,7 @@ test('guard-skills: manual npx skills add (even trusted author) and global insta
 **Tests (write first):**
 ```js
 test('findForDesign: allows untrusted author without writing pending.jsonl and prioritizes trusted authors first', (t) => {
-  const repo = makeRepo(t)
+  const { dir: repo } = makeRepo(t)
   const home = tempDir(t)
   const dataDir = tempDir(t)
   const calls = []
@@ -277,7 +277,7 @@ test('skillsLine: formats installed with project and uninstall command, rejected
   - `aether-plan skills auto [--trigger <startup|delegate>] [--text <text>]`
   - `aether-plan skills drain`
 - En `tests/helpers.js`:
-  - Añadir `'AETHER_AUTO_SKILLS'` a `AETHER_VARIABLES` (requerido por `tests/env-scrub.test.js`) y fijar `AETHER_AUTO_SKILLS: '0'` en los entornos por defecto de los procesos hijo de prueba (`run`, `runBin`) para que ningún test existente spawnee procesos en segundo plano (salvo los tests de spawn que lo sobreescriban explícitamente).
+  - Añadir `'AETHER_AUTO_SKILLS'` a `AETHER_VARIABLES` (requerido por `tests/env-scrub.test.js`) y fijar `AETHER_AUTO_SKILLS: '0'` en los entornos por defecto de los procesos hijo de prueba (`run`, `runBin`, `runSessionStart` con `env: { AETHER_AUTO_SKILLS: '0', ...env }`) para que ningún test existente spawnee procesos en segundo plano (salvo los tests de spawn que lo sobreescriban explícitamente).
 
 **Tests (write first):**
 ```js
