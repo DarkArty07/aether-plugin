@@ -12,6 +12,7 @@ const { makeRepo, tempDir, runBin, PLAN_BIN } = require('./helpers.js')
 const auto = require('../plugins/aether/lib/skill-auto.js')
 const { appendPending, readPending } = require('../plugins/aether/lib/pending.js')
 const { computedHash, readAutoRuns, readInstalls, readRejections } = require('../plugins/aether/lib/skill-registry.js')
+const { deriveTopics } = require('../plugins/aether/lib/skill-topics.js')
 
 const { drainPendingSkills, runAutoSkills, reviewSkillWithCli, spawnAutoSkills, startupAutoNotice } = auto
 
@@ -84,6 +85,7 @@ test('drainPendingSkills: verifies already-installed skill without overwriting a
   assert.equal(calls.some((c) => c.args.includes('nodejs-backend-patterns')), false)
   // 2. Missing and approved: installed in the project's own skills folder.
   assert.deepEqual(out.installed.map((entry) => entry.name), ['godot-ui-control'])
+  assert.equal(out.installed[0].uninstallCmd, 'rm -rf .agents/skills/godot-ui-control')
   assert.ok(skillInstalled(repo, 'godot-ui-control'))
   // 3. Missing and rejected: not installed, its hash kept in rejected.jsonl.
   assert.deepEqual(out.rejected.map((entry) => entry.name), ['github-issues'])
@@ -136,9 +138,10 @@ test('runAutoSkills: searches at most 3 topics, installs only the best candidate
     reviewed.push(candidate.name)
     return approve()
   }
+  assert.ok(deriveTopics({ cwd: repo, text: '', home, dataDir }).length >= 4, 'the rule derives 4 or more topics here')
   const out = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer })
 
-  assert.ok(new Set(queries).size <= 3, `searched ${new Set(queries).size} topics`)
+  assert.equal(new Set(queries).size, 3, `searched ${new Set(queries).size} topics`)
   assert.ok(out.installed.length >= 1 && out.installed.length <= 3, `installed ${out.installed.length}`)
   // Only the best candidate of each searched topic is reviewed or installed: the second-ranked one never is.
   assert.equal(reviewed.some((name) => /-second$/.test(name)), false)
@@ -162,13 +165,70 @@ test('runAutoSkills: a reviewer that rejects keeps the skill out of the project 
   assert.equal(fs.existsSync(path.join(repo, '.aether', 'tmp', 'skill-review')), false, 'the review folder is removed')
 })
 
-test('runAutoSkills: a reviewer that throws is treated as a rejection, never as an install', (t) => {
+test('runAutoSkills: a reviewer that throws did not run: not installed, not recorded as a rejection, reported as an error', (t) => {
   const { repo, dataDir, home } = setup(t)
   const { runner } = skillsCli({ find: (query) => [`dev/pack@${slug(query)}-tool ${query} tool`] })
   const out = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer: () => { throw new Error('boom') } })
   assert.deepEqual(out.installed, [])
-  assert.ok(out.rejected.some((entry) => entry.reasons.some((reason) => /boom/.test(reason))))
+  assert.deepEqual(out.rejected, [])
+  assert.ok(out.errors.some((message) => /boom/.test(message)))
+  assert.deepEqual(readRejections(dataDir), [])
   assert.equal(readInstalls(dataDir).length, 0)
+  assert.equal(fs.existsSync(path.join(repo, '.agents', 'skills')), false)
+  assert.equal(fs.existsSync(path.join(repo, '.aether', 'tmp', 'skill-review')), false, 'the review folder is removed')
+})
+
+test('runAutoSkills: an unavailable reviewer records no hash, so a later search can review the same skill again', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const { runner } = skillsCli({ find: (query) => [`dev/pack@${slug(query)}-tool ${query} tool`] })
+  const unavailable = () => ({ verdict: 'rejected', reasons: ['the reviewer did not run: claude: not logged in'], unavailable: true })
+  const out = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer: unavailable })
+  assert.deepEqual(out.installed, [])
+  assert.deepEqual(out.rejected, [])
+  assert.ok(out.errors.some((message) => /not logged in/.test(message)))
+  assert.deepEqual(readRejections(dataDir), [])
+  assert.equal(fs.existsSync(path.join(repo, '.agents', 'skills')), false)
+  assert.equal(fs.existsSync(path.join(repo, '.aether', 'tmp', 'skill-review')), false)
+})
+
+// The skills CLI answers as skillsCli does, but the reviewer process (`claude`) fails: the reviewer did not run.
+function reviewerDown(skills, stderr = 'claude: not logged in') {
+  return (cmd, args, opts) => (cmd === 'claude'
+    ? { status: 1, stdout: '', stderr, timedOut: false, error: null }
+    : skills(cmd, args, opts))
+}
+
+test('reviewer process down: the drain and the search keep the owner entry, record no rejection and install nothing', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  addPendingInstall(repo, 'npx skills add gamedev-skills/awesome-gamedev-agent-skills --skill godot-ui-control')
+  const { runner: skills } = skillsCli({ find: (query) => [`dev/pack@${slug(query)}-tool ${query} tool`] })
+  const runner = reviewerDown(skills)
+
+  const drained = drainPendingSkills({ cwd: repo, home, dataDir, env: {}, runner })
+  assert.deepEqual(drained.installed, [])
+  assert.deepEqual(drained.rejected, [])
+  assert.ok(drained.errors.some((message) => /not logged in/.test(message)))
+  assert.equal(readPending(repo).filter((entry) => entry.class === 'skill-install').length, 1, 'the owner entry stays')
+  assert.equal(drained.removed, 0)
+  assert.deepEqual(readRejections(dataDir), [])
+  assert.equal(skillInstalled(repo, 'godot-ui-control'), false)
+
+  const out = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner })
+  assert.deepEqual(out.installed, [])
+  assert.deepEqual(out.rejected, [])
+  assert.ok(out.errors.some((message) => /not logged in/.test(message)))
+  assert.deepEqual(readRejections(dataDir), [])
+  assert.equal(fs.existsSync(path.join(repo, '.agents', 'skills')), false)
+  assert.equal(fs.existsSync(path.join(repo, '.aether', 'tmp', 'skill-review')), false)
+})
+
+test('runAutoSkills: an unresolvable pending entry is reported after the search errors, so the first error is the search failure', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  addPendingInstall(repo, 'npx skills add --skill github-issues')
+  const failing = () => ({ status: 1, stdout: '', stderr: 'ENOTFOUND registry', timedOut: false, error: null })
+  const out = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: failing, reviewer: () => approve() })
+  assert.match(out.errors[0], /ENOTFOUND/)
+  assert.ok(out.errors.some((message) => /without a source/.test(message)))
 })
 
 test('reviewSkillWithCli: approves only an explicit approved verdict and fails closed otherwise', (t) => {
@@ -188,18 +248,23 @@ test('reviewSkillWithCli: approves only an explicit approved verdict and fails c
   assert.deepEqual(calls[0].args.slice(0, 5), ['--print', '--agent', 'aether:skill-reviewer', '--model', 'sonnet'])
   assert.equal(calls[0].cwd, dir)
 
+  // `unavailable` separates a reviewer that did not run (no verdict came back) from one that rejected the content.
   const cases = [
-    ['a rejected verdict', answer('{ "verdict": "rejected", "reasons": ["reads ~/.ssh"] }')],
-    ['no JSON at all', answer('I looked and it seems fine.')],
-    ['approved with reasons (contradictory)', answer('{ "verdict": "approved", "reasons": ["unsafe"] }')],
-    ['a failed process', answer('', { status: 1, stderr: 'claude: not logged in' })],
-    ['a missing CLI', { status: null, stdout: '', stderr: '', timedOut: false, error: new Error('spawn claude ENOENT') }],
-    ['a timeout', { status: null, stdout: '', stderr: '', timedOut: true, error: null }],
+    ['a rejected verdict', answer('{ "verdict": "rejected", "reasons": ["reads ~/.ssh"] }'), false],
+    ['no JSON at all', answer('I looked and it seems fine.'), true],
+    ['approved with reasons (contradictory)', answer('{ "verdict": "approved", "reasons": ["unsafe"] }'), false],
+    ['a verdict without its value', answer('{ "reasons": [] }'), true],
+    ['a failed process', answer('', { status: 1, stderr: 'claude: not logged in' }), true],
+    ['a missing CLI', { status: null, stdout: '', stderr: '', timedOut: false, error: new Error('spawn claude ENOENT') }, true],
+    ['a timeout', { status: null, stdout: '', stderr: '', timedOut: true, error: null }, true],
+    ['a runner that throws', 'throw', true],
   ]
-  for (const [label, response] of cases) {
-    const out = reviewSkillWithCli(candidate, { env: {}, runner: () => response })
+  for (const [label, response, unavailable] of cases) {
+    const runnerFor = response === 'throw' ? () => { throw new Error('spawn claude EACCES') } : () => response
+    const out = reviewSkillWithCli(candidate, { env: {}, runner: runnerFor })
     assert.equal(out.verdict, 'rejected', label)
     assert.ok(out.reasons.length > 0, `${label} gives a reason`)
+    assert.equal(out.unavailable === true, unavailable, `${label}: unavailable is ${unavailable}`)
   }
 })
 
@@ -233,10 +298,37 @@ test('startupAutoNotice: one synchronous line with the last background result an
   assert.ok(!launchLine.includes('\n'))
 
   const { runner } = skillsCli({ find: (query) => [`dev/pack@${slug(query)}-tool ${query} tool`] })
-  runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer: () => reject('stub: no') })
+  const rejected = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer: () => reject('stub: no') })
   const line = startupAutoNotice({ dataDir, repo, launched: false })
   assert.ok(line.length > 0 && !line.includes('\n'))
   assert.match(line, /rejected/)
+  // R10: each rejected skill with its reason, in the same line.
+  assert.ok(rejected.rejected.length >= 1)
+  for (const entry of rejected.rejected) assert.ok(line.includes(`${entry.name} (stub: no)`), `${entry.name} with its reason`)
+})
+
+test('startupAutoNotice: names each installed skill with its project and its uninstall command, in one line', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const { runner } = skillsCli({ find: (query) => [`dev/pack@${slug(query)}-tool ${query} tool`] })
+  const out = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer: () => approve() })
+  assert.ok(out.installed.length >= 1)
+  const line = startupAutoNotice({ dataDir, repo, launched: false })
+  assert.ok(!line.includes('\n'))
+  for (const entry of out.installed) {
+    assert.ok(line.includes(entry.name), `${entry.name} is named`)
+    assert.ok(line.includes(entry.project), `${entry.name} gives its project`)
+    assert.ok(line.includes(`rm -rf .agents/skills/${entry.name}`), `${entry.name} gives its uninstall command`)
+  }
+})
+
+test('startupAutoNotice: a failed search is in the line, followed by the background launch', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const failing = () => ({ status: 1, stdout: '', stderr: 'ENOTFOUND registry', timedOut: false, error: null })
+  runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: failing, reviewer: () => approve() })
+  const line = startupAutoNotice({ dataDir, repo, launched: true })
+  assert.ok(!line.includes('\n'))
+  assert.match(line, /the search failed: .*ENOTFOUND/)
+  assert.match(line, /started in the background/)
 })
 
 test('skills CLI: topics answers the derived topics, and an unknown trigger is a usage error', (t) => {

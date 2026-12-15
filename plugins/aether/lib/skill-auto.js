@@ -43,12 +43,18 @@ function errorText(err) {
   return String((err && err.message) || err)
 }
 
+// The line of an installed skill's uninstall command, as report.js formats it.
+const uninstallCmdFor = (name) => `rm -rf .agents/skills/${name}`
+
+// One line of text: no newline survives, so a reason or a path cannot break the session-start notice.
+const oneLine = (text) => String(text ?? '').replace(/[\r\n]+/g, ' ').trim()
+
 // The review of one downloaded skill by `aether:skill-reviewer`, run as a separate process that reads every file of
-// the skill with Read. Fails closed: a process that fails, times out, is missing or gives no explicit approval is
-// `rejected`, with its reason.
+// the skill with Read. Fails closed: a process that fails, times out, is missing or gives no explicit verdict did not
+// run, so it is `rejected` with `unavailable: true`; a reviewer answer that rejects the content is `rejected` alone.
 function reviewSkillWithCli(candidate, { env = process.env, runner } = {}) {
   const run = runner || installLib.runSkillBin
-  const reject = (reason) => ({ verdict: 'rejected', reasons: [reason] })
+  const unavailable = (reason) => ({ verdict: 'rejected', reasons: [reason], unavailable: true })
   const folder = path.join(candidate.dir, '.agents', 'skills', candidate.name)
   const files = Array.isArray(candidate.files) ? candidate.files : []
   const message = [
@@ -65,12 +71,12 @@ function reviewSkillWithCli(candidate, { env = process.env, runner } = {}) {
       env,
     })
   } catch (err) {
-    return reject(`the reviewer did not run: ${errorText(err)}`)
+    return unavailable(`the reviewer did not run: ${errorText(err)}`)
   }
-  if (!response || response.timedOut) return reject('the reviewer timed out')
+  if (!response || response.timedOut) return unavailable('the reviewer timed out')
   if (response.error || response.status !== 0) {
     const detail = String(response.stderr || (response.error && response.error.message) || `exit ${response.status}`).trim().split('\n')[0]
-    return reject(`the reviewer did not run: ${detail}`)
+    return unavailable(`the reviewer did not run: ${detail}`)
   }
   const output = String(response.stdout || '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
   const block = output.match(/\{[\s\S]*\}/)
@@ -80,24 +86,30 @@ function reviewSkillWithCli(candidate, { env = process.env, runner } = {}) {
   } catch {
     verdict = null
   }
-  if (!verdict || typeof verdict !== 'object') return reject('the reviewer gave no explicit verdict')
+  if (!verdict || typeof verdict !== 'object') return unavailable('the reviewer gave no explicit verdict')
   if (verdict.verdict === 'approved' && Array.isArray(verdict.reasons) && verdict.reasons.length === 0) {
     return { verdict: 'approved', reasons: [] }
   }
+  if (verdict.verdict !== 'approved' && verdict.verdict !== 'rejected') return unavailable('the reviewer gave no explicit verdict')
   const reasons = Array.isArray(verdict.reasons) ? verdict.reasons.filter((entry) => typeof entry === 'string') : []
   return { verdict: 'rejected', reasons: reasons.length > 0 ? reasons : ['the reviewer did not approve the skill'] }
 }
 
-// Calls the reviewer and reads its answer; a throw is a rejection, never an install.
+// Calls the reviewer and reads its answer. `unavailable` marks a reviewer that did not run or gave no verdict (it
+// threw, answered nothing, or flagged itself unavailable): that is no content rejection, so nothing is recorded.
 function reviewWith(reviewer, candidate) {
+  let answer
   try {
-    const answer = reviewer(candidate)
-    if (answer && answer.verdict === 'approved') return { approved: true, reasons: [] }
-    const reasons = answer && Array.isArray(answer.reasons) ? answer.reasons.filter((entry) => typeof entry === 'string') : []
-    return { approved: false, reasons: reasons.length > 0 ? reasons : ['the reviewer did not approve the skill'] }
+    answer = reviewer(candidate)
   } catch (err) {
-    return { approved: false, reasons: [`the reviewer failed: ${errorText(err)}`] }
+    return { approved: false, unavailable: true, reasons: [`the reviewer failed: ${errorText(err)}`] }
   }
+  if (answer && answer.verdict === 'approved') return { approved: true, unavailable: false, reasons: [] }
+  const reasons = answer && Array.isArray(answer.reasons) ? answer.reasons.filter((entry) => typeof entry === 'string') : []
+  const noVerdict = !answer || typeof answer !== 'object' || answer.verdict !== 'rejected'
+  const unavailable = noVerdict || answer.unavailable === true
+  const fallback = unavailable ? 'the reviewer gave no explicit verdict' : 'the reviewer did not approve the skill'
+  return { approved: false, unavailable, reasons: reasons.length > 0 ? reasons : [fallback] }
 }
 
 // The skill targets of one pending `skills add` command: { source, name } for each source. `name` is null when the
@@ -203,6 +215,12 @@ function drainTarget(target, ctx) {
   if (!code.ok) return rejectWith(code.problems)
   const files = installLib.listEntries(skillDir).filter((entry) => entry.kind === 'file').map((entry) => entry.rel).sort()
   const review = reviewWith(reviewer, { name, source, topic: name, dir: downloaded.dir, files })
+  if (!review.approved && review.unavailable) {
+    // The reviewer did not run: nothing is recorded against the content, and the owner's entry waits for a retry.
+    discard()
+    result.errors.push(`${name}: ${review.reasons.join('; ')}`)
+    return false
+  }
   if (!review.approved) return rejectWith(review.reasons)
   const copied = installLib.copyReviewed({ from: skillDir, name, hash: downloaded.hash, projectRoot: mainRoot, home })
   discard()
@@ -215,7 +233,7 @@ function drainTarget(target, ctx) {
   }
   const lockWarning = updateSkillsLock(mainRoot, { name, source, hash: copied.hash })
   if (lockWarning) result.errors.push(`${name}: ${lockWarning}`)
-  result.installed.push({ name, source, project: mainRoot })
+  result.installed.push({ name, source, project: mainRoot, uninstallCmd: uninstallCmdFor(name) })
   return true
 }
 
@@ -256,13 +274,16 @@ function runAutoSkills({ cwd, text = '', trigger = 'startup', home = os.homedir(
   const paths = projectPaths(cwd)
   const reviewFn = reviewer || ((candidate) => reviewSkillWithCli(candidate, { env, runner }))
   const out = { installed: [], rejected: [], errors: [] }
+  // The drain's messages follow the search's own errors: an entry the drain keeps for the owner repeats on every run,
+  // and must not stand in front of a real search failure in the run's first error.
+  const drainErrors = []
   try {
     const drained = drainPendingSkills({ cwd, home, dataDir, env, runner, reviewer: reviewFn })
     out.installed.push(...drained.installed)
     out.rejected.push(...drained.rejected)
-    out.errors.push(...drained.errors)
+    drainErrors.push(...drained.errors)
   } catch (err) {
-    out.errors.push(`drain failed: ${errorText(err)}`)
+    drainErrors.push(`drain failed: ${errorText(err)}`)
   }
   // One state per run, so each run keeps its own cap of installs; the state file is removed when the run ends.
   const feature = `auto-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -275,8 +296,13 @@ function runAutoSkills({ cwd, text = '', trigger = 'startup', home = os.homedir(
         const review = reviewWith(reviewFn, candidate)
         if (review.approved) {
           const done = design.installForDesign({ cwd, feature, id: candidate.id, home, dataDir, env, now: Date.now() })
-          if (done.ok) out.installed.push({ name: done.name, source: candidate.source, project: paths.worktree })
+          if (done.ok) out.installed.push({ name: done.name, source: candidate.source, project: paths.worktree, uninstallCmd: uninstallCmdFor(done.name) })
           else out.errors.push(...done.errors)
+        } else if (review.unavailable) {
+          // The reviewer did not run: the candidate's folder goes, nothing is recorded, and a later search may review it.
+          installLib.removeDir(candidate.dir)
+          installLib.removeReviewRootIfEmpty(paths.worktree)
+          out.errors.push(`${candidate.name}: ${review.reasons.join('; ')}`)
         } else {
           design.discardForDesign({ id: candidate.id, cwd, feature, dataDir, reasons: review.reasons })
           out.rejected.push({ name: candidate.name, source: candidate.source, reasons: review.reasons })
@@ -292,6 +318,7 @@ function runAutoSkills({ cwd, text = '', trigger = 'startup', home = os.homedir(
       } catch {}
     }
   }
+  out.errors.push(...drainErrors)
   recordAutoRun(dataDir, {
     time: Date.now(),
     repo: paths.mainRoot,
@@ -325,21 +352,30 @@ function spawnAutoSkills({ cwd, text = '', trigger = 'startup', dataDir, env = p
   }
 }
 
-// One line for the session start: the last recorded background run of the project and/or that a search was launched.
+// One line for the session start (R10): the last recorded background run of the project gives each installed skill
+// with its project and its uninstall command, each rejected skill with its reasons, and its search failure; the
+// launch of a search in the background is said when `launched`. Empty when there is nothing to say.
 function startupAutoNotice({ dataDir, repo, launched = false } = {}) {
   const parts = []
   const runs = dataDir ? readAutoRuns(dataDir, repo ? { repo } : {}) : []
   const last = runs[runs.length - 1]
   if (last) {
-    const installed = (last.installed || []).map((entry) => entry.name).filter(Boolean)
-    const rejected = (last.rejected || []).map((entry) => entry.name).filter(Boolean)
-    if (installed.length > 0) parts.push(`installed ${installed.join(', ')} in ${last.project || last.repo}`)
+    const installed = (last.installed || [])
+      .filter((entry) => entry && entry.name)
+      .map((entry) => `${oneLine(entry.name)} (${oneLine(entry.project || last.project || last.repo)}: ${oneLine(entry.uninstallCmd || uninstallCmdFor(entry.name))})`)
+    const rejected = (last.rejected || [])
+      .filter((entry) => entry && entry.name)
+      .map((entry) => {
+        const reasons = (Array.isArray(entry.reasons) ? entry.reasons : []).map(oneLine).filter(Boolean)
+        return reasons.length > 0 ? `${oneLine(entry.name)} (${reasons.join(', ')})` : oneLine(entry.name)
+      })
+    if (installed.length > 0) parts.push(`installed ${installed.join(', ')}`)
     if (rejected.length > 0) parts.push(`rejected ${rejected.join(', ')}`)
-    if ((last.errors || []).length > 0) parts.push(`the search failed: ${String(last.errors[0])}`)
+    if ((last.errors || []).length > 0) parts.push(`the search failed: ${oneLine(last.errors[0])}`)
   }
   if (launched) parts.push('a skill search started in the background')
   if (parts.length === 0) return ''
-  return `Aether skills: ${parts.join('; ')}.`.replace(/\s*\n\s*/g, ' ')
+  return `Aether skills: ${parts.join('; ')}.`
 }
 
 function topicsFor({ cwd, feature, documentPath, text, home, dataDir }) {
