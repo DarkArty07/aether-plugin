@@ -165,6 +165,8 @@ Run `aether-report --spend --session "$CLAUDE_CODE_SESSION_ID" --line` and write
 
 Before the closing report, from the work's worktree, settle the captured findings: `aether-lessons pending` lists them; keep each reusable project rule with `aether-lessons ingest --keep <id>` (reword it with `aether-lessons record`), drop the rest with `--drop <id>`, and commit `.agents/lessons.jsonl` with the work. Promote recurring lessons (`aether-lessons candidates`, `aether-lessons promote`) to a project skill or `AGENTS.md`. Unify cross-harness owner and project memory in `~/.aether/memory/` with `aether-memory` (`path`, `show`, `init-owner`, `link`).
 
+After taking work to `main`, `cd` out and run `aether-wt hygiene`; report it.
+
 ## The owner's list
 
 Put irreversible actions and owner-only decisions in one list atop each brief:
@@ -203,7 +205,7 @@ When permission is given or session start says a run is open, load the `aether:a
 | `push` | sending commits to any remote, or opening a pull request |
 | `publish` | publishing a package or a release, or making a repository public |
 | `deploy` | deploying, restarting or stopping services |
-| `delete` | deleting data, or files and branches outside the run's worktrees |
+| `delete` | deleting data, or files and branches outside the run's worktrees. Git hygiene is not `delete`: it removes merged worktrees and branches |
 | `credentials` | creating, copying, widening or rotating credentials and tokens |
 | `paid-call` | real, paid model calls outside the swarm |
 | `skill-install` | untrusted internet skill, all-projects install, or permanent skill in `~/.agents/skills/` or `~/.claude/skills/` |
