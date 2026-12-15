@@ -127,8 +127,8 @@ function dropWrappers(words) {
   return unwrap(words).rest
 }
 
-// The paths that the options of the wrappers in front of a command write (GNU time -o and --output). A $VAR
-// destination is returned as written, not resolved with earlier assignments as a redirection target is (limit A14).
+// The paths that the options of the wrappers in front of a command write (GNU time -o and --output). Returned as
+// written; callers that resolve earlier assignments (guard.js's resolvedRedirects) substitute $VAR here too.
 function wrapperWrites(words) {
   return unwrap(words).outputs
 }

@@ -755,7 +755,7 @@ function protectedMention(command, cwd = process.cwd(), agentType) {
   // `>` read inside an unterminated quote starts with its space, which the matchers must not see.
   // A target that names a variable is read with the assignments before it (spec 054 R4). The destination of a wrapper
   // option (time -o FILE) is a redirection too, with the same rules (#355, R5, review 3 finding 19).
-  for (const targets of resolvedRedirects(segments, (segment) => [...redirectTargets(segment), ...wrapperWrites(segment)])) {
+  for (const targets of resolvedRedirects(segments, writeRedirects)) {
     for (const target of targets) {
       if (PROTECTED_NAME.test(target) || patternMention(target) || directoryMention(target, agentType)) return target
     }
@@ -971,6 +971,10 @@ function commandPosition(segment) {
   return ''
 }
 
+function writeRedirects(segment) {
+  return [...redirectTargets(segment), ...wrapperWrites(segment)]
+}
+
 // The redirection targets of each segment, in order, with the VAR=value assignments that come before them in the
 // line substituted for $VAR and ${VAR} (spec 054 R4). A name without a value before it stays as it is.
 function resolvedRedirects(segments, targetsOf = redirectTargets) {
@@ -1019,7 +1023,7 @@ function claudeConfigWrite(command) {
   const segments = commandSegments(command)
   const writes = segmentsWrite(segments)
   const reads = lineOnlyReads(command)
-  const redirects = resolvedRedirects(segments)
+  const redirects = resolvedRedirects(segments, writeRedirects)
   for (let k = 0; k < segments.length; k++) {
     for (const target of segmentTargets(segments[k], writes, segments, redirects[k], reads)) {
       const configTarget = claudeConfigPath(target)
@@ -1371,7 +1375,7 @@ function trustedWrite(command, cwd = process.cwd(), env = process.env) {
   const segments = commandSegments(command)
   const writes = segmentsWrite(segments)
   const reads = (authorizedCall(command, cwd) && !command.includes('<<')) || lineOnlyReads(command)
-  const redirects = resolvedRedirects(segments)
+  const redirects = resolvedRedirects(segments, writeRedirects)
   for (let k = 0; k < segments.length; k++) {
     for (const target of segmentTargets(segments[k], writes, segments, redirects[k], reads)) {
       if (isTrustedTarget(target, cwd, env)) return target
