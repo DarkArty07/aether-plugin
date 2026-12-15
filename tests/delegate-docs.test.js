@@ -37,3 +37,13 @@ test('the delegates guide names the Owns correction, the run-start line and the 
   const delegates = read('docs', 'guide', 'delegates.md')
   for (const needed of ['--owns-reason', 'run-start', 'delegates/kept/']) assert.ok(delegates.includes(needed), needed)
 })
+
+test('the run-start line is written by the runner of another harness, after launch and before result (spec 056, R9)', () => {
+  const delegates = read('docs', 'guide', 'delegates.md')
+  for (const needed of [
+    'each time the runner of an attempt on another harness starts',
+    "after that attempt's `launch` line and before its `result`",
+    'An attempt on Claude has no runner and no `run-start` line',
+  ]) assert.ok(delegates.includes(needed), needed)
+  assert.ok(!delegates.includes('before its launch and its result'), 'the old run-start wording is gone')
+})

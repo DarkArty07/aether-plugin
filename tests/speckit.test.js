@@ -144,3 +144,20 @@ test('the NOTICE names Spec Kit and oh-my-claudecode, and keeps the superpowers 
   assert.match(notice, /\(https:\/\/github\.com\/obra\/superpowers\)/)
   assert.ok(notice.indexOf('Spec Kit') < notice.indexOf('The rest of the project'))
 })
+
+test('the Writer, the tasks skill and the tasks command declare the optional Generated files line (spec 056, R13)', () => {
+  const files = [['agents', 'writer.md'], ['skills', 'tasks', 'SKILL.md'], ['speckit', 'commands', 'speckit.tasks.md']]
+  for (const file of files) {
+    const text = read(...file)
+    for (const s of [
+      'The `Generated files` line is optional',
+      '- Generated files: `*.uid`, `*.import`',
+      'sits next to an Owns entry',
+    ]) {
+      assert.ok(text.includes(s), `${file.join('/')} includes ${s}`)
+    }
+  }
+  for (const file of [['skills', 'tasks', 'SKILL.md'], ['speckit', 'commands', 'speckit.tasks.md']]) {
+    assert.ok(read(...file).includes('with these two lines and an optional third'), `${file.join('/')} says two lines and an optional third`)
+  }
+})
