@@ -142,12 +142,13 @@ test('/aeth-ext off sends the main thread back to Claude and /aeth-ext on to the
   expect(counts.claudeSteps).toBe(1)
 })
 
-test('a turn that ends above the percentage of the window compacts, with the step result at usage null', async ($, on) => {
+test('a turn that ends above the percentage of the window compacts via the external model, with the step result at usage null', async ($, on) => {
   const { counts } = stubs(on, { input: 170000 })
   const { result } = await step($)
   expect(result.usage).toBe(null)
   await $.turn.complete({ turnId: 't', answer: 'ok', durationMs: 5, isAborted: false, usage: null })
-  expect(counts.compacts).toBe(1)
+  expect(counts.spawns).toBe(2)
+  expect(counts.compacts).toBe(0)
 })
 
 test('a turn below the percentage does not compact', async ($, on) => {
@@ -366,4 +367,42 @@ test('MCP tool schemas are discovered via mcp.mjs once per server and forwarded 
     const tool = p.tools.find((t: any) => t.name === 'mcp__rea__open_binary')
     expect(tool.input_schema).toEqual({ type: 'object', properties: { path: { type: 'string' } }, required: ['path'] })
   }
+})
+
+test('055 R2, R3: session.compact answers main thread via external model and vetoes precompute on the real engine', async ($, on) => {
+  const seenPayloads: any[] = []
+  let claudeCompact = 0
+  mock.env(on, ENV)
+  on('process.spawn', async function* ($, e) {
+    seenPayloads.push(JSON.parse(e.input))
+    yield {
+      stream: 'stdout',
+      text: lines([
+        { kind: 'final', answer: 'Session continues from an earlier summarized conversation.', toolUses: [], stopReason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } },
+      ]),
+    }
+    return { value: { code: 0, signal: null } }
+  })
+  on('ui.status', () => ({ value: undefined }))
+  on('session.compact', () => {
+    claudeCompact++
+    return { messages: [{ role: 'user', text: 'from claude', toolUses: [] }] }
+  })
+
+  const pre = await $.session.compact({ trigger: 'precompute', messages: [{ role: 'user', text: 'hi', toolUses: [] }] })
+  expect('skip' in pre).toBe(true)
+  expect(seenPayloads.length).toBe(0)
+
+  const res = await $.session.compact({
+    trigger: 'manual',
+    instructions: 'focus on tests',
+    messages: [{ role: 'user', text: 'fix the bug', toolUses: [] }],
+  })
+  expect(claudeCompact).toBe(0)
+  expect(seenPayloads.length).toBe(1)
+  expect(seenPayloads[0].tools).toEqual([])
+  expect(seenPayloads[0].messages[0].content).toContain('focus on tests')
+  expect(res).toEqual({
+    messages: [{ role: 'user', text: 'Session continues from an earlier summarized conversation.', toolUses: [] }],
+  })
 })

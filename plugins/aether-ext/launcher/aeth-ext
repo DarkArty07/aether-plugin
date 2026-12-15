@@ -8,7 +8,7 @@
 # aether-lead when aeth is not installed), so the flags are the same, for example:
 #   aeth-ext -p "<task>"
 #   aeth-ext --resume
-# The launcher sets only AETH_EXT_SESSION=1 and AETHER_IRREVERSIBLE (enforce, unless the shell already
+# The launcher sets AETH_EXT_SESSION=1, CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0 and AETHER_IRREVERSIBLE (enforce, unless the shell already
 # set it). It does not touch ANTHROPIC_BASE_URL or the account login, so the session keeps the
 # Anthropic services (Remote Control, WebSearch, WebFetch and the rest).
 # To try a development tree instead of the installed plugin, pass its plugin directory as an argument:
@@ -31,6 +31,7 @@ else
   exit 1
 fi
 export AETH_EXT_SESSION=1
+export CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0
 AETHER_IRREVERSIBLE="${AETHER_IRREVERSIBLE:-enforce}"
 export AETHER_IRREVERSIBLE
 exec "$LAUNCHER" "$@"
