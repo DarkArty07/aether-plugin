@@ -14,6 +14,8 @@ const run = require('./run.js')
 const { git, repoPaths, currentBranch } = require('./git.js')
 const { matchesAny } = require('./globs.js')
 const { nulEntries, runShell } = require('./common.js')
+const { sweepRun, removeUnit } = require('./worktrees.js')
+const { sweep, removeMergedWorktree } = require('./git-hygiene.js')
 
 // The refusal text of `verdict --verdict approve` for an editing task with no worktree (lib/delegate-task.js).
 const NO_WORKTREE = 'approve needs the worktree of the attempt (--worktree) or the checks of its result'
@@ -212,10 +214,43 @@ function stopped(branch, reason) {
   return { approved: false, merged: false, reason, branch }
 }
 
+// The unit of an external delegate, merged (spec 062 R7). sweepRun takes the run's units with their worktrees, so when the
+// run has no other unit left it runs. When another unit of the run still has a worktree, it may be in progress: only this
+// unit goes (removeUnit, which keeps a patch of any work not merged), and the run folder stays.
+function cleanUnit(cwd, env, unit) {
+  const { mainRoot } = repoPaths(cwd)
+  const dir = run.worktreesDir(mainRoot, unit.runId)
+  const others = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name !== unit.taskId) : []
+  if (others.length === 0) return sweepRun(cwd, unit.runId, { finish: true })
+  const gone = removeUnit(cwd, unit.runId, unit.taskId)
+  return { removed: gone.removed, unit: unit.taskId, patch: gone.patch }
+}
+
+// What a passed approve removes after its merge (spec 062 R7). A delegate on Claude gives its worktree and branch
+// (removeMergedWorktree); an external unit gives its run's merged units (cleanUnit). When the merge landed on main or
+// master, the whole sweep runs too, as cleanup.sweep. Never throws: a failure is named in cleanup.error and changes no
+// verdict. Nothing else is removed: not the worktrees of earlier attempts, not those of an infeasible task.
+function cleanupOf(cwd, env, { unit, worktree, landed, session, procRoot }) {
+  const cleanup = {}
+  try {
+    Object.assign(cleanup, unit ? cleanUnit(cwd, env, unit) : removeMergedWorktree(cwd, worktree, { env }))
+  } catch (err) {
+    cleanup.error = err.message
+  }
+  if (landed === 'main' || landed === 'master') {
+    try {
+      cleanup.sweep = sweep(cwd, { sessionId: session ?? null, env, procRoot })
+    } catch (err) {
+      cleanup.error = err.message
+    }
+  }
+  return cleanup
+}
+
 // Gives the approve verdict, merges the edit into cwd's current branch, and runs the project's tests.
 // A refusal writes no verdict; it leaves one approve-refused line of its attempt with the reason (R16), which the
 // readers ignore. A task with no launch has no attempt to name, so its refusal writes nothing.
-async function approve(cwd, { task, worktree, ignore = [], owns, ownsReason, env: given = {} } = {}) {
+async function approve(cwd, { task, worktree, ignore = [], owns, ownsReason, env: given = {}, procRoot } = {}) {
   const env = { ...process.env, ...given }
   const dataDir = run.dataDir(env)
   const branch = gitOrNull(['branch', '--show-current'], cwd)?.stdout ?? ''
@@ -259,6 +294,7 @@ async function approve(cwd, { task, worktree, ignore = [], owns, ownsReason, env
   const passed = runShell(chosen.command, { cwd, env }).status === 0
   const out = { approved: true, merged: true, ...(merged.already ? { already: true } : {}), tests: passed ? 'passed' : 'failed', testCommand: chosen.command, testSource: chosen.source, branch: landed }
   if (!passed) out.reason = 'the tests failed; the merge was kept'
+  else out.cleanup = cleanupOf(cwd, env, { unit, worktree: targetWorktree, landed, session: launch.session, procRoot })
   return out
 }
 

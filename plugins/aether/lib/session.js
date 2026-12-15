@@ -148,14 +148,16 @@ function readMark(dataDir, sessionId) {
   }
 }
 
-// Sets lastActivity of the marker to now, writing it atomically. True when the marker was read and written; false for an
-// invalid id, a missing or unreadable marker, or a failed write. Never throws (spec 030 R19).
-function touchSession(dataDir, sessionId, now = Date.now()) {
+// Sets lastActivity of the marker to now, writing it atomically, and its cwd when one is given (spec 062 R6: the folder
+// the session works in, which the git hygiene reads to know what is in use). True when the marker was read and written;
+// false for an invalid id, a missing or unreadable marker, or a failed write. Never throws (spec 030 R19).
+function touchSession(dataDir, sessionId, now = Date.now(), { cwd } = {}) {
   try {
     const file = markerFile(dataDir, sessionId)
     const mark = readMark(dataDir, sessionId)
     if (!mark) return false
-    writeFileAtomic(file, JSON.stringify({ ...mark, lastActivity: now }) + '\n')
+    const folder = typeof cwd === 'string' && cwd !== '' ? { cwd } : {}
+    writeFileAtomic(file, JSON.stringify({ ...mark, lastActivity: now, ...folder }) + '\n')
     return true
   } catch {
     return false

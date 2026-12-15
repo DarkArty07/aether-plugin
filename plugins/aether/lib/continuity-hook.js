@@ -166,7 +166,7 @@ function handle(event, input, { env = process.env, home = os.homedir(), now = Da
     updateNote(dir, input.session_id, patch)
     recordFolder(data, input.session_id, dir)
   }
-  touchSession(data, input.session_id, now)
+  touchSession(data, input.session_id, now, { cwd: input.cwd })
   return result
 }
 
