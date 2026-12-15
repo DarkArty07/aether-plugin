@@ -133,5 +133,52 @@ test('requirements.txt and pyproject.toml count only declared dependencies, not 
 
 test('skill-topics.js exports the topic detector and its auxiliaries', () => {
   const names = Object.keys(require('../plugins/aether/lib/skill-topics.js')).sort()
-  for (const name of ['detectUncoveredTopics', 'topicLine', 'startupTopicNotice', 'shallowNames', 'fileSignal', 'dependencyNames', 'installedBlobs', 'topicCovered', 'intentPathOf']) assert.ok(names.includes(name), `skill-topics.js exports ${name}`)
+  for (const name of ['detectUncoveredTopics', 'topicLine', 'startupTopicNotice', 'shallowNames', 'fileSignal', 'dependencyNames', 'installedBlobs', 'topicCovered', 'intentPathOf', 'wordIn', 'readIntentText', 'deriveTopics']) {
+    assert.ok(names.includes(name), `skill-topics.js exports ${name}`)
+  }
+})
+
+test('deriveTopics: derives topics beyond the 6 config topics from manifests, extensions and text', (t) => {
+  const dir = tempDir(t)
+  fs.writeFileSync(path.join(dir, 'project.godot'), '[application]\nconfig/name="Demo"\n')
+  fs.writeFileSync(path.join(dir, 'main.gd'), 'extends Node\n')
+  const result = topics.deriveTopics({ cwd: dir, text: 'build graphql api with docker', home: tempDir(t) })
+  const ids = result.map((item) => item.id)
+  assert.ok(ids.includes('godot'))
+  assert.ok(ids.includes('docker'))
+  assert.ok(ids.includes('graphql'))
+  assert.ok(result.every((item) => item.source === 'rule'))
+  assert.ok(result.every((item) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(item.id)))
+})
+
+test('deriveTopics: omits topics already covered by an installed project skill', (t) => {
+  const dir = tempDir(t)
+  fs.writeFileSync(path.join(dir, 'project.godot'), '[application]\n')
+  const skillDir = path.join(dir, '.agents', 'skills', 'godot-ui')
+  fs.mkdirSync(skillDir, { recursive: true })
+  fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: godot-ui\ndescription: Godot UI patterns\n---\nBody\n')
+  const result = topics.deriveTopics({ cwd: dir, home: tempDir(t) })
+  assert.ok(!result.some((item) => item.id === 'godot'))
+})
+
+test('deriveTopics: derives deterministic topics from manifests, extensions, intentPath and documentPath', (t) => {
+  const dir = tempDir(t)
+  fs.writeFileSync(path.join(dir, 'Cargo.toml'), '[package]\nname = "demo"\n')
+  fs.writeFileSync(path.join(dir, 'app.tsx'), 'export const App = () => null\n')
+  fs.writeFileSync(path.join(dir, 'schema.sql'), 'CREATE TABLE users (id INT);\n')
+  const intent = path.join(dir, 'intent.md')
+  fs.writeFileSync(intent, '# Intent\nUse kubernetes for deployment.\n')
+  const doc = path.join(dir, 'brief.md')
+  fs.writeFileSync(doc, 'Integrate stripe webhooks.\n')
+
+  const first = topics.deriveTopics({ cwd: dir, intentPath: intent, documentPath: doc, home: tempDir(t) })
+  const second = topics.deriveTopics({ cwd: dir, intentPath: intent, documentPath: doc, home: tempDir(t) })
+  assert.deepEqual(first, second)
+
+  const ids = first.map((item) => item.id)
+  assert.ok(ids.includes('rust'))
+  assert.ok(ids.includes('typescript'))
+  assert.ok(ids.includes('sql'))
+  assert.ok(ids.includes('kubernetes'))
+  assert.ok(ids.includes('stripe'))
 })
