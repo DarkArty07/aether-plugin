@@ -7,6 +7,7 @@ const { spawnSync } = require('node:child_process')
 const { PLUGIN, tempDir, makeRepo } = require('./helpers.js')
 const store = require('../plugins/aether/lib/continuity-store.js')
 const hook = require('../plugins/aether/lib/continuity-hook.js')
+const lessons = require('../plugins/aether/lib/lessons.js')
 const { markSession, readMark, touchSession } = require('../plugins/aether/lib/session.js')
 
 const BIN = path.join(PLUGIN, 'bin', 'aether-continuity')
@@ -282,4 +283,63 @@ test('the real hooks.json sends Read, Grep and Glob to the posttool counter: its
   }
   assert.deepEqual(outputs.slice(0, 9), Array(9).fill(''), 'nine reads and searches print nothing')
   assert.match(JSON.parse(outputs[9]).hookSpecificOutput.additionalContext, /direct-path limit/)
+})
+
+test('stop reminds once per pending lesson and per session, in both languages, after the unverdicted message (spec 061 R5)', (t) => {
+  const w = world(t)
+  const log = require('../plugins/aether/lib/delegate-log.js')
+  log.appendEntry(w.data, { time: 10, session: 's1', task: 'fix-bug', attempt: 1, step: 'sonnet', launchKind: 'first', description: 'fix bug', effort: 'medium', edits: true, kind: 'launch' })
+  log.appendEntry(w.data, { time: 20, session: 's1', task: 'fix-bug', attempt: 1, ok: true, status: 'done', kind: 'result' })
+  lessons.capturePending(w.repo.dir, { scope: ['src/a.js'], rule: 'Keep the cache key stable' })
+  lessons.capturePending(w.repo.dir, { scope: ['src/b.js'], rule: 'Close the handle on error' })
+
+  const first = run(w, 'stop', {})
+  assert.equal(first.status, 0)
+  const ctx1 = JSON.parse(first.stdout).hookSpecificOutput.additionalContext
+  assert.match(ctx1, /fix-bug/)
+  assert.match(ctx1, /there are 2 pending finding\(s\)/)
+  assert.match(ctx1, /aether-lessons pending/)
+  assert.match(ctx1, /aether-lessons ingest --keep <id>/)
+  assert.match(ctx1, /aether-lessons ingest --drop <id>/)
+  assert.ok(ctx1.indexOf('aether-delegate verdict') < ctx1.indexOf('aether-lessons pending'), 'the lessons line comes after the unverdicted one')
+  const notified = store.readNote(w.dir, 's1').notifiedPendingLessons
+  assert.equal(notified.length, 2)
+  assert.ok(notified.every((id) => /^pen-[0-9a-f]{8}$/.test(id)))
+
+  const again = run(w, 'stop', {})
+  assert.equal(again.stdout, '', 'nothing repeats in the same session')
+
+  lessons.capturePending(w.repo.dir, { scope: ['*'], rule: 'Third rule' })
+  const third = run(w, 'stop', {})
+  const ctx3 = JSON.parse(third.stdout).hookSpecificOutput.additionalContext
+  assert.match(ctx3, /there are 1 pending finding\(s\)/, 'only the new finding is said')
+  assert.doesNotMatch(ctx3, /fix-bug/)
+  assert.equal(store.readNote(w.dir, 's1').notifiedPendingLessons.length, 3)
+
+  markSession(w.data, 's2', 1000, { repo: w.repo.dir, claude: null })
+  const spanish = run(w, 'stop', { session_id: 's2' }, { LANG: 'es_ES.UTF-8', LC_ALL: '', LC_MESSAGES: '' })
+  const ctxEs = JSON.parse(spanish.stdout).hookSpecificOutput.additionalContext
+  assert.match(ctxEs, /Aether lecciones: hay 3 hallazgo\(s\) pendiente\(s\)/)
+  assert.match(ctxEs, /aether-lessons pending/)
+  assert.match(ctxEs, /--keep <id>/)
+  assert.equal(store.readNote(w.dir, 's2').notifiedPendingLessons.length, 3, 'a new session is told again')
+})
+
+test('a failed pending-lesson reminder does not prevent the continuity note from being written (spec 061 R5)', (t) => {
+  const w = world(t)
+  lessons.capturePending(w.repo.dir, { scope: ['*'], rule: 'Reminder that fails' })
+  const script = `
+    const lessons = require(${JSON.stringify(path.join(PLUGIN, 'lib', 'lessons.js'))})
+    lessons.pendingFindings = () => { throw new Error('pending read failed') }
+    const hook = require(${JSON.stringify(path.join(PLUGIN, 'lib', 'continuity-hook.js'))})
+    const result = hook.handle('stop', { session_id: 's1', cwd: ${JSON.stringify(w.repo.dir)}, last_assistant_message: 'Saved despite the reminder' },
+      { env: ${JSON.stringify({ ...w.env, AETHER_DATA_DIR: w.data })}, home: ${JSON.stringify(w.configDir)}, now: 5000 })
+    require('node:assert/strict').equal(result, null)
+  `
+  const r = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  const note = store.readNote(w.dir, 's1')
+  assert.equal(note.lastMessage, 'Saved despite the reminder')
+  assert.equal(note.updatedAt, 5000)
+  assert.equal(note.notifiedPendingLessons, undefined)
 })
