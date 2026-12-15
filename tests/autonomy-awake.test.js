@@ -139,18 +139,59 @@ test('continue from the same session id writes no beat', (t) => {
   assert.equal(fs.readFileSync(awakeFile(s.repo, a.run.id), 'utf8'), before)
 })
 
-test('the first minute after waking does not count the suspension, before the next beat writes its gap', (t) => {
+test('the first minute after waking: statusPeek reads only closed gaps, while owner status and launchRefusal record a beat', (t) => {
   const s = setupRuns(t)
   const a = s.open(A, { hours: 8 }, T0)
   beatsEvery(s, A, T0, T0 + HOUR)
   // The machine slept 11 h: no beat came after T0 + 1 h, so awake.json has no gap yet.
   const wake = T0 + 12 * HOUR
   assert.deepEqual(readAwake(s.repo, a.run.id), { last: T0 + HOUR, gaps: [] })
+  // Read-only statusPeek writes nothing and counts only closed gaps.
+  const peek = autonomy.statusPeek(s.repo.dir, { session: A, dataDir: s.dataDir, now: wake })
+  assert.deepEqual([peek.hours.elapsed, peek.hours.paused], [12, 0])
+  assert.deepEqual(readAwake(s.repo, a.run.id), { last: T0 + HOUR, gaps: [] })
+  // Owner status records a beat, closing and discounting the gap.
   const st = statusAt(s, A, wake)
   assert.deepEqual([st.hours.elapsed, st.hours.paused], [1, 11])
   assert.equal(st.stop, null)
+  assert.deepEqual(readAwake(s.repo, a.run.id), { last: wake, gaps: [[T0 + HOUR, wake]] })
   assert.equal(autonomy.launchRefusal(s.repo.dir, { session: A, dataDir: s.dataDir, now: wake }), null)
-  // Reading the hours writes nothing: the gap is still only the open interval.
+})
+
+test('without beats after the last one while awake, hours keep growing and the time ceiling arrives', (t) => {
+  const s = setupRuns(t)
+  s.open(A, { hours: 2 }, T0)
+  beatsEvery(s, A, T0, T0 + HOUR)
+  const peek = autonomy.statusPeek(s.repo.dir, { session: A, dataDir: s.dataDir, now: T0 + 3 * HOUR })
+  assert.deepEqual([peek.hours.elapsed, peek.hours.paused, peek.stop], [3, 0, 'time'])
+})
+
+test('after a long gap, owner status and launchRefusal record a beat and discount the gap', (t) => {
+  const s = setupRuns(t)
+  const a = s.open(A, { hours: 8 }, T0)
+  beatsEvery(s, A, T0, T0 + HOUR)
+  const wake = T0 + 12 * HOUR
+  const st = statusAt(s, A, wake)
+  assert.deepEqual([st.hours.elapsed, st.hours.paused, st.stop], [1, 11, null])
+  assert.deepEqual(readAwake(s.repo, a.run.id), { last: wake, gaps: [[T0 + HOUR, wake]] })
+
+  const s2 = setupRuns(t)
+  const b = s2.open(A, { hours: 8 }, T0)
+  beatsEvery(s2, A, T0, T0 + HOUR)
+  assert.equal(autonomy.launchRefusal(s2.repo.dir, { session: A, dataDir: s2.dataDir, now: wake }), null)
+  assert.deepEqual(readAwake(s2.repo, b.run.id), { last: wake, gaps: [[T0 + HOUR, wake]] })
+})
+
+test('status from another session does not record beats', (t) => {
+  const s = setupRuns(t)
+  const a = s.open(A, { hours: 8 }, T0)
+  beatsEvery(s, A, T0, T0 + HOUR)
+  const wake = T0 + 12 * HOUR
+  const foreign = statusAt(s, B, wake)
+  assert.equal(foreign.foreign, true)
+  assert.deepEqual(readAwake(s.repo, a.run.id), { last: T0 + HOUR, gaps: [] })
+  const byId = autonomy.status(s.repo.dir, { session: B, id: a.run.id, dataDir: s.dataDir, now: wake })
+  assert.deepEqual([byId.hours.elapsed, byId.hours.paused], [12, 0])
   assert.deepEqual(readAwake(s.repo, a.run.id), { last: T0 + HOUR, gaps: [] })
 })
 
