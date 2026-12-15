@@ -91,7 +91,7 @@ Once work reaches `main`, Aether tidies the git clutter its runs and delegates l
 - at the start of a Lead session, at most every 10 minutes;
 - after a merge to `main` or a push;
 - when `aether-delegate approve` merges a delegate, which removes that delegate's worktree and branch;
-- by hand: `aether-wt hygiene [--dry-run] [--no-fetch]`. `--dry-run` changes nothing.
+- by hand: `aether-wt hygiene [--dry-run] [--no-fetch]`. `--dry-run` removes and moves nothing (it still fetches; add `--no-fetch` to skip that).
 
 **What it removes.** A linked worktree or a local branch whose commits the reference already contains, when all of these hold:
 - The reference is `origin/main` when the repository has a remote, and the local main otherwise. With a remote, the sweep fetches first, with no prompts and a 15-second limit; if the fetch fails, it uses the last fetch and says so.
@@ -111,7 +111,7 @@ A branch is removed with `git branch -d`. When git refuses only because the chec
 
 **Fast-forward of the main checkout.** After the fetch, the main checkout moves forward with `git merge --ff-only` only when it is on `main`, clean, with no operation half done, its `main` is strictly behind the reference, and no other session works in it. Otherwise it does not move, and the line says how far behind it is and why. This is the one pull-like step Aether takes in the main checkout.
 
-**Remote branches.** A remote branch that is merged into the reference, is not protected, and has no recent push is deleted with `git push origin --delete <branch>` only when a `push` grant covers it (`aether-autonomy check push`). Otherwise the sweep lists it once, with that exact command. A branch whose remote-tracking ref is less than 24 hours old, with no commits of its own, stays.
+**Remote branches.** A remote branch that is merged into the reference and is not protected is deleted with `git push origin --delete <branch>` only when a `push` grant covers the session (`aether-autonomy check push`). Otherwise the sweep lists it once, with that exact command. A remote branch counts as new, and stays, when its tip is on the first-parent line of the reference (it did not reach `main` through a merge commit) and its remote-tracking ref is less than 24 hours old: it may have been pushed just now to start work. A branch that reached `main` through a merge commit goes in the same sweep.
 
 **The line.** Each sweep that has something to say prints one line in Spanish or English, like the other startup notices. Its shape is `Higiene de git: quité N worktree(s) y M rama(s) que main ya contiene; adelanté main X commit(s)`, followed, when it applies, by `; no toqué K sin fusionar: a, b, c (+n)`. At session start the line goes to the system message; otherwise it goes to the Lead's context. A sweep with nothing to say prints nothing.
 

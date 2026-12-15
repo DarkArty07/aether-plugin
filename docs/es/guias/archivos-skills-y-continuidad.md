@@ -144,7 +144,7 @@ Cuando el trabajo llega a `main`, Aether ordena la basura de git que dejan las c
 - al abrir la sesión, como máximo cada 10 minutos;
 - después de una fusión a `main` o de un `push`;
 - cuando `aether-delegate approve` fusiona un delegado, lo que quita el worktree y la rama de ese delegado;
-- a mano: `aether-wt hygiene [--dry-run] [--no-fetch]`. `--dry-run` no cambia nada.
+- a mano: `aether-wt hygiene [--dry-run] [--no-fetch]`. `--dry-run` no quita ni mueve nada (sí hace el `fetch`; agrega `--no-fetch` para evitarlo).
 
 **Qué quita.** Un worktree enlazado o una rama local cuyos commits ya contiene la referencia, cuando se cumplen todas estas condiciones:
 - La referencia es `origin/main` si el repositorio tiene remoto, y la rama `main` local si no lo tiene. Con remoto, la barrida hace antes un `fetch` sin preguntas y con un límite de 15 segundos; si falla, usa el último `fetch` y lo dice.
@@ -164,7 +164,7 @@ La rama se borra con `git branch -d`. Cuando git lo rechaza solo porque el check
 
 **Avance rápido del checkout principal.** Tras el `fetch`, el checkout principal avanza con `git merge --ff-only` solo cuando está en `main`, limpio, sin operación a medias, su `main` va detrás de la referencia de forma estricta y ninguna otra sesión trabaja en él. Si no, no se mueve, y la línea dice cuántos commits va atrás y por qué. Es el único paso parecido a un `pull` que Aether hace en el checkout principal.
 
-**Ramas remotas.** Una rama remota fusionada en la referencia, no protegida y sin un `push` reciente se borra con `git push origin --delete <rama>` solo si un permiso de `push` la cubre (`aether-autonomy check push`). Si no, la barrida la lista una vez con ese comando exacto. Una rama cuya referencia de seguimiento tiene menos de 24 horas y no tiene commits propios se queda.
+**Ramas remotas.** Una rama remota fusionada en la referencia y no protegida se borra con `git push origin --delete <rama>` solo si un permiso de `push` cubre la sesión (`aether-autonomy check push`). Si no, la barrida la lista una vez con ese comando exacto. Cuenta como nueva, y se queda, la rama cuya punta está en la línea de primeros padres de la referencia (no llegó a `main` por un commit de fusión) y cuya referencia de seguimiento tiene menos de 24 horas: pudo empujarse hace poco para empezar trabajo. La que llegó a `main` por un commit de fusión se va en la misma barrida.
 
 **La línea.** Cada barrida que tiene algo que decir imprime una línea, en español o en inglés como los demás avisos. Tiene esta forma: `Higiene de git: quité N worktree(s) y M rama(s) que main ya contiene; adelanté main X commit(s)`, seguida, cuando aplica, de `; no toqué K sin fusionar: a, b, c (+n)`. Al abrir sesión la línea va al mensaje del sistema; en los demás casos, al contexto del Lead. Una barrida sin nada que decir no imprime nada.
 
