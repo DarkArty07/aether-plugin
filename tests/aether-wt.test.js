@@ -69,3 +69,15 @@ test('aether-wt diff <run> --final writes the package of the whole run', (t) => 
   assert.equal(r.json.path, path.join(args.runDir, 'packages', 'final.diff'))
   assert.equal(r.json.base, args.integration.base)
 })
+
+test('aether-wt usage names the hygiene verb, and hygiene sweeps the repository as JSON (spec 062)', (t) => {
+  const repo = makeRepo(t)
+  const env = { AETHER_DATA_DIR: tempDir(t, 'aether-data-'), AETHER_SHARED_DIR: tempDir(t, 'aether-shared-') }
+  const usage = runBin(WT_BIN, ['launch'], repo.dir, env)
+  assert.match(usage.json.error, /aether-wt hygiene \[--dry-run\] \[--no-fetch\]/)
+  const r = runBin(WT_BIN, ['hygiene', '--no-fetch', '--dry-run'], repo.dir, env)
+  assert.equal(r.status, 0, r.stdout)
+  assert.equal(r.json.dryRun, true)
+  assert.equal(r.json.reference.fetched, false)
+  assert.deepEqual(r.json.removed, { worktrees: [], branches: [], remote: [] })
+})
