@@ -428,6 +428,7 @@ async function runTask({ id, session = null, cwd, dataDir, now = Date.now }, { d
   // The Lead's checkout, as `begin` recorded it when the attempt has an external file; `closeReadOnly` reads it back.
   let workDir = cwd
   let outcome
+  const prevLaneCall = process.env.AETHER_LANE_CALL
   try {
     assertId(id)
     const read = readJson(externalFile(dataDir, id, session))
@@ -455,6 +456,8 @@ async function runTask({ id, session = null, cwd, dataDir, now = Date.now }, { d
       // The marks of the attempt are written when it begins: a rescue after a dead runner reaches its processes through them.
       const marks = (prefixes) => writeMarks(dataDir, id, pathSession, attempt, prefixes)
       marks([])
+      // Any child spawned outside a lane call (e.g. test suite or git) inherits the attempt's mark so a dead-runner sweep reaches it.
+      process.env.AETHER_LANE_CALL = delegateMarker(log.fileKey(pathSession ?? null, id))
       outcome = external.edits ? await runEdits(external, { cwd: workDir, dataDir, marks }, delegateCommand) : await runReadOnly(external, { cwd: workDir, dataDir }, runChain)
       // What the attempt left in its .aether/tmp/ before its worktree went: the result line names the folder (spec 056, R8).
       const kept = keptFolder(dataDir, log.fileKey(session, id), attempt)
@@ -462,6 +465,9 @@ async function runTask({ id, session = null, cwd, dataDir, now = Date.now }, { d
     }
   } catch (err) {
     outcome = { result: { ok: false, status: 'failed', text: null, checks: null, reason: reasonOf(messageOf(err)) }, entry: {} }
+  } finally {
+    if (prevLaneCall === undefined) delete process.env.AETHER_LANE_CALL
+    else process.env.AETHER_LANE_CALL = prevLaneCall
   }
   const result = { ...outcome.result, attempt, reason: outcome.result.reason ?? null }
   // Under `start`, stderr is the run's log (run/<session-task-key>.log): the reason of a failed attempt stays there.
