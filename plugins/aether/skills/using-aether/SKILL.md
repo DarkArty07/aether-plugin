@@ -51,7 +51,7 @@ Deliver what was asked, at the scope asked. When that work is done and checked, 
 
 ## Skills
 
-Create project skills in `.agents/skills/` when errors repeat, the project has a method or the owner asks; report them. Never edit Aether/downloaded skills: copy under a new project name. Search runs by itself, no model deciding, at session start, each design and each editing delegate task; a rule gives the topics, `skill-scout` only adds. Installs stay in `<project>/.agents/skills/`, never `~/.agents/skills/`; `trusted.json` is a priority only. Global or permanent installs and manual `npx skills add` need `skill-install`. Choose up to 3 via `Skills:` or `AETHER-SKILLS:`; an unknown, excess or over-limit skill rejects the launch. Load `aether:skills` to search, download or create.
+Create project skills in `.agents/skills/` when errors repeat, the project has a method or the owner asks; report them. Never edit Aether/downloaded skills: copy them under a new name. Search runs by itself, no model deciding, at session start, each design and each editing delegate task; a rule gives topics, `skill-scout` only adds. Installs stay in `<project>/.agents/skills/`, never `~/.agents/skills/`; `trusted.json` is a priority only. Global or permanent installs need `skill-install`. Choose up to 3 via `Skills:` or `AETHER-SKILLS:`: passing more than 3 skills, an unknown skill name, or a skill over the line limit in `AETHER-SKILLS:` rejects the whole launch. Load `aether:skills` first.
 
 ## Continuity and project order
 
