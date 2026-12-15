@@ -8,7 +8,9 @@ const fs = require('node:fs')
 const os = require('node:os')
 const { createHash } = require('node:crypto')
 const { commandSegments, dropWrappers, nameOf, redirectTargets } = require('./bash-parse.js')
-const { isAetherSession } = require('./session.js')
+const { isAetherSession, LEAD_AGENT } = require('./session.js')
+const { irreversibleClasses } = require('./guard.js')
+const { sweep } = require('./git-hygiene.js')
 const treeCheck = require('./tree-check.js')
 const skillRegistry = require('./skill-registry.js')
 const skillReview = require('./skill-review.js')
@@ -175,6 +177,22 @@ function directTurnBudget(input, ctx) {
   } catch { return null }
 }
 
+// Spec 062 R9 b: after a Bash command that takes work to main (merge-main) or pushes (push), the git hygiene sweep runs in
+// the Lead's own session and its line goes to the Lead's context. Any other command, a subagent and a plain session do
+// nothing: no fetch, no stamp, no line.
+function hygienePostLanding(input, ctx = {}) {
+  if (!input || input.tool_name !== 'Bash' || input.agent_id) return null
+  if (input.agent_type !== undefined && input.agent_type !== '' && input.agent_type !== LEAD_AGENT) return null
+  const command = input.tool_input?.command
+  if (typeof command !== 'string' || typeof input.session_id !== 'string' || !ctx.dataDir || !isAetherSession(ctx.dataDir, input.session_id)) return null
+  const cwd = input.cwd || '.'
+  const classes = irreversibleClasses(command, cwd, ctx.env)
+  if (!classes.includes('merge-main') && !classes.includes('push')) return null
+  const env = ctx.env ?? process.env
+  const { line } = sweep(cwd, { sessionId: input.session_id, env, spanish: isSpanish(env), dataDir: ctx.dataDir })
+  return line || null
+}
+
 const HANDLERS = [
   directTurnBudget,
   memoryReminder,
@@ -182,6 +200,7 @@ const HANDLERS = [
   skillRegistry.posttool,
   skillReview.posttool,
   skillRepeat.posttool,
+  hygienePostLanding,
 ]
 
 function posttool(input, ctx = {}) {
@@ -203,6 +222,7 @@ module.exports = {
   HANDLERS,
   DIRECT_EDIT_LIMIT,
   DIRECT_READ_LIMIT,
+  hygienePostLanding,
   memoryReminder,
   posttool,
   REMINDER_EN,
