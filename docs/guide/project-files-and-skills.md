@@ -67,11 +67,33 @@ To ensure compatibility with Claude Code, `.claude/skills/` contains a symlink t
 
 ### Downloading and trusted authors
 
-Skills from internet registries are installed using `npx skills add`. To protect your environment against supply chain risks:
-- The trusted authors registry starts empty.
-- Until you add trusted authors using `aether-autonomy trust`, every skill download is classified as an irreversible action under the `skill-install` class.
-- When `skill-install` is triggered, the action is logged to `pending.jsonl` and pauses until you explicitly approve it with your own words.
+Skills from internet registries are installed using `npx skills add`. To protect your environment against supply chain risks, the review is the filter, not the author:
+- A skill found by Aether is installed only when `aether:skill-reviewer` reads every file of it and approves it, and when the fixed blocks pass (nothing that touches Claude Code's configuration and nothing that asks to bypass `aether-guard`). A skill that fails either is not installed, and its reasons are recorded.
+- The trusted authors registry starts empty, and `aether-autonomy trust` still adds to it. It no longer blocks an install: it only sets the order in which authors are asked first, so a skill from an author outside the list is installed when it passes the review.
+- A manual `npx skills add` that Aether has not reviewed is still classified as an irreversible action under the `skill-install` class: it is logged to `pending.jsonl` and pauses until you explicitly approve it with your own words.
 - Installing skills globally with `-g` or from arbitrary URLs always requires explicit owner confirmation, regardless of author trust.
+
+### Autonomous search and project installs
+
+Aether searches for skills by itself, with no model deciding whether to search, at three moments:
+- when an Aether session starts in a project;
+- at each design, short or full (`/aether:design`);
+- when a delegate task that edits starts.
+
+The search runs in the background (`aether-plan skills auto`), so the session, the design and the delegate do not wait for it. Each run follows the same steps:
+1. **Topics by rule.** The topics come from the project's dependency manifests (such as `package.json`, `requirements.txt` or `project.godot`), its file extensions and the text of the task or of the intent card. `aether-plan skills topics` derives them with no model, and the rule is not limited to a fixed list. `aether:skill-scout` may add topics, but it can never remove the rule's topics, nor leave the search empty when the rule produced some.
+2. **At most 3 topics per moment**, the rule's first. A topic that an installed project skill already covers is not searched.
+3. **The best candidate per topic.** Each topic keeps only its best candidate: trusted authors are asked first, then the rest of the registry in the order it returns.
+4. **Review.** The candidate passes the code stage, the fixed blocks and `aether:skill-reviewer`. Only a skill that passes is installed.
+5. **Project scope.** An install goes only to `.agents/skills/<name>` in the current project. Nothing is written to `~/.agents/skills/` or `~/.claude/skills/`, and the skill is not committed. A reviewed project install is not recorded in `.aether/pending.jsonl` and is not blocked by `aether-guard`.
+
+Two caches keep the review cost low:
+- **Covered topics** are not searched again while a project skill covers them.
+- **Rejected skills** are cached by a hash of their content, with their reasons, in `skills/rejected.jsonl` under the data directory. The same content is not reviewed again; a changed content is reviewed again.
+
+The owner's `skill-install` entries in each project's `pending.jsonl` drain through the same review at each run. An entry that is installed, verified or rejected leaves the list; one whose review could not run waits for the next run.
+
+You see the results in two lines. At session start, one line reports the last background run: each installed skill with its project and the exact command that removes it (`rm -rf .agents/skills/<name>`), each rejected skill with its reasons, and any search that failed. The final brief carries the same information for the run. A network failure or a missing `claude` CLI is recorded as an error of the run, and the session, the design or the delegate goes on. Setting `AETHER_AUTO_SKILLS=0` in the environment stops the background launch.
 
 ### Assigning skills to tasks
 
@@ -81,7 +103,7 @@ The Lead can equip agents and external harness delegates with up to 3 relevant s
 - In `tasks.md`, specify skills using the `Skills:` field (e.g., `Skills: erebus-ui, patron-api`).
 - When compiling briefs or delegating tasks, the `AETHER-SKILLS:` line is injected, and the full content of each skill is embedded directly into the brief so any harness has access.
 
-With automatic delivery, the matching project skills reach delegates and the units of a plan by themselves: up to 3 per task, the ones named by hand first, so the `add AETHER-SKILLS:` notice is no longer needed for them. In `/aether:design`, the read-only Haiku agent `skill-scout` reads the intent card and returns up to 3 search topics, on any subject. `/aether:design` searches the skills of those topics, reviews the trusted ones, and installs them in the project only (never global, not committed), leaving the rest on the owner's list: the approved result carries a `skills` field, and an untrusted author is recorded in `.aether/pending.jsonl` under the `skill-install` class. The search asks each trusted author first (`find <query> --owner <author>`) and then the whole registry, and a downloaded skill waits for its review in `.aether/tmp/skill-review/` inside the project and is deleted when the review ends.
+With automatic delivery, the matching project skills reach delegates and the units of a plan by themselves: up to 3 per task, the ones named by hand first, so the `add AETHER-SKILLS:` notice is no longer needed for them. In `/aether:design`, the topics come first from the rule, and the read-only Haiku agent `skill-scout` may add topics from the intent card, up to 3 topics in all; it never removes a rule's topic. The design searches those topics, reviews the best candidate of each, and installs the approved ones in the project only (never global, not committed). The result carries a `skills` field with what was installed and what was rejected. The search asks each trusted author first (`find <query> --owner <author>`) and then the whole registry, and a downloaded skill waits for its review in `.aether/tmp/skill-review/` inside the project and is deleted when the review ends.
 
 ### Skill reinforcement and performance
 
