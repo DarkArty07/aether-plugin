@@ -387,6 +387,7 @@ function flowHandlers() {
       const { verb, rest } = call.command
       if (verb === 'check') return CHECK_OK
       if (verb === 'requirements') return { requirements: 8, threshold: 15, map: false }
+      if (verb === 'skills' && rest[0] === 'topics') return { ok: true, topics: [], errors: [], warnings: [] }
       if (verb === 'skills' && rest[0] === 'find') return { ok: true, topics: [], candidates: [], rejected: [], pending: [], errors: [] }
       if (verb === 'skills' && rest[0] === 'install') {
         const id = rest.at(-1)
@@ -481,4 +482,24 @@ for (const [name, scout] of [
   })
 }
 
+// The rule's topics (aether-plan skills topics) come before the scout's, in a full and a short design alike.
+const SHORT = { ...ARGS, mode: 'short', document: `${FEATURE}/design.md`, intent: 'Quiero un juego en Godot', author: 'opus' }
+const ruleOps = (topics) => (call, fallback) =>
+  call.command.verb === 'skills' && call.command.rest[0] === 'topics' ? { ok: true, topics, errors: [], warnings: [] } : fallback(call)
 
+test('design workflow: runs skillsStep in short design and keeps rule topics when scout returns empty', async () => {
+  for (const args of [SHORT, ARGS]) {
+    const run = await go(args, { ops: ruleOps(['godot']), 'skill-scout': () => ({ topics: [] }) })
+    assert.equal(run.error, null, run.error && run.error.stack)
+    assert.ok(skillLines(run).includes(args.mode === 'short' ? `aether-plan skills topics --document ${FEATURE}/design.md --payload /repo/.aether/tmp/skills/sess-1/intent.txt` : `aether-plan skills topics ${FEATURE}`), `${args.mode}: the rule runs`)
+    assert.equal(findOf(run), `aether-plan skills find ${FEATURE} --topic godot`, `${args.mode}: the rule's topic is searched`)
+  }
+})
+
+test('design workflow: prioritizes rule topics over scout topics when total exceeds 3', async () => {
+  for (const args of [SHORT, ARGS]) {
+    const run = await go(args, { ops: ruleOps(['godot', 'typescript']), 'skill-scout': () => ({ topics: ['docker', 'sql'] }) })
+    assert.equal(run.error, null, run.error && run.error.stack)
+    assert.equal(findOf(run), `aether-plan skills find ${FEATURE} --topic godot --topic typescript --topic docker`, `${args.mode}: exactly three topics, rule first`)
+  }
+})
