@@ -613,9 +613,11 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   }
 
   // The background skill search (spec 060 R1, R10): every startup of a project launches it, the first session or not, and
-  // nothing waits for it. Its one line (the last recorded run and this launch) is built here, at once, so it can go to the
-  // person and to the context; it is trimmed before the continuity notice when the payload is too long.
+  // nothing waits for it. Its one line (the last recorded run and this launch) is built here, at once, for the context. The
+  // person gets only the results of the last run in systemMessage: the launch is said to the Lead, not on every start to
+  // the person (the welcome line is the person's line, spec 024 R9). Both are trimmed when the payload is too long.
   let autoLine = ''
+  let autoNews = ''
   if (source === 'startup' && mainRoot !== null) {
     try {
       const { spawnAutoSkills, startupAutoNotice } = require('./skill-auto.js')
@@ -623,6 +625,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
       const data = dataDir(env)
       const { launched } = spawnAutoSkills({ cwd: workRoot ?? cwd, trigger: 'startup', dataDir: data, env, spawner })
       autoLine = startupAutoNotice({ dataDir: data, repo: mainRoot, launched })
+      autoNews = startupAutoNotice({ dataDir: data, repo: mainRoot, launched: false })
     } catch { /* A background search must never stop startup. */ }
   }
 
@@ -692,7 +695,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     if (welcomeLine !== null) {
       // The new-models line goes to the person too: the context alone never reaches them. On clear and compact it
       // stays in the context only, and the trim below drops it there first.
-      const sysLines = [welcomeLine, ...lines, autoLine, modelLine, ...billingLines, ...issueNotices.map((n) => noticeLine(n))].filter((s) => typeof s === 'string' && s !== '')
+      const sysLines = [welcomeLine, ...lines, autoNews, modelLine, ...billingLines, ...issueNotices.map((n) => noticeLine(n))].filter((s) => typeof s === 'string' && s !== '')
       output.systemMessage = sysLines.join('\n')
     } else if (source === 'clear' && contextNotice) {
       output.systemMessage = contextNotice
@@ -707,6 +710,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
       modelLine = ''
     } else if (autoLine !== '') {
       autoLine = ''
+      autoNews = ''
     } else if (lessonsLine !== '') {
       lessonsLine = ''
     } else if (memoryLine !== '') {

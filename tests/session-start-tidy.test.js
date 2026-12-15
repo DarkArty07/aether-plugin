@@ -313,6 +313,31 @@ test('session-start: launches background skill search on subsequent sessions too
   assert.ok(line.includes('npx skills remove godot-ui-control'), line)
   assert.ok(line.includes('rejected unsafe-tool (unsafe)'), line)
   assert.ok(line.includes('a skill search started in the background.'), line)
-  assert.ok(out.systemMessage.includes(line), 'the person sees the same line')
+  // The person sees the results of the last run; the launch is said to the Lead only (R10 «y/o»; the welcome line is the person's).
+  const news = out.systemMessage.split('\n').find((text) => text.startsWith('Aether skills:'))
+  assert.ok(news, out.systemMessage)
+  assert.ok(news.includes('installed godot-ui-control') && news.includes('npx skills remove godot-ui-control'), news)
+  assert.ok(news.includes('rejected unsafe-tool (unsafe)'), news)
+  assert.ok(!news.includes('started in the background'), news)
   assert.ok(raw.length <= PART_LIMIT, `${raw.length} characters exceeds ${PART_LIMIT}`)
+})
+
+test('an oversized skill line is trimmed out of the context and the person message, and the start stays within PART_LIMIT (spec 060 R10)', (t) => {
+  const w = world(t)
+  fs.mkdirSync(path.join(w.repo.dir, '.aether', 'runs'), { recursive: true })
+  const rejected = Array.from({ length: 80 }, (_, i) => ({ name: `unsafe-${i}`, source: 'dev/pack', reasons: ['r'.repeat(180)] }))
+  recordAutoRun(w.data, { time: Date.now() - 60000, repo: w.repo.dir, project: w.repo.dir, trigger: 'startup', installed: [], rejected, errors: [] })
+  const spawner = () => ({ unref() {} })
+  const chunks = []
+  const input = { hook_event_name: 'SessionStart', session_id: 's2', source: 'startup', agent_type: 'aether:lead' }
+  const env = { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN, AETHER_DATA_DIR: w.data, CLAUDE_CONFIG_DIR: w.configDir, HOME: w.home, LANG: 'en_US.UTF-8' }
+  for (const key of ['LC_ALL', 'LC_MESSAGES', 'CLAUDE_ENV_FILE', 'AETHER_AUTO_SKILLS']) delete env[key]
+  main({ input, env, cwd: w.repo.dir, stdout: { write: (text) => chunks.push(text) }, spawner })
+
+  const raw = chunks.join('')
+  assert.ok(raw.length <= PART_LIMIT, `${raw.length} characters exceeds ${PART_LIMIT}`)
+  const out = JSON.parse(raw)
+  assert.ok(!out.hookSpecificOutput.additionalContext.includes('Aether skills:'), 'the context drops the line first')
+  assert.ok(!out.systemMessage.includes('Aether skills:'), 'the person message drops it too')
+  assert.ok(out.systemMessage.includes('No earlier session in this project.'), 'the continuity notice is kept')
 })
