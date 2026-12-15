@@ -145,3 +145,14 @@ test('GNU time -o on a read-only find or gh read is a write of its destination t
   }
   for (const command of ['time find .', 'time -v gh issue list']) assert.equal(bash(w, command), null, command)
 })
+
+test('GNU time -o with a variable assignment resolves the same as a redirection for Claude config and trusted.json (#355, R5)', (t) => {
+  const w = world(t)
+  const claudeRef = bash(w, 'X=~/.claude; cat x > $X/settings.json')
+  assert.ok(claudeRef && REASON.test(claudeRef.reason))
+  assert.deepEqual(bash(w, 'X=~/.claude; time -o $X/settings.json cat x'), claudeRef)
+
+  const trustedRef = bash(w, 'X=skills; cat x > $X/trusted.json')
+  assert.ok(trustedRef && trustedRef.reason.includes('aether-autonomy trust'))
+  assert.deepEqual(bash(w, 'X=skills; time -o $X/trusted.json cat x'), trustedRef)
+})
