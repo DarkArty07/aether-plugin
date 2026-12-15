@@ -261,16 +261,10 @@ function parseInstall(command) {
   }
 }
 
-// `skill-install` when some install of the command is held (R25, R47): global, with no source, or with a source whose
-// author is not trusted. Every install is checked on its own, so a trusted one cannot carry an untrusted one.
+// `skill-install` for every manual skills install (`skills add ...`), regardless of trusted.json, -g/--global, or source (spec 060 R12).
 function installClass(command, { dataDir } = {}) {
-  const installs = installsOf(command)
-  if (installs.length === 0) return null
-  const trusted = new Set(readTrusted(dataDir))
-  const held = installs.some((install) =>
-    install.global || install.sources.length === 0 || install.authors.some((author) => !author || !trusted.has(author)),
-  )
-  return held ? 'skill-install' : null
+  void dataDir
+  return installsOf(command).length > 0 ? 'skill-install' : null
 }
 
 function isDescendant(target, parent) {

@@ -53,15 +53,15 @@ test('parseInstall reads each launcher, the sources, the author and -g, and igno
   for (const command of ['npx skills find react', 'npx skills list', 'npx skills update', 'npx skills remove pdf', 'echo "npx skills add a/b"', 'ls', 'npx other add a/b', '']) assert.equal(rules.parseInstall(command), null, command)
 })
 
-test('installClass lets a trusted author through for the project and holds everything else; an empty list holds all (R25, R47, H3 scenarios 19 to 21)', (t) => {
+test('installClass holds every manual skills add (even for trusted authors), while readTrusted still reads trusted.json (R12, R25, R47)', (t) => {
   const data = tempDir(t, 'aether-data-')
   const hold = (command) => rules.installClass(command, { dataDir: data })
   assert.equal(rules.readTrusted(data).length, 0)
   assert.equal(hold('npx skills add anthropics/skills@pdf'), 'skill-install', 'the list starts empty')
   put(rules.trustedFile(data), JSON.stringify({ authors: ['Anthropics', 'vercel-labs'], log: [] }))
   assert.deepEqual(rules.readTrusted(data), ['anthropics', 'vercel-labs'])
-  assert.equal(hold('npx skills add anthropics/skills@pdf'), null)
-  assert.equal(hold('bunx skills add vercel-labs/agent-skills'), null)
+  assert.equal(hold('npx skills add anthropics/skills@pdf'), 'skill-install')
+  assert.equal(hold('bunx skills add vercel-labs/agent-skills'), 'skill-install')
   assert.equal(hold('npx skills add someone/skills'), 'skill-install')
   assert.equal(hold('npx skills add -g anthropics/skills@pdf'), 'skill-install')
   assert.equal(hold('npx skills add anthropics/skills someone/skills'), 'skill-install')
@@ -135,14 +135,14 @@ test('copyAdvice tells how to copy an Aether skill and a downloaded one, with an
   assert.equal(rules.copyAdvice({ type: 'downloaded', name: 'pdf', dir }), 'This skill was downloaded from the internet, and downloaded skills are not edited: copy it with another name into .agents/skills/ and change the copy (for example: cp -r /x/skills/pdf .agents/skills/pdf-mine).')
 })
 
-test('every install of a command is checked, so a trusted one cannot carry an untrusted one (R25, R47)', (t) => {
+test('every install of a command is checked, even when mixed with non-install segments (R12, R25, R47)', (t) => {
   const data = tempDir(t, 'aether-data-')
   put(rules.trustedFile(data), JSON.stringify({ authors: ['anthropics'] }))
   const hold = (command) => rules.installClass(command, { dataDir: data })
   assert.equal(hold('npx skills add anthropics/skills && npx skills add someone/skills'), 'skill-install')
   assert.equal(hold('npx skills add anthropics/skills; npx skills add'), 'skill-install')
   assert.equal(hold('npx skills add anthropics/skills | bunx skills add ./local'), 'skill-install')
-  assert.equal(hold('npx skills add anthropics/skills && npx skills find pdf'), null)
+  assert.equal(hold('npx skills add anthropics/skills && npx skills find pdf'), 'skill-install')
   assert.deepEqual(rules.parseInstall('npx skills add a/b && bunx skills add c/d').sources, ['a/b', 'c/d'])
 })
 
