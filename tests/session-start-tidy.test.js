@@ -5,7 +5,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { SESSION_BIN, PLUGIN, tempDir, makeRepo } = require('./helpers.js')
-const { PART_LIMIT } = require('../plugins/aether/lib/session-start.js')
+const { PART_LIMIT, main } = require('../plugins/aether/lib/session-start.js')
+const { recordAutoRun } = require('../plugins/aether/lib/skill-registry.js')
 
 const put = (file, text = 'x\n') => {
   fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -16,7 +17,8 @@ function world(t) {
   const data = tempDir(t, 'aether-data-')
   const configDir = tempDir(t, 'aether-config-')
   const home = tempDir(t, 'aether-home-')
-  const env = { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN, AETHER_DATA_DIR: data, CLAUDE_CONFIG_DIR: configDir, HOME: home, LANG: 'en_US.UTF-8' }
+  // No background search in these runs: the one that is tested spawns through a stub (see the test of spec 060 R1 below).
+  const env = { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN, AETHER_DATA_DIR: data, CLAUDE_CONFIG_DIR: configDir, HOME: home, LANG: 'en_US.UTF-8', AETHER_AUTO_SKILLS: '0' }
   for (const key of ['LC_ALL', 'LC_MESSAGES', 'CLAUDE_ENV_FILE']) delete env[key]
   const start = (source, agent = 'aether:lead', dir = repo.dir) => {
     const input = { hook_event_name: 'SessionStart', session_id: 's1', source, ...(agent ? { agent_type: agent } : {}) }
@@ -241,7 +243,7 @@ test('oversized startup payload trims topic search notice before idle and tidy n
   const cdir = store.continuityDir({ cwd: w.repo.dir, env: { CLAUDE_CONFIG_DIR: w.configDir }, home: w.home })
   fs.rmSync(cdir, { recursive: true, force: true })
 
-  const env = { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN, AETHER_DATA_DIR: w.data, CLAUDE_CONFIG_DIR: w.configDir, HOME: w.home, LANG: 'en_US.UTF-8' }
+  const env = { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN, AETHER_DATA_DIR: w.data, CLAUDE_CONFIG_DIR: w.configDir, HOME: w.home, LANG: 'en_US.UTF-8', AETHER_AUTO_SKILLS: '0' }
   const r = spawnSync(process.execPath, [SESSION_BIN], { cwd: w.repo.dir, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 's2', source: 'startup', agent_type: 'aether:lead' }), encoding: 'utf8', env })
   assert.equal(r.status, 0)
   const out = JSON.parse(r.stdout)
@@ -270,4 +272,72 @@ test('topic search notice does not fire on a later startup, or when .aether/runs
   put(path.join(w3.repo.dir, 'notebook.ipynb'), '{}\n')
   fs.mkdirSync(path.join(w3.repo.dir, '.aether', 'autonomy'), { recursive: true })
   assert.ok(!w3.start('startup').out.hookSpecificOutput.additionalContext.includes('visible signals of'), '.aether/autonomy suppresses topic notice')
+})
+
+test('session-start: launches background skill search on subsequent sessions too and emits one-line notice within PART_LIMIT', (t) => {
+  const w = world(t)
+  // A session after the first: the project already has its .aether/runs and an auto-run of an earlier session.
+  fs.mkdirSync(path.join(w.repo.dir, '.aether', 'runs'), { recursive: true })
+  recordAutoRun(w.data, {
+    time: Date.now() - 60000,
+    repo: w.repo.dir,
+    project: w.repo.dir,
+    trigger: 'startup',
+    installed: [{ name: 'godot-ui-control', source: 'dev/pack', project: w.repo.dir, uninstallCmd: 'npx skills remove godot-ui-control' }],
+    rejected: [{ name: 'unsafe-tool', source: 'dev/pack', reasons: ['unsafe'] }],
+    errors: [],
+  })
+  const spawned = []
+  const spawner = (cmd, args, opts) => {
+    const child = { unref() { child.unrefed = true } }
+    spawned.push({ cmd, args, opts, child })
+    return child
+  }
+  const chunks = []
+  const stdout = { write: (text) => chunks.push(text) }
+  const input = { hook_event_name: 'SessionStart', session_id: 's2', source: 'startup', agent_type: 'aether:lead' }
+  const env = { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN, AETHER_DATA_DIR: w.data, CLAUDE_CONFIG_DIR: w.configDir, HOME: w.home, LANG: 'en_US.UTF-8' }
+  for (const key of ['LC_ALL', 'LC_MESSAGES', 'CLAUDE_ENV_FILE', 'AETHER_AUTO_SKILLS']) delete env[key]
+  main({ input, env, cwd: w.repo.dir, stdout, spawner })
+
+  assert.equal(spawned.length, 1, 'one background search for this startup')
+  assert.deepEqual(spawned[0].args.slice(1), ['skills', 'auto', '--trigger', 'startup'])
+  assert.equal(spawned[0].opts.detached, true)
+  assert.equal(spawned[0].child.unrefed, true, 'the search is not waited for')
+
+  const raw = chunks.join('')
+  const out = JSON.parse(raw)
+  const line = out.hookSpecificOutput.additionalContext.split('\n\n').find((section) => section.startsWith('Aether skills:'))
+  assert.ok(line, out.hookSpecificOutput.additionalContext)
+  assert.ok(line.includes('installed godot-ui-control'), line)
+  assert.ok(line.includes('npx skills remove godot-ui-control'), line)
+  assert.ok(line.includes('rejected unsafe-tool (unsafe)'), line)
+  assert.ok(line.includes('a skill search started in the background.'), line)
+  // The person sees the results of the last run; the launch is said to the Lead only (R10 «y/o»; the welcome line is the person's).
+  const news = out.systemMessage.split('\n').find((text) => text.startsWith('Aether skills:'))
+  assert.ok(news, out.systemMessage)
+  assert.ok(news.includes('installed godot-ui-control') && news.includes('npx skills remove godot-ui-control'), news)
+  assert.ok(news.includes('rejected unsafe-tool (unsafe)'), news)
+  assert.ok(!news.includes('started in the background'), news)
+  assert.ok(raw.length <= PART_LIMIT, `${raw.length} characters exceeds ${PART_LIMIT}`)
+})
+
+test('an oversized skill line is trimmed out of the context and the person message, and the start stays within PART_LIMIT (spec 060 R10)', (t) => {
+  const w = world(t)
+  fs.mkdirSync(path.join(w.repo.dir, '.aether', 'runs'), { recursive: true })
+  const rejected = Array.from({ length: 80 }, (_, i) => ({ name: `unsafe-${i}`, source: 'dev/pack', reasons: ['r'.repeat(180)] }))
+  recordAutoRun(w.data, { time: Date.now() - 60000, repo: w.repo.dir, project: w.repo.dir, trigger: 'startup', installed: [], rejected, errors: [] })
+  const spawner = () => ({ unref() {} })
+  const chunks = []
+  const input = { hook_event_name: 'SessionStart', session_id: 's2', source: 'startup', agent_type: 'aether:lead' }
+  const env = { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN, AETHER_DATA_DIR: w.data, CLAUDE_CONFIG_DIR: w.configDir, HOME: w.home, LANG: 'en_US.UTF-8' }
+  for (const key of ['LC_ALL', 'LC_MESSAGES', 'CLAUDE_ENV_FILE', 'AETHER_AUTO_SKILLS']) delete env[key]
+  main({ input, env, cwd: w.repo.dir, stdout: { write: (text) => chunks.push(text) }, spawner })
+
+  const raw = chunks.join('')
+  assert.ok(raw.length <= PART_LIMIT, `${raw.length} characters exceeds ${PART_LIMIT}`)
+  const out = JSON.parse(raw)
+  assert.ok(!out.hookSpecificOutput.additionalContext.includes('Aether skills:'), 'the context drops the line first')
+  assert.ok(!out.systemMessage.includes('Aether skills:'), 'the person message drops it too')
+  assert.ok(out.systemMessage.includes('No earlier session in this project.'), 'the continuity notice is kept')
 })
