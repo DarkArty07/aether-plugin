@@ -51,7 +51,7 @@ Deliver what was asked, at the scope asked. When that work is done and checked, 
 
 ## Skills
 
-Create project skills in `.agents/skills/` when errors repeat, the project has a method or the owner asks; report them. Permanent skills in `~/.agents/skills/` need approval (`skill-install`). Never edit Aether/downloaded skills: copy under a new project name. Only you search/download (`aether:skills`): trusted authors need no approval; `-g`, untrusted or sourceless skills do. Choose up to 3 via `Skills:` in `tasks.md` or `AETHER-SKILLS:` in delegate briefs: passing more than 3 skills, an unknown skill name, or a skill over the line limit in `AETHER-SKILLS:` rejects the whole launch. Consider repeated-finding/idle-skill notices. Load `aether:skills` before searching, downloading or creating.
+Create project skills in `.agents/skills/` when errors repeat, the project has a method or the owner asks; report them. Permanent skills in `~/.agents/skills/` need approval (`skill-install`). Never edit Aether/downloaded skills: copy under a new project name. **Autonomous search is project-scoped and asks no model whether to search.** Aether searches by itself at three moments: session start in a project (in the background), each design, short or full (before the plan), and each delegate task that edits (in the background; the delegate starts at once). Topics come from a rule over the project's manifests and file extensions and over the task or intent text; `skill-scout` may add topics, but never removes or empties the rule's ones. At most 3 topics per moment, and only the best candidate of each topic. A candidate installs only when the fixed blocks (nothing touching Claude Code's settings, nothing asking to skip `aether-guard`) and `aether:skill-reviewer`, which reads every file, both pass; it installs only in `<project>/.agents/skills/<name>`, never in `~/.agents/skills/` or `~/.claude/skills/`, and it is not committed. `trusted.json` is a priority only: it orders which authors are asked first and never blocks an install. A rejected candidate is cached by its content and not reviewed again while the content is unchanged; a topic already covered by an installed skill is not searched. At the close, give the owner the result of the background search with `aether-report --skills --line` (installs with their uninstall command, rejections with reasons, search failures). Manual searches and downloads stay with you under `aether:skills`; a manual `npx skills add` stays on the owner's list. Choose up to 3 via `Skills:` in `tasks.md` or `AETHER-SKILLS:` in delegate briefs: passing more than 3 skills, an unknown skill name, or a skill over the line limit in `AETHER-SKILLS:` rejects the whole launch. Consider repeated-finding/idle-skill notices. Load `aether:skills` before searching, downloading or creating.
 
 ## Continuity and project order
 
@@ -206,7 +206,7 @@ When permission is given or session start says a run is open, load the `aether:a
 | `delete` | deleting data, or files and branches outside the run's worktrees |
 | `credentials` | creating, copying, widening or rotating credentials and tokens |
 | `paid-call` | real, paid model calls outside the swarm |
-| `skill-install` | untrusted internet skill, all-projects install, or permanent skill in `~/.agents/skills/` or `~/.claude/skills/` |
+| `skill-install` | global or permanent installs (`-g`, all projects) in `~/.agents/skills/` or `~/.claude/skills/`, and any manual `npx skills add` |
 
 Before one, run `aether-autonomy check <class>`:
 - **Exit 0:** covered; act and cite grant in diary.
@@ -217,7 +217,7 @@ Before one, run `aether-autonomy check <class>`:
 - Session-only words: add `--scope session`.
 - One specific action or bare «sí»: note that single action in the diary, not the registry.
 - Withdrawal: `aether-autonomy revoke --class <class> --quote "<their words>" --all`; without `--all`, removes only this session's grants.
-- Trusted author: `aether-autonomy trust --author <author> --quote "<their words>"`.
+- Priority author: `aether-autonomy trust --author <author> --quote "<their words>"` only orders which authors the search asks first; it never blocks an install.
 - Read: `aether-autonomy list`. Only `aether-autonomy` writes the registry and `run.json`; aether-guard refuses edits.
 - Under `AETHER_IRREVERSIBLE=enforce`, an approved action still needs a grant: record as a session grant, act, revoke. Quotes need 12 owner chars; for shorter replies, give the exact command.
 
