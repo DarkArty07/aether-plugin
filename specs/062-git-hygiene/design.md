@@ -40,9 +40,8 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
   - (a) su HEAD está contenido en la referencia (`git merge-base --is-ancestor`);
   - (b) está limpio (`git status --porcelain` vacío), sin fusión, rebase ni cherry-pick a medias, y no está `locked`. Los archivos ignorados sí cuentan, porque `git worktree remove` los borra con la carpeta (`.env`, bases locales, cachés): el worktree se quita solo si lo único ignorado que contiene es regenerable. Son regenerables:
     - la lista fija: `node_modules`, `dist`, `build`, `coverage`, `.next`, `.turbo`, `.cache`, `__pycache__`, `.pytest_cache`, `.venv`, `target`;
-    - lo que Claude Code genera al cargar un plugin con `--plugin-dir`: `tsconfig.json` y `.claude-plugin/types/` dentro de `plugins/*/`;
-    - lo que un repo añada en su archivo versionado `.agents/hygiene.json`, `{"regenerable": ["<ruta o glob relativo>", …]}`, que se lee del checkout principal. Este repo lo usa para `.superpowers/`; los otros dos grupos de `.gitignore:15-21` ya los cubre la segunda viñeta.
-    - Con cualquier otro archivo ignorado se conserva y su línea nombra la ruta de la primera de esas cosas (`conservado: archivos ignorados, p. ej. .env`). Esa línea sigue la regla de una vez de R10: se nombra solo la primera vez que se ve el worktree con esa punta;
+    - lo que Claude Code genera al cargar un plugin con `--plugin-dir`: `tsconfig.json` y `.claude-plugin/types/` dentro de `plugins/*/` (las entradas de `.gitignore:15-21` de este repo que Claude Code escribe en cada carga).
+    - Con cualquier otro archivo ignorado (también `.superpowers/`, que puede guardar borradores) se conserva y su línea nombra la ruta de la primera de esas cosas (`conservado: archivos ignorados, p. ej. .env`). Esa línea sigue la regla de una vez de R10: se nombra solo la primera vez que se ve el worktree con esa punta. No hay lista de regenerables por repo (S7);
   - (c) no está bajo `<checkout principal>/.aether/`, cuyos worktrees ya barren `sweepRun`, `sweepStale` y `cleanProject`;
   - (d) no es reciente (R4);
   - (e) nadie lo usa (R6).
@@ -81,7 +80,10 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
   - Lo quitado se agrega a la salida JSON de `approve` como `cleanup`.
   - Con las pruebas en rojo no quita nada.
 - **R8. Ramas remotas.** En el barrido, una rama `origin/<b>` no protegida (lista de R3 a) y contenida en la referencia se borra con `git push origin --delete <b>` solo si `check(mainRoot, 'push', { session })` (`plugins/aether/lib/autonomy.js:455`) la cubre. Si no, se lista una vez con ese comando exacto.
-  - Lo recién creado se respeta también aquí: una rama remota con la regla de R4 aplicada a su ref de seguimiento `refs/remotes/origin/<b>` (creada hace menos de 24 h y sin commits propios, esto es, su punta es el commit de su entrada más vieja del reflog) no se borra, porque pudo empujarse hace poco para empezar trabajo y su punta sigue en `main`. Sin reflog, cuenta como reciente la rama cuya punta es la de la referencia o cuyo commit punta tiene menos de 24 h. El costo aceptado: una rama fusionada vista por primera vez en este clon espera 24 h antes de poder borrarse.
+  - Lo recién creado se respeta también aquí, pero sin leer «commits propios» en el reflog de la ref de seguimiento, que solo anota cada `push` o `fetch`. Una rama remota es reciente cuando se cumplen las dos cosas:
+    - su punta está en la línea de primeros padres de la referencia (`git rev-list --first-parent <referencia>`), es decir, no llegó a `main` como segundo padre de un commit de fusión;
+    - su ref de seguimiento `refs/remotes/origin/<b>` tiene menos de 24 h: la entrada más vieja de su reflog o, sin reflog, la fecha de su commit punta.
+  - Lo reciente no se borra: pudo empujarse hace poco, sin commits, para empezar trabajo. Una rama cuyo trabajo llegó a `main` por un commit de fusión no es reciente y se borra en el mismo barrido que sigue al `push` de `main`, si hay autorización. El costo aceptado: una rama que llegó a `main` por avance rápido y que este clon vio hace menos de 24 h espera al primer barrido después de esas 24 h, y si esa sesión no tiene autorización de `push`, solo se lista.
   - La sesión es la del `session_id` de la entrada del hook, también en `SessionStart`, que lo trae; en el comando a mano se toma del entorno si está y, si no, no hay autorización y la rama se lista. La autorización es la de `check` tal como la usa el guard, sin reimplementar sus reglas (vigencia, sesión de la autorización); lo que el guard acepta o rechaza, el barrido lo acepta o rechaza igual.
 - **R9. Cuándo corre.**
   - **(a) Al abrir sesión.** En `startup`, una vez por repo cada 10 minutos (con una marca de tiempo como `stampDue` de `tree-clean.js:60`), solo en la invocación de notas (sin `--part`), después de `sweepStale` y `cleanProject`, y solo en una sesión de Lead de Aether (la misma prueba que ya usan `session-start` y el guard).
@@ -118,8 +120,9 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
 - **S2.** Una sesión que trabaja en un worktree solo con `cd` desde otro directorio, sin proceso propio ahí y sin ser de Aether, no se detecta. Si ese worktree está limpio y su HEAD ya está en `main`, puede quitarse. No se pierde trabajo, solo la carpeta.
 - **S3.** Las sesiones de otros harness (Codex, Antigravity) siguen la misma regla por `OWNER.md` (R13), que el Lead actualiza fuera del repo. El código de la higiene no se porta aquí (ver «Fuera»).
 - **S4.** El límite de 15 s del fetch y la marca de 10 minutos bastan para no frenar el arranque.
-- **S5.** `git merge-base --is-ancestor` no ve las fusiones que reescriben commits (squash o rebase). Una rama así se lista como sin fusionar, una sola vez, y el dueño decide. Se asume que sus proyectos fusionan con commit de fusión o avance rápido; si no, una especificación aparte puede añadir la equivalencia por parche (`git cherry`). Reversible: solo deja más ramas listadas.
+- **S5.** `git merge-base --is-ancestor` no ve las fusiones que reescriben commits (squash o rebase). Una rama así se lista como sin fusionar, una sola vez, y el dueño decide. Sus proyectos fusionan con commit de fusión: en este repo, 506 de los 936 commits de primer padre de `origin/main` son fusiones, y en `project pawn`, 14 de 51 (lectura del 2026-12-15). Si alguno usa squash, una especificación aparte puede añadir la equivalencia por parche (`git cherry`). Reversible: solo deja más ramas listadas.
 - **S6.** R4 (24 h para lo recién creado) es una elección conservadora mía, no una frase del dueño: protege el worktree que acaba de abrir para trabajo nuevo. Si el dueño prefiere quitarlo también, se baja el plazo a 0.
+- **S7.** No hay archivo de regenerables por repo: un worktree con `.superpowers/` u otro ignorado fuera de las dos listas de R2 (b) se conserva y se nombra una vez. Hoy ningún worktree de este repo tiene `.superpowers/` (lectura del 2026-12-15). Si el dueño quiere que esos también se quiten, una lista por repo sería otra especificación. Reversible: solo deja worktrees conservados.
 
 ## Fuera
 
@@ -133,7 +136,6 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
 ## Archivos y pruebas
 
 - **Código:**
-  - `.agents/hygiene.json` de este repo, con `.superpowers/` (R2);
   - un módulo nuevo `plugins/aether/lib/git-hygiene.js` (R1 a R6, R8, R10), con el verbo `hygiene` en `plugins/aether/bin/aether-wt`;
   - `plugins/aether/lib/session.js` y `plugins/aether/lib/continuity-hook.js` (el `cwd` de R6);
   - `plugins/aether/lib/delegate-approve.js` (R7);
@@ -144,7 +146,7 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
   - uno sin fusionar se queda y se nombra una sola vez;
   - uno sucio, uno `locked` y uno reciente sin commits propios se quedan;
   - uno limpio con un `.env` ignorado se queda y su línea lo dice; uno limpio con solo `node_modules` ignorado se quita;
-  - uno limpio con solo `plugins/aether/tsconfig.json` y `plugins/aether/.claude-plugin/types/` ignorados se quita, y con `.superpowers/` también (por `.agents/hygiene.json`); en un repo sin ese archivo, `.superpowers/` lo conserva;
+  - uno limpio con solo `plugins/aether/tsconfig.json` y `plugins/aether/.claude-plugin/types/` ignorados se quita; uno con `.superpowers/` ignorado se conserva y se nombra una vez;
   - la línea `conservado: archivos ignorados` del `.env` sale en el primer barrido y no en el segundo con la misma punta, y vuelve si la punta cambia;
   - un worktree bajo `<checkout>/.aether/` se queda (R2 c);
   - una rama con commits propios ya en `main` se quita aunque sea de hoy;
@@ -156,7 +158,8 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
   - los nombres protegidos y las ramas publicadas se quedan;
   - con el checkout en otra rama, `-d` falla y `update-ref` borra solo la punta comprobada;
   - el checkout avanza estando limpio en `main`, y no avanza sucio, en otra rama o con otra sesión ahí;
-  - una rama remota contenida en `main`, recién empujada y sin commits propios, no se borra con autorización de `push`; con 24 h de edad, sí;
+  - con autorización de `push`, una rama remota con commits propios, empujada una sola vez y fusionada a `main` con commit de fusión, se borra en el mismo barrido que sigue al `push` de `main`, aunque su ref de seguimiento tenga una sola entrada de reflog y sea de hoy;
+  - con autorización de `push`, una rama remota recién empujada sin commits propios (punta en la línea de primeros padres de `main`, ref de menos de 24 h) no se borra; con la ref de más de 24 h, sí; y una que llegó por avance rápido hoy tampoco se borra hasta pasadas las 24 h;
   - la rama remota se borra solo con autorización de `push` (probado con una autorización registrada y sin ella, con el `session_id` de la entrada) y si no se lista con su comando;
   - lo no fusionado se nombra en el primer barrido y no en el segundo con la misma punta, y vuelve a nombrarse si la punta cambia (R10);
   - `--dry-run` no cambia nada;
