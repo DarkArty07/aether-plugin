@@ -38,7 +38,11 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
   - Con remoto, una fusión local a `main` que todavía no se empujó no está en `origin/main` y por eso no cuenta: el barrido espera al `push` (R9 b también corre tras él). No se acepta la rama local como referencia, porque un `main` local adelantado puede tener commits que el dueño no ha publicado ni revisado.
 - **R2. Worktrees.** Un worktree enlazado (nunca el checkout principal) se quita con `git worktree remove <ruta>`, sin `--force`, cuando se cumplen todas estas condiciones:
   - (a) su HEAD está contenido en la referencia (`git merge-base --is-ancestor`);
-  - (b) está limpio (`git status --porcelain` vacío), sin fusión, rebase ni cherry-pick a medias, y no está `locked`. Los archivos ignorados sí cuentan, porque `git worktree remove` los borra con la carpeta (`.env`, bases locales, cachés): el worktree se quita solo si lo único ignorado que contiene está en una lista de regenerables (`node_modules`, `dist`, `build`, `coverage`, `.next`, `.turbo`, `.cache`, `__pycache__`, `.pytest_cache`, `.venv`, `target`). Con cualquier otro archivo ignorado se conserva y su línea nombra la ruta de la primera de esas cosas (`conservado: archivos ignorados, p. ej. .env`);
+  - (b) está limpio (`git status --porcelain` vacío), sin fusión, rebase ni cherry-pick a medias, y no está `locked`. Los archivos ignorados sí cuentan, porque `git worktree remove` los borra con la carpeta (`.env`, bases locales, cachés): el worktree se quita solo si lo único ignorado que contiene es regenerable. Son regenerables:
+    - la lista fija: `node_modules`, `dist`, `build`, `coverage`, `.next`, `.turbo`, `.cache`, `__pycache__`, `.pytest_cache`, `.venv`, `target`;
+    - lo que Claude Code genera al cargar un plugin con `--plugin-dir`: `tsconfig.json` y `.claude-plugin/types/` dentro de `plugins/*/`;
+    - lo que un repo añada en su archivo versionado `.agents/hygiene.json`, `{"regenerable": ["<ruta o glob relativo>", …]}`, que se lee del checkout principal. Este repo lo usa para `.superpowers/`; los otros dos grupos de `.gitignore:15-21` ya los cubre la segunda viñeta.
+    - Con cualquier otro archivo ignorado se conserva y su línea nombra la ruta de la primera de esas cosas (`conservado: archivos ignorados, p. ej. .env`). Esa línea sigue la regla de una vez de R10: se nombra solo la primera vez que se ve el worktree con esa punta;
   - (c) no está bajo `<checkout principal>/.aether/`, cuyos worktrees ya barren `sweepRun`, `sweepStale` y `cleanProject`;
   - (d) no es reciente (R4);
   - (e) nadie lo usa (R6).
@@ -70,13 +74,14 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
   - Hoy `touchSession` (`plugins/aether/lib/session.js:153`) solo reescribe `lastActivity` y el hook de continuidad (`plugins/aether/lib/continuity-hook.js:136`) no le pasa directorio. Esta especificación cambia las dos cosas: `touchSession` guarda además el `cwd` que se le pase, y el hook le pasa el `cwd` de su entrada. Una marca sin `cwd` (de una versión anterior) se tolera: esa sesión solo cuenta por su proceso.
   - Sin `/proc`, se usa solo lo que se pueda leer y la línea lo dice.
 - **R7. Al cerrar una tarea delegada.** Cuando `aether-delegate approve` fusiona y sus pruebas pasan:
-  - con un delegado de Claude, quita solo el worktree que se le pasó con `--worktree` y su rama, con `git worktree remove` sin forzar y las condiciones (a) a (c) de R2 (las de «limpio» y archivos ignorados incluidas) y, para la rama, `git branch -d` contra el HEAD del checkout, donde acaba de fusionarse; no aplican la edad de R4 ni el uso de R6, porque el dueño ya aprobó esa tarea. Si alguna condición falla, se conserva y `cleanup` dice por qué;
+  - con un delegado de Claude, quita solo el worktree que se le pasó con `--worktree` y su rama, con `git worktree remove` sin forzar y, de R2, solo (b) y (c) (las de «limpio» y archivos ignorados incluidas). En lugar de R2 (a), que exige `origin/main` y casi nunca se cumple al aprobar, la condición es que el HEAD del delegado esté contenido en el HEAD del checkout justo después de la fusión (la misma prueba que usa `git branch -d`, que es la que quita la rama). No aplican la edad de R4 ni el uso de R6, porque el dueño ya aprobó esa tarea. Si alguna condición falla, se conserva y `cleanup` dice por qué;
   - con un delegado de otro harness, la corrida sale de `result.branch` (`aether/<corrida>/<tarea>`, que `delegate-approve.js:237` ya lee con `taskLib.unitOf`) y corre `sweepRun(cwd, <corrida>, { finish: true })`. `sweepRun` solo quita las unidades ya fusionadas de esa corrida; las unidades todavía en curso de la misma corrida, sus ramas y la carpeta de la corrida se conservan;
   - no quita nada más: ni los worktrees de intentos anteriores de la tarea ni los de una tarea declarada `infeasible`, que pueden tener trabajo sin fusionar (ver «Fuera»);
-  - con la rama del checkout en la principal, corre el barrido completo (R2 a R5).
+  - con la rama del checkout en la principal, corre el barrido completo (R1 a R8 y R10; R9 solo dice cuándo corre).
   - Lo quitado se agrega a la salida JSON de `approve` como `cleanup`.
   - Con las pruebas en rojo no quita nada.
 - **R8. Ramas remotas.** En el barrido, una rama `origin/<b>` no protegida (lista de R3 a) y contenida en la referencia se borra con `git push origin --delete <b>` solo si `check(mainRoot, 'push', { session })` (`plugins/aether/lib/autonomy.js:455`) la cubre. Si no, se lista una vez con ese comando exacto.
+  - Lo recién creado se respeta también aquí: una rama remota con la regla de R4 aplicada a su ref de seguimiento `refs/remotes/origin/<b>` (creada hace menos de 24 h y sin commits propios, esto es, su punta es el commit de su entrada más vieja del reflog) no se borra, porque pudo empujarse hace poco para empezar trabajo y su punta sigue en `main`. Sin reflog, cuenta como reciente la rama cuya punta es la de la referencia o cuyo commit punta tiene menos de 24 h. El costo aceptado: una rama fusionada vista por primera vez en este clon espera 24 h antes de poder borrarse.
   - La sesión es la del `session_id` de la entrada del hook, también en `SessionStart`, que lo trae; en el comando a mano se toma del entorno si está y, si no, no hay autorización y la rama se lista. La autorización es la de `check` tal como la usa el guard, sin reimplementar sus reglas (vigencia, sesión de la autorización); lo que el guard acepta o rechaza, el barrido lo acepta o rechaza igual.
 - **R9. Cuándo corre.**
   - **(a) Al abrir sesión.** En `startup`, una vez por repo cada 10 minutos (con una marca de tiempo como `stampDue` de `tree-clean.js:60`), solo en la invocación de notas (sin `--part`), después de `sweepStale` y `cleanProject`, y solo en una sesión de Lead de Aether (la misma prueba que ya usan `session-start` y el guard).
@@ -97,15 +102,15 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
     - la fila `delete` de la tabla dice que la higiene de git no entra en ella;
     - una oración pide al Lead, después de llevar trabajo a `main`, salir con `cd` del worktree del trabajo, correr `aether-wt hygiene` y poner su línea en el reporte.
   - Cada parte del arranque sigue dentro de sus 9.800 caracteres; si una se pasa, se acortan solo las oraciones nuevas.
-- **R13. La regla en `OWNER.md` y el vínculo con el multiharness.** El dueño pidió «conectar esto con la universalzicion de los archvios para multiharness»: ese archivo es `~/.aether/memory/OWNER.md` (decisión A147, spec 059), que Claude Code incluye desde `~/.claude/CLAUDE.md` y los demás harness leen directo o con `aether-memory show`. Por eso la regla vive ahí y los otros harness la siguen sin código nuevo aquí.
-  - Texto: la línea «Nunca hacer `pull` ni cambiar de rama en el checkout principal…» gana una sola excepción, el avance rápido a `origin/main` de R5 (en `main`, limpio y sin otra sesión); y una línea nueva dice que, tras llevar trabajo a `main`, se quitan sin preguntar los worktrees y las ramas locales ya contenidos en `main` (limpios y sin uso), con comandos que no pierden trabajo, nunca `-D` ni `--force`, y se informa en una línea.
-  - Quién lo edita: el Lead, al terminar la rama y fuera del repo (el Writer escribe solo bajo `specs/`, y `OWNER.md` no se versiona). Cómo se comprueba: el Lead corre `aether-memory show` y verifica que ambas líneas estén, y lo cuenta en su reporte. Esa comprobación no es una prueba del repo, que no puede leer el `~/.aether/` del dueño.
-  - La marca de R10 va en el directorio compartido por la misma razón: una lista de «sin fusionar» ya mostrada por un harness no se repite en otro.
 - **R12. Documentos.**
   - `docs/guide/maintenance.md` y su par en español explican la higiene.
   - `docs/reference/components.md` nombra el verbo `hygiene` de `aether-wt`.
   - `docs/decisions.md` lleva la decisión de R11, y `docs/index.md` y las pruebas que fijan el rango «A1–A<n>» se mueven con ella.
   - `docs/changelog.md` gana una entrada «Unreleased».
+- **R13. La regla en `OWNER.md` y el vínculo con el multiharness.** El dueño pidió «conectar esto con la universalzicion de los archvios para multiharness»: ese archivo es `~/.aether/memory/OWNER.md` (decisión A147, spec 059), que Claude Code incluye desde `~/.claude/CLAUDE.md` y los demás harness leen directo o con `aether-memory show`. Por eso la regla vive ahí y los otros harness la siguen sin código nuevo aquí.
+  - Texto: la línea «Nunca hacer `pull` ni cambiar de rama en el checkout principal…» gana una sola excepción, el avance rápido a `origin/main` de R5 (en `main`, limpio y sin otra sesión); y una línea nueva dice que, tras llevar trabajo a `main`, se quitan sin preguntar los worktrees y las ramas locales ya contenidos en `main` (limpios y sin uso), con comandos que no pierden trabajo, nunca `-D` ni `--force`, y se informa en una línea.
+  - Quién lo edita: el Lead, al terminar la rama y fuera del repo (el Writer escribe solo bajo `specs/`, y `OWNER.md` no se versiona). Cómo se comprueba: el Lead corre `aether-memory show` y verifica que ambas líneas estén, y lo cuenta en su reporte. Esa comprobación no es una prueba del repo, que no puede leer el `~/.aether/` del dueño.
+  - La marca de R10 va en el directorio compartido por la misma razón: una lista de «sin fusionar» ya mostrada por un harness no se repite en otro.
 
 ## Supuestos
 
@@ -128,6 +133,7 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
 ## Archivos y pruebas
 
 - **Código:**
+  - `.agents/hygiene.json` de este repo, con `.superpowers/` (R2);
   - un módulo nuevo `plugins/aether/lib/git-hygiene.js` (R1 a R6, R8, R10), con el verbo `hygiene` en `plugins/aether/bin/aether-wt`;
   - `plugins/aether/lib/session.js` y `plugins/aether/lib/continuity-hook.js` (el `cwd` de R6);
   - `plugins/aether/lib/delegate-approve.js` (R7);
@@ -138,6 +144,8 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
   - uno sin fusionar se queda y se nombra una sola vez;
   - uno sucio, uno `locked` y uno reciente sin commits propios se quedan;
   - uno limpio con un `.env` ignorado se queda y su línea lo dice; uno limpio con solo `node_modules` ignorado se quita;
+  - uno limpio con solo `plugins/aether/tsconfig.json` y `plugins/aether/.claude-plugin/types/` ignorados se quita, y con `.superpowers/` también (por `.agents/hygiene.json`); en un repo sin ese archivo, `.superpowers/` lo conserva;
+  - la línea `conservado: archivos ignorados` del `.env` sale en el primer barrido y no en el segundo con la misma punta, y vuelve si la punta cambia;
   - un worktree bajo `<checkout>/.aether/` se queda (R2 c);
   - una rama con commits propios ya en `main` se quita aunque sea de hoy;
   - `aether/<corrida>/task-1` contenida en `main` se queda mientras exista `.aether/runs/<corrida>` y se borra cuando ya no existe (R3 e);
@@ -148,12 +156,13 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
   - los nombres protegidos y las ramas publicadas se quedan;
   - con el checkout en otra rama, `-d` falla y `update-ref` borra solo la punta comprobada;
   - el checkout avanza estando limpio en `main`, y no avanza sucio, en otra rama o con otra sesión ahí;
+  - una rama remota contenida en `main`, recién empujada y sin commits propios, no se borra con autorización de `push`; con 24 h de edad, sí;
   - la rama remota se borra solo con autorización de `push` (probado con una autorización registrada y sin ella, con el `session_id` de la entrada) y si no se lista con su comando;
   - lo no fusionado se nombra en el primer barrido y no en el segundo con la misma punta, y vuelve a nombrarse si la punta cambia (R10);
   - `--dry-run` no cambia nada;
   - un fetch que falla no detiene el barrido.
 - **Pruebas de los disparadores:**
-  - `approve` quita el worktree y la rama de un delegado de Claude y la unidad de uno externo, y no quita nada con pruebas en rojo;
+  - `approve` quita el worktree y la rama de un delegado de Claude y la unidad de uno externo, y no quita nada con pruebas en rojo; el del delegado de Claude se quita con el checkout en una rama de trabajo y con `main` local sin empujar, es decir, con el HEAD del delegado fuera de `origin/main` y dentro del HEAD del checkout;
   - `approve` de una unidad externa conserva otra unidad de la misma corrida que sigue en curso y la carpeta de la corrida;
   - `approve` no quita el worktree de un intento anterior de la misma tarea ni el de una tarea `infeasible`; con un worktree sucio o con `.env` ignorado, conserva el del delegado y `cleanup` dice por qué;
   - el arranque corre una vez por marca y pone la línea en `systemMessage`;
