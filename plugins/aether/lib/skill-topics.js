@@ -273,6 +273,132 @@ function intentPathOf(file, cwd) {
   return null
 }
 
+const VALID_TOPIC_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/
+
+const MANIFEST_TOPICS = [
+  ['project.godot', 'godot'],
+  ['Cargo.toml', 'rust'],
+  ['go.mod', 'golang'],
+  ['Gemfile', 'ruby'],
+  ['composer.json', 'php'],
+]
+
+const EXTENSION_TOPICS = [
+  [['.gd', '.tscn'], 'godot'],
+  [['.py'], 'python'],
+  [['.rs'], 'rust'],
+  [['.go'], 'golang'],
+  [['.ts', '.tsx'], 'typescript'],
+  [['.vue'], 'vue'],
+  [['.svelte'], 'svelte'],
+  [['.sql'], 'sql'],
+  [['.tf'], 'terraform'],
+  [['Dockerfile'], 'docker'],
+]
+
+function foldText(value) {
+  return String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+}
+
+function normalizeTopicId(raw) {
+  const id = foldText(raw)
+    .replace(/^@/, '')
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
+  if (!id || /^\d+$/.test(id) || id.length < 2 || id.length > 50) return null
+  return VALID_TOPIC_ID.test(id) ? id : null
+}
+
+function readDocumentText(cwd, documentPath) {
+  if (typeof documentPath !== 'string' || !documentPath.trim()) return ''
+  try {
+    return fs.readFileSync(path.resolve(cwd || '.', documentPath), 'utf8').toLowerCase()
+  } catch {
+    return ''
+  }
+}
+
+function buildStopWords(loaded, hasCustomConfig) {
+  const list = []
+  if (Array.isArray(loaded.stopWords)) list.push(...loaded.stopWords)
+  else if (!hasCustomConfig) {
+    try { list.push(...loadSkillsConfig().stopWords) } catch {}
+  }
+  if (loaded.repeat && Array.isArray(loaded.repeat.stopwords)) {
+    list.push(...loaded.repeat.stopwords)
+  }
+  return new Set(list.map(foldText).filter(Boolean))
+}
+
+function extractTextTokens(rawText, stopWords) {
+  const tokens = []
+  for (const part of foldText(rawText).split(/[^a-z0-9-]+/)) {
+    const id = part.replace(/^-+|-+$/g, '').replace(/-{2,}/g, '-')
+    if (!id || id.length < 3 || id.length > 50 || /^\d+$/.test(id)) continue
+    if (!VALID_TOPIC_ID.test(id) || stopWords.has(id)) continue
+    tokens.push(id)
+  }
+  return tokens
+}
+
+// Deterministic rule-based topic derivation from config topics, manifests/deps,
+// shallow file extensions, and technical tokens in text/intent/document, minus
+// topics already covered by an installed skill.
+function deriveTopics({ cwd, text = '', intentPath = null, documentPath = null, home, dataDir, config = null } = {}) {
+  const loaded = config || loadSkillsConfig()
+  let root = cwd || process.cwd()
+  try { root = repoPaths(root).worktree } catch {}
+  const names = shallowNames(root)
+  const deps = dependencyNames(root)
+  const intentText = readIntentText(root, intentPath)
+  const docText = readDocumentText(root, documentPath)
+  const rawText = [text, intentText, docText]
+    .filter((part) => typeof part === 'string' && part.trim())
+    .join('\n')
+    .toLowerCase()
+  const blobs = installedBlobs({ cwd: root, home, dataDir })
+  const stopWords = buildStopWords(loaded, Boolean(config))
+  const seen = new Set()
+  const derived = []
+
+  function consider(candidate) {
+    if (!candidate || !VALID_TOPIC_ID.test(candidate.id) || seen.has(candidate.id)) return
+    seen.add(candidate.id)
+    if (topicCovered(blobs, candidate)) return
+    const label = typeof candidate.label === 'string' && candidate.label ? candidate.label : candidate.id
+    derived.push({ id: candidate.id, label, source: 'rule' })
+  }
+
+  const configTopics = Array.isArray(loaded.topics) ? loaded.topics : []
+  for (const topic of configTopics) {
+    if (!topic || typeof topic.id !== 'string' || !VALID_TOPIC_ID.test(topic.id)) continue
+    if (!topicSignaled(topic, { names, deps, words: rawText })) continue
+    consider(topic)
+  }
+
+  for (const [manifest, topicId] of MANIFEST_TOPICS) {
+    if (fileSignal(names, manifest)) consider({ id: topicId, label: topicId })
+  }
+  for (const dep of deps) {
+    const id = normalizeTopicId(dep)
+    if (id && !stopWords.has(id)) consider({ id, label: id })
+  }
+
+  for (const [signals, topicId] of EXTENSION_TOPICS) {
+    if (signals.some((signal) => fileSignal(names, signal))) consider({ id: topicId, label: topicId })
+  }
+
+  for (const token of extractTextTokens(rawText, stopWords)) {
+    consider({ id: token, label: token })
+  }
+
+  return derived
+}
+
 module.exports = {
   detectUncoveredTopics,
   topicLine,
@@ -283,4 +409,7 @@ module.exports = {
   installedBlobs,
   topicCovered,
   intentPathOf,
+  wordIn,
+  readIntentText,
+  deriveTopics,
 }
