@@ -25,6 +25,7 @@ const calls = require('./lane-calls.js')
 const work = require('./lane-work.js')
 const wt = require('./worktrees.js')
 const { normalizePattern } = require('./globs.js')
+const { readGenerated } = require('./plan.js')
 const { failureSignatures } = require('./baseline.js')
 const { DELEGATE_HARNESS_NAMES } = require('./harness-names.js')
 const { findingsSection, ownsProblem } = require('./delegate-task.js')
@@ -241,9 +242,9 @@ function offerAfter(saved, offer, continued) {
 
 // The next pair starts from offer only when both guards accept that patch. A refusal is named in
 // reason, so the result can say why the earlier work was not carried over.
-function settleCarry(ctx, offer, owns) {
+function settleCarry(ctx, offer, owns, generated = []) {
   if (!offer) return { apply: false }
-  const decision = work.assessCarry(ctx.cwd, offer, owns, ctx.id)
+  const decision = work.assessCarry(ctx.cwd, offer, owns, ctx.id, generated)
   if (decision.apply) return { apply: true }
   if (decision.empty) return { apply: false }
   return { apply: false, reason: decision.reason }
@@ -301,7 +302,7 @@ function pinnedChoice(table, id) {
 // lowest of them is the reference, so that only the pair's own quota and marks count). A pinned pair that
 // cannot be chosen is dropped, and the loop goes on with the whole table; one that fails is excluded as any.
 // findings is true when the prompt carries findings to fix.
-async function runLoop(ctx, { role, reference, exclude: initialExclude, prompt, callName, owns = null, offer: initialOffer = null, pinned: pinnedPair = null, findings = false }) {
+async function runLoop(ctx, { role, reference, exclude: initialExclude, prompt, callName, owns = null, generated = [], offer: initialOffer = null, pinned: pinnedPair = null, findings = false }) {
   const exclude = [...initialExclude]
   const tried = []
   let callCount = 0
@@ -341,7 +342,7 @@ async function runLoop(ctx, { role, reference, exclude: initialExclude, prompt, 
       if (!decision.picked) break
       const picked = decision.picked
       callCount += 1
-      const carry = role === 'implementer' ? settleCarry(ctx, offer, owns) : { apply: false }
+      const carry = role === 'implementer' ? settleCarry(ctx, offer, owns, generated) : { apply: false }
       if (role === 'implementer') work.armCarry(ctx.cwd, ctx.id, TASK_ID, carry.apply ? offer : null)
       const callPrompt = carry.apply
         ? `${prompt}\n\n${CONTINUATION_BLOCK}`
@@ -447,6 +448,7 @@ async function delegateWithEnv(cwd, flags, deps) {
     fs.mkdirSync(path.dirname(offered), { recursive: true })
     fs.copyFileSync(charge.carry, offered)
   }
+  const generated = readGenerated(paths.worktree)
   const laneArgs = superdelegation.runArgs(config, table, { installed: (name, harness) => lanes.commandInstalled(harness.command, env), enabled })
   run.writeJson(path.join(runDir, 'graph.json'), {
     runId: id,
@@ -470,6 +472,7 @@ async function delegateWithEnv(cwd, flags, deps) {
         review: 'high',
         area: 'delegate',
         owns: charge.owns,
+        generated,
         dependsOn: [],
         brief: briefPath,
       },
@@ -517,6 +520,7 @@ async function delegateWithEnv(cwd, flags, deps) {
       exclude: [],
       prompt: implementerPrompt(briefText, charge),
       owns: charge.owns,
+      generated,
       offer: offered,
       pinned: charge.pair,
       findings: charge.findings !== null,

@@ -10,7 +10,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { git, repoPaths } = require('./git.js')
-const { matchesAny, ownsCover } = require('./globs.js')
+const { ownsCover } = require('./globs.js')
 const { exists } = require('./common.js')
 const run = require('./run.js')
 const { ensure, loadGraph, uncommittedFiles, changedFiles, unitBase, isWorktreeRoot, diffPackage, betweenMerges } = require('./worktrees.js')
@@ -210,9 +210,9 @@ function patchPaths(cwd, patchFile, text) {
 
 // A path is inside the charge's owns when the same matcher as the ownership check says so, and it
 // does not climb out of the tree.
-function pathOwned(file, owns) {
+function pathOwned(file, owns, generated = []) {
   if (file.startsWith('/') || file.split('/').includes('..')) return false
-  return matchesAny(file, owns)
+  return ownsCover(file, owns, generated)
 }
 
 // The branch the next unit worktree is created from. With a run, that is its integration branch;
@@ -256,7 +256,7 @@ function patchApplies(cwd, patchFile, branch) {
 // { apply: true } when the next pair should start from this patch. empty: the attempt left no diff.
 // Otherwise reason is what the result tells the Lead. runId, when the caller has one, selects the
 // run's integration branch; without it the check is against HEAD.
-function assessCarry(cwd, patchFile, owns, runId = null) {
+function assessCarry(cwd, patchFile, owns, runId = null, generated = []) {
   let text
   try {
     text = fs.readFileSync(patchFile)
@@ -266,7 +266,7 @@ function assessCarry(cwd, patchFile, owns, runId = null) {
   if (!text.includes(Buffer.from('diff --git '))) return { apply: false, empty: true }
   const paths = patchPaths(cwd, patchFile, text.toString('utf8'))
   if (paths === null || paths.length === 0) return { apply: false, reason: CARRY_UNAPPLICABLE }
-  const outside = paths.filter((file) => !pathOwned(file, owns)).sort()
+  const outside = paths.filter((file) => !pathOwned(file, owns, generated)).sort()
   if (outside.length > 0) return { apply: false, reason: carryOutside(outside) }
   const branch = carryBranch(cwd, runId)
   if (branch === null || !patchApplies(cwd, patchFile, branch)) return { apply: false, reason: CARRY_UNAPPLICABLE }
