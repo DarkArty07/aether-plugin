@@ -9,6 +9,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { execFileSync } = require('node:child_process')
 const { tempDir, makeRepo, writePlan, NO_LANES_CONFIG } = require('./helpers.js')
 const { task, plan } = require('./plan-fixtures.js')
 const delegate = require('../plugins/aether/lib/delegate-task.js')
@@ -16,6 +17,9 @@ const log = require('../plugins/aether/lib/delegate-log.js')
 const reg = require('../plugins/aether/lib/skill-registry.js')
 const { compile } = require('../plugins/aether/lib/plan-compile.js')
 const sb = require('../plugins/aether/lib/skill-brief.js')
+const { skillsLine } = require('../plugins/aether/lib/report.js')
+
+const REPORT_BIN = path.join(__dirname, '..', 'plugins', 'aether', 'bin', 'aether-report')
 
 const NATIVE = { lanes: false, harnesses: [], deadlines: { quotaMs: 1 } }
 const EXTERNAL = { lanes: true, harnesses: ['grok'], deadlines: { quotaMs: 1 } }
@@ -222,4 +226,104 @@ test('R19: an install record whose folder is gone is ignored', async (t) => {
   const brief = fs.readFileSync(args.tasks['task-1'].brief, 'utf8')
   assert.equal(brief.includes('## Skills for this task'), false)
   assert.deepEqual(uses(data), [])
+})
+
+test('skillsLine: returns empty string when there is no auto-run activity', (t) => {
+  const dataDir = tempDir(t)
+  assert.equal(skillsLine({ dataDir, repo: '/tmp/my-app' }), '')
+  reg.recordAutoRun(dataDir, {
+    time: 100,
+    repo: '/tmp/my-app',
+    project: 'my-app',
+    trigger: 'startup',
+    installed: [],
+    rejected: [],
+    errors: [],
+  })
+  assert.equal(skillsLine({ dataDir, repo: '/tmp/my-app' }), '')
+})
+
+test('skillsLine: formats installed with project and uninstall command, rejected with reason, and errors in one line', (t) => {
+  const dataDir = tempDir(t)
+  reg.recordAutoRun(dataDir, {
+    time: 100,
+    repo: '/tmp/my-app',
+    project: 'my-app',
+    trigger: 'startup',
+    installed: [{ name: 'godot-ui', source: 'g/r', uninstallCmd: 'rm -rf .agents/skills/godot-ui' }],
+    rejected: [{ name: 'bad-skill', source: 'x/y', reasons: ['touches settings.json'] }],
+    errors: [],
+  })
+  const line = skillsLine({ dataDir, repo: '/tmp/my-app' })
+  assert.ok(!line.includes('\n'))
+  assert.ok(line.includes('godot-ui'))
+  assert.ok(line.includes('my-app'))
+  assert.ok(line.includes('rm -rf .agents/skills/godot-ui'))
+  assert.ok(line.includes('bad-skill'))
+  assert.ok(line.includes('touches settings.json'))
+})
+
+test('skillsLine: includes network/CLI errors and handles multiple runs or string items in one line', (t) => {
+  const dataDir = tempDir(t)
+  reg.recordAutoRun(dataDir, {
+    time: 100,
+    repo: '/tmp/my-app',
+    project: 'my-app',
+    trigger: 'design',
+    installed: ['pxl'],
+    rejected: [{ name: 'unsafe-one', reasons: ['line1\nline2'] }],
+    errors: ['network timeout', { topic: 'shaders', error: 'npx skills failed' }],
+  })
+  const line = skillsLine({ dataDir, repo: '/tmp/my-app' })
+  assert.ok(!line.includes('\n'))
+  assert.ok(line.includes('pxl'))
+  assert.ok(line.includes('my-app'))
+  assert.ok(line.includes('rm -rf .agents/skills/pxl'))
+  assert.ok(line.includes('unsafe-one'))
+  assert.ok(line.includes('line1'))
+  assert.ok(line.includes('network timeout'))
+  assert.ok(line.includes('npx skills failed'))
+})
+
+test('aether-report --skills --line [--repo <path>] prints skillsLine output', (t) => {
+  const repo = makeRepo(t)
+  const other = makeRepo(t)
+  const dataDir = tempDir(t, 'aether-data-')
+  reg.recordAutoRun(dataDir, {
+    time: 100,
+    repo: repo.dir,
+    project: 'repo-one',
+    trigger: 'startup',
+    installed: [{ name: 'godot-ui', source: 'g/r', uninstallCmd: 'rm -rf .agents/skills/godot-ui' }],
+    rejected: [],
+    errors: [],
+  })
+  reg.recordAutoRun(dataDir, {
+    time: 200,
+    repo: other.dir,
+    project: 'repo-two',
+    trigger: 'delegate',
+    installed: [],
+    rejected: [],
+    errors: ['CLI missing'],
+  })
+  const out = execFileSync('node', [REPORT_BIN, '--skills', '--line', '--repo', repo.dir], {
+    cwd: repo.dir,
+    env: { ...process.env, AETHER_DATA_DIR: dataDir },
+    encoding: 'utf8',
+  })
+  const trimmed = out.trim()
+  assert.ok(!trimmed.includes('\n'))
+  assert.ok(trimmed.includes('godot-ui'))
+  assert.ok(trimmed.includes('repo-one'))
+  assert.ok(trimmed.includes('rm -rf .agents/skills/godot-ui'))
+  assert.equal(trimmed.includes('CLI missing'), false)
+
+  const allOut = execFileSync('node', [REPORT_BIN, '--skills', '--line'], {
+    cwd: repo.dir,
+    env: { ...process.env, AETHER_DATA_DIR: dataDir },
+    encoding: 'utf8',
+  })
+  assert.ok(allOut.includes('godot-ui'))
+  assert.ok(allOut.includes('CLI missing'))
 })

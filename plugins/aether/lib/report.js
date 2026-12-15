@@ -18,7 +18,7 @@ const { judge } = require('./baseline.js')
 const { isSessionId, newestIn } = require('./spend.js')
 const { timingsOf, quotaWaitOf, timingWallMs } = require('./run-timings.js')
 const { archiveSpend, noteFailure, clearFailure } = require('./spend-archive.js')
-const { skillsReport } = require('./skill-registry.js')
+const { skillsReport, readAutoRuns } = require('./skill-registry.js')
 const { capturePending } = require('./lessons.js')
 
 const TEST_TIMEOUT_MS = 15 * 60 * 1000
@@ -1067,6 +1067,62 @@ function finalize(cwd, runId, options = {}) {
   return { record, cleanup: sweepRun(cwd, runId, { finish: true }) }
 }
 
+const cleanLinePart = (text) => String(text ?? '').replace(/[\r\n]+/g, ' ').trim()
+
+function formatInstalledItem(item, project) {
+  const name = cleanLinePart(typeof item === 'string' ? item : item && item.name)
+  if (!name) return null
+  const cmd = cleanLinePart((item && typeof item === 'object' && item.uninstallCmd) || `rm -rf .agents/skills/${name}`)
+  return `${name} (${project}: ${cmd})`
+}
+
+function formatRejectedItem(item) {
+  const name = cleanLinePart(typeof item === 'string' ? item : item && item.name)
+  if (!name) return null
+  const reasons = item && typeof item === 'object' && Array.isArray(item.reasons)
+    ? item.reasons.map(cleanLinePart).filter(Boolean)
+    : (item && typeof item === 'object' && item.reason ? [cleanLinePart(item.reason)].filter(Boolean) : [])
+  return reasons.length > 0 ? `${name} (${reasons.join(', ')})` : name
+}
+
+function formatErrorItem(item) {
+  if (typeof item === 'string') return cleanLinePart(item) || null
+  if (!item || typeof item !== 'object') return null
+  const detail = cleanLinePart(item.message || item.error || item.reason || '')
+  const topic = cleanLinePart(item.topic || '')
+  if (topic && detail) return `${topic}: ${detail}`
+  return detail || topic || null
+}
+
+// Formats auto-skill search runs in one line for the closing brief (spec 060 R10). Returns '' when there is no activity.
+function skillsLine({ dataDir, repo } = {}) {
+  const entries = readAutoRuns(dataDir, { repo })
+  if (entries.length === 0) return ''
+  const installed = []
+  const rejected = []
+  const errors = []
+  for (const entry of entries) {
+    const project = cleanLinePart(entry.project || (entry.repo ? path.basename(entry.repo) : '') || 'proyecto')
+    for (const item of Array.isArray(entry.installed) ? entry.installed : []) {
+      const text = formatInstalledItem(item, project)
+      if (text) installed.push(text)
+    }
+    for (const item of Array.isArray(entry.rejected) ? entry.rejected : []) {
+      const text = formatRejectedItem(item)
+      if (text) rejected.push(text)
+    }
+    for (const item of Array.isArray(entry.errors) ? entry.errors : []) {
+      const text = formatErrorItem(item)
+      if (text) errors.push(text)
+    }
+  }
+  const parts = []
+  if (installed.length > 0) parts.push(`Instaladas: ${installed.join(', ')}`)
+  if (rejected.length > 0) parts.push(`Rechazadas: ${rejected.join(', ')}`)
+  if (errors.length > 0) parts.push(`Fallos: ${errors.join(', ')}`)
+  return parts.join(' | ')
+}
+
 // skillsReport (aether-report --skills) reads only the already-resolved data directory's skills/*.jsonl (R17, A8).
 // It does not aggregate other install directories.
-module.exports = { readUsage, pickSession, report, finalize, recordFinding, pruneUsage, seatsReport, runStartOf, finalizedRecords, skillsReport }
+module.exports = { readUsage, pickSession, report, finalize, recordFinding, pruneUsage, seatsReport, runStartOf, finalizedRecords, skillsReport, skillsLine }
