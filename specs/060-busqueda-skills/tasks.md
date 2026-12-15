@@ -25,7 +25,8 @@
 - [ ] T007 [P] [US2] Ejecutar búsqueda determinista en diseño corto y completo en `plugins/aether/workflows/design.workflow.js` → Task 7
 - [ ] T008 [P] [US1] Disparar búsqueda en segundo plano y emitir aviso de una línea en `plugins/aether/lib/session-start.js` → Task 8
 - [ ] T009 [P] [US3] Disparar búsqueda en segundo plano al iniciar delegados de edición en `plugins/aether/lib/delegate-task.js` → Task 9
-- [ ] T010 [P] [US7] Actualizar skills, agentes, guías en inglés/español y añadir decisión A148 en `docs/decisions.md` → Task 10
+- [ ] T010 [P] [US7] Actualizar skills y agentes del plugin en `plugins/aether/skills/` y `plugins/aether/agents/` → Task 10
+- [ ] T011 [P] [US7] Actualizar guías en inglés/español y añadir decisión A148 en `docs/decisions.md` → Task 11
 
 ### Task 1: Derivación determinista de temas en `skill-topics.js`
 
@@ -43,24 +44,24 @@
 
 **Tests (write first):**
 ```js
-test('deriveTopics: derives topics beyond the 6 config topics from manifests, extensions and text', () => {
-  const dir = tempDir()
+test('deriveTopics: derives topics beyond the 6 config topics from manifests, extensions and text', (t) => {
+  const dir = tempDir(t)
   fs.writeFileSync(path.join(dir, 'project.godot'), '[application]\nconfig/name="Demo"\n')
   fs.writeFileSync(path.join(dir, 'main.gd'), 'extends Node\n')
-  const topics = deriveTopics({ cwd: dir, text: 'build graphql api with docker', home: tempDir() })
+  const topics = deriveTopics({ cwd: dir, text: 'build graphql api with docker', home: tempDir(t) })
   const ids = topics.map((t) => t.id)
   assert.ok(ids.includes('godot'))
   assert.ok(ids.includes('docker'))
   assert.ok(topics.every((t) => t.source === 'rule'))
 })
 
-test('deriveTopics: omits topics already covered by an installed project skill', () => {
-  const dir = tempDir()
+test('deriveTopics: omits topics already covered by an installed project skill', (t) => {
+  const dir = tempDir(t)
   fs.writeFileSync(path.join(dir, 'project.godot'), '[application]\n')
   const skillDir = path.join(dir, '.agents', 'skills', 'godot-ui')
   fs.mkdirSync(skillDir, { recursive: true })
   fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: godot-ui\ndescription: Godot UI patterns\n---\nBody\n')
-  const topics = deriveTopics({ cwd: dir, home: tempDir() })
+  const topics = deriveTopics({ cwd: dir, home: tempDir(t) })
   assert.ok(!topics.some((t) => t.id === 'godot'))
 })
 ```
@@ -90,8 +91,8 @@ test('deriveTopics: omits topics already covered by an installed project skill',
 
 **Tests (write first):**
 ```js
-test('skill-registry: records and matches rejected skill hashes', () => {
-  const dataDir = tempDir()
+test('skill-registry: records and matches rejected skill hashes', (t) => {
+  const dataDir = tempDir(t)
   assert.equal(isHashRejected(dataDir, 'sha256-abc'), null)
   recordRejection(dataDir, { hash: 'sha256-abc', name: 'bad-skill', source: 'x/y', topic: 'godot', repo: '/repo', reasons: ['unsafe'], time: 1 })
   const hit = isHashRejected(dataDir, 'sha256-abc')
@@ -100,8 +101,8 @@ test('skill-registry: records and matches rejected skill hashes', () => {
   assert.equal(isHashRejected(dataDir, 'sha256-changed'), null)
 })
 
-test('pending: removePending atomically removes matching entries and keeps others', () => {
-  const root = tempDir()
+test('pending: removePending atomically removes matching entries and keeps others', (t) => {
+  const root = tempDir(t)
   appendPending(root, { class: 'skill-install', source: 'a/b', command: 'npx skills add a/b --skill s1' })
   appendPending(root, { class: 'push', command: 'git push' })
   const removed = removePending(root, (e) => e.class === 'skill-install')
@@ -121,31 +122,37 @@ test('pending: removePending atomically removes matching entries and keeps other
 
 **Aether:**
 - Area: guard
-- Owns: `plugins/aether/lib/guard.js`, `tests/guard-skills.test.js`
+- Owns: `plugins/aether/lib/guard.js`, `plugins/aether/lib/skill-rules.js`, `tests/guard-skills.test.js`, `tests/skill-rules.test.js`
 - Depends on: none
 - Serves: R12
 
 **Interfaces:**
+- En `plugins/aether/lib/skill-rules.js`:
+  - `installClass(command, { dataDir } = {})` devuelve `'skill-install'` para todo comando manual `npx skills add ...` (incluidos los de autores presentes en `trusted.json`, globales `-g`/`--global` o sin fuente), sin eximir por `trusted.json`.
 - En `plugins/aether/lib/guard.js`:
-  - `isSkillInstallSegment(segment)` mantiene la clasificación `skill-install` para comandos Bash manuales `npx skills add ...` (incluidos sin fuente, por URL o con `-g`/`--global`) y para escrituras en rutas globales (`~/.agents/skills/`, `~/.claude/skills/`).
+  - `irreversibleClass` / `decide` mantienen la clasificación `skill-install` para comandos Bash manuales `npx skills add ...` y para escrituras en rutas globales (`~/.agents/skills/`, `~/.claude/skills/`).
   - Ninguna escritura interna en `<projectRoot>/.agents/skills/` realizada por el flujo revisado de Aether es bloqueada ni registrada como `skill-install` en `.aether/pending.jsonl`.
+- Actualizar las aserciones antiguas en `tests/skill-rules.test.js` y `tests/guard-skills.test.js` que esperaban que un autor en `trusted.json` quedara exento de `skill-install` en `npx skills add` manual.
 
 **Tests (write first):**
 ```js
-test('guard-skills: manual npx skills add and global installs stay skill-install, project reviewed write is allowed', () => {
-  const manual = classifyBash('npx skills add owner/repo --skill demo')
-  assert.equal(manual.class, 'skill-install')
-  const globalCmd = classifyBash('npx skills add owner/repo --skill demo --global')
-  assert.equal(globalCmd.class, 'skill-install')
-  const projectWrite = checkWrite({ filePath: '/repo/.agents/skills/demo/SKILL.md', cwd: '/repo', home: '/home/u' })
-  assert.equal(projectWrite.blocked, false)
+test('guard-skills: manual npx skills add (even trusted author) and global installs stay skill-install, project write is allowed', (t) => {
+  const repo = makeRepo(t)
+  const dataDir = tempDir(t)
+  assert.equal(irreversibleClass('npx skills add owner/repo --skill demo', repo, { AETHER_DATA_DIR: dataDir }), 'skill-install')
+  assert.equal(irreversibleClass('npx skills add owner/repo --skill demo --global', repo, { AETHER_DATA_DIR: dataDir }), 'skill-install')
+  const writeDecision = decide(
+    { tool_name: 'Write', tool_input: { file_path: path.join(repo, '.agents/skills/demo/SKILL.md'), content: 'ok' }, cwd: repo, agent_type: 'aether:lead' },
+    { AETHER_DATA_DIR: dataDir },
+  )
+  assert.equal(writeDecision, null)
 })
 ```
 
 **Acceptance:**
-- Las instalaciones globales o permanentes y los comandos manuales `npx skills add` siguen clasificados como `skill-install`.
+- Todo comando manual `npx skills add` (con independencia de `trusted.json`) y toda instalación global siguen clasificados como `skill-install`.
 - La escritura en `<projectRoot>/.agents/skills/` no es bloqueada por `aether-guard`.
-- `node --test tests/guard-skills.test.js` pasa en verde.
+- `node --test tests/guard-skills.test.js tests/skill-rules.test.js` pasa en verde.
 
 ### Task 4: Búsqueda sin barrera de confianza, mejor candidata y caché en `skill-design.js`
 
@@ -163,18 +170,29 @@ test('guard-skills: manual npx skills add and global installs stay skill-install
   - Por cada tema selecciona la primera candidata elegible: tras `fetchForReview`, si `isHashRejected(dataDir, downloaded.hash)` devuelve coincidencia, limpia el directorio temporal, añade entrada a `result.skipped` y continúa buscando la siguiente candidata elegible sin llamar a `codeReview`; si no está en caché y `codeReview` falla, registra el rechazo en `recordRejection(dataDir, ...)`, añade a `result.rejected` y concluye el tema para esa ejecución.
 - `discardForDesign({ cwd, feature, id, dataDir, reasons } = {})`
   - Registra la huella (`review.hash`) y `reasons` en `recordRejection(dataDir, ...)` antes de borrar la carpeta temporal.
+- `runSkills(argv, ...)`:
+  - Soporta `skills discard <id> [--payload <path>]`, leyendo `{ reasons }` del archivo JSON de payload cuando se pasa `--payload <path>` para mantener la línea de comandos libre de espacios o comillas.
 - `installForDesign` escribe únicamente en `<projectRoot>/.agents/skills/<name>`.
 
 **Tests (write first):**
 ```js
-test('findForDesign: allows untrusted author without writing pending.jsonl and prioritizes trusted authors first', () => {
+test('findForDesign: allows untrusted author without writing pending.jsonl and prioritizes trusted authors first', (t) => {
+  const repo = makeRepo(t)
+  const home = tempDir(t)
+  const dataDir = tempDir(t)
   const calls = []
-  const runner = (cmd, args) => {
+  const runner = (cmd, args, opts) => {
     calls.push(args.join(' '))
+    if (args.includes('add')) {
+      const skillDir = path.join(opts.cwd, '.agents', 'skills', 'godot-ui')
+      fs.mkdirSync(skillDir, { recursive: true })
+      fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: godot-ui\ndescription: Godot UI\n---\nSafe body\n')
+      return { status: 0, stdout: 'installed\n' }
+    }
     if (args.includes('--owner')) return { status: 0, stdout: '' }
     return { status: 0, stdout: 'unknown/repo@godot-ui — Godot UI skill\n' }
   }
-  const res = findForDesign({ cwd: repo, feature: 'f1', home, dataDir, runner, ruleTopics: ['godot'] })
+  const res = findForDesign({ cwd: repo, feature: 'specs/001-demo', home, dataDir, runner, ruleTopics: ['godot'] })
   assert.equal(res.candidates.length, 1)
   assert.equal(res.pending.length, 0)
   assert.equal(readPending(repo).length, 0)
@@ -211,8 +229,8 @@ test('findForDesign: skips cached rejected hash and re-reviews when hash changes
 
 **Tests (write first):**
 ```js
-test('skillsLine: formats installed with project and uninstall command, rejected with reason, and errors in one line', () => {
-  const dataDir = tempDir()
+test('skillsLine: formats installed with project and uninstall command, rejected with reason, and errors in one line', (t) => {
+  const dataDir = tempDir(t)
   recordAutoRun(dataDir, {
     time: 100,
     repo: '/tmp/my-app',
@@ -241,7 +259,7 @@ test('skillsLine: formats installed with project and uninstall command, rejected
 **Aether:**
 - Review: xhigh — descarga y revisa skills de terceros con `aether:skill-reviewer` y modifica `.aether/pending.jsonl` y `.agents/skills/` del proyecto (seguridad y datos del proyecto)
 - Area: skills
-- Owns: `plugins/aether/lib/skill-auto.js`, `plugins/aether/bin/aether-plan`, `docs/reference/components.md`, `tests/components-docs.test.js`, `tests/skill-auto.test.js`
+- Owns: `plugins/aether/lib/skill-auto.js`, `plugins/aether/bin/aether-plan`, `docs/reference/components.md`, `tests/components-docs.test.js`, `tests/skill-auto.test.js`, `tests/helpers.js`
 - Depends on: Task 1 — usa `deriveTopics`
 - Depends on: Task 2 — usa `removePending`, `recordRejection`, `recordAutoRun`
 - Depends on: Task 4 — usa `findForDesign`, `installForDesign`, `discardForDesign`, `codeReview`
@@ -255,9 +273,11 @@ test('skillsLine: formats installed with project and uninstall command, rejected
   - `spawnAutoSkills({ cwd, text = '', trigger = 'startup', dataDir, env, spawner } = {}) => { launched: boolean }` — lanza `node <bin/aether-plan> skills auto --trigger <trigger> [--text <text>]` con `{ detached: true, stdio: 'ignore' }` y `child.unref()`. No spawnea si `env.AETHER_AUTO_SKILLS === '0'`.
   - `startupAutoNotice({ dataDir, repo, launched } = {}) => string` — formatea una sola línea síncrona para inicio de sesión con resultados previos de `auto-runs.jsonl` y/o indicando que se inició la búsqueda en segundo plano.
 - En `plugins/aether/bin/aether-plan`:
-  - `aether-plan skills topics [<feature>] [--intent <text>] [--document <path>]`
+  - `aether-plan skills topics [<feature>] [--document <path>] [--payload <path>] [--intent <text>]` (en workflow usa `--payload <path>` para leer el texto de intención sin espacios ni comillas en la línea de comandos).
   - `aether-plan skills auto [--trigger <startup|delegate>] [--text <text>]`
   - `aether-plan skills drain`
+- En `tests/helpers.js`:
+  - Añadir `'AETHER_AUTO_SKILLS'` a `AETHER_VARIABLES` (requerido por `tests/env-scrub.test.js`) y fijar `AETHER_AUTO_SKILLS: '0'` en los entornos por defecto de los procesos hijo de prueba (`run`, `runBin`) para que ningún test existente spawnee procesos en segundo plano (salvo los tests de spawn que lo sobreescriban explícitamente).
 
 **Tests (write first):**
 ```js
@@ -287,16 +307,21 @@ test('runAutoSkills: degrades gracefully without throwing on network or missing 
 
 **Aether:**
 - Area: design
-- Owns: `plugins/aether/workflows/design.workflow.js`, `tests/defect-045-skills-step.test.js`, `tests/defect-046-skill-topics.test.js`
-- Depends on: Task 4 — `findForDesign` acepta temas de regla y de explorador y aplica caché de rechazos
+- Owns: `plugins/aether/workflows/design.workflow.js`, `plugins/aether/hooks/ops-command.mjs`, `plugins/aether/hooks/ops.test.ts`, `tests/defect-045-skills-step.test.js`, `tests/defect-046-skill-topics.test.js`, `tests/workflow-design.test.js`, `tests/ops-note.test.js`
+- Depends on: Task 4 — `findForDesign` acepta temas de regla y de explorador, aplica caché de rechazos y `skills discard` acepta `--payload <path>`
+- Depends on: Task 6 — usa `aether-plan skills topics`
 - Serves: R1, R2, R3, R4, R6, R9, R15
 
 **Interfaces:**
 - En `plugins/aether/workflows/design.workflow.js`:
   - `short()` llama a `await skillsStep()` al inicio del diseño corto (igual que `full()`).
-  - `skillsStep()` obtiene temas deterministas mediante `ops('aether-plan skills topics ...')` pasando `feature` en diseño completo o `--intent` y `--document` en diseño corto; luego consulta a `aether:skill-scout` para añadir temas adicionales.
+  - `skillsStep()` obtiene temas deterministas mediante `ops('aether-plan skills topics ...')`: en diseño completo pasa `<feature>`; en diseño corto pasa `--document <relPath>` (cuando exista) y el texto inline de `input.intent` mediante el mecanismo de payload (`--payload <path>` bajo `.aether/tmp/skills/...`) para que nunca aparezcan espacios ni comillas en la línea de comandos; luego consulta a `aether:skill-scout` para añadir temas adicionales.
   - Los temas de la regla determinista siempre se conservan primero y nunca pueden ser eliminados por `skill-scout` ni dejar la búsqueda vacía si la regla produjo al menos uno; el total se acota a 3 temas.
-  - Si `skill-reviewer` rechaza una candidata, `discardCandidate` pasa los motivos a `aether-plan skills discard` para registrar su huella en `rejected.jsonl`.
+  - Si `skill-reviewer` rechaza una candidata, `discardCandidate` pasa los motivos mediante `--payload <path>` a `aether-plan skills discard <id> --payload <path>` para registrar su huella en `rejected.jsonl`.
+- En `plugins/aether/hooks/ops-command.mjs` y `plugins/aether/hooks/ops.test.ts`:
+  - Autorizar en `COMMANDS['aether-plan']` y `PAYLOAD_PATH` las formas seguras de `aether-plan skills topics` (`<feature>`, `--document <path>`, `--payload <path>`) y `aether-plan skills discard <id> [--payload <path>]`, con pruebas en `ops.test.ts`.
+- En `tests/workflow-design.test.js` y `tests/ops-note.test.js`:
+  - Actualizar los stubs por defecto de `ops` (para `aether-plan skills topics`) y `ROLES` (añadiendo `skill-scout` en `ops-note.test.js`) para que las pruebas existentes de diseño corto y completo pasen sin errores de comando inesperado.
 
 **Tests (write first):**
 ```js
@@ -312,9 +337,10 @@ test('design workflow: prioritizes rule topics over scout topics when total exce
 ```
 
 **Acceptance:**
-- Tanto el diseño corto como el completo ejecutan `skillsStep()` sin veto del scout.
+- Tanto el diseño corto como el completo ejecutan `skillsStep()` sin veto del scout y sin texto libre en la línea de comandos de `ops`.
 - Los temas de regla tienen prioridad sobre los del scout hasta un máximo de 3.
-- `node --test tests/defect-045-skills-step.test.js tests/defect-046-skill-topics.test.js` pasa en verde.
+- `ops-command.mjs` acepta las nuevas formas de `aether-plan skills topics` y `skills discard --payload`.
+- `node --test tests/defect-045-skills-step.test.js tests/defect-046-skill-topics.test.js tests/workflow-design.test.js tests/ops-note.test.js` y `npm run test:mod` pasan en verde.
 
 ### Task 8: Disparo en segundo plano y aviso de una línea en `session-start.js`
 
@@ -327,7 +353,7 @@ test('design workflow: prioritizes rule topics over scout topics when total exce
 **Interfaces:**
 - En `plugins/aether/lib/session-start.js`:
   - En cada `source === 'startup'` con `mainRoot !== null` (sin requerir `firstSession` ni ausencia de `.aether/runs`), llama a `spawnAutoSkills({ cwd: top, trigger: 'startup', dataDir: data, env })` sin esperar su fin.
-  - Construye de forma síncrona la línea única de aviso con `startupAutoNotice({ dataDir: data, repo: mainRoot, launched })` y la incluye en `topicLines` (respetando el bucle de recorte `PART_LIMIT` y `systemMessage`).
+  - Construye de forma síncrona la línea única de aviso con `startupAutoNotice({ dataDir: data, repo: mainRoot, launched })` y la incluye tanto en `sysLines` (`output.systemMessage` en `startup`, para que el propietario la vea directamente) como en `additionalContext` (vía `topicLines`), recortándola dentro de `PART_LIMIT` antes que `noticeLines`.
 
 **Tests (write first):**
 ```js
@@ -370,18 +396,40 @@ test('delegate-task begin: spawns background auto-skills for editing delegates w
 - Los delegados de solo lectura no disparan búsqueda.
 - `node --test tests/skill-auto-delegate.test.js` pasa en verde.
 
-### Task 10: Documentación, skills, agentes y decisión A148
+### Task 10: Skills y agentes del plugin
 
 **Aether:**
 - Area: docs
-- Owns: `plugins/aether/skills/using-aether/SKILL.md`, `plugins/aether/skills/designing/SKILL.md`, `plugins/aether/skills/skills/SKILL.md`, `plugins/aether/agents/skill-scout.md`, `plugins/aether/agents/skill-reviewer.md`, `docs/guide/project-files-and-skills.md`, `docs/es/guias/archivos-skills-y-continuidad.md`, `docs/decisions.md`, `docs/index.md`, `tests/docs-032.test.js`, `tests/docs-facts.test.js`, `tests/defect-046-docs.test.js`, `tests/defect-045-skills-docs.test.js`, `tests/agents.test.js`, `tests/copies-classes.test.js`
+- Owns: `plugins/aether/skills/using-aether/SKILL.md`, `plugins/aether/skills/designing/SKILL.md`, `plugins/aether/skills/skills/SKILL.md`, `plugins/aether/agents/skill-scout.md`, `plugins/aether/agents/skill-reviewer.md`, `tests/defect-045-skills-docs.test.js`, `tests/agents.test.js`, `tests/copies-classes.test.js`
 - Depends on: Task 6 — documenta el flujo final de búsqueda autónoma, caché y drenaje de pendientes
 - Serves: R10, R14, R15
 
 **Interfaces:**
 - `plugins/aether/skills/using-aether/SKILL.md`: actualiza la sección `## Skills` (búsqueda autónoma en inicio, diseño corto/completo y delegados de edición; `trusted.json` solo como prioridad; ámbito exclusivo de proyecto; aviso en cierre con `aether-report --skills --line`) y la fila `skill-install` de la tabla de clases (solo instalaciones globales/permanentes y `npx skills add` manuales).
 - `plugins/aether/skills/designing/SKILL.md`, `plugins/aether/skills/skills/SKILL.md`, `plugins/aether/agents/skill-scout.md`, `plugins/aether/agents/skill-reviewer.md`: reflejan que el scout solo añade temas y no veta, que la revisión + bloqueos fijos son el único filtro y que `trusted.json` no bloquea.
-- `docs/guide/project-files-and-skills.md` y `docs/es/guias/archivos-skills-y-continuidad.md`: actualizan las guías en inglés y español.
+
+**Tests (write first):**
+```js
+test('plugin skills and agents: reflect autonomous project-scoped skill search and no trust barrier', () => {
+  const using = fs.readFileSync('plugins/aether/skills/using-aether/SKILL.md', 'utf8')
+  assert.match(using, /aether-report --skills --line/)
+})
+```
+
+**Acceptance:**
+- Los skills y agentes del plugin están actualizados y coherentes entre sí.
+- `node --test tests/defect-045-skills-docs.test.js tests/agents.test.js tests/copies-classes.test.js` pasa en verde.
+
+### Task 11: Guías de usuario y decisión A148
+
+**Aether:**
+- Area: docs
+- Owns: `docs/guide/project-files-and-skills.md`, `docs/es/guias/archivos-skills-y-continuidad.md`, `docs/decisions.md`, `docs/index.md`, `tests/docs-032.test.js`, `tests/docs-facts.test.js`, `tests/defect-046-docs.test.js`
+- Depends on: Task 6 — documenta el flujo final de búsqueda autónoma, caché y drenaje de pendientes
+- Serves: R14, R15
+
+**Interfaces:**
+- `docs/guide/project-files-and-skills.md` y `docs/es/guias/archivos-skills-y-continuidad.md`: actualizan las guías en inglés y español con el nuevo flujo autónomo, ámbito de proyecto, caché de rechazos y drenaje de pendientes.
 - `docs/decisions.md`: añade fila `A148` documentando la decisión y su alcance (`spec 060`), y actualiza `docs/index.md`, `tests/docs-032.test.js` y `tests/docs-facts.test.js` con el nuevo rango `A1–A148`.
 
 **Tests (write first):**
@@ -393,5 +441,5 @@ test('docs: decision A148 exists and docs-facts/defect-046-docs pass', () => {
 ```
 
 **Acceptance:**
-- Todos los archivos listados en R14 están actualizados y coherentes entre sí.
+- Las guías en inglés/español, `docs/decisions.md` (A148) y `docs/index.md` están actualizadas y coherentes.
 - `npm run check` pasa completamente en verde.
