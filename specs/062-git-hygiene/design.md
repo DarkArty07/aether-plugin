@@ -31,15 +31,15 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
 
 ## Requisitos
 
-- **R1. Referencia.** Cada barrido empieza con `git fetch --prune origin`, con `GIT_TERMINAL_PROMPT=0` y un límite de 15 s; si falla, sigue con las referencias locales y su línea lo dice.
-  - La referencia es la primera que resuelve de `MAIN_REFS`.
+- **R1. Referencia.** Con un remoto `origin`, cada barrido empieza con `git fetch --prune origin`, con `GIT_TERMINAL_PROMPT=0` y un límite de 15 s; si falla, sigue con las refs de seguimiento que ya tiene (las del último fetch) y su línea lo dice. Sin remoto no hay fetch ni línea de fetch.
+  - Con remoto, la referencia es la primera que resuelve de las entradas `origin/*` de `MAIN_REFS` (`origin/HEAD`, `origin/main`, `origin/master`). Si ninguna resuelve, no se quita nada y la línea lo dice.
   - La rama principal local es el destino de `origin/HEAD`, o `main`, o `master`.
-  - Sin remoto, la referencia es la rama principal local.
+  - Sin remoto, la referencia es la rama principal local (la primera que resuelve de `main` y `master`).
   - Con remoto, una fusión local a `main` que todavía no se empujó no está en `origin/main` y por eso no cuenta: el barrido espera al `push` (R9 b también corre tras él). No se acepta la rama local como referencia, porque un `main` local adelantado puede tener commits que el dueño no ha publicado ni revisado.
 - **R2. Worktrees.** Un worktree enlazado (nunca el checkout principal) se quita con `git worktree remove <ruta>`, sin `--force`, cuando se cumplen todas estas condiciones:
   - (a) su HEAD está contenido en la referencia (`git merge-base --is-ancestor`);
   - (b) está limpio (`git status --porcelain` vacío), sin fusión, rebase ni cherry-pick a medias, y no está `locked`. Los archivos ignorados sí cuentan, porque `git worktree remove` los borra con la carpeta (`.env`, bases locales, cachés): el worktree se quita solo si lo único ignorado que contiene es regenerable. Son regenerables:
-    - la lista fija: `node_modules`, `dist`, `build`, `coverage`, `.next`, `.turbo`, `.cache`, `__pycache__`, `.pytest_cache`, `.venv`, `target`;
+    - la lista fija: `node_modules`, `dist`, `build`, `coverage`, `.next`, `.turbo`, `.cache`, `__pycache__`, `.pytest_cache`, `.venv`, `target`. Se comparan por nombre de directorio en cualquier nivel de la ruta ignorada: `packages/x/node_modules/` cuenta;
     - lo que Claude Code genera al cargar un plugin con `--plugin-dir`: `tsconfig.json` y `.claude-plugin/types/` dentro de `plugins/*/` (las entradas de `.gitignore:15-21` de este repo que Claude Code escribe en cada carga).
     - Con cualquier otro archivo ignorado (también `.superpowers/`, que puede guardar borradores) se conserva y su línea nombra la ruta de la primera de esas cosas (`conservado: archivos ignorados, p. ej. .env`). Esa línea sigue la regla de una vez de R10: se nombra solo la primera vez que se ve el worktree con esa punta. No hay lista de regenerables por repo (S7);
   - (c) no está bajo `<checkout principal>/.aether/`, cuyos worktrees ya barren `sweepRun`, `sweepStale` y `cleanProject`;
@@ -48,7 +48,7 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
   - Las entradas `prunable` se limpian con `git worktree prune`.
   - Un delegado de Claude que todavía corre no deja proceso propio en `.claude/worktrees/agent-<id>`, pero no hace falta una regla aparte: mientras no tenga commits, R4 lo protege 24 h, y con commits sin fusionar (b) y (a) lo conservan. La vía rápida para esos worktrees es R7.
 - **R3. Ramas locales.** Una rama local se borra cuando se cumplen todas estas condiciones:
-  - (a) no está protegida: la rama principal y el destino de `origin/HEAD`, `main`, `master`, `develop`, `dev`, `trunk`, `release/*`, `hotfix/*`, y toda rama cuyo par publicado `origin/<mismo nombre>` exista (ese par se trata en R8);
+  - (a) no está protegida: la rama principal y el destino de `origin/HEAD`, `main`, `master`, `develop`, `dev`, `trunk`, `staging`, `production`, `prod`, `stable`, `gh-pages`, `release/*`, `hotfix/*` (las de despliegue suelen ir detrás de `main`, contenidas en ella, y borrarlas en el remoto puede romper el hosting o la CI), y toda rama cuyo par publicado `origin/<mismo nombre>` exista (ese par se trata en R8);
   - (b) no está abierta en ningún worktree;
   - (c) su punta está contenida en la referencia;
   - (d) no es reciente (R4);
@@ -83,7 +83,7 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
   - Lo recién creado se respeta también aquí, pero sin leer «commits propios» en el reflog de la ref de seguimiento, que solo anota cada `push` o `fetch`. Una rama remota es reciente cuando se cumplen las dos cosas:
     - su punta está en la línea de primeros padres de la referencia (`git rev-list --first-parent <referencia>`), es decir, no llegó a `main` como segundo padre de un commit de fusión;
     - su ref de seguimiento `refs/remotes/origin/<b>` tiene menos de 24 h: la entrada más vieja de su reflog o, sin reflog, la fecha de su commit punta.
-  - Lo reciente no se borra: pudo empujarse hace poco, sin commits, para empezar trabajo. Una rama cuyo trabajo llegó a `main` por un commit de fusión no es reciente y se borra en el mismo barrido que sigue al `push` de `main`, si hay autorización. El costo aceptado: una rama que llegó a `main` por avance rápido y que este clon vio hace menos de 24 h espera al primer barrido después de esas 24 h, y si esa sesión no tiene autorización de `push`, solo se lista.
+  - Lo reciente no se borra: pudo empujarse hace poco, sin commits, para empezar trabajo. Una rama cuyo trabajo llegó a `main` por un commit de fusión no es reciente y se borra en el mismo barrido que sigue al `push` de `main`, si hay autorización. El costo aceptado: una rama que llegó a `main` por avance rápido y que este clon vio hace menos de 24 h espera al primer barrido después de esas 24 h, y si esa sesión no tiene autorización de `push`, solo se lista. En un clon nuevo todas las refs de seguimiento son de hoy, pero esperan solo las de punta en la línea de primeros padres (sin commits propios o llegadas por avance rápido); las llegadas por commit de fusión se borran sin esperar.
   - La sesión es la del `session_id` de la entrada del hook, también en `SessionStart`, que lo trae; en el comando a mano se toma del entorno si está y, si no, no hay autorización y la rama se lista. La autorización es la de `check` tal como la usa el guard, sin reimplementar sus reglas (vigencia, sesión de la autorización); lo que el guard acepta o rechaza, el barrido lo acepta o rechaza igual.
 - **R9. Cuándo corre.**
   - **(a) Al abrir sesión.** En `startup`, una vez por repo cada 10 minutos (con una marca de tiempo como `stampDue` de `tree-clean.js:60`), solo en la invocación de notas (sin `--part`), después de `sweepStale` y `cleanProject`, y solo en una sesión de Lead de Aether (la misma prueba que ya usan `session-start` y el guard).
@@ -109,7 +109,7 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
   - `docs/reference/components.md` nombra el verbo `hygiene` de `aether-wt`.
   - `docs/decisions.md` lleva la decisión de R11, y `docs/index.md` y las pruebas que fijan el rango «A1–A<n>» se mueven con ella.
   - `docs/changelog.md` gana una entrada «Unreleased».
-- **R13. La regla en `OWNER.md` y el vínculo con el multiharness.** El dueño pidió «conectar esto con la universalzicion de los archvios para multiharness»: ese archivo es `~/.aether/memory/OWNER.md` (decisión A147, spec 059), que Claude Code incluye desde `~/.claude/CLAUDE.md` y los demás harness leen directo o con `aether-memory show`. Por eso la regla vive ahí y los otros harness la siguen sin código nuevo aquí.
+- **R13. La regla en `OWNER.md` y el vínculo con el multiharness.** El dueño pidió «conectar esto con la universalzicion de los archvios para multiharness»: ese archivo es `~/.aether/memory/OWNER.md` (decisión A147, spec 059), que Claude Code incluye desde `~/.claude/CLAUDE.md` y los demás harness leen directo o con `aether-memory show`. Por eso la regla vive ahí y los otros harness la siguen sin código nuevo aquí: la leen y la cumplen con los mismos comandos de git (`git worktree remove` sin forzar, `git branch -d`, avance rápido). La limpieza automática de R9 es solo de las sesiones de Lead de Aether, y el reporte no promete limpieza automática fuera de Aether.
   - Texto: la línea «Nunca hacer `pull` ni cambiar de rama en el checkout principal…» gana una sola excepción, el avance rápido a `origin/main` de R5 (en `main`, limpio y sin otra sesión); y una línea nueva dice que, tras llevar trabajo a `main`, se quitan sin preguntar los worktrees y las ramas locales ya contenidos en `main` (limpios y sin uso), con comandos que no pierden trabajo, nunca `-D` ni `--force`, y se informa en una línea.
   - Quién lo edita: el Lead, al terminar la rama y fuera del repo (el Writer escribe solo bajo `specs/`, y `OWNER.md` no se versiona). Cómo se comprueba: el Lead corre `aether-memory show` y verifica que ambas líneas estén, y lo cuenta en su reporte. Esa comprobación no es una prueba del repo, que no puede leer el `~/.aether/` del dueño.
   - La marca de R10 va en el directorio compartido por la misma razón: una lista de «sin fusionar» ya mostrada por un harness no se repite en otro.
@@ -155,6 +155,9 @@ Hechos en que se apoya (issue #371; código leído en `origin/main` 855af0b el 2
   - R5 avanza cuando el proceso de la propia sesión que barre tiene su `cwd` en el checkout principal y el Lead hizo `cd` a un worktree (lanzado en el checkout principal); no avanza si otro proceso de claude tiene su `cwd` ahí;
   - `touchSession` guarda el `cwd`, y una marca sin `cwd` se lee sin error;
   - tras un `git merge` local a `main` sin `push` no se quita nada; tras el `push`, sí (R1);
+  - con remoto sin `origin/HEAD`, `origin/main` ni `origin/master` y con `main` local adelantado, no se quita nada y la línea lo dice; en un repo sin remoto no hay fetch ni línea de fetch fallido (R1);
+  - un worktree limpio con solo `packages/x/node_modules/` ignorado se quita (R2 b);
+  - `staging` y `gh-pages` contenidas en `main` se quedan, locales y remotas (R3 a, R8);
   - los nombres protegidos y las ramas publicadas se quedan;
   - con el checkout en otra rama, `-d` falla y `update-ref` borra solo la punta comprobada;
   - el checkout avanza estando limpio en `main`, y no avanza sucio, en otra rama o con otra sesión ahí;
