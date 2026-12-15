@@ -28,10 +28,6 @@ const SOURCE_PATTERN = /^[A-Za-z0-9._~:/-]+$/
 const FEATURE_PATTERN = /^specs\/[A-Za-z0-9][A-Za-z0-9._-]*$/
 const USAGE = 'usage: aether-plan skills topics [<feature>] [--document <path>] [--payload <path>] [--intent <text>] | aether-plan skills auto [--trigger <startup|delegate>] [--text <text>] | aether-plan skills drain'
 
-function stripAnsi(text) {
-  return String(text || '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
-}
-
 function projectPaths(cwd) {
   const start = cwd || process.cwd()
   try {
@@ -76,7 +72,8 @@ function reviewSkillWithCli(candidate, { env = process.env, runner } = {}) {
     const detail = String(response.stderr || (response.error && response.error.message) || `exit ${response.status}`).trim().split('\n')[0]
     return reject(`the reviewer did not run: ${detail}`)
   }
-  const block = stripAnsi(response.stdout).match(/\{[\s\S]*\}/)
+  const output = String(response.stdout || '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
+  const block = output.match(/\{[\s\S]*\}/)
   let verdict = null
   try {
     verdict = block ? JSON.parse(block[0]) : null
