@@ -735,4 +735,12 @@ function removeMergedWorktree(cwd, worktreePath, { dryRun = false, env = process
   }
 }
 
-module.exports = { sweep, removeMergedWorktree }
+// Whether a Bash command takes work to main (merge-main) or pushes (push), by the guard's classes of it. The guard is
+// loaded here, inside the function, so that requiring this module alone does not load it (spec 036 R12).
+function landsWork(command, cwd, env) {
+  const { irreversibleClasses } = require('./guard.js')
+  const classes = irreversibleClasses(command, cwd, env)
+  return classes.includes('merge-main') || classes.includes('push')
+}
+
+module.exports = { sweep, removeMergedWorktree, landsWork }
