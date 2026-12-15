@@ -640,11 +640,13 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   try {
     billingLines = billingNotice(env)
   } catch { billingLines = [] }
+  // The pending findings are the main checkout's; the promotion candidates are the ledger of the worktree the session starts in
+  // (spec 061 R4, R6).
   let lessonsLine = ''
   if (source === 'startup' && mainRoot !== null) {
     try {
       const { isSpanish } = require('./continuity-store.js')
-      lessonsLine = require('./lessons.js').startupNotice(mainRoot, { spanish: isSpanish(env) })
+      lessonsLine = require('./lessons.js').startupNotice(mainRoot, { spanish: isSpanish(env), ledgerRoot: workRoot ?? mainRoot })
     } catch { lessonsLine = '' }
   }
   let memoryLine = ''
@@ -677,7 +679,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     if (welcomeLine !== null) {
       // The new-models line goes to the person too: the context alone never reaches them. On clear and compact it
       // stays in the context only, and the trim below drops it there first.
-      const sysLines = [welcomeLine, ...lines, modelLine, ...billingLines, ...issueNotices.map((n) => noticeLine(n))].filter((s) => typeof s === 'string' && s !== '')
+      const sysLines = [welcomeLine, ...lines, modelLine, ...billingLines, lessonsLine, ...issueNotices.map((n) => noticeLine(n))].filter((s) => typeof s === 'string' && s !== '')
       output.systemMessage = sysLines.join('\n')
     } else if (source === 'clear' && contextNotice) {
       output.systemMessage = contextNotice

@@ -31,7 +31,7 @@ La estructura interna sigue el mapa definido en `plugins/aether/lib/tree-map.js`
 | `continuity/` | Notas de continuidad de sesión agnósticas de harness | aether-session-start, aether-continuity | 30 días o al fusionar rama | nunca |
 | `broken-runs/` | Estado en cuarentena de corridas corruptas o interrumpidas | aether-plan | hasta limpiar | nunca |
 | `pending.jsonl` | Registro de comandos irreversibles pendientes del sí del dueño | aether-guard | permanente | nunca |
-| `lessons-pending.jsonl` | Hallazgos autocapturados de delegados y swarm en espera de aether-lessons ingest | aether-delegate, aether-wt, aether-report | hasta ingerir | nunca |
+| `lessons-pending.jsonl` | Hallazgos autocapturados de delegados y swarm pendientes de resolver con `aether-lessons ingest --keep` o `--drop`; en el checkout principal, compartida por todos los worktrees | aether-delegate, aether-wt, aether-report | hasta resolverlos | nunca |
 | `runs/` | Directorios de estado de corridas activas y completadas | aether-plan | hasta limpiar | nunca |
 | `worktrees/` | Copias de trabajo de unidades de una corrida (<run>/<task>) | aether-wt | hasta el fin de la corrida | nunca |
 | `worktrees/lanes/` | Copias de trabajo desechables para llamadas de lectura (<run>/<call>) | aether-lane | hasta el fin de la llamada | nunca |
@@ -97,9 +97,11 @@ Todos los avisos de refuerzo de skills son mensajes informativos no bloqueantes 
 
 ## Lecciones de proyecto y registro de errores
 
-Los errores recurrentes, hallazgos de revisión y reglas del repositorio se guardan en `.agents/lessons.jsonl` (bajo git, compartido entre harnesses) con `aether-lessons`.
+El Lead registra los errores recurrentes, hallazgos de revisión y reglas del repositorio en `.agents/lessons.jsonl` (bajo git, compartido entre harnesses) con `aether-lessons`, desde el worktree del trabajo, y guarda el libro junto con ese trabajo.
 
-- **Autocaptura e ingesta:** Los veredictos `fix` en delegados (`aether-delegate verdict`), el ladder de swarm (`aether-wt ladder`) y las resoluciones de revisión final escriben capturas en `.aether/lessons-pending.jsonl` (excluido de git); `aether-lessons ingest` las deduplica y consolida en `.agents/lessons.jsonl` sumando `hits`.
+- **Captura y resolución:** Los veredictos `fix` en delegados (`aether-delegate verdict`), el ladder de swarm (`aether-wt ladder`) y las resoluciones de revisión final agregan capturas a `.aether/lessons-pending.jsonl`, la lista de pendientes del checkout principal. Está excluida de git y la comparten todos los worktrees. Antes del informe de cierre, el Lead resuelve una por una, desde el worktree del trabajo: `aether-lessons pending` las imprime en JSON, cada una con un id corto; `aether-lessons ingest --keep <id>` consolida una regla reutilizable en el libro por regla normalizada y alcance (`hits += 1`), y `--drop <id>` descarta un hallazgo sin registrarlo. Los hallazgos que no se nombran se quedan en la lista. Para conservar un hallazgo con otras palabras, el Lead registra la regla reformulada con `aether-lessons record` y luego suelta el original con `--drop`.
+- **Recordatorio y línea de arranque:** En el Stop, el Lead recibe un recordatorio una vez por hallazgo y por sesión, con los mismos pasos. La línea de arranque nombra `aether-lessons pending` en lugar de `ingest`, y la persona también la ve, porque entra en `systemMessage`.
+- **Dónde vive el libro:** `.agents/lessons.jsonl` se lee y se escribe en el worktree desde donde se ejecuta el comando, no siempre en el checkout principal. Una regla guardada en una rama llega a `main` cuando esa rama se fusiona. La inyección a los delegados y la compilación del plan de swarm leen el libro del worktree desde el que corren. En un repositorio con un solo checkout no cambia nada.
 - **Inyección quirúrgica:** Solo se inyectan hasta 5 reglas activas (<= 1 500 caracteres) cuyo alcance coincida con los archivos tocados (`*` o globs de `Owns`) al compilar briefs de swarm y al lanzar delegados de edición (`aether-lessons match`).
 - **Escalera de promoción y poda:** `aether-lessons candidates` señala reglas listas para promover (`hits >= 2` hacia skill en `.agents/skills/`, `hits >= 3` hacia `AGENTS.md` o guard); `aether-lessons promote` las marca promovidas. `aether-lessons prune` retira reglas obsoletas de 1 hit (> 90 días) o de alcance inexistente (`dead-scope`).
 
