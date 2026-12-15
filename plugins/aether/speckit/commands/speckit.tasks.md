@@ -18,12 +18,13 @@ Never stop to ask. Where a choice is open, pick a reasonable default and write i
    - A title.
    - The line `**Spec:** [spec.md](spec.md)`.
    - `## Global Constraints`: the rules every task follows.
-   - `## Aether Execution`, with these two lines. Take the test command from the plan's Verification section.
+   - `## Aether Execution`, with these two lines and an optional third. Take the test command from the plan's Verification section.
      ```text
      - Test command: `<command>`
      - Max agents: 200
      ```
      Max agents is the total of model agents of the whole run, retries and supervisors included; it does not limit how many run at once.
+     The `Generated files` line is optional: ``- Generated files: `*.uid`, `*.import` ``. It lists, as relative patterns separated by commas, the files the project's tools write next to a file that a unit owns, such as a `*.uid` beside `res/a.gd`. The swarm accepts such a file as the unit's own only when it sits next to an Owns entry; any other file still counts as outside Owns.
    - `## Checklist`: Spec Kit's index, one line per step, in this form:
      `- [ ] T001 [P] [US1] <description> in <path> → Task <N>`
      `[P]` marks a step that can run in parallel. `[US1]` names the scenario the step serves: US1 is the first of the spec's `## User scenarios`. `→ Task <N>` names the swarm unit that does the step.

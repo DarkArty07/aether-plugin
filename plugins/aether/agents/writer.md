@@ -85,6 +85,8 @@ The swarm starts every task on the cheapest model and raises it by itself: do no
     - Test command: `npm test`
     - Max agents: 200
 
+The `Generated files` line is optional: ``- Generated files: `*.uid`, `*.import` ``. It lists, as relative patterns separated by commas, the files the project's tools write next to a file that a unit owns, such as a `*.uid` beside `res/a.gd`. The swarm accepts such a file as the unit's own only when it sits next to an Owns entry; any other file still counts as outside Owns.
+
 **`aether-plan check`** must pass before the plan is reviewed. It also refuses chain-shaped plans. Fix what it reports.
 
 **Specs, plans and tasks are written only by the Lead and by you.** No task owns a file under specs/NNN-<topic>/ or .specify/, because aether-guard refuses every other writer, the swarm's implementers included.
