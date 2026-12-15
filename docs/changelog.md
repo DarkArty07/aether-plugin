@@ -8,6 +8,10 @@ order: 31
 
 ## Status
 
+aether-ext 0.3.7 (spec 055, decision A148): in an `aeth-ext` session the external model compacts the main thread and Claude Code's recap is off. The aether plugin stays at 0.52.1.
+- **Compaction on the external model (replaces R16 of spec 047).** A `session.compact` hook answers `/compact`, the automatic compaction and aether-ext's own with the model in force, from a text transcript whose tool inputs and results are cut to 2,000 characters, under the neutral introduction. A failure leaves the conversation as it was with a notice that names the host, and nothing goes to Anthropic; `precompute` is vetoed. Subagents, and a session with the external model off, still compact on Claude.
+- **The recap.** The launcher exports `CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0`, so the recap is off in that session only; other sessions keep it. Checked in a real session with `gpt-6-luna` through the Router: the summary came from the external model and the session kept its context. Prompt suggestions are still Claude Code's (issue 367).
+
 Version 0.52.1: the fixes of the last two final reviews of spec 056 (issues 336, 350, 355 and 357; no new decision). What changed since 0.52.0:
 - **The hours of an autonomous run (issue 357).** Only the mod's beat closes a gap in `awake.json`. A status or launch check that sees a stale beat waits a grace of two beats (`staleSince`) and then counts the open stretch as awake time, so the hour ceiling still fires when the mod stops beating.
 - **`time -o` with a variable (issue 355).** `aether-guard` resolves `time -o $X/…` with the assignments before it for Claude Code's settings and the trusted-authors list too, as it does for a redirection.
