@@ -852,22 +852,48 @@ function awakeFileOf(paths) {
   return path.join(paths.dir, 'awake.json')
 }
 
-// Reads awake.json as { last, gaps }; a missing or broken file is null.
+// Reads awake.json as { last, gaps, staleSince? }; a missing or broken file is null.
 function readAwake(paths) {
   try {
     const awake = JSON.parse(fs.readFileSync(awakeFileOf(paths), 'utf8'))
     if (!Number.isFinite(awake.last) || !Array.isArray(awake.gaps)) return null
-    return { last: awake.last, gaps: awake.gaps.filter((gap) => Array.isArray(gap) && gap.length === 2 && gap.every(Number.isFinite)) }
+    const result = {
+      last: awake.last,
+      gaps: awake.gaps.filter((gap) => Array.isArray(gap) && gap.length === 2 && gap.every(Number.isFinite)),
+    }
+    if (Number.isFinite(awake.staleSince)) result.staleSince = awake.staleSince
+    return result
   } catch {
     return null
   }
 }
 
-// The suspensions of a run as read at `now` (spec 056 R2, issue #357): only the closed gaps
-// between two beats recorded in awake.json.
-function awakeGapsAt(paths) {
+// The suspensions of a run as read at `now` (spec 056 R2, issue #357): the closed gaps in awake.json, plus
+// a provisional [last, now] while `staleSince` is within 2 * AWAKE_BEAT_MS of first being noticed after waking.
+function awakeGapsAt(paths, now = Date.now()) {
   const awake = readAwake(paths)
-  return awake ? awake.gaps.slice() : []
+  if (!awake) return []
+  const gaps = awake.gaps.slice()
+  if (
+    now - awake.last > AWAKE_GAP_MS &&
+    Number.isFinite(awake.staleSince) &&
+    awake.staleSince > awake.last &&
+    now >= awake.staleSince &&
+    now - awake.staleSince <= 2 * AWAKE_BEAT_MS
+  ) {
+    gaps.push([awake.last, now])
+  }
+  return gaps
+}
+
+// Marks the first moment an owner check sees a beat older than AWAKE_GAP_MS, once per stale stretch,
+// so the grace window (2 * AWAKE_BEAT_MS) covers waking before the mod beats without closing a gap.
+function noteStaleAwake(paths, now) {
+  const awake = readAwake(paths)
+  if (!awake || now - awake.last <= AWAKE_GAP_MS) return
+  if (Number.isFinite(awake.staleSince) && awake.staleSince > awake.last) return
+  awake.staleSince = now
+  writeJsonFile(awakeFileOf(paths), awake)
 }
 
 // Records a beat of `session` for its open run (R2). The first beat writes { last, gaps: [] }; a beat more than
@@ -880,6 +906,7 @@ function recordBeat(mainRoot, session, now) {
   const awake = readAwake(paths) || { last: now, gaps: [] }
   if (now - awake.last > AWAKE_GAP_MS) awake.gaps.push([awake.last, now])
   awake.last = now
+  delete awake.staleSince
   writeJsonFile(awakeFileOf(paths), awake)
   return { beat: true, run: run.id }
 }
@@ -1396,7 +1423,7 @@ function readStatus(mainRoot, { now = Date.now(), dataDir = runDataDir(), sessio
   if (sel.ok) {
     const ownRun = id === null || id === undefined || (session && sel.item.run.session === session)
     if (settle && ownRun && resumeAfterWait(sel.item.run, now)) writeJsonFile(sel.item.paths.runFile, sel.item.run)
-    if (settle && session && sel.item.run.session === session && readAwake(sel.item.paths)) recordBeat(mainRoot, session, now)
+    if (settle && session && sel.item.run.session === session) noteStaleAwake(sel.item.paths, now)
     return statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir: resolvedDataDir })
   }
   if (sel.code === 'no-run' || sel.code === 'not-open') return { open: false }
@@ -1435,7 +1462,7 @@ function launchRefusal(cwd, { session = null, dataDir = runDataDir(), now = Date
     const sel = selectRun(mainRoot, { session })
     if (!sel.ok) return null
     if (resumeAfterWait(sel.item.run, now)) writeJsonFile(sel.item.paths.runFile, sel.item.run)
-    if (session && sel.item.run.session === session && readAwake(sel.item.paths)) recordBeat(mainRoot, session, now)
+    if (session && sel.item.run.session === session) noteStaleAwake(sel.item.paths, now)
     st = statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir: resolvedDataDir })
     if (!st.open || !st.stop) return null
     others = st.stop === 'quota' ? runsFor(mainRoot, session).others : null
