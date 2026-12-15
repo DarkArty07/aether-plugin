@@ -753,3 +753,38 @@ test('starting an editing delegate with task writes lanes/links/<laneRunId>.json
   assert.equal(link.session, 'sess-link-1')
   assert.equal(typeof link.writtenAt, 'number')
 })
+
+test('lane-delegate writes generated patterns into graph.json and carries generated files across pairs (spec 056, R15)', (t) => {
+  const { choices } = probe(t)
+  const [first] = implementerModels(choices)
+  const witness = path.join(tempDir(t), 'witness.jsonl')
+  const repo = makeRepo(t)
+  fs.mkdirSync(path.join(repo.dir, '.specify'))
+  fs.writeFileSync(path.join(repo.dir, '.specify', 'feature.json'), JSON.stringify({ feature_directory: 'specs/001-demo' }) + '\n')
+  fs.mkdirSync(path.join(repo.dir, 'specs', '001-demo'), { recursive: true })
+  fs.writeFileSync(path.join(repo.dir, 'specs', '001-demo', 'tasks.md'), '# Tasks\n\n## Aether Execution\n\n- Test command: `true`\n- Generated files: `*.uid`\n')
+  repo.git('add', '.specify', 'specs')
+  repo.git('commit', '-q', '-m', 'declare generated files')
+
+  const brief = writeBrief(repo, [
+    'Edit res/a.gd.',
+    'FAKE-AGY: write res/a.gd ok',
+    `FAKE-AGY: answer ${DONE}`,
+  ])
+  const env = agyEnv(t, {
+    command: witnessingFake(t, {
+      failModels: [first],
+      writes: { [first]: ['res/a.gd first-attempt', 'res/a.gd.uid uid-content'] },
+      witness,
+    }),
+    mutate: noQuotaCache,
+  })
+  const r = runDelegate(repo, env, { brief, owns: 'res/a.gd', tests: 'true' })
+  assert.equal(r.json?.status, 'done', r.stdout + r.stderr)
+  const graph = JSON.parse(fs.readFileSync(path.join(repo.dir, '.aether', 'runs', r.json.id, 'graph.json'), 'utf8'))
+  assert.deepEqual(graph.tasks['task-1'].generated, ['*.uid'])
+  assert.equal(r.json.continued, true)
+  const turns = witnessLines(witness)
+  assert.equal(turns.length, 2, JSON.stringify(turns.map((turn) => turn.model)))
+  assert.equal(turns[1].files['res/a.gd.uid'], 'uid-content\n')
+})

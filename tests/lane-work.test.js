@@ -370,3 +370,20 @@ test('the pre-check is against the run integration branch, not the checkout HEAD
   assert.equal(refused.apply, false)
   assert.equal(refused.reason, work.CARRY_UNAPPLICABLE)
 })
+
+test('assessCarry accepts a generated file next to an Owns entry when generated patterns are given, and rejects it without them (spec 056, R15)', (t) => {
+  const repo = makeRepo(t)
+  stage(repo, 'res/a.gd', 'a\n')
+  stage(repo, 'res/a.gd.uid', 'uid\n')
+  const patch = stagedPatch(repo, 'generated.patch', ['diff', '--cached'])
+  const refused = work.assessCarry(repo.dir, patch, ['res/a.gd'])
+  assert.equal(refused.apply, false)
+  assert.match(refused.reason, /res\/a\.gd\.uid/)
+  assert.deepEqual(work.assessCarry(repo.dir, patch, ['res/a.gd'], null, ['*.uid']), { apply: true })
+
+  stage(repo, 'otra/b.gd.uid', 'other\n')
+  const outsidePatch = stagedPatch(repo, 'generated-outside.patch', ['diff', '--cached'])
+  const outside = work.assessCarry(repo.dir, outsidePatch, ['res/a.gd'], null, ['*.uid'])
+  assert.equal(outside.apply, false)
+  assert.match(outside.reason, /otra\/b\.gd\.uid/)
+})
