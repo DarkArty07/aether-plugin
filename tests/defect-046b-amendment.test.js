@@ -270,14 +270,15 @@ test('a search that times out ends its topic, and the next topic is still search
         'beta y': 'stranger/rogue@rogue  5 installs of a beta y helper\n',
       },
     },
-    skills: {},
+    skills: { rogue: { description: 'Beta y helper for local tasks.' } },
   })
   const started = Date.now()
   const r = callFind(w, fake, { topics: ['alpha-x', 'beta-y'], findArgs: { timeoutMs: 400 } })
   assert.equal(r.ok, false, JSON.stringify(r))
   assert.ok(r.errors.some((entry) => entry.includes('alpha-x') && /timed out/i.test(entry)), JSON.stringify(r.errors))
   assert.ok(!r.errors.some((entry) => entry.includes('beta-y')), JSON.stringify(r.errors))
-  assert.deepEqual(r.pending.map((entry) => entry.topic), ['beta-y'])
+  assert.deepEqual(r.pending, [])
+  assert.deepEqual(r.candidates.map((c) => c.topic), ['beta-y'])
   assert.ok(fake.counts().queries.includes('beta y'), 'the next topic is still searched')
   assert.ok(Date.now() - started < 20000, 'it fails fast instead of waiting out every search')
 })
@@ -300,7 +301,7 @@ test('a topic accepted through an owner search runs no general search and queues
   assert.deepEqual(fake.counts().queries, ['pdf --owner anthropics'])
 })
 
-test('a topic with no accepted skill and an unknown author in the general search queues exactly one pending', (t) => {
+test('a topic with an unknown author in the general search downloads and accepts without pending', (t) => {
   const w = setup(t)
   const fake = fakeRegistry(t, {
     find: {
@@ -309,13 +310,12 @@ test('a topic with no accepted skill and an unknown author in the general search
         pdf: 'stranger/one@godot-one  5 installs of a pdf helper\nstranger/two@godot-two  5 installs of a pdf helper\n',
       },
     },
-    skills: {},
+    skills: { 'godot-one': { description: 'PDF helper one.' } },
   })
   const r = callFind(w, fake)
   assert.equal(r.ok, true, JSON.stringify(r))
-  assert.deepEqual(r.candidates, [])
-  assert.equal(r.pending.length, 1)
-  assert.equal(r.pending[0].topic, 'pdf')
+  assert.deepEqual(r.candidates.map((c) => c.name), ['godot-one'])
+  assert.deepEqual(r.pending, [])
 })
 
 test('an owner search with no matches exits 0, records no error, and lets the later searches run', (t) => {
@@ -377,7 +377,7 @@ test('a topic whose download fails makes exactly one download attempt and runs n
   assert.deepEqual(r.pending, [], 'a topic that attempted a download queues nothing')
 })
 
-test('a topic whose skill the code stage rejects moves on to its next result, and an accepted skill ends the topic (046 minor 43)', (t) => {
+test('a topic whose skill the code stage rejects records rejection and concludes the topic', (t) => {
   const w = setup(t)
   const fake = fakeRegistry(t, {
     find: 'anthropics/skills@pdf  5 installs of a pdf helper\nanthropics/other@pdf-second  5 installs of a pdf helper\n',
@@ -388,11 +388,11 @@ test('a topic whose skill the code stage rejects moves on to its next result, an
   })
   const r = callFind(w, fake)
   assert.equal(r.ok, true, JSON.stringify(r))
-  assert.equal(fake.counts().add, 2, 'the rejected skill and the next one are downloaded')
-  assert.deepEqual(r.candidates.map((c) => c.name), ['pdf-second'])
+  assert.equal(fake.counts().add, 1, 'only the rejected skill is downloaded before concluding the topic')
+  assert.deepEqual(r.candidates, [])
   assert.equal(r.rejected.length, 1)
   assert.equal(r.rejected[0].name, 'pdf')
-  assert.deepEqual(fake.counts().queries, ['pdf --owner anthropics'], 'no later search of the topic runs after its accepted skill')
+  assert.deepEqual(fake.counts().queries, ['pdf --owner anthropics'], 'no later search of the topic runs after rejection')
 })
 
 test('a pair listed twice in one search is downloaded once, and no later search runs after a download attempt (046 minor 43)', (t) => {
@@ -512,10 +512,17 @@ test('a design from a linked worktree reviews, discards and installs under that 
   assert.equal(gone.ok, true, JSON.stringify(gone))
   assert.equal(fs.existsSync(candidate.dir), false)
   const foundAgain = design.findForDesign({ cwd: wtDir, feature: w.feature, home: fake.home, dataDir: w.data, env: fake.env, topics: ['pdf'] })
-  const installed = design.installForDesign({ cwd: wtDir, feature: w.feature, id: foundAgain.candidates[0].id, home: fake.home, dataDir: w.data, env: fake.env })
+  assert.deepEqual(foundAgain.candidates, [], 'discarded hash is skipped on re-search')
+  assert.ok(foundAgain.skipped.some((s) => s.includes('pdf')))
+  const fake2 = fakeRegistry(t, {
+    find: 'anthropics/skills@pdf-two  5 installs of a pdf helper\n',
+    skills: { 'pdf-two': { description: 'PDF reports and text extraction helpers v2.' } },
+  })
+  const foundNew = design.findForDesign({ cwd: wtDir, feature: w.feature, home: fake2.home, dataDir: w.data, env: fake2.env, topics: ['pdf'] })
+  const installed = design.installForDesign({ cwd: wtDir, feature: w.feature, id: foundNew.candidates[0].id, home: fake2.home, dataDir: w.data, env: fake2.env })
   assert.equal(installed.ok, true, JSON.stringify(installed))
   assert.ok(installed.path.startsWith(wtDir + path.sep), installed.path)
-  assert.equal(fs.existsSync(path.join(w.repo.dir, '.agents', 'skills', 'pdf')), false, 'nothing lands in the main checkout')
+  assert.equal(fs.existsSync(path.join(w.repo.dir, '.agents', 'skills', 'pdf-two')), false, 'nothing lands in the main checkout')
 })
 
 test('after install, discard or a code rejection the candidate folder is gone, and skill-review/ too when empty', (t) => {
@@ -703,7 +710,7 @@ test('the flow logs the skipped list next to the errors without treating it as a
   assert.deepEqual(run.result.skills, { installed: [], rejected: [], pending: [] })
 })
 
-test('an unknown author listed before a trusted one in the general search leaves no pending entry', (t) => {
+test('an unknown author listed before a trusted one in the general search is downloaded without writing pending.jsonl', (t) => {
   const w = setup(t)
   const fake = fakeRegistry(t, {
     find: {
@@ -712,12 +719,12 @@ test('an unknown author listed before a trusted one in the general search leaves
         pdf: 'stranger/rogue@godot-one  5 installs of a pdf helper\nanthropics/skills@pdf  5 installs of a pdf helper\n',
       },
     },
-    skills: { pdf: { description: 'PDF reports and text extraction helpers.' } },
+    skills: { 'godot-one': { description: 'PDF reports and text extraction helpers.' } },
   })
   const r = callFind(w, fake)
   assert.equal(r.ok, true, JSON.stringify(r))
-  assert.deepEqual(r.candidates.map((c) => c.name), ['pdf'], JSON.stringify(r))
-  assert.deepEqual(r.pending, [], 'the topic made a download attempt: nothing is queued')
+  assert.deepEqual(r.candidates.map((c) => c.name), ['godot-one'], JSON.stringify(r))
+  assert.deepEqual(r.pending, [], 'nothing is queued')
   const { readPending } = require('../plugins/aether/lib/pending.js')
   assert.deepEqual(readPending(w.repo.dir), [], 'nothing lands in .aether/pending.jsonl')
 })
