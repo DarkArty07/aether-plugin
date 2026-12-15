@@ -465,7 +465,8 @@ function compile(planArg, rest, { cwd = process.cwd(), stdout = process.stdout, 
         globalConstraints: parsed.globalConstraints,
         objective,
         skills: unitSkills,
-        lessons: matchLessons(repo.mainRoot, { paths: t.owns }),
+        // The ledger of the integration worktree the plan is compiled from (spec 061 R4).
+        lessons: matchLessons(repo.worktree, { paths: t.owns }),
       }),
     )
     if (unitSkills.length > 0) {

@@ -8,8 +8,9 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const crypto = require('node:crypto')
 const { spawnSync } = require('node:child_process')
-const { PLUGIN, tempDir, makeRepo, compile } = require('./helpers.js')
+const { PLUGIN, PLAN_BIN, tempDir, makeRepo, compile, runBin } = require('./helpers.js')
 const { task, plan } = require('./plan-fixtures.js')
 const lessons = require('../plugins/aether/lib/lessons.js')
 const delegateTask = require('../plugins/aether/lib/delegate-task.js')
@@ -309,7 +310,7 @@ test('C4: candidates recommends skill/agents thresholds, promote marks promoted,
     stdout: { write: (s) => { enOut += s } },
   })
   const enCtx = JSON.parse(enOut).hookSpecificOutput.additionalContext
-  assert.match(enCtx, /Aether lessons: 1 pending ruling\(s\) in \.aether\/lessons-pending\.jsonl.*2 lesson\(s\) ready to promote/)
+  assert.match(enCtx, /Aether lessons: 1 pending ruling\(s\) in \.aether\/lessons-pending\.jsonl \(aether-lessons pending\).*2 lesson\(s\) ready to promote/)
 
   let esOut = ''
   sessionStart.main({
@@ -318,7 +319,7 @@ test('C4: candidates recommends skill/agents thresholds, promote marks promoted,
     cwd: repo.dir,
     stdout: { write: (s) => { esOut += s } },
   })
-  assert.match(JSON.parse(esOut).hookSpecificOutput.additionalContext, /Aether lessons: 1 hallazgo\(s\) pendiente\(s\).*2 lección\(es\) lista\(s\) para promover/)
+  assert.match(JSON.parse(esOut).hookSpecificOutput.additionalContext, /Aether lessons: 1 hallazgo\(s\) pendiente\(s\) en \.aether\/lessons-pending\.jsonl \(aether-lessons pending\).*2 lección\(es\) lista\(s\) para promover/)
 
   // Dry-run prune leaves file unchanged; live prune retires stale and dead-scope
   const dry = lessons.pruneLessons(repo.dir, { days: 90, dryRun: true, now })
@@ -337,4 +338,247 @@ test('C4: candidates recommends skill/agents thresholds, promote marks promoted,
   assert.equal(promoted.promotedTo.kind, 'skill')
   assert.equal(lessons.candidates(repo.dir).length, 1)
   assert.equal(lessons.matchLessons(repo.dir, { paths: ['src/live.js'] }).length, 1)
+})
+
+// ---------------------------------------------------------------------------
+// C5: Settling the pending list and moving the ledger with the work (spec 061)
+// ---------------------------------------------------------------------------
+
+const copiesOf = (dir) => fs.readdirSync(path.dirname(lessons.pendingPath(dir))).filter((name) => name.endsWith('.work'))
+const rulesOf = (dir) => lessons.readPending(dir).map((entry) => entry.rule)
+
+// A linked worktree of repo on a new branch, removed with the test.
+function linkedWorktree(t, repo, branch) {
+  const dir = tempDir(t, 'aether-linked-')
+  repo.git('worktree', 'add', '-q', dir, '-b', branch)
+  return dir
+}
+
+test('R1: pending prints one finding per id, with the fields of the spec, and an empty list prints an empty array', (t) => {
+  const repo = makeRepo(t)
+  const empty = cli(repo.dir, ['pending'])
+  assert.equal(empty.status, 0)
+  assert.deepEqual(empty.json, { pending: [] })
+
+  const at = Date.parse('2026-12-14T10:00:00.000Z')
+  const line = { scope: ['src/a.js'], rule: 'Check null before use', cause: 'verdict-fix', evidence: ['task:t-1'], harness: 'claude' }
+  lessons.capturePending(repo.dir, line, { now: at })
+  lessons.capturePending(repo.dir, line, { now: at })
+  lessons.capturePending(repo.dir, { scope: ['src/b.js'], rule: 'Another rule', cause: 'review-ruling', harness: 'claude' }, { now: at + 1000 })
+
+  const listed = cli(repo.dir, ['pending'])
+  assert.equal(listed.status, 0, listed.stderr)
+  assert.equal(listed.json.pending.length, 2, 'two lines with the same id are one finding')
+  const [first, second] = listed.json.pending
+  const expectedId = `pen-${crypto.createHash('sha1').update(`src/a.js\0check null before use\0${new Date(at).toISOString()}`).digest('hex').slice(0, 8)}`
+  assert.equal(first.id, expectedId)
+  assert.deepEqual(Object.keys(first).sort(), ['at', 'cause', 'evidence', 'harness', 'id', 'rule', 'scope'])
+  assert.deepEqual(first.scope, ['src/a.js'])
+  assert.deepEqual(first.evidence, ['task:t-1'])
+  assert.equal(second.rule, 'Another rule')
+  assert.match(second.id, /^pen-[0-9a-f]{8}$/)
+})
+
+test('R2: ingest --keep records the named finding, --drop removes it, and an unnamed finding stays in the list', (t) => {
+  const repo = makeRepo(t)
+  const base = Date.parse('2026-12-14T10:00:00Z')
+  ;['Keep this rule', 'Drop this one', 'Leave this for later'].forEach((rule, i) => {
+    lessons.capturePending(repo.dir, { scope: ['src/k.js'], rule, harness: 'claude' }, { now: base + i * 1000 })
+  })
+  const byRule = (rule) => cli(repo.dir, ['pending']).json.pending.find((f) => f.rule === rule).id
+
+  const settled = cli(repo.dir, ['ingest', '--keep', byRule('Keep this rule'), '--drop', byRule('Drop this one')])
+  assert.equal(settled.status, 0, settled.stderr)
+  assert.equal(settled.json.ingested, 1)
+  assert.equal(settled.json.dropped, 1)
+  assert.equal(settled.json.remaining, 1)
+  assert.deepEqual(lessons.readLessons(repo.dir).map((l) => l.rule), ['Keep this rule'])
+  assert.deepEqual(rulesOf(repo.dir), ['Leave this for later'])
+  assert.deepEqual(copiesOf(repo.dir), [])
+})
+
+test('R2: an unknown id exits 1, names the unknown ids and changes nothing', (t) => {
+  const repo = makeRepo(t)
+  lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Only finding' })
+  const before = fs.readFileSync(lessons.pendingPath(repo.dir), 'utf8')
+  const r = cli(repo.dir, ['ingest', '--keep', 'pen-deadbeef', '--drop', 'pen-cafef00d'])
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /pen-deadbeef/)
+  assert.match(r.stderr, /pen-cafef00d/)
+  assert.equal(fs.readFileSync(lessons.pendingPath(repo.dir), 'utf8'), before)
+  assert.deepEqual(copiesOf(repo.dir), [])
+  assert.deepEqual(lessons.readLessons(repo.dir), [])
+})
+
+test('R2: the same id under --keep and --drop, or a finding flag with --from, exits 2 with the usage', (t) => {
+  const repo = makeRepo(t)
+  lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Some finding' })
+  const id = cli(repo.dir, ['pending']).json.pending[0].id
+  const other = path.join(tempDir(t), 'other.jsonl')
+  fs.writeFileSync(other, '')
+  for (const args of [
+    ['ingest', '--keep', id, '--drop', id],
+    ['ingest', '--from', other, '--keep', id],
+    ['ingest', '--from', other, '--drop', id],
+  ]) {
+    const r = cli(repo.dir, args)
+    assert.equal(r.status, 2, args.join(' '))
+    assert.match(r.stderr, /usage: aether-lessons/)
+  }
+  assert.equal(cli(repo.dir, ['pending']).json.pending.length, 1, 'the list is untouched')
+})
+
+test('R2: a flagless ingest keeps every finding, and a repeated --keep names each one', (t) => {
+  const repo = makeRepo(t)
+  lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Rule one' })
+  lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Rule two' })
+  const [one, two] = cli(repo.dir, ['pending']).json.pending.map((f) => f.id)
+  const kept = cli(repo.dir, ['ingest', '--keep', one, '--keep', two])
+  assert.equal(kept.status, 0, kept.stderr)
+  assert.equal(kept.json.ingested, 2)
+  assert.deepEqual(lessons.readLessons(repo.dir).map((l) => l.rule).sort(), ['Rule one', 'Rule two'])
+})
+
+test('R3: a line another session appends between the rename and the give-back survives', (t) => {
+  const repo = makeRepo(t)
+  lessons.capturePending(repo.dir, { scope: ['*'], rule: 'First finding' })
+  lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Second finding' })
+  const firstId = lessons.pendingFindings(repo.dir)[0].id
+  lessons.ingestPending(repo.dir, {
+    drop: [firstId],
+    afterRename: () => lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Late finding' }),
+  })
+  assert.deepEqual(rulesOf(repo.dir).sort(), ['Late finding', 'Second finding'])
+  assert.deepEqual(lessons.readLessons(repo.dir), [], 'the dropped finding is not recorded')
+  assert.deepEqual(copiesOf(repo.dir), [])
+})
+
+test('R3: a private copy renamed more than 10 minutes ago is given back by pending and by ingest, and a younger copy is left alone', (t) => {
+  const repo = makeRepo(t)
+  const dir = path.dirname(lessons.pendingPath(repo.dir))
+  fs.mkdirSync(dir, { recursive: true })
+  const line = (rule) => JSON.stringify({ scope: ['*'], rule, cause: 'captured', evidence: [], harness: 'claude', at: '2026-12-14T10:00:00.000Z' }) + '\n'
+  const old = Date.now() - 11 * 60 * 1000
+  const young = Date.now() - 60 * 1000
+  fs.writeFileSync(path.join(dir, `lessons-pending.jsonl.4242.${old}.work`), line('Old copy rule'))
+  fs.writeFileSync(path.join(dir, `lessons-pending.jsonl.4243.${young}.work`), line('Young copy rule'))
+
+  assert.deepEqual(cli(repo.dir, ['pending']).json.pending.map((f) => f.rule), ['Old copy rule'])
+  assert.deepEqual(copiesOf(repo.dir), [`lessons-pending.jsonl.4243.${young}.work`])
+
+  fs.writeFileSync(path.join(dir, `lessons-pending.jsonl.4244.${old}.work`), line('Second old copy rule'))
+  const settled = cli(repo.dir, ['ingest'])
+  assert.equal(settled.status, 0, settled.stderr)
+  assert.deepEqual(lessons.readLessons(repo.dir).map((l) => l.rule).sort(), ['Old copy rule', 'Second old copy rule'])
+  assert.deepEqual(copiesOf(repo.dir), [`lessons-pending.jsonl.4243.${young}.work`], 'the younger copy is not touched')
+})
+
+test('R3: the age of a copy comes from its rename instant, so an old list just renamed is not given back by a concurrent pending', (t) => {
+  const repo = makeRepo(t)
+  lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Held finding' })
+  const longAgo = new Date(Date.now() - 3 * DAY_MS)
+  fs.utimesSync(lessons.pendingPath(repo.dir), longAgo, longAgo)
+  let during = null
+  lessons.ingestPending(repo.dir, {
+    afterRename: () => {
+      during = { copies: copiesOf(repo.dir).length, listed: lessons.listPending(repo.dir) }
+    },
+  })
+  assert.deepEqual(during, { copies: 1, listed: [] })
+  assert.deepEqual(lessons.readLessons(repo.dir).map((l) => [l.rule, l.hits]), [['Held finding', 1]])
+  assert.deepEqual(copiesOf(repo.dir), [])
+})
+
+test('R3: after a flagless ingest that keeps everything the list does not exist and no copy is left', (t) => {
+  const repo = makeRepo(t)
+  lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Keep me' })
+  lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Keep me too' })
+  const r = cli(repo.dir, ['ingest'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.json.ingested, 2)
+  assert.equal(fs.existsSync(lessons.pendingPath(repo.dir)), false)
+  assert.deepEqual(copiesOf(repo.dir), [])
+})
+
+test('R4: from a linked worktree, record writes that worktree ledger and leaves the main checkout ledger alone', (t) => {
+  const repo = makeRepo(t)
+  const wt = linkedWorktree(t, repo, 'wt-record')
+  const r = cli(wt, ['record', '--rule', 'Worktree-only rule', '--scope', 'src/w.js'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(lessons.readLessons(wt).map((l) => l.rule), ['Worktree-only rule'])
+  assert.equal(fs.existsSync(lessons.lessonsPath(repo.dir)), false, 'the main checkout ledger is untouched')
+})
+
+test('R4: the pending list stays in the main checkout and is shared by every worktree', (t) => {
+  const repo = makeRepo(t)
+  const wt = linkedWorktree(t, repo, 'wt-shared')
+  lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Shared finding' })
+  const listed = cli(wt, ['pending'])
+  assert.deepEqual(listed.json.pending.map((f) => f.rule), ['Shared finding'])
+  const settled = cli(wt, ['ingest', '--keep', listed.json.pending[0].id])
+  assert.equal(settled.status, 0, settled.stderr)
+  assert.deepEqual(lessons.readLessons(wt).map((l) => l.rule), ['Shared finding'], 'the ledger is the worktree\'s')
+  assert.deepEqual(lessons.readLessons(repo.dir), [])
+  assert.equal(fs.existsSync(lessons.pendingPath(repo.dir)), false)
+})
+
+test('R4: a delegate launched from a linked worktree reads that worktree ledger', async (t) => {
+  const repo = makeRepo(t)
+  const wt = linkedWorktree(t, repo, 'wt-delegate')
+  lessons.recordLesson(repo.dir, { scope: ['src/alpha.js'], rule: 'Main checkout alpha rule' })
+  lessons.recordLesson(wt, { scope: ['src/alpha.js'], rule: 'Worktree alpha rule' })
+  const deps = {
+    dataDir: tempDir(t, 'data-r4-'),
+    cwd: wt,
+    now: () => 1_700_000_000_000,
+    settings: NATIVE,
+    newId: () => 'gen-r4',
+    pickPair: async () => ({ pick: null, quota: [] }),
+  }
+  const begun = await delegateTask.begin({
+    session: 's-r4',
+    event: { subagent_type: 'general-purpose', description: 'alpha', prompt: 'AETHER-TASK: r4-hit\nAETHER-OWNS: src/alpha.js\nAETHER-TESTS: npm test\nDo alpha.' },
+  }, deps)
+  assert.ok(begun.args.prompt.includes('Worktree alpha rule'))
+  assert.ok(!begun.args.prompt.includes('Main checkout alpha rule'))
+})
+
+test('R4: compiling a plan from an integration worktree reads the ledger of that worktree', (t) => {
+  const repo = makeRepo(t)
+  const wt = linkedWorktree(t, repo, 'integration')
+  lessons.recordLesson(repo.dir, { scope: ['src/alpha.js'], rule: 'Main checkout compile rule' })
+  lessons.recordLesson(wt, { scope: ['src/alpha.js'], rule: 'Integration worktree compile rule' })
+  fs.mkdirSync(path.join(wt, 'specs', '001-demo'), { recursive: true })
+  fs.writeFileSync(path.join(wt, 'specs', '001-demo', 'spec.md'), '# Demo\n- C1: ok\n')
+  const planFile = path.join(wt, 'plan.md')
+  fs.writeFileSync(planFile, plan([task(1, { owns: 'src/alpha.js' })]))
+  const compiled = runBin(PLAN_BIN, ['compile', planFile], wt)
+  assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr)
+  const brief = fs.readFileSync(compiled.json.tasks['task-1'].brief, 'utf8')
+  assert.ok(brief.includes('Integration worktree compile rule'))
+  assert.ok(!brief.includes('Main checkout compile rule'))
+})
+
+test('R4: prune from a linked worktree checks the scopes against the files of that worktree', (t) => {
+  const repo = makeRepo(t)
+  const wt = linkedWorktree(t, repo, 'wt-prune')
+  fs.mkdirSync(path.join(wt, 'src'), { recursive: true })
+  fs.writeFileSync(path.join(wt, 'src', 'only-wt.js'), '// only in the worktree\n')
+  const now = Date.now()
+  lessons.recordLesson(wt, { scope: ['src/only-wt.js'], rule: 'Rule for the worktree file', now })
+  lessons.recordLesson(wt, { scope: ['src/gone.js'], rule: 'Rule for a removed file', now })
+  const pruned = cli(wt, ['prune'])
+  assert.equal(pruned.status, 0, pruned.stderr)
+  assert.deepEqual(pruned.json.pruned.map((l) => [l.rule, l.retiredReason]), [['Rule for a removed file', 'dead-scope']])
+})
+
+test('R6: the startup texts name aether-lessons pending in both languages and no longer name ingest', (t) => {
+  const repo = makeRepo(t)
+  lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Startup text rule' })
+  const en = lessons.startupNotice(repo.dir, { spanish: false })
+  const es = lessons.startupNotice(repo.dir, { spanish: true })
+  assert.match(en, /\(aether-lessons pending\)/)
+  assert.match(es, /\(aether-lessons pending\)/)
+  assert.doesNotMatch(en + es, /aether-lessons ingest/)
+  assert.match(es, /hallazgo\(s\) pendiente\(s\)/)
 })

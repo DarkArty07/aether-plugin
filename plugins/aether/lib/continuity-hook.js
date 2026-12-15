@@ -100,6 +100,27 @@ function unverdictedStopMessage(items, es) {
     : `Aether continuity: delegated task result(s) arrived without a verdict in this session: ${list}. Judge each result and run: aether-delegate verdict --task <id> --verdict approve|fix|infeasible before closing the work.`
 }
 
+// The reminder of the pending lessons at Stop (spec 061 R5): one line that says how many findings wait in the shared pending
+// list and what to do, from the work's worktree. Spanish or English as the unverdicted message is.
+function pendingLessonsMessage(count, es) {
+  return es
+    ? `Aether lecciones: hay ${count} hallazgo(s) pendiente(s) en \`.aether/lessons-pending.jsonl\`. Desde el worktree del trabajo: corre \`aether-lessons pending\`; conserva con \`aether-lessons ingest --keep <id>\` cada regla reutilizable del proyecto (o redáctala con \`aether-lessons record\` y suelta el original), suelta el resto con \`aether-lessons ingest --drop <id>\`, y guarda \`.agents/lessons.jsonl\` en la rama del trabajo.`
+    : `Aether lessons: there are ${count} pending finding(s) in \`.aether/lessons-pending.jsonl\`. From the work's worktree: run \`aether-lessons pending\`; keep each reusable project rule with \`aether-lessons ingest --keep <id>\` (or reword it with \`aether-lessons record\` and drop the original), drop the rest with \`aether-lessons ingest --drop <id>\`, and commit \`.agents/lessons.jsonl\` in the work's branch.`
+}
+
+// The findings of the shared pending list that this session has not been told about (spec 061 R5), or null when none. Only
+// the main checkout's list is read: a leftover copy is counted by no notice (S5).
+function pendingLessonsNotice(cwd, prior, es) {
+  if (typeof cwd !== 'string' || cwd === '') return null
+  const { pendingFindings } = require('./lessons.js')
+  const mainRoot = mainRootOf(cwd)
+  if (!mainRoot) return null
+  const notified = Array.isArray(prior.notifiedPendingLessons) ? prior.notifiedPendingLessons : []
+  const fresh = pendingFindings(mainRoot).filter((finding) => !notified.includes(finding.id))
+  if (fresh.length === 0) return null
+  return { ids: fresh.map((finding) => finding.id), message: pendingLessonsMessage(fresh.length, es) }
+}
+
 // Writes the hook's part into the note of input.session_id (creating the note when it is missing), then refreshes the
 // last activity of the session's mark. sessionend runs no git: it writes into the folder the mark recorded, and when no
 // folder is recorded it writes nothing. Stop returns context for newly unverdicted results; an unknown event writes nothing.
@@ -125,10 +146,22 @@ function handle(event, input, { env = process.env, home = os.homedir(), now = Da
       } catch {
         // A failed notice must not prevent the continuity note from being written.
       }
-      if (fresh.length) {
-        patch.notifiedUnverdicted = [...notified, ...fresh.map((item) => `${item.task}@${item.attempt}`)]
-        result = { additionalContext: unverdictedStopMessage(fresh, isSpanish(env)) }
+      if (fresh.length) patch.notifiedUnverdicted = [...notified, ...fresh.map((item) => `${item.task}@${item.attempt}`)]
+      // A failed reminder must not prevent the note from being written.
+      let lessons = null
+      try {
+        lessons = pendingLessonsNotice(input.cwd, prior, isSpanish(env))
+      } catch {
+        lessons = null
       }
+      if (lessons) {
+        const notifiedLessons = Array.isArray(prior.notifiedPendingLessons) ? prior.notifiedPendingLessons : []
+        patch.notifiedPendingLessons = [...notifiedLessons, ...lessons.ids]
+      }
+      const lines = []
+      if (fresh.length) lines.push(unverdictedStopMessage(fresh, isSpanish(env)))
+      if (lessons) lines.push(lessons.message)
+      if (lines.length) result = { additionalContext: lines.join('\n') }
     }
     updateNote(dir, input.session_id, patch)
     recordFolder(data, input.session_id, dir)
