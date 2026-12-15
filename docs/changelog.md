@@ -8,6 +8,13 @@ order: 31
 
 ## Status
 
+Version 0.52.1: the fixes of the last two final reviews of spec 056 (issues 336, 350, 355 and 357; no new decision). What changed since 0.52.0:
+- **The hours of an autonomous run (issue 357).** Only the mod's beat closes a gap in `awake.json`. A status or launch check that sees a stale beat waits a grace of two beats (`staleSince`) and then counts the open stretch as awake time, so the hour ceiling still fires when the mod stops beating.
+- **`time -o` with a variable (issue 355).** `aether-guard` resolves `time -o $X/…` with the assignments before it for Claude Code's settings and the trusted-authors list too, as it does for a redirection.
+- **Generated files (issue 350).** The Writer, the `aether:tasks` skill and Spec Kit's tasks command teach the optional `- Generated files:` line, and an editing delegate on another harness accepts a declared generated file next to its Owns.
+- **The rescue of a dead runner (issue 336).** The runner of a delegate attempt marks its environment with `AETHER_LANE_CALL`, so the sweep after its death also stops the processes it started outside a lane call, such as its tests.
+- **The guide.** `docs/guide/delegates.md` says that `run-start` follows the attempt's `launch` line and exists only for an attempt on another harness.
+
 Version 0.52.0: cross-harness shared memory under `~/.aether/memory/` (`OWNER.md` and per-project `<repoKey>/MEMORY.md` with topic files) via `aether-memory` and safe symlinking from Claude's project `memory/` directory (spec 059, decision A147). What changed since 0.51.0:
 - **Shared memory store & CLI (`lib/memory.js`, `aether-memory`).** Added `aether-memory path`, `show [--max-lines N]`, `init-owner` (`~/.aether/memory/OWNER.md` for `@~/.aether/memory/OWNER.md` inclusion and cross-harness reads), and `link [--dry-run]`, which safely migrates Claude's project `memory/` tree into `~/.aether/memory/<repoKey>/`, aborts cleanly with `status: 'conflict'` on mismatched contents, and links Claude's directory atomically via backup swap.
 - **Conditional startup notice (`session-start.js`).** Emits a concise single-line reminder during `startup` only when an unlinked Claude memory folder containing Markdown notes exists on disk and fits within `PART_LIMIT`.
