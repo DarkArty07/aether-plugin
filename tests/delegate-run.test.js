@@ -948,3 +948,47 @@ test('a session attempt: the marks runTask writes find the processes of its chai
   assert.deepEqual(await dr.wait({ id: 't1', session: 's1', dataDir, seconds: 0 }), { done: true, ok: false, status: 'died', text: null })
   assert.equal(isAlive(child), false, 'the rescue ends the process the chain started')
 })
+
+test('runTask sets AETHER_LANE_CALL so children outside a lane call and lane calls are both swept on dead runner (spec 056, R7)', async (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const key = log.fileKey('s1', 't1')
+  const expectedMark = `delegate/${key}`
+  writeJsonFile(path.join(dataDir, 'delegates', 'external', `${key}.json`), {
+    id: 't1',
+    session: 's1',
+    attempt: 1,
+    edits: true,
+    step: 'haiku',
+    effort: 'low',
+    brief: 'b',
+    owns: ['a.js'],
+  })
+  let resolveStarted
+  const started = new Promise((resolve) => { resolveStarted = resolve })
+  let directChild
+  let laneChild
+  let seenEnvMark
+  const delegateCommand = async (cwd, flags, deps) => {
+    const runId = deps.newRunId()
+    seenEnvMark = process.env.AETHER_LANE_CALL
+    directChild = spawnSleep(t)
+    laneChild = spawnSleep(t, lanePs.laneEnv(process.env, `${runId}/call-1`))
+    resolveStarted({ directChild, laneChild })
+    return new Promise(() => {})
+  }
+  const prevMark = process.env.AETHER_LANE_CALL
+  delete process.env.AETHER_LANE_CALL
+  t.after(() => {
+    if (prevMark === undefined) delete process.env.AETHER_LANE_CALL
+    else process.env.AETHER_LANE_CALL = prevMark
+  })
+  dr.runTask({ id: 't1', session: 's1', cwd: dataDir, dataDir }, { delegateCommand })
+  await started
+  assert.equal(seenEnvMark, expectedMark)
+  assert.equal(isAlive(directChild), true)
+  assert.equal(isAlive(laneChild), true)
+  writeJsonFile(runFileOf(dataDir, 't1', 's1'), { pid: 99999999, startedAt: Date.now(), attempt: 1 })
+  assert.deepEqual(await dr.wait({ id: 't1', session: 's1', dataDir, seconds: 0 }), { done: true, ok: false, status: 'died', text: null })
+  assert.equal(isAlive(directChild), false, 'the rescue ends the child spawned outside a lane call')
+  assert.equal(isAlive(laneChild), false, 'the rescue also ends the child spawned inside a lane call')
+})
