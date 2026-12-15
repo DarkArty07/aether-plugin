@@ -67,12 +67,33 @@ Para mantener la compatibilidad con Claude Code, en `.claude/skills/` se genera 
 
 ### Descarga y autores de confianza
 
-Para descargar skills externas se utiliza `npx skills add`. Como medida de seguridad ante riesgos de cadena de suministro:
-- La lista de autores de confianza empieza vacía.
-- Mientras la lista esté vacía, o ante autores no registrados, toda instalación se clasifica como acción irreversible bajo la clase `skill-install`.
-- Si se activa `skill-install`, el comando se anota en `pending.jsonl` y queda en espera del sí explícito del dueño.
-- El dueño puede agregar autores de confianza mediante `aether-autonomy trust`.
-- Bajar skills de forma global con `-g` o desde URLs arbitrarias siempre requiere la confirmación explícita del dueño.
+Para descargar skills externas se utiliza `npx skills add`. Como medida de seguridad ante riesgos de cadena de suministro, el filtro es la revisión, no el autor:
+- Aether instala una skill que encontró solo si `aether:skill-reviewer` lee todos sus archivos y la aprueba, y si pasan los bloqueos fijos (nada que toque la configuración de Claude Code ni que pida saltarse `aether-guard`). Una skill que falla cualquiera de los dos no se instala, y sus motivos quedan registrados.
+- La lista de autores de confianza empieza vacía, y `aether-autonomy trust` sigue agregando autores a ella. Ya no bloquea una instalación: solo define el orden en que se pregunta a los autores, de modo que una skill de un autor fuera de la lista se instala si pasa la revisión.
+- Un `npx skills add` manual que Aether no ha revisado sigue siendo una acción irreversible bajo la clase `skill-install`: se anota en `pending.jsonl` y queda en espera del sí explícito del dueño, en sus propias palabras.
+- Bajar skills de forma global con `-g` o desde URLs arbitrarias siempre requiere la confirmación explícita del dueño, sin importar la confianza en el autor.
+
+### Búsqueda autónoma e instalación en el proyecto
+
+Aether busca skills por sí mismo, sin que ningún modelo decida si conviene buscar, en tres momentos:
+- al iniciar una sesión de Aether en un proyecto;
+- en cada diseño, corto o completo (`/aether:design`);
+- al iniciar una tarea delegada que edita.
+
+Al iniciar la sesión y al arrancar un delegado que edita, la búsqueda corre en segundo plano (`aether-plan skills auto`), así que ninguno de los dos espera a que termine. En el diseño, los mismos pasos corren dentro de `/aether:design`, que sí espera su resultado y lo informa en su campo `skills`. Cada búsqueda sigue los mismos pasos:
+1. **Temas por regla.** Los temas salen de los manifiestos de dependencias del proyecto (como `package.json`, `requirements.txt` o `project.godot`), de sus extensiones de archivo y del texto de la tarea o de la tarjeta de intención. `aether-plan skills topics` los deriva sin modelo, y la regla no se limita a una lista fija. `aether:skill-scout` puede añadir temas, pero nunca quitar los de la regla ni dejar la búsqueda vacía cuando la regla produjo alguno.
+2. **Como máximo 3 temas por momento**, primero los de la regla. Un tema que ya cubre una skill instalada en el proyecto no se busca.
+3. **La mejor candidata por tema.** Cada tema conserva solo su mejor candidata: se pregunta primero a los autores de confianza y después al resto del registro, en el orden que devuelve.
+4. **Revisión.** La candidata pasa la etapa de código, los bloqueos fijos y `aether:skill-reviewer`. Solo se instala una skill que pasa.
+5. **Ámbito del proyecto.** Una instalación va solo a `.agents/skills/<nombre>` del proyecto actual. No se escribe nada en `~/.agents/skills/` ni en `~/.claude/skills/`, y la skill no se confirma en git. Una instalación revisada en el proyecto no se anota en `.aether/pending.jsonl` y no la bloquea `aether-guard`.
+
+Dos cachés mantienen bajo el coste de revisión:
+- **Temas cubiertos** no se vuelven a buscar mientras una skill del proyecto los cubra.
+- **Skills rechazadas** se guardan en caché por huella de su contenido, con sus motivos, en `skills/rejected.jsonl` dentro del directorio de datos. El mismo contenido no se vuelve a revisar; un contenido cambiado sí.
+
+Las entradas `skill-install` del dueño en el `pending.jsonl` de cada proyecto se drenan por la misma revisión en cada ejecución. Una entrada instalada, verificada o rechazada sale de la lista; una cuya revisión no pudo correr espera a la siguiente ejecución.
+
+Los resultados aparecen en dos sitios. Al iniciar la sesión, una línea informa de la última ejecución en segundo plano: cada skill instalada con su proyecto y el comando exacto para quitarla (`rm -rf .agents/skills/<nombre>`), cada skill rechazada con sus motivos y cualquier búsqueda que haya fallado. El brief final lleva la misma información de la ejecución. Un fallo de red o la falta del CLI `claude` se registra como error de la ejecución, y la sesión, el diseño o el delegado continúan. Si se define `AETHER_AUTO_SKILLS=0` en el entorno, no se lanza la búsqueda en segundo plano.
 
 ### Asignar skills a una tarea
 
@@ -82,7 +103,7 @@ El Lead puede asignar hasta 3 skills a cada tarea de un agente o delegado extern
 - En `tasks.md`, se indican las skills con el campo `Skills:` (por ejemplo, `Skills: erebus-ui, patron-api`).
 - Al compilar briefs o delegar la tarea, se genera la línea `AETHER-SKILLS:` y se adjunta el contenido completo de las skills directamente en el encargo para que cualquier harness disponga de ellas.
 
-Con el reparto automático, las skills del proyecto que coinciden llegan solas a los delegados y a las unidades de un plan: hasta 3 por tarea, primero las nombradas a mano. En `/aether:design`, el agente de solo lectura `skill-scout`, en Haiku, lee la tarjeta de intención y devuelve hasta 3 temas de búsqueda, sobre cualquier materia. `/aether:design` busca las skills de esos temas, revisa las de autores de confianza y las instala solo en el proyecto (nunca en global y sin confirmarlas en git). Las demás quedan en la lista del dueño: el resultado trae un campo `skills`, y un autor que no es de confianza se anota en `.aether/pending.jsonl` con la clase `skill-install`. La búsqueda consulta primero a cada autor de confianza (`find <consulta> --owner <autor>`) y después a todo el registro, y una skill descargada espera su revisión en `.aether/tmp/skill-review/` dentro del proyecto y se borra al terminar la revisión.
+Con el reparto automático, las skills del proyecto que coinciden llegan solas a los delegados y a las unidades de un plan: hasta 3 por tarea, primero las nombradas a mano. En `/aether:design`, primero van los temas de la regla, y el agente de solo lectura `skill-scout`, en Haiku, puede añadir temas a partir de la tarjeta de intención, hasta 3 temas en total; nunca quita un tema de la regla. El diseño busca esos temas, revisa la mejor candidata de cada uno e instala solo en el proyecto las aprobadas (nunca en global y sin confirmarlas en git). El resultado trae un campo `skills` con lo instalado y lo rechazado. La búsqueda consulta primero a cada autor de confianza (`find <consulta> --owner <autor>`) y después a todo el registro, y una skill descargada espera su revisión en `.aether/tmp/skill-review/` dentro del proyecto y se borra al terminar la revisión.
 
 ### Refuerzo y desempeño de skills
 

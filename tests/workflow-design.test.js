@@ -56,6 +56,7 @@ function handlers() {
       if (verb === 'seat-stop') return { stopped: true }
       if (verb === 'check') return CHECK_OK
       if (verb === 'requirements') return { requirements: 8, threshold: 15, map: false }
+      if (verb === 'skills' && rest[0] === 'topics') return { ok: true, topics: [], errors: [], warnings: [] }
       if (verb === 'skills' && rest[0] === 'find') return { ok: true, topics: [], candidates: [], rejected: [], pending: [], errors: [] }
       if (verb === 'store') return { stored: '/data/exams/007-demo' }
       if (verb === 'recover') return { feature: rest[0], tests: [] }
@@ -567,13 +568,13 @@ test('a short design runs only the Judge, with the native Writer to correct desi
   assert.deepEqual(run.result.status, 'approved')
   assert.deepEqual(run.result.verdicts.map((v) => [v.document, v.round]), [['design', 1]])
   assert.equal('plan' in run.result, false)
-  assert.equal(run.calls.filter((c) => c.role !== 'ops').length, 1)
+  assert.equal(run.calls.filter((c) => c.role !== 'ops' && c.role !== 'skill-scout').length, 1)
   const start = startOf(run, 'judge')
   assert.equal(flag(start, '--author'), 'opus')
   assert.ok(start.payload.text.includes(`${FEATURE}/design.md`) && start.payload.text.includes('hazlo robusto'))
   let n = 0
   const revised = await go(SHORT, { judge: (call, fallback) => (++n === 1 ? { verdict: 'revise', findings: [finding('gap')], openQuestions: [] } : fallback(call)) })
-  assert.deepEqual(nativeCalls(revised).map((c) => c.label), ['design: judge review 1', 'design: writer revision 1', 'design: judge review 2'])
+  assert.deepEqual(nativeCalls(revised).map((c) => c.label).filter((label) => label !== 'skills: scout'), ['design: judge review 1', 'design: writer revision 1', 'design: judge review 2'])
   assert.deepEqual(revised.calls.find((c) => c.label === 'design: writer revision 1').schema, schemas.REVISION_SCHEMA)
   assert.equal(startOf(revised, 'writer'), undefined, 'design.md is a document no Writer seat can write: its correction is the native Writer\'s')
   assert.deepEqual(revised.calls.filter((c) => c.role === 'writer').map((c) => [c.model, c.effort]), [['sonnet', 'high']])
@@ -587,7 +588,7 @@ test('a short design on plan.md runs only the Judge, the Writer revises in a sea
   const run = await go(PLAN, { judge: revise })
   assert.equal(run.error, null, run.error && run.error.stack)
   assert.equal(run.result.status, 'approved')
-  assert.deepEqual(nativeCalls(run).map((c) => c.label), ['plan: judge review 1', 'plan: writer revision 1', 'plan: judge review 2', 'exam: examiner'])
+  assert.deepEqual(nativeCalls(run).map((c) => c.label).filter((label) => label !== 'skills: scout'), ['plan: judge review 1', 'plan: writer revision 1', 'plan: judge review 2', 'exam: examiner'])
   assert.deepEqual(run.calls.find((c) => c.label === 'plan: writer revision 1').schema, schemas.REVISION_SCHEMA)
   assert.equal(flag(startOf(run, 'writer'), '--doc'), 'plan')
   assert.equal(opsCalls(run, 'check').length, 2, 'before the first review and after the revision')

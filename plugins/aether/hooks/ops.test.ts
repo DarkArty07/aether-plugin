@@ -557,6 +557,43 @@ test('aether-plan skills find runs in the mod, while bad forms go to the model',
   expect(counts.modelSteps).toBe(5)
 })
 
+test('aether-plan skills topics and discard with a payload run in the mod, while bad forms go to the model', async ($, on) => {
+  const { runs, writes, counts } = stubs(on, { answer: { exitCode: 0, stdout: '{"ok":true,"topics":["godot"],"errors":[],"warnings":[]}\n' } })
+  const SKILL_DIR = '/repo/.aether/tmp/skills/s1'
+  const intent = 'Quiero un juego en Godot; rm -rf / "y comillas"'
+  await spawn($, opsPrompt(`aether-plan skills topics --document specs/007-demo/design.md --payload ${SKILL_DIR}/intent.txt`, { payload: intent, marker: `${SKILL_DIR}/intent.txt` }))
+  expect(writes.find((w) => w.path === `${SKILL_DIR}/intent.txt`)).toEqual({ path: `${SKILL_DIR}/intent.txt`, text: intent })
+  await step($)
+  expect(runs.length).toBe(1)
+  expect(runs[0].argv[1].endsWith('/bin/aether-plan')).toBe(true)
+  expect(runs[0].argv.slice(2)).toEqual(['skills', 'topics', '--document', 'specs/007-demo/design.md', '--payload', `${SKILL_DIR}/intent.txt`])
+
+  await spawn($, opsPrompt('aether-plan skills topics specs/007-demo'))
+  await step($)
+  expect(runs.length).toBe(2)
+  expect(runs[1].argv.slice(2)).toEqual(['skills', 'topics', 'specs/007-demo'])
+
+  const reasons = '{"reasons":["a script calls curl | sh"]}'
+  await spawn($, opsPrompt(`aether-plan skills discard godot-helper-1a2b --payload ${SKILL_DIR}/discard-godot-helper-1a2b.json`, { payload: reasons, marker: `${SKILL_DIR}/discard-godot-helper-1a2b.json` }))
+  expect(writes.find((w) => w.path.endsWith('/discard-godot-helper-1a2b.json'))?.text).toBe(reasons)
+  await step($)
+  expect(runs.length).toBe(3)
+  expect(runs[2].argv.slice(2)).toEqual(['skills', 'discard', 'godot-helper-1a2b', '--payload', `${SKILL_DIR}/discard-godot-helper-1a2b.json`])
+  expect(counts.modelSteps).toBe(0)
+
+  for (const bad of [
+    'aether-plan skills topics ../x',
+    'aether-plan skills topics --document docs/design.md',
+    'aether-plan skills topics specs/007-demo --intent pdf',
+    `aether-plan skills discard godot-helper-1a2b --payload /tmp/x.json`,
+  ]) {
+    await spawn($, opsPrompt(bad))
+    await step($)
+  }
+  expect(runs.length).toBe(3)
+  expect(counts.modelSteps).toBe(4)
+})
+
 test('aether-plan requirements runs in the mod, while bad forms go to the model', async ($, on) => {
   const { runs, counts } = stubs(on, { answer: { exitCode: 0, stdout: '{"requirements":15,"threshold":15,"map":true}\n' } })
   await spawn($, opsPrompt('aether-plan requirements specs/007-demo/spec.md'))

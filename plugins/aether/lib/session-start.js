@@ -12,7 +12,8 @@
 //   in the session's repository and prints "Aether mode is active." with its notes (an open autonomous run, the
 //   sweep, what it could not do). On startup only it also adds the hook's top-level systemMessage, a welcome
 //   line for the person with the plugin's version and /aether:help (spec 024 R9), and the notices of issues the
-//   worker opened (spec 020) that fit in the same output.
+//   worker opened (spec 020) that fit in the same output. On every startup of a project it also launches the background
+//   skill search (spec 060 R1) and says its one line, the last run and the launch, to the person and in the context.
 // - with --part k, on startup, clear and compact, it prints part k of the using-aether bootstrap and does
 //   nothing else; nothing when the bootstrap has fewer than k parts.
 // Claude Code delivers a hook's output whole only up to 10,000 characters and gives a longer one as a preview and
@@ -327,7 +328,7 @@ const OLD_MIGRATION_FOLDERS = [
   '.aether-exam',
 ]
 
-function main({ input = null, part = null, env = process.env, cwd = process.cwd(), stdout = process.stdout, procRoot = '/proc', from = process.ppid, now = Date.now() } = {}) {
+function main({ input = null, part = null, env = process.env, cwd = process.cwd(), stdout = process.stdout, procRoot = '/proc', from = process.ppid, now = Date.now(), spawner } = {}) {
   if (!input) return
   const { LEAD_AGENT } = require('./session.js')
   if (input.agent_id || input.agent_type !== LEAD_AGENT) return
@@ -611,6 +612,23 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     }
   }
 
+  // The background skill search (spec 060 R1, R10): every startup of a project launches it, the first session or not, and
+  // nothing waits for it. Its one line (the last recorded run and this launch) is built here, at once, for the context. The
+  // person gets only the results of the last run in systemMessage: the launch is said to the Lead, not on every start to
+  // the person (the welcome line is the person's line, spec 024 R9). Both are trimmed when the payload is too long.
+  let autoLine = ''
+  let autoNews = ''
+  if (source === 'startup' && mainRoot !== null) {
+    try {
+      const { spawnAutoSkills, startupAutoNotice } = require('./skill-auto.js')
+      const { dataDir } = require('./run.js')
+      const data = dataDir(env)
+      const { launched } = spawnAutoSkills({ cwd: workRoot ?? cwd, trigger: 'startup', dataDir: data, env, spawner })
+      autoLine = startupAutoNotice({ dataDir: data, repo: mainRoot, launched })
+      autoNews = startupAutoNotice({ dataDir: data, repo: mainRoot, launched: false })
+    } catch { /* A background search must never stop startup. */ }
+  }
+
   const baseContext = [
     'Aether mode is active.',
     passed ? '' : "Aether could not pass the superdelegation option to this session's commands, so superdelegation is off.",
@@ -666,7 +684,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   // The continuity notice that goes to the Lead's context (none for a project's first session), and the whole context.
   const contextOf = (lines) => {
     const contextNotice = firstSession ? '' : lines.join('\n')
-    const additionalContext = [baseContext, contextNotice, tidyLines.join('\n'), idleLines.join('\n'), topicLines.join('\n'), calibrationNote, modelLine, billingLines.join('\n'), lessonsLine, memoryLine, runNote]
+    const additionalContext = [baseContext, contextNotice, tidyLines.join('\n'), idleLines.join('\n'), topicLines.join('\n'), autoLine, calibrationNote, modelLine, billingLines.join('\n'), lessonsLine, memoryLine, runNote]
       .filter(Boolean)
       .join('\n\n')
     return { contextNotice, additionalContext }
@@ -677,7 +695,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     if (welcomeLine !== null) {
       // The new-models line goes to the person too: the context alone never reaches them. On clear and compact it
       // stays in the context only, and the trim below drops it there first.
-      const sysLines = [welcomeLine, ...lines, modelLine, ...billingLines, ...issueNotices.map((n) => noticeLine(n))].filter((s) => typeof s === 'string' && s !== '')
+      const sysLines = [welcomeLine, ...lines, autoNews, modelLine, ...billingLines, ...issueNotices.map((n) => noticeLine(n))].filter((s) => typeof s === 'string' && s !== '')
       output.systemMessage = sysLines.join('\n')
     } else if (source === 'clear' && contextNotice) {
       output.systemMessage = contextNotice
@@ -686,10 +704,13 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   }
 
   // The payload holds the whole context, so its length is the one to check: the model notice goes first, then the
-  // lessons and memory notices, disorder, idle and topic lines.
-  while ((modelLine !== '' || lessonsLine !== '' || memoryLine !== '' || topicLines.length > 0 || idleLines.length > 0 || tidyLines.length > 0) && buildPayload(noticeLines).length > PART_LIMIT) {
+  // skill search line, the lessons and memory notices, disorder, idle and topic lines.
+  while ((modelLine !== '' || autoLine !== '' || lessonsLine !== '' || memoryLine !== '' || topicLines.length > 0 || idleLines.length > 0 || tidyLines.length > 0) && buildPayload(noticeLines).length > PART_LIMIT) {
     if (modelLine !== '') {
       modelLine = ''
+    } else if (autoLine !== '') {
+      autoLine = ''
+      autoNews = ''
     } else if (lessonsLine !== '') {
       lessonsLine = ''
     } else if (memoryLine !== '') {

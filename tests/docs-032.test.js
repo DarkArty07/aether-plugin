@@ -20,7 +20,7 @@ test('decision A121 is recorded with the owner\'s words, and the index names the
   assert.match(decisions, /^\| A121 \|/m)
   assert.match(decisions, /como lo trasladamos como ley o puntaje o regla o benchmark/)
   assert.match(decisions, /Decided 2026-11-10; spec 032/)
-  assert.match(read('docs/index.md'), /A1–A147/)
+  assert.match(read('docs/index.md'), /A1–A148/)
 })
 
 test('the changelog has the Pareto ladder entry for version 0.37.0 (R16)', () => {
@@ -87,7 +87,7 @@ test('the decisions table has A142 and the range is A1–A144 in docs/index.md (
   assert.ok(row, 'A142 is recorded')
   assert.ok(row.includes('si a las dos recomendaciones'), 'A142 quotes the owner words')
   assert.match(row, /Decided 2026-12-10/)
-  assert.match(read('docs/index.md'), /A1–A147/)
+  assert.match(read('docs/index.md'), /A1–A148/)
 })
 
 test('A142 names .aether/worktrees, .claude/worktrees/agent- and #351: the cleanup of a worktree of Aether is not delete', () => {
@@ -97,4 +97,16 @@ test('A142 names .aether/worktrees, .claude/worktrees/agent- and #351: the clean
   assert.ok(row.includes('#351'), 'A142 names issue #351')
   assert.ok(row.includes('`git reset --hard`') && row.includes('`git merge --ff-only`'), 'A142 names the two commands')
   assert.match(row, /when in doubt, `delete`/)
+})
+
+test('decision A148 is recorded with the owner\'s words and spec 060, and the index names it (C10, R14)', () => {
+  const decisions = read('docs/decisions.md')
+  assert.match(decisions, /\| A148 \|/)
+  const row = decisions.split('\n').find((line) => line.startsWith('| A148 |')) || ''
+  assert.ok(row.includes('lo que me molesta es que no las busque'), 'A148 quotes the owner words on searching')
+  assert.ok(row.includes('Que vaya por proyectos por todos los poryectos no me convence'), 'A148 quotes the owner words on project scope')
+  assert.ok(row.includes('Si exacti dejha de ser barrera'), 'A148 quotes the owner words on the trust list')
+  assert.ok(row.includes('spec 060'), 'A148 names spec 060')
+  assert.match(row, /Decided 2026-12-15; spec 060/)
+  assert.match(read('docs/index.md'), /A1–A148/)
 })
