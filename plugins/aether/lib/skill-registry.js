@@ -368,6 +368,14 @@ function noticesFile(dataDir) {
   return path.join(skillsDir(dataDir), 'notices.jsonl')
 }
 
+function rejectedFile(dataDir) {
+  return path.join(skillsDir(dataDir), 'rejected.jsonl')
+}
+
+function autoRunsFile(dataDir) {
+  return path.join(skillsDir(dataDir), 'auto-runs.jsonl')
+}
+
 function readJsonl(file) {
   try {
     if (!fs.existsSync(file)) return []
@@ -459,6 +467,76 @@ function readNotices(dataDir) {
     kind: entry.kind,
     name: entry.name,
   }))
+}
+
+function recordRejection(dataDir, entry = {}) {
+  if (!dataDir || !entry || typeof entry !== 'object') return false
+  const record = {
+    hash: entry.hash != null ? entry.hash : null,
+    name: entry.name != null ? entry.name : null,
+    source: entry.source != null ? entry.source : null,
+    topic: entry.topic != null ? entry.topic : null,
+    repo: entry.repo != null ? entry.repo : null,
+    reasons: Array.isArray(entry.reasons) ? entry.reasons : [],
+    time: typeof entry.time === 'number' ? entry.time : Date.now(),
+  }
+  try {
+    appendJsonl(rejectedFile(dataDir), record)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function readRejections(dataDir) {
+  if (!dataDir) return []
+  return readJsonl(rejectedFile(dataDir))
+}
+
+function isHashRejected(dataDir, hash) {
+  if (!dataDir || !hash || typeof hash !== 'string') return null
+  const entries = readRejections(dataDir)
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]
+    if (entry && entry.hash === hash) {
+      return {
+        hash: entry.hash,
+        name: entry.name != null ? entry.name : null,
+        source: entry.source != null ? entry.source : null,
+        reasons: Array.isArray(entry.reasons) ? entry.reasons : [],
+      }
+    }
+  }
+  return null
+}
+
+function recordAutoRun(dataDir, entry = {}) {
+  if (!dataDir || !entry || typeof entry !== 'object') return false
+  const record = {
+    time: typeof entry.time === 'number' ? entry.time : Date.now(),
+    repo: entry.repo != null ? entry.repo : null,
+    project: entry.project != null ? entry.project : null,
+    trigger: entry.trigger != null ? entry.trigger : null,
+    installed: Array.isArray(entry.installed) ? entry.installed : [],
+    rejected: Array.isArray(entry.rejected) ? entry.rejected : [],
+    errors: Array.isArray(entry.errors) ? entry.errors : [],
+  }
+  try {
+    appendJsonl(autoRunsFile(dataDir), record)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function readAutoRuns(dataDir, { repo } = {}) {
+  if (!dataDir) return []
+  const entries = readJsonl(autoRunsFile(dataDir))
+  if (repo == null) return entries
+  return withResolutionMemo(() => {
+    const filter = repoFilter(repo)
+    return entries.filter((entry) => sameRepo(entry, filter))
+  })
 }
 
 function slash(value) {
@@ -738,6 +816,8 @@ module.exports = {
   installsFile,
   usesFile,
   noticesFile,
+  rejectedFile,
+  autoRunsFile,
   loadSkillsConfig,
   recordCreated,
   readCreated,
@@ -747,6 +827,11 @@ module.exports = {
   readUses,
   recordNotice,
   readNotices,
+  recordRejection,
+  readRejections,
+  isHashRejected,
+  recordAutoRun,
+  readAutoRuns,
   canonicalRepo,
   skillRelPath,
   alreadyInGitBefore,

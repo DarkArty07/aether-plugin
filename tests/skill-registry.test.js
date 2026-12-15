@@ -283,3 +283,65 @@ test('recordUse returns false and does not throw when uses.jsonl cannot be writt
   fs.mkdirSync(reg.usesFile(data), { recursive: true })
   assert.equal(reg.recordUse(data, { session: 's1', kind: 'run', run: 'r1', task: 't1', skills: ['pxl'] }), false)
 })
+
+test('skill-registry: records and matches rejected skill hashes', (t) => {
+  const dataDir = tempDir(t)
+  assert.equal(reg.isHashRejected(dataDir, 'sha256-abc'), null)
+  assert.equal(
+    reg.recordRejection(dataDir, {
+      hash: 'sha256-abc',
+      name: 'bad-skill',
+      source: 'x/y',
+      topic: 'godot',
+      repo: '/repo',
+      reasons: ['unsafe'],
+      time: 1,
+    }),
+    true
+  )
+  const hit = reg.isHashRejected(dataDir, 'sha256-abc')
+  assert.equal(hit.name, 'bad-skill')
+  assert.deepEqual(hit.reasons, ['unsafe'])
+  assert.equal(hit.source, 'x/y')
+  assert.equal(hit.hash, 'sha256-abc')
+  assert.equal(reg.isHashRejected(dataDir, 'sha256-changed'), null)
+  const all = reg.readRejections(dataDir)
+  assert.equal(all.length, 1)
+  assert.equal(all[0].topic, 'godot')
+  assert.equal(all[0].repo, '/repo')
+  assert.equal(all[0].time, 1)
+})
+
+test('skill-registry: records and reads auto-runs with optional repo filter', (t) => {
+  const dataDir = tempDir(t)
+  assert.deepEqual(reg.readAutoRuns(dataDir), [])
+  assert.equal(
+    reg.recordAutoRun(dataDir, {
+      time: 100,
+      repo: '/repo-a',
+      project: 'proj-a',
+      trigger: 'session-start',
+      installed: ['godot'],
+      rejected: [],
+      errors: [],
+    }),
+    true
+  )
+  assert.equal(
+    reg.recordAutoRun(dataDir, {
+      time: 200,
+      repo: '/repo-b',
+      project: 'proj-b',
+      trigger: 'design',
+      installed: [],
+      rejected: ['bad-skill'],
+      errors: ['timeout'],
+    }),
+    true
+  )
+  assert.equal(reg.readAutoRuns(dataDir).length, 2)
+  const onlyA = reg.readAutoRuns(dataDir, { repo: '/repo-a' })
+  assert.equal(onlyA.length, 1)
+  assert.equal(onlyA[0].trigger, 'session-start')
+  assert.deepEqual(onlyA[0].installed, ['godot'])
+})
