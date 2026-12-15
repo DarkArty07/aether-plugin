@@ -80,7 +80,7 @@ Aether searches for skills by itself, with no model deciding whether to search, 
 - at each design, short or full (`/aether:design`);
 - when a delegate task that edits starts.
 
-The search runs in the background (`aether-plan skills auto`), so the session, the design and the delegate do not wait for it. Each run follows the same steps:
+At session start and when an editing delegate starts, the search runs in the background (`aether-plan skills auto`), so neither waits for it. At design, the same steps run inside `/aether:design`, which waits for them and reports the result in its `skills` field. Each search follows the same steps:
 1. **Topics by rule.** The topics come from the project's dependency manifests (such as `package.json`, `requirements.txt` or `project.godot`), its file extensions and the text of the task or of the intent card. `aether-plan skills topics` derives them with no model, and the rule is not limited to a fixed list. `aether:skill-scout` may add topics, but it can never remove the rule's topics, nor leave the search empty when the rule produced some.
 2. **At most 3 topics per moment**, the rule's first. A topic that an installed project skill already covers is not searched.
 3. **The best candidate per topic.** Each topic keeps only its best candidate: trusted authors are asked first, then the rest of the registry in the order it returns.

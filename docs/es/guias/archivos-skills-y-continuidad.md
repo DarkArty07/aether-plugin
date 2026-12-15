@@ -80,7 +80,7 @@ Aether busca skills por sí mismo, sin que ningún modelo decida si conviene bus
 - en cada diseño, corto o completo (`/aether:design`);
 - al iniciar una tarea delegada que edita.
 
-La búsqueda corre en segundo plano (`aether-plan skills auto`), así que la sesión, el diseño y el delegado no esperan a que termine. Cada ejecución sigue los mismos pasos:
+Al iniciar la sesión y al arrancar un delegado que edita, la búsqueda corre en segundo plano (`aether-plan skills auto`), así que ninguno de los dos espera a que termine. En el diseño, los mismos pasos corren dentro de `/aether:design`, que sí espera su resultado y lo informa en su campo `skills`. Cada búsqueda sigue los mismos pasos:
 1. **Temas por regla.** Los temas salen de los manifiestos de dependencias del proyecto (como `package.json`, `requirements.txt` o `project.godot`), de sus extensiones de archivo y del texto de la tarea o de la tarjeta de intención. `aether-plan skills topics` los deriva sin modelo, y la regla no se limita a una lista fija. `aether:skill-scout` puede añadir temas, pero nunca quitar los de la regla ni dejar la búsqueda vacía cuando la regla produjo alguno.
 2. **Como máximo 3 temas por momento**, primero los de la regla. Un tema que ya cubre una skill instalada en el proyecto no se busca.
 3. **La mejor candidata por tema.** Cada tema conserva solo su mejor candidata: se pregunta primero a los autores de confianza y después al resto del registro, en el orden que devuelve.
