@@ -155,3 +155,13 @@ test('components.md maps plugins/aether-ext: its launcher, bin, hooks, lib and s
     assert.ok(fs.existsSync(path.join(__dirname, '..', 'plugins', 'aether-ext', folder)), `${folder} exists`)
   }
 })
+
+test('components.md declares skill-auto.js in the skill family, with the background search and drain (spec 060, R15)', () => {
+  const section = fs.readFileSync(path.join(__dirname, '..', 'docs', 'reference', 'components.md'), 'utf8').split(/^## /m).find((part) => part.startsWith('Library families'))
+  const row = section.split('\n').find((line) => line.startsWith('| skill |'))
+  assert.ok(row, 'the page has a skill family row')
+  assert.ok(row.includes('`skill-auto.js`'), 'the skill family names skill-auto.js')
+  assert.ok(fs.existsSync(path.join(__dirname, '..', 'plugins', 'aether', 'lib', 'skill-auto.js')))
+  const plan = fs.readFileSync(path.join(__dirname, '..', 'docs', 'reference', 'components.md'), 'utf8').split('\n').find((line) => line.startsWith('| `aether-plan` |'))
+  for (const verb of ['skills topics', 'skills auto', 'skills drain']) assert.ok(plan.includes(verb), `the aether-plan row names ${verb}`)
+})
