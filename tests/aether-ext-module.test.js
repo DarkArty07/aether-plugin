@@ -92,7 +92,13 @@ async function mount(envInit, { spawn = realSpawn } = {}) {
       }),
     },
     command: { register: async (c) => { calls.commands.push(c) } },
-    session: { messages: async () => MESSAGES, compact: async () => { calls.compacts++ } },
+    session: {
+      messages: async () => MESSAGES,
+      compact: async (opts = {}) => {
+        calls.compacts++
+        return handlers['session.compact']($, { trigger: 'plugin', messages: MESSAGES, ...opts }, plainNext())
+      },
+    },
     prompt: { compose: async () => ({ sections: COMPOSED }) },
     tool: { list: async () => TOOLS },
     fs: { write: async () => { calls.writes++ } },
@@ -310,11 +316,11 @@ test('R16: a turn that ends above the percentage of the window compacts once, th
   assert.ok(m.calls.status[m.calls.status.length - 1].includes('170k/200k'), m.calls.status.join('|'))
   const complete = plainNext()
   await m.handlers['turn.complete'](m.$, { turnId: 't1' }, complete)
-  s.server.close()
   assert.equal(complete.called, 1)
   assert.equal(m.calls.compacts, 1)
   assert.ok(!String(m.calls.status[m.calls.status.length - 1]).includes('170k'))
   await m.handlers['turn.complete'](m.$, { turnId: 't2' }, plainNext())
+  s.server.close()
   assert.equal(m.calls.compacts, 1)
 })
 
@@ -359,7 +365,8 @@ test('R16: a context that no longer fits compacts at the end of the turn and ask
   const { chunks } = await step(m)
   s.server.close()
   assert.match(chunks[0].text, /compact/i)
-  assert.match(chunks[0].text, /Send your message again/)
+  assert.doesNotMatch(chunks[0].text, /will be compacted/)
+  assert.match(chunks[0].text, /shortened tool outputs/)
   await assert.doesNotReject(m.handlers['turn.complete'](m.$, { turnId: 't1' }, plainNext()))
   assert.equal(m.calls.compacts, 1)
 })
@@ -813,4 +820,171 @@ process.stdin.on('data', (c) => {
   assert.equal(m.calls.spawns.filter((sp) => sp.argv[1].endsWith('/mcp.mjs')).length, 1)
   const body3 = JSON.parse(s.seen[2].body)
   assert.deepEqual(body3.tools.find((t) => t.name === 'mcp__rea__open_binary').input_schema.required, ['path'])
+})
+
+const compactStreamAnswer = (summary = 'Session continues from an earlier summarized conversation.\n- Owner asked to test.') => (req, res) => {
+  res.writeHead(200, { 'content-type': 'text/event-stream' })
+  res.end(sse([
+    ['message_start', { message: { usage: { input_tokens: 100 } } }],
+    ['content_block_start', { index: 0, content_block: { type: 'text' } }],
+    ['content_block_delta', { index: 0, delta: { type: 'text_delta', text: summary } }],
+    ['message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 20 } }],
+    ['message_stop', {}],
+  ]))
+}
+
+test('055 R2, R8: session.compact answers manual, auto and plugin with neutral system, no tools, clipped transcript and resets state', async () => {
+  const { NEUTRAL } = await import(pathToFileURL(path.join(PLUGIN_ROOT, 'hooks', 'protocol.mjs')).href)
+  const s = await serve(compactStreamAnswer())
+  const m = await mount(active(s, { AETH_EXT_CTX: '200000' }))
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  // Switch model via /aeth-ext model to verify chosen model is used.
+  const modelsRes = await m.handlers['command.run:aeth-ext'](m.$, { args: 'model chosen-ext' }, plainNext())
+  assert.match(modelsRes.text, /chosen-ext/)
+  // Drive lastTokens up with a step
+  await step(m)
+  const bigWrite = 'W'.repeat(50000)
+  const transcriptMsgs = [
+    { role: 'user', text: 'please write big file', toolUses: [] },
+    { role: 'assistant', text: 'writing', toolUses: [{ id: 'w1', name: 'Write', input: { path: 'x.txt', content: bigWrite } }], toolResults: [{ tool_use_id: 'w1', content: 'ok' }] },
+  ]
+  for (const trigger of ['manual', 'auto', 'plugin']) {
+    const next = plainNext()
+    const res = await m.handlers['session.compact'](m.$, { trigger, instructions: 'keep file paths', messages: transcriptMsgs }, next)
+    assert.equal(next.called, 0, trigger)
+    assert.deepEqual(res, {
+      messages: [{ role: 'user', text: 'Session continues from an earlier summarized conversation.\n- Owner asked to test.', toolUses: [] }],
+    })
+    assert.ok(m.calls.status[m.calls.status.length - 1].includes('0/'), m.calls.status.join('|'))
+  }
+  s.server.close()
+  // seen[0] was /models, seen[1] was step, seen[2..4] were the 3 compactions
+  assert.equal(s.seen.length, 5)
+  const reqBody = JSON.parse(s.seen[2].body)
+  assert.equal(reqBody.model, 'chosen-ext')
+  assert.equal(reqBody.system, NEUTRAL.intro.text)
+  assert.equal(reqBody.system.includes('SYS A'), false)
+  assert.equal(reqBody.system.includes('SYS B'), false)
+  assert.equal('tools' in reqBody, false)
+  assert.equal(reqBody.messages.length, 1)
+  assert.equal(reqBody.messages[0].role, 'user')
+  assert.equal(typeof reqBody.messages[0].content, 'string')
+  assert.ok(reqBody.messages[0].content.includes('keep file paths'))
+  assert.ok(reqBody.messages[0].content.includes('[tool Write]'))
+  assert.equal(reqBody.messages[0].content.includes('W'.repeat(2001)), false)
+  assert.equal(s.seen[2].body.includes(KEY), false)
+})
+
+test('055 R3: precompute is vetoed with skip and makes no server call', async () => {
+  const s = await serve(compactStreamAnswer())
+  const m = await mount(active(s))
+  const next = plainNext()
+  const res = await m.handlers['session.compact'](m.$, { trigger: 'precompute', messages: [{ role: 'user', text: 'hi', toolUses: [] }] }, next)
+  s.server.close()
+  assert.equal(next.called, 0)
+  assert.equal(s.seen.length, 0)
+  assert.ok(typeof res.skip === 'string' && res.skip.length > 0)
+})
+
+test('055 R4: failures return skip with host and never key, context exceeded names model, /clear and /aeth-ext off, and guard stops auto retries', async () => {
+  let mode = '500'
+  const s = await serve((req, res) => {
+    if (mode === '500') {
+      res.writeHead(500, { 'content-type': 'text/plain' })
+      res.end(`server err ${KEY}`)
+      return
+    }
+    if (mode === 'ctx') {
+      res.writeHead(400, { 'content-type': 'application/json' })
+      res.end('{"error":{"message":"request exceeds the available context size"}}')
+      return
+    }
+    if (mode === 'empty') {
+      compactStreamAnswer('   ')(req, res)
+      return
+    }
+    compactStreamAnswer('Recovered summary.')(req, res)
+  })
+  const m = await mount(active(s))
+  const msgs = [{ role: 'user', text: 'hello', toolUses: [] }]
+
+  // 1. 500 error -> skip with host, no key, no next; second auto with same length is guarded (still 1 server call)
+  const next1 = plainNext()
+  const r1 = await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: msgs }, next1)
+  assert.equal(next1.called, 0)
+  assert.ok(r1.skip.includes(s.host), r1.skip)
+  assert.equal(r1.skip.includes(KEY), false)
+  assert.equal(s.seen.length, 1)
+
+  const r2 = await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: msgs }, plainNext())
+  assert.equal(r2.skip, r1.skip)
+  assert.equal(s.seen.length, 1)
+
+  // 2. manual retry bypasses the guard; test context exceeded order
+  mode = 'ctx'
+  const rCtx = await m.handlers['session.compact'](m.$, { trigger: 'manual', messages: msgs }, plainNext())
+  assert.equal(s.seen.length, 2)
+  assert.ok(rCtx.skip.includes(s.host), rCtx.skip)
+  assert.ok(rCtx.skip.includes('ext-model'), rCtx.skip)
+  const idxModel = rCtx.skip.indexOf('ext-model')
+  const idxClear = rCtx.skip.indexOf('/clear')
+  const idxOff = rCtx.skip.indexOf('/aeth-ext off')
+  assert.ok(idxModel >= 0 && idxClear > idxModel && idxOff > idxClear, rCtx.skip)
+  assert.match(rCtx.skip, /Anthropic/)
+
+  // 3. empty summary -> skip
+  mode = 'empty'
+  const rEmpty = await m.handlers['session.compact'](m.$, { trigger: 'manual', messages: msgs }, plainNext())
+  assert.equal(s.seen.length, 3)
+  assert.ok(rEmpty.skip.includes(s.host))
+
+  // 4. manual recovery succeeds and clears guard
+  mode = 'ok'
+  const rOk = await m.handlers['session.compact'](m.$, { trigger: 'manual', messages: msgs }, plainNext())
+  s.server.close()
+  assert.equal(s.seen.length, 4)
+  assert.equal(rOk.messages[0].text, 'Recovered summary.')
+})
+
+test('055 R5: agentId, dormant session and external model off pass session.compact to next', async () => {
+  const s = await serve(compactStreamAnswer())
+  // Dormant
+  const dormant = await mount({ AETH_EXT_URL: `http://${s.host}/v1/messages`, AETH_EXT_MODEL: 'm' })
+  const nDormant = plainNext()
+  assert.deepEqual(await dormant.handlers['session.compact'](dormant.$, { trigger: 'manual', messages: [] }, nDormant), { passed: true })
+  assert.equal(nDormant.called, 1)
+
+  // Active with agentId and with /aeth-ext off
+  const m = await mount(active(s))
+  const nAgent = plainNext()
+  assert.deepEqual(await m.handlers['session.compact'](m.$, { trigger: 'auto', agentId: 'sub-1', messages: [] }, nAgent), { passed: true })
+  assert.equal(nAgent.called, 1)
+
+  await m.handlers['command.run:aeth-ext'](m.$, { args: 'off' }, plainNext())
+  const nOff = plainNext()
+  assert.deepEqual(await m.handlers['session.compact'](m.$, { trigger: 'manual', messages: [] }, nOff), { passed: true })
+  assert.equal(nOff.called, 1)
+  s.server.close()
+  assert.equal(s.seen.length, 0)
+})
+
+test('055 R6, R8: turn.complete with skip does not reset lastTokens to 0 and does not throw', async () => {
+  let failCompact = false
+  const s = await serve((req, res) => {
+    if (failCompact) {
+      res.writeHead(500, { 'content-type': 'text/plain' })
+      res.end('down')
+      return
+    }
+    answer({ input_tokens: 170000 })(req, res)
+  })
+  const m = await mount(active(s))
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  await step(m)
+  assert.ok(m.calls.status[m.calls.status.length - 1].includes('170k/200k'))
+  failCompact = true
+  await assert.doesNotReject(m.handlers['turn.complete'](m.$, { turnId: 't1' }, plainNext()))
+  s.server.close()
+  assert.equal(m.calls.compacts, 1)
+  assert.ok(m.calls.status[m.calls.status.length - 1].includes('170k/200k'))
 })

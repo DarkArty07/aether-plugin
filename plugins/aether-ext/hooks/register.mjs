@@ -4,13 +4,13 @@
 // so every function that takes $ is declared here, and the state they read and write lives in one
 // object that register() creates and passes to them. A test can build several instances.
 
-import { neutralSystem, parseMcpServer, PICKER_NEXT_VALUE, PICKER_PREV_VALUE, paginatePickerModels, pickerInitialPage, selectTools } from './protocol.mjs'
+import { compactUserMessage, NEUTRAL, neutralSystem, parseMcpServer, PICKER_NEXT_VALUE, PICKER_PREV_VALUE, paginatePickerModels, pickerInitialPage, selectTools } from './protocol.mjs'
 
 const DEFAULT_CTX = 200000
 const DEFAULT_MAX_TOKENS = 16384
 const DEFAULT_COMPACT_PCT = 80
 const OFF_TEXT = "Off: the session's Anthropic model answers."
-const CONTEXT_SUFFIX = ' The conversation is too long for this model: it will be compacted when the turn ends. Send your message again.'
+const CONTEXT_SUFFIX = ' The conversation is too long for this model. Compaction will be attempted when the turn ends with shortened tool outputs; if that fails, the notice will say what to do.'
 const PICKER_PANE_ID = 'aeth-ext-models'
 const PICKER_SELECT_KEY = 'aeth-ext-model-select'
 const ARGUMENT_HINT = 'on|off|status|models [text]|model <id>'
@@ -297,6 +297,7 @@ export function register(on) {
     chosen: null,
     picker: null,
     needsCompact: false,
+    compactGuard: null,
     lastTokens: 0,
     stepMaxIndex: -1,
     // Full descriptions observed via tool.describe ($.tool.list truncates at 300 chars).
@@ -551,6 +552,68 @@ export function register(on) {
       return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null }
     })
 
+  on('session.compact', async ($, e, next) => {
+    const cfg = await config(state, $)
+    if (!cfg || !state.enabled || (e && e.agentId !== undefined)) return next(e)
+    if (e && e.trigger === 'precompute') {
+      return { skip: 'aether-ext: precompute compaction disabled while external model is active.' }
+    }
+    const messages = Array.isArray(e && e.messages) ? e.messages : []
+    const trigger = e && e.trigger
+    if ((trigger === 'auto' || trigger === 'plugin') && state.compactGuard && state.compactGuard.count === messages.length) {
+      return { skip: state.compactGuard.reason }
+    }
+    const model = currentModel(state, cfg)
+    const host = hostOf(cfg.url)
+    const payload = {
+      url: cfg.url,
+      model,
+      maxTokens: cfg.maxTokens,
+      system: NEUTRAL.intro.text,
+      messages: [{ role: 'user', content: compactUserMessage(messages, e && e.instructions) }],
+      tools: [],
+      pluginRoot: $.plugin.root,
+      configDir: '',
+    }
+    if (cfg.key) payload.key = cfg.key
+    let final = null
+    let error = null
+    try {
+      const child = $.process.spawn({
+        argv: ['node', `${$.plugin.root}/hooks/stream.mjs`],
+        input: JSON.stringify(payload),
+      })
+      for await (const msg of ndjson(child)) {
+        if (msg.kind === 'error') error = msg
+        else if (msg.kind === 'final') final = msg
+      }
+    } catch (err) {
+      const reason = `aether-ext: ${host} compaction failed (${err && err.message ? err.message : 'spawn error'}).`
+      state.compactGuard = { count: messages.length, reason }
+      return { skip: reason }
+    }
+    if (error && error.contextExceeded) {
+      const reason = `aether-ext (${host}): the conversation does not fit in ${model}'s context window even in shortened form. Start fresh with /clear (context is lost), or use /aeth-ext off to continue the conversation in Claude (sent to Anthropic).`
+      state.compactGuard = { count: messages.length, reason }
+      return { skip: reason }
+    }
+    const summary = final && typeof final.answer === 'string' ? final.answer.trim() : ''
+    if (error || !final || !summary) {
+      const reason = error && error.message
+        ? String(error.message)
+        : !final
+          ? `aether-ext: ${host} did not answer during compaction.`
+          : `aether-ext: ${host} returned an empty compaction summary.`
+      state.compactGuard = { count: messages.length, reason }
+      return { skip: reason }
+    }
+    state.compactGuard = null
+    state.lastTokens = 0
+    state.needsCompact = false
+    setStatus($, statusText(state, cfg))
+    return { messages: [{ role: 'user', text: summary, toolUses: [] }] }
+  })
+
   on('turn.complete', async ($, e, next) => {
     const res = await next(e)
     const cfg = await config(state, $)
@@ -559,8 +622,6 @@ export function register(on) {
     try {
       $.ui.log(`External model ${currentModel(state, cfg)} reached ${formatK(state.lastTokens)}/${formatK(currentCtx(state, cfg))} tokens; compacting the conversation...`)
       await $.session.compact()
-      state.lastTokens = 0
-      setStatus($, statusText(state, cfg))
     } catch {
       // Compaction is refused when another turn has already started.
     }

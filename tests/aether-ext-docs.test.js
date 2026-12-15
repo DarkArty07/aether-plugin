@@ -53,7 +53,7 @@ test('the setup skill has the shell lines as a bullet of their own, not under AE
 })
 
 test('the decision range reaches A141 in the index, decisions A140 and A141 quote the owner words, and contributing.md says test:mod also runs aether-ext', () => {
-  assert.ok(read('docs/index.md').includes('A1–A147'))
+  assert.ok(read('docs/index.md').includes('A1–A148'))
   const row = read('docs/decisions.md').split('\n').find((l) => l.startsWith('| A140 |'))
   assert.ok(row, 'A140 is recorded')
   for (const words of ['cambiar los modelos dntro de una conversacion', 'que el selectore de meodleos sea el comando']) assert.ok(row.includes(words), words)
@@ -72,4 +72,21 @@ test('the decision range reaches A141 in the index, decisions A140 and A141 quot
   const contributing = read('docs/contributing.md')
   assert.ok(contributing.includes('`npm run test:mod` also runs `claude plugin test plugins/aether-ext`'))
   assert.ok(contributing.includes('`npm run test:mod` runs `claude plugin test plugins/aether`: the mod, with the usage meter, ops and delegation, on the test engine with a simulated model.'))
+})
+
+test('055 R7: guide and decision A148 document external compaction, disabled recap and what stays on Anthropic', () => {
+  const guide = read(PAGE)
+  assert.ok(guide.includes('CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0'))
+  assert.ok(guide.includes('/recap'))
+  assert.doesNotMatch(guide, /and compaction stay on Claude/)
+  const a148 = read('docs/decisions.md').split('\n').find((l) => l.startsWith('| A148 |'))
+  assert.ok(a148, 'A148 is recorded')
+  for (const quote of [
+    'muchas veces cuando uso aeth ext, lo uso porque no quiero usar los modelos de antropic',
+    'creo que habria que cambiqr la comptacion y recap no?',
+    'recap lo apaga aeth ext al entrar, funciona de manera normal en situaciones normale spero en aeth-ext se apaga.',
+    'Reemplazado por A148',
+  ]) {
+    assert.ok(a148.includes(quote), quote)
+  }
 })
