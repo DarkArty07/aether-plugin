@@ -583,3 +583,32 @@ test('removeMergedWorktree (R7): a dry run reports what it would remove and remo
   assert.equal(fs.existsSync(wt), true)
   assert.equal(branchNames(f.dir).includes('worktree-agent-6'), true)
 })
+
+// Spec 036 R12 and spec 062 R9 b: the PostToolUse path loads neither guard.js nor git-hygiene.js until a Bash command lands work.
+const LIB = path.join(__dirname, '..', 'plugins', 'aether', 'lib')
+function loadedInChild(modules, file) {
+  const script = [
+    `require(${JSON.stringify(path.join(LIB, file))})`,
+    `const loaded = Object.keys(require.cache).map((p) => p.replace(/\\\\/g, '/'))`,
+    `const hit = ${JSON.stringify(modules)}.filter((m) => loaded.some((p) => p.endsWith('lib/' + m)))`,
+    'if (hit.length) { console.error("loaded: " + hit.join(", ")); process.exit(1) }',
+  ].join('; ')
+  return spawnSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), encoding: 'utf8' })
+}
+
+test('requiring continuity-posttool.js loads neither guard.js nor git-hygiene.js', () => {
+  const r = loadedInChild(['guard.js', 'git-hygiene.js'], 'continuity-posttool.js')
+  assert.equal(r.status, 0, r.stderr)
+})
+
+test('requiring git-hygiene.js does not load guard.js', () => {
+  const r = loadedInChild(['guard.js'], 'git-hygiene.js')
+  assert.equal(r.status, 0, r.stderr)
+})
+
+test('landsWork is true for a push or a merge to main, and false for git status', (t) => {
+  const { landsWork } = require('../plugins/aether/lib/git-hygiene.js')
+  const cwd = tempDir(t, 'hyg-lands-')
+  assert.equal(landsWork('git push origin main', cwd, {}), true)
+  assert.equal(landsWork('git status', cwd, {}), false)
+})

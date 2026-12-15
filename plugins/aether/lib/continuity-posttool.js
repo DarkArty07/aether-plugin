@@ -9,8 +9,6 @@ const os = require('node:os')
 const { createHash } = require('node:crypto')
 const { commandSegments, dropWrappers, nameOf, redirectTargets } = require('./bash-parse.js')
 const { isAetherSession, LEAD_AGENT } = require('./session.js')
-const { irreversibleClasses } = require('./guard.js')
-const { sweep } = require('./git-hygiene.js')
 const treeCheck = require('./tree-check.js')
 const skillRegistry = require('./skill-registry.js')
 const skillReview = require('./skill-review.js')
@@ -179,15 +177,28 @@ function directTurnBudget(input, ctx) {
 
 // Spec 062 R9 b: after a Bash command that takes work to main (merge-main) or pushes (push), the git hygiene sweep runs in
 // the Lead's own session and its line goes to the Lead's context. Any other command, a subagent and a plain session do
-// nothing: no fetch, no stamp, no line.
+// nothing: no fetch, no stamp, no line. The command is first read by a cheap test here, so that git-hygiene.js (and the
+// guard it asks) is loaded only for a command with a git or gh word followed by push, merge or pull in its segment.
+const LAND_TOOLS = new Set(['git', 'gh'])
+const LAND_VERBS = new Set(['push', 'merge', 'pull'])
+
+function mayLand(command) {
+  return commandSegments(command).some((words) => {
+    const argv = dropWrappers(words)
+    const at = argv.findIndex((word) => LAND_TOOLS.has(nameOf(word)))
+    return at !== -1 && argv.slice(at + 1).some((word) => LAND_VERBS.has(word))
+  })
+}
+
 function hygienePostLanding(input, ctx = {}) {
   if (!input || input.tool_name !== 'Bash' || input.agent_id) return null
   if (input.agent_type !== undefined && input.agent_type !== '' && input.agent_type !== LEAD_AGENT) return null
   const command = input.tool_input?.command
   if (typeof command !== 'string' || typeof input.session_id !== 'string' || !ctx.dataDir || !isAetherSession(ctx.dataDir, input.session_id)) return null
+  if (!mayLand(command)) return null
   const cwd = input.cwd || '.'
-  const classes = irreversibleClasses(command, cwd, ctx.env)
-  if (!classes.includes('merge-main') && !classes.includes('push')) return null
+  const { landsWork, sweep } = require('./git-hygiene.js')
+  if (!landsWork(command, cwd, ctx.env)) return null
   const env = ctx.env ?? process.env
   const { line } = sweep(cwd, { sessionId: input.session_id, env, spanish: isSpanish(env), dataDir: ctx.dataDir })
   return line || null
