@@ -48,7 +48,7 @@
 
 7. **Guardia de acciones irreversibles (`lib/guard.js`, `lib/skill-rules.js`).** La instalación revisada en proyecto (`installForDesign` / `copyReviewed`) no pasa por Bash `npx skills add` ni escribe en `pending.jsonl`. `installClass` en `lib/skill-rules.js` devuelve `'skill-install'` para todo `npx skills add` manual sin depender de `trusted.json`, y `guard.js` mantiene la clase `skill-install` para instalaciones globales (`-g`, `--global`, `~/.agents/skills/`, `~/.claude/skills/`). *Serves: C8 (R12).*
 
-8. **Documentación y decisión A148.** Se actualizan `plugins/aether/skills/using-aether/SKILL.md`, `plugins/aether/skills/designing/SKILL.md`, `plugins/aether/skills/skills/SKILL.md`, `plugins/aether/agents/skill-scout.md`, `plugins/aether/agents/skill-reviewer.md`, `docs/guide/project-files-and-skills.md`, `docs/es/guias/archivos-skills-y-continuidad.md`, `docs/reference/components.md`, `docs/decisions.md` (nueva fila `A148`), `docs/index.md` y sus pruebas de integridad. *Serves: C10 (R14).*
+8. **Documentación y decisión A151.** Se actualizan `plugins/aether/skills/using-aether/SKILL.md`, `plugins/aether/skills/designing/SKILL.md`, `plugins/aether/skills/skills/SKILL.md`, `plugins/aether/agents/skill-scout.md`, `plugins/aether/agents/skill-reviewer.md`, `docs/guide/project-files-and-skills.md`, `docs/es/guias/archivos-skills-y-continuidad.md`, `docs/reference/components.md`, `docs/decisions.md` (nueva fila `A151`), `docs/index.md` y sus pruebas de integridad. *Serves: C10 (R14).*
 
 ## Files
 
@@ -64,7 +64,7 @@
 - `plugins/aether/lib/delegate-task.js`: dispara búsqueda en segundo plano en `begin` para delegados que editan (`owns.length > 0`).
 - `plugins/aether/lib/report.js` y `plugins/aether/bin/aether-report`: añade salida `--skills --line` para el brief final.
 - `plugins/aether/skills/using-aether/SKILL.md`, `plugins/aether/skills/designing/SKILL.md`, `plugins/aether/skills/skills/SKILL.md`, `plugins/aether/agents/skill-scout.md`, `plugins/aether/agents/skill-reviewer.md`: documentación operativa y reglas actualizadas.
-- `docs/guide/project-files-and-skills.md`, `docs/es/guias/archivos-skills-y-continuidad.md`, `docs/reference/components.md`, `docs/decisions.md`, `docs/index.md`: guías, tabla de componentes y decisión A148.
+- `docs/guide/project-files-and-skills.md`, `docs/es/guias/archivos-skills-y-continuidad.md`, `docs/reference/components.md`, `docs/decisions.md`, `docs/index.md`: guías, tabla de componentes y decisión A151.
 - `tests/*.test.js`: pruebas unitarias y de integración sin red ni modelo (`skill-topics`, `skill-registry`, `pending`, `guard-skills`, `skill-design`, `skill-auto`, `skill-auto-delegate`, `session-start-tidy`, `defect-045-*`, `defect-046*`, `docs-*`, `components-docs`, `agents`, `copies-classes`).
 
 ## Verification

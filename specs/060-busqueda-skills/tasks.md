@@ -26,7 +26,7 @@
 - [ ] T008 [P] [US1] Disparar búsqueda en segundo plano y emitir aviso de una línea en `plugins/aether/lib/session-start.js` → Task 8
 - [ ] T009 [P] [US3] Disparar búsqueda en segundo plano al iniciar delegados de edición en `plugins/aether/lib/delegate-task.js` → Task 9
 - [ ] T010 [P] [US7] Actualizar skills y agentes del plugin en `plugins/aether/skills/` y `plugins/aether/agents/` → Task 10
-- [ ] T011 [P] [US7] Actualizar guías en inglés/español y añadir decisión A148 en `docs/decisions.md` → Task 11
+- [ ] T011 [P] [US7] Actualizar guías en inglés/español y añadir decisión A151 en `docs/decisions.md` → Task 11
 
 ### Task 1: Derivación determinista de temas en `skill-topics.js`
 
@@ -420,7 +420,7 @@ test('plugin skills and agents: reflect autonomous project-scoped skill search a
 - Los skills y agentes del plugin están actualizados y coherentes entre sí.
 - `node --test tests/defect-045-skills-docs.test.js tests/agents.test.js tests/copies-classes.test.js` pasa en verde.
 
-### Task 11: Guías de usuario y decisión A148
+### Task 11: Guías de usuario y decisión A151
 
 **Aether:**
 - Area: docs
@@ -430,16 +430,16 @@ test('plugin skills and agents: reflect autonomous project-scoped skill search a
 
 **Interfaces:**
 - `docs/guide/project-files-and-skills.md` y `docs/es/guias/archivos-skills-y-continuidad.md`: actualizan las guías en inglés y español con el nuevo flujo autónomo, ámbito de proyecto, caché de rechazos y drenaje de pendientes.
-- `docs/decisions.md`: añade fila `A148` documentando la decisión y su alcance (`spec 060`), y actualiza `docs/index.md`, `tests/docs-032.test.js` y `tests/docs-facts.test.js` con el nuevo rango `A1–A148`.
+- `docs/decisions.md`: añade fila `A151` documentando la decisión y su alcance (`spec 060`), y actualiza `docs/index.md`, `tests/docs-032.test.js` y `tests/docs-facts.test.js` con el nuevo rango `A1–A151`.
 
 **Tests (write first):**
 ```js
-test('docs: decision A148 exists and docs-facts/defect-046-docs pass', () => {
+test('docs: decision A151 exists and docs-facts/defect-046-docs pass', () => {
   const decisions = fs.readFileSync('docs/decisions.md', 'utf8')
-  assert.match(decisions, /\| A148 \|/)
+  assert.match(decisions, /\| A151 \|/)
 })
 ```
 
 **Acceptance:**
-- Las guías en inglés/español, `docs/decisions.md` (A148) y `docs/index.md` están actualizadas y coherentes.
+- Las guías en inglés/español, `docs/decisions.md` (A151) y `docs/index.md` están actualizadas y coherentes.
 - `npm run check` pasa completamente en verde.
