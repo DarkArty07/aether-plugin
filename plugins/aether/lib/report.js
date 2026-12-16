@@ -1110,29 +1110,39 @@ function skillsLine({ dataDir, repo = null, session = null, cwd = null } = {}) {
   }
   const entries = readAutoRuns(dataDir, { repo: scope }).filter((entry) => !session || entry.session === session)
   if (entries.length === 0) return ''
-  const installed = []
-  const rejected = []
-  const errors = []
+  // Each run of a session repeats what a retry repeats, so each skill, rejection and failure is listed once (finding 10).
+  // Installed is keyed by its text (name and project, the uninstall command follows the name); rejected by name; failures by
+  // text, kept in the order of their latest occurrence, so the last one is the most recent.
+  const installed = new Map()
+  const rejected = new Map()
+  const failures = []
   for (const entry of entries) {
     const runProject = entry.project || (entry.repo ? path.basename(entry.repo) : '') || 'proyecto'
     for (const item of Array.isArray(entry.installed) ? entry.installed : []) {
       const project = cleanLinePart((item && typeof item === 'object' && item.project) || runProject)
       const text = formatInstalledItem(item, project)
-      if (text) installed.push(text)
+      if (text && !installed.has(text)) installed.set(text, text)
     }
     for (const item of Array.isArray(entry.rejected) ? entry.rejected : []) {
       const text = formatRejectedItem(item)
-      if (text) rejected.push(text)
+      const name = cleanLinePart(typeof item === 'string' ? item : item && item.name)
+      if (text && !rejected.has(name)) rejected.set(name, text)
     }
     for (const item of Array.isArray(entry.errors) ? entry.errors : []) {
       const text = formatErrorItem(item)
-      if (text) errors.push(text)
+      if (!text) continue
+      const at = failures.indexOf(text)
+      if (at >= 0) failures.splice(at, 1)
+      failures.push(text)
     }
   }
   const parts = []
-  if (installed.length > 0) parts.push(`Instaladas: ${installed.join(', ')}`)
-  if (rejected.length > 0) parts.push(`Rechazadas: ${rejected.join(', ')}`)
-  if (errors.length > 0) parts.push(`Fallos: ${errors.join(', ')}`)
+  if (installed.size > 0) parts.push(`Instaladas: ${[...installed.values()].join(', ')}`)
+  if (rejected.size > 0) parts.push(`Rechazadas: ${[...rejected.values()].join(', ')}`)
+  if (failures.length > 0) {
+    const more = failures.length > 1 ? ` (+${failures.length - 1} more)` : ''
+    parts.push(`Fallos: ${failures[failures.length - 1]}${more}`)
+  }
   return parts.join(' | ')
 }
 
