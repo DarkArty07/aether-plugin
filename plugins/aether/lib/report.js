@@ -1071,12 +1071,11 @@ const cleanLinePart = (text) => String(text ?? '').replace(/[\r\n]+/g, ' ').trim
 
 // The command that removes an installed skill from the project and its link (spec 060 R10, finding 15): the same text
 // as the uninstall command of skill-auto.js, built from the name so that a run recorded with the short form still reads right.
-const uninstallCommandFor = (name) => `rm -rf .agents/skills/${name} .claude/skills/${name}`
 
 function formatInstalledItem(item, project) {
   const name = cleanLinePart(typeof item === 'string' ? item : item && item.name)
   if (!name) return null
-  return `${name} (${project}: ${uninstallCommandFor(name)})`
+  return `${name} (${project}: ${require('./skill-auto.js').uninstallCommand(name)})`
 }
 
 function formatRejectedItem(item) {

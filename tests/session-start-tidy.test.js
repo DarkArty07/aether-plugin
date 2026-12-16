@@ -301,7 +301,7 @@ test('session-start: launches background skill search on subsequent sessions too
   main({ input, env, cwd: w.repo.dir, stdout, spawner })
 
   assert.equal(spawned.length, 1, 'one background search for this startup')
-  assert.deepEqual(spawned[0].args.slice(1), ['skills', 'auto', '--trigger', 'startup'])
+  assert.deepEqual(spawned[0].args.slice(1), ['skills', 'auto', '--trigger', 'startup', '--session', 's2'])
   assert.equal(spawned[0].opts.detached, true)
   assert.equal(spawned[0].child.unrefed, true, 'the search is not waited for')
 
