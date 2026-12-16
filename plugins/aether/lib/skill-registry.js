@@ -517,6 +517,7 @@ function recordAutoRun(dataDir, entry = {}) {
     repo: entry.repo != null ? entry.repo : null,
     project: entry.project != null ? entry.project : null,
     trigger: entry.trigger != null ? entry.trigger : null,
+    session: entry.session != null ? entry.session : null,
     installed: Array.isArray(entry.installed) ? entry.installed : [],
     rejected: Array.isArray(entry.rejected) ? entry.rejected : [],
     errors: Array.isArray(entry.errors) ? entry.errors : [],
@@ -527,6 +528,40 @@ function recordAutoRun(dataDir, entry = {}) {
   } catch {
     return false
   }
+}
+
+// A topic searched with no eligible candidate is not searched again for seven days (spec 060, finding 2). The file keeps
+// one line per search outcome, per repository; the newest line of a topic decides.
+const UNFOUND_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+function unfoundFile(dataDir) {
+  return path.join(skillsDir(dataDir), 'unfound-topics.jsonl')
+}
+
+function recordUnfoundTopic(dataDir, { repo, topic, time = Date.now() } = {}) {
+  if (!dataDir || typeof topic !== 'string' || !topic) return false
+  try {
+    appendJsonl(unfoundFile(dataDir), { repo: repo != null ? repo : null, topic, time })
+    return true
+  } catch {
+    return false
+  }
+}
+
+// The topics of one repository that were searched without an eligible candidate and are not yet expired.
+function unfoundTopics(dataDir, { repo = null, now = Date.now() } = {}) {
+  const live = new Set()
+  if (!dataDir) return live
+  const latest = new Map()
+  for (const entry of readJsonl(unfoundFile(dataDir))) {
+    if (!entry || entry.repo !== repo || typeof entry.topic !== 'string') continue
+    const at = typeof entry.time === 'number' ? entry.time : 0
+    if (!latest.has(entry.topic) || latest.get(entry.topic) <= at) latest.set(entry.topic, at)
+  }
+  for (const [topic, at] of latest) {
+    if (now - at < UNFOUND_TTL_MS) live.add(topic)
+  }
+  return live
 }
 
 function readAutoRuns(dataDir, { repo } = {}) {
@@ -832,6 +867,8 @@ module.exports = {
   isHashRejected,
   recordAutoRun,
   readAutoRuns,
+  recordUnfoundTopic,
+  unfoundTopics,
   canonicalRepo,
   skillRelPath,
   alreadyInGitBefore,

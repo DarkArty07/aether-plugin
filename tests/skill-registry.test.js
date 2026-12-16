@@ -345,3 +345,19 @@ test('skill-registry: records and reads auto-runs with optional repo filter', (t
   assert.equal(onlyA[0].trigger, 'session-start')
   assert.deepEqual(onlyA[0].installed, ['godot'])
 })
+
+test('skill-registry: an unfound topic is remembered per repository for seven days, and a repository never shares it (spec 060 finding 2)', (t) => {
+  const dataDir = tempDir(t, 'aether-unfound-')
+  const day = 24 * 60 * 60 * 1000
+  const now = Date.now()
+  reg.recordUnfoundTopic(dataDir, { repo: '/repo/a', topic: 'godot', time: now })
+  assert.ok(reg.unfoundTopics(dataDir, { repo: '/repo/a', now: now + 6 * day }).has('godot'))
+  assert.equal(reg.unfoundTopics(dataDir, { repo: '/repo/b', now: now + day }).has('godot'), false)
+  assert.equal(reg.unfoundTopics(dataDir, { repo: '/repo/a', now: now + 8 * day }).has('godot'), false, 'expired after seven days')
+})
+
+test('skill-registry: an auto-run records its session (spec 060 findings 11 and 25)', (t) => {
+  const dataDir = tempDir(t, 'aether-session-reg-')
+  reg.recordAutoRun(dataDir, { repo: '/repo/a', project: '/repo/a', trigger: 'delegate', session: 'sess-1' })
+  assert.equal(reg.readAutoRuns(dataDir)[0].session, 'sess-1')
+})

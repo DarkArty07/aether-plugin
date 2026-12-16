@@ -7,6 +7,7 @@
 // The owner's `skill-install` entries of `.aether/pending.jsonl` drain through the same review.
 // Family: skill.
 
+const crypto = require('node:crypto')
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -18,7 +19,7 @@ const { deriveTopics } = require('./skill-topics.js')
 const design = require('./skill-design.js')
 const installLib = require('./skill-install.js')
 const skillRules = require('./skill-rules.js')
-const { isHashRejected, readAutoRuns, recordAutoRun, recordInstall, recordRejection } = require('./skill-registry.js')
+const { isHashRejected, readAutoRuns, recordAutoRun, recordInstall, recordRejection, recordUnfoundTopic, unfoundTopics } = require('./skill-registry.js')
 
 const TRIGGERS = ['startup', 'delegate']
 const MAX_TOPICS = 3
@@ -43,8 +44,9 @@ function errorText(err) {
   return String((err && err.message) || err)
 }
 
-// The line of an installed skill's uninstall command, as report.js formats it.
-const uninstallCmdFor = (name) => `rm -rf .agents/skills/${name}`
+// The command that removes an installed skill: its folder and the project link that copyReviewed creates. Removing the
+// folder alone leaves a dangling link, which blocks a later install of the same skill (finding 15).
+const uninstallCommand = (name) => `rm -rf .agents/skills/${name} .claude/skills/${name}`
 
 // Collapses every run of whitespace, newlines included, into one space: a reason or a path cannot break the
 // session-start notice into a second line.
@@ -128,6 +130,15 @@ function skillTargets(command) {
   })
 }
 
+// A global install (-g), or one that writes into a personal skills folder, is never drained into the project (finding 13).
+function isPersonalInstall(command, home) {
+  const install = skillRules.parseInstall(command)
+  if (!install) return false
+  if (install.global) return true
+  const text = String(command)
+  return ['.agents/skills', '.claude/skills'].some((rel) => text.includes(path.join(home, rel)) || text.includes(`~/${rel}`))
+}
+
 function skillFolder(root, name) {
   return path.join(root, '.agents', 'skills', name)
 }
@@ -169,12 +180,12 @@ function updateSkillsLock(projectRoot, { name, source, hash }) {
 // pending entry may go), false when it must wait for a retry (no name, a bad source, a failed download).
 function drainTarget(target, ctx) {
   const { name, source } = target
-  const { mainRoot, worktree, home, dataDir, env, runner, reviewer, result } = ctx
+  const { root, home, dataDir, env, runner, reviewer, result } = ctx
   if (!name || !installLib.ID_PATTERN.test(name)) {
     result.errors.push(`skill-install of "${source}" names no valid skill: kept in the owner's list`)
     return false
   }
-  if (isSkillFolder(skillFolder(mainRoot, name)) || isSkillFolder(skillFolder(worktree, name))) {
+  if (isSkillFolder(skillFolder(root, name))) {
     result.verified.push(name)
     return true
   }
@@ -182,14 +193,14 @@ function drainTarget(target, ctx) {
     result.errors.push(`${name}: invalid source "${source}": not downloaded`)
     return false
   }
-  const downloaded = installLib.fetchForReview({ source, name, env, runner, root: mainRoot })
+  const downloaded = installLib.fetchForReview({ source, name, env, runner, root: root })
   if (!downloaded.ok) {
     result.errors.push(`${name}: ${downloaded.errors.join('; ')}`)
     return false
   }
   const discard = () => {
     installLib.removeDir(downloaded.dir)
-    installLib.removeReviewRootIfEmpty(mainRoot)
+    installLib.removeReviewRootIfEmpty(root)
   }
   const cached = dataDir ? isHashRejected(dataDir, downloaded.hash) : null
   if (cached) {
@@ -201,14 +212,14 @@ function drainTarget(target, ctx) {
   const topic = { id: name, label: name.split('-').join(' '), skillKeywords: [name] }
   let code
   try {
-    code = design.codeReview(skillDir, { topic, installedNames: projectSkillNames(mainRoot), acceptedKeys: [] })
+    code = design.codeReview(skillDir, { topic, installedNames: projectSkillNames(root), acceptedKeys: [] })
   } catch (err) {
     code = { ok: false, problems: [`the code stage failed: ${errorText(err)}`] }
   }
   const rejectWith = (reasons) => {
     discard()
     if (dataDir) {
-      recordRejection(dataDir, { hash: downloaded.hash, name, source, topic: name, repo: mainRoot, reasons, time: Date.now() })
+      recordRejection(dataDir, { hash: downloaded.hash, name, source, topic: name, repo: root, reasons, time: Date.now() })
     }
     result.rejected.push({ name, source, reasons })
     return true
@@ -223,18 +234,18 @@ function drainTarget(target, ctx) {
     return false
   }
   if (!review.approved) return rejectWith(review.reasons)
-  const copied = installLib.copyReviewed({ from: skillDir, name, hash: downloaded.hash, projectRoot: mainRoot, home })
+  const copied = installLib.copyReviewed({ from: skillDir, name, hash: downloaded.hash, projectRoot: root, home })
   discard()
   if (!copied.ok) {
     result.errors.push(`${name}: ${copied.errors.join('; ')}`)
     return false
   }
   if (dataDir) {
-    recordInstall(dataDir, { time: Date.now(), session: null, source, scope: 'project', repo: mainRoot, name, path: skillFolder(mainRoot, name), hash: copied.hash })
+    recordInstall(dataDir, { time: Date.now(), session: null, source, scope: 'project', repo: root, name, path: skillFolder(root, name), hash: copied.hash })
   }
-  const lockWarning = updateSkillsLock(mainRoot, { name, source, hash: copied.hash })
+  const lockWarning = updateSkillsLock(root, { name, source, hash: copied.hash })
   if (lockWarning) result.errors.push(`${name}: ${lockWarning}`)
-  result.installed.push({ name, source, project: mainRoot, uninstallCmd: uninstallCmdFor(name) })
+  result.installed.push({ name, source, project: root, uninstallCmd: uninstallCommand(name) })
   return true
 }
 
@@ -243,10 +254,15 @@ function drainTarget(target, ctx) {
 function drainPendingSkills({ cwd, home = os.homedir(), dataDir, env = process.env, runner, reviewer } = {}) {
   const paths = projectPaths(cwd)
   const reviewFn = reviewer || ((candidate) => reviewSkillWithCli(candidate, { env, runner }))
-  const result = { installed: [], verified: [], rejected: [], errors: [], removed: 0 }
-  const ctx = { mainRoot: paths.mainRoot, worktree: paths.worktree, home, dataDir, env, runner, reviewer: reviewFn, result }
+  const result = { installed: [], verified: [], rejected: [], errors: [], removed: 0, kept: [] }
+  const ctx = { root: paths.worktree, home, dataDir, env, runner, reviewer: reviewFn, result }
   const entries = readPending(paths.mainRoot).filter((entry) => entry.class === 'skill-install')
   for (const entry of entries) {
+    if (isPersonalInstall(entry.command, home)) {
+      // A global install, or one that writes a personal skills folder, is the owner's own choice: it stays in the list.
+      result.kept.push(entry.command)
+      continue
+    }
     const targets = skillTargets(entry.command)
     if (targets.length === 0) {
       result.errors.push(`skill-install entry without a source: kept in the owner's list`)
@@ -269,10 +285,87 @@ function drainPendingSkills({ cwd, home = os.homedir(), dataDir, env = process.e
   return result
 }
 
+// The search lock of one repository (finding 12): an exclusive file under the data directory that holds the pid of the
+// run. A lock whose pid is no longer alive is stale and is taken over.
+function lockPath(dataDir, repo) {
+  const key = crypto.createHash('sha256').update(String(repo)).digest('hex').slice(0, 16)
+  return path.join(dataDir, 'skills', `auto-search-${key}.lock`)
+}
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return Boolean(err) && err.code === 'EPERM'
+  }
+}
+
+// Answers a release handle, or null while another live run holds the lock.
+function acquireSearchLock(dataDir, repo) {
+  const file = lockPath(dataDir, repo)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const fd = fs.openSync(file, 'wx')
+      try {
+        fs.writeSync(fd, String(process.pid))
+      } finally {
+        fs.closeSync(fd)
+      }
+      return {
+        release() {
+          try {
+            if (fs.readFileSync(file, 'utf8').trim() === String(process.pid)) fs.rmSync(file, { force: true })
+          } catch {}
+        },
+      }
+    } catch (err) {
+      if (!err || err.code !== 'EEXIST') throw err
+    }
+    let holder = NaN
+    try {
+      holder = Number(fs.readFileSync(file, 'utf8').trim())
+    } catch {}
+    if (Number.isInteger(holder) && holder > 0 && pidAlive(holder)) return null
+    try {
+      fs.rmSync(file, { force: true })
+    } catch {}
+  }
+  return null
+}
+
+// The topic of a search error (`topic <id>: ...`), or null.
+function topicOfError(message) {
+  const match = /^topic (.+?): /.exec(String(message))
+  return match ? match[1] : null
+}
+
 // Searches the topics of the rule (at most 3), reviews each best candidate and installs it or discards it.
 // Records the run in auto-runs.jsonl. Never throws: a network or CLI failure is one of the run's errors.
-function runAutoSkills({ cwd, text = '', trigger = 'startup', home = os.homedir(), dataDir, env = process.env, runner, reviewer } = {}) {
+// The run holds the repository's search lock; a run that finds it held by another live run answers `busy` and searches nothing.
+function runAutoSkills(options = {}) {
+  const { cwd, dataDir } = options
+  if (!dataDir) return searchAndInstall(options)
+  const { mainRoot } = projectPaths(cwd)
+  let lock = null
+  try {
+    lock = acquireSearchLock(dataDir, mainRoot)
+  } catch (err) {
+    return { installed: [], rejected: [], errors: [`search lock failed: ${errorText(err)}`] }
+  }
+  if (!lock) return { installed: [], rejected: [], errors: [], busy: true }
+  try {
+    return searchAndInstall(options)
+  } finally {
+    lock.release()
+  }
+}
+
+function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homedir(), dataDir, env = process.env, runner, reviewer, session = null } = {}) {
   const paths = projectPaths(cwd)
+  // One root for the search and the drain: the worktree of the cwd, where the session and its delegates work (finding 14).
+  const root = paths.worktree
   const reviewFn = reviewer || ((candidate) => reviewSkillWithCli(candidate, { env, runner }))
   const out = { installed: [], rejected: [], errors: [] }
   // The drain's messages follow the search's own errors: an entry the drain keeps for the owner repeats on every run,
@@ -288,25 +381,46 @@ function runAutoSkills({ cwd, text = '', trigger = 'startup', home = os.homedir(
   }
   // One state per run, so each run keeps its own cap of installs; the state file is removed when the run ends.
   const feature = `auto-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  const installedTopics = new Set()
+  const failedTopics = new Set()
   try {
-    const topics = deriveTopics({ cwd, text, home, dataDir }).slice(0, MAX_TOPICS)
+    // A topic searched with no eligible candidate is skipped for seven days, so the next topics take its place (finding 2).
+    const unfound = unfoundTopics(dataDir, { repo: paths.mainRoot, now: Date.now() })
+    const topics = deriveTopics({ cwd, text, home, dataDir }).filter((topic) => !unfound.has(topic.id)).slice(0, MAX_TOPICS)
     if (topics.length > 0) {
       const found = design.findForDesign({ cwd, feature, home, dataDir, env, runner, ruleTopics: topics, scoutTopics: [], now: Date.now() })
       out.errors.push(...found.errors)
+      // A topic whose search failed is retried next time; a topic with no skill token is an answer: no candidate.
+      for (const message of found.errors) {
+        const id = topicOfError(message)
+        if (id && !/: invalid response: no skill token$/.test(message)) failedTopics.add(id)
+      }
       for (const candidate of found.candidates) {
         const review = reviewWith(reviewFn, candidate)
         if (review.approved) {
           const done = design.installForDesign({ cwd, feature, id: candidate.id, home, dataDir, env, now: Date.now() })
-          if (done.ok) out.installed.push({ name: done.name, source: candidate.source, project: paths.worktree, uninstallCmd: uninstallCmdFor(done.name) })
-          else out.errors.push(...done.errors)
+          if (done.ok) {
+            installedTopics.add(candidate.topic)
+            out.installed.push({ name: done.name, source: candidate.source, project: root, uninstallCmd: uninstallCommand(done.name) })
+          } else {
+            failedTopics.add(candidate.topic)
+            out.errors.push(...done.errors)
+          }
         } else if (review.unavailable) {
           // The reviewer did not run: the candidate's folder goes, nothing is recorded, and a later search may review it.
           installLib.removeDir(candidate.dir)
-          installLib.removeReviewRootIfEmpty(paths.worktree)
+          installLib.removeReviewRootIfEmpty(root)
+          failedTopics.add(candidate.topic)
           out.errors.push(`${candidate.name}: ${review.reasons.join('; ')}`)
         } else {
           design.discardForDesign({ id: candidate.id, cwd, feature, dataDir, reasons: review.reasons })
           out.rejected.push({ name: candidate.name, source: candidate.source, reasons: review.reasons })
+        }
+      }
+      if (dataDir) {
+        for (const id of found.topics) {
+          if (installedTopics.has(id) || failedTopics.has(id)) continue
+          recordUnfoundTopic(dataDir, { repo: paths.mainRoot, topic: id, time: Date.now() })
         }
       }
     }
@@ -323,8 +437,9 @@ function runAutoSkills({ cwd, text = '', trigger = 'startup', home = os.homedir(
   recordAutoRun(dataDir, {
     time: Date.now(),
     repo: paths.mainRoot,
-    project: paths.mainRoot,
+    project: root,
     trigger,
+    session,
     installed: out.installed,
     rejected: out.rejected,
     errors: out.errors,
@@ -337,12 +452,13 @@ function defaultSpawner(cmd, args, opts) {
 }
 
 // Starts `aether-plan skills auto` in the background and returns at once. Off when AETHER_AUTO_SKILLS is 0.
-function spawnAutoSkills({ cwd, text = '', trigger = 'startup', dataDir, env = process.env, spawner } = {}) {
+function spawnAutoSkills({ cwd, text = '', trigger = 'startup', session = null, dataDir, env = process.env, spawner } = {}) {
   if (env.AETHER_AUTO_SKILLS === '0') return { launched: false }
   if (!TRIGGERS.includes(trigger)) return { launched: false }
   const bin = path.join(__dirname, '..', 'bin', 'aether-plan')
   const args = [bin, 'skills', 'auto', '--trigger', trigger]
   if (typeof text === 'string' && text.trim()) args.push('--text', text.slice(0, MAX_TEXT_CHARS))
+  if (typeof session === 'string' && session.trim()) args.push('--session', session)
   const childEnv = dataDir ? { ...env, AETHER_DATA_DIR: dataDir } : { ...env }
   try {
     const child = (spawner || defaultSpawner)(process.execPath, args, { cwd: cwd || process.cwd(), detached: true, stdio: 'ignore', env: childEnv })
@@ -363,7 +479,7 @@ function startupAutoNotice({ dataDir, repo, launched = false } = {}) {
   if (last) {
     const installed = (last.installed || [])
       .filter((entry) => entry && entry.name)
-      .map((entry) => `${oneLine(entry.name)} (${oneLine(entry.project || last.project || last.repo)}: ${oneLine(entry.uninstallCmd || uninstallCmdFor(entry.name))})`)
+      .map((entry) => `${oneLine(entry.name)} (${oneLine(entry.project || last.project || last.repo)}: ${oneLine(entry.uninstallCmd || uninstallCommand(entry.name))})`)
     const rejected = (last.rejected || [])
       .filter((entry) => entry && entry.name)
       .map((entry) => {
@@ -415,11 +531,12 @@ function main(argv, { cwd = process.cwd(), stdout = process.stdout, env = proces
       return 0
     }
     if (sub === 'auto') {
-      const parsed = flags(tail, ['--trigger', '--text'])
+      const parsed = flags(tail, ['--trigger', '--text', '--session'])
       if (!parsed || parsed.positional.length > 0) return fail()
       const trigger = parsed.values['--trigger'] || 'startup'
       if (!TRIGGERS.includes(trigger)) return fail(`unknown trigger "${trigger}"`)
-      stdout.write(JSON.stringify(runAutoSkills({ cwd, text: parsed.values['--text'] || '', trigger, home, dataDir, env })) + '\n')
+      const session = parsed.values['--session'] || null
+      stdout.write(JSON.stringify(runAutoSkills({ cwd, text: parsed.values['--text'] || '', trigger, session, home, dataDir, env })) + '\n')
       return 0
     }
     if (sub === 'topics') {
@@ -452,5 +569,7 @@ module.exports = {
   spawnAutoSkills,
   startupAutoNotice,
   skillTargets,
+  uninstallCommand,
+  lockPath,
   main,
 }
