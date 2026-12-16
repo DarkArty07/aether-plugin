@@ -703,7 +703,8 @@ test('R23: a downloaded SKILL.md that duplicates an already accepted topic is re
   const fake = fakeRegistry(t, {
     find: {
       byQuery: {
-        godot: `${GODOT_SOURCE}@godot-helper  3 installs of a godot helper\n`,
+        // The config label of the godot topic is its query (spec 060 eighth review, finding 2).
+        'Godot Engine': `${GODOT_SOURCE}@godot-helper  3 installs of a godot helper\n`,
         shader: `${GODOT_SOURCE}@shader-kit  3 installs of a shader helper\n`,
       },
     },
@@ -1131,4 +1132,64 @@ test('spec 060 fourth review, finding 2: a skill the owner removed is not search
   assert.ok(!fake.counts().adds.some((entry) => entry.endsWith('--skill foo')), 'foo is never downloaded')
   assert.equal(fake.counts().find, 1)
   assert.ok(r.skipped.some((line) => line.includes('foo') && line.includes('removed by the owner')), JSON.stringify(r.skipped))
+})
+
+// Spec 060, eighth review, findings 2 and 14: a design sends the ids of the config topics only,
+// so each id takes the label and the skillKeywords of its config entry, not the keys of its own name.
+test('spec 060 eighth review, findings 2 and 14: a config topic sent by id keeps its skillKeywords in a design search', (t) => {
+  const w = setup(t)
+  const fake = fakeRegistry(t, {
+    find: `${GODOT_SOURCE}@docker-expert  — Docker expert\n`,
+    skills: { 'docker-expert': { description: 'Docker expert' } },
+  })
+  const r = callFind(w, fake, { topics: ['containers'] })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(r.candidates.map((c) => c.name), ['docker-expert'])
+  assert.equal(r.candidates[0].topic, 'containers')
+})
+
+test('spec 060 eighth review, finding 2: a config topic given as an object without skillKeywords takes them from the config', (t) => {
+  const w = setup(t)
+  const fake = fakeRegistry(t, {
+    find: `${GODOT_SOURCE}@docker-expert  — Docker expert\n`,
+    skills: { 'docker-expert': { description: 'Docker expert' } },
+  })
+  const r = callFind(w, fake, { topics: [], findArgs: { scoutTopics: [{ id: 'containers' }] } })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(r.candidates.map((c) => c.name), ['docker-expert'])
+})
+
+test('spec 060 eighth review, finding 2: an id that is not a config topic keeps the keys of its own name', (t) => {
+  const w = setup(t)
+  const fake = fakeRegistry(t, {
+    find: `${GODOT_SOURCE}@graphql-helper  — GraphQL helper\n`,
+    skills: { 'graphql-helper': { description: 'GraphQL helper' } },
+  })
+  const r = callFind(w, fake, { topics: ['graphql'] })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(r.candidates.map((c) => c.name), ['graphql-helper'])
+  assert.equal(r.candidates[0].topic, 'graphql')
+})
+
+test('spec 060 eighth review, finding 14: AETHER_SKILLS_CONFIG decides the keywords of a config topic', (t) => {
+  const w = setup(t)
+  const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugins', 'aether', 'config', 'skills.json'), 'utf8'))
+  for (const topic of cfg.topics) {
+    if (topic.id === 'containers') topic.skillKeywords = ['kubernetes']
+  }
+  const file = path.join(tempDir(t, 'aether-skills-config-'), 'skills.json')
+  fs.writeFileSync(file, JSON.stringify(cfg))
+  const previous = process.env.AETHER_SKILLS_CONFIG
+  process.env.AETHER_SKILLS_CONFIG = file
+  t.after(() => {
+    if (previous === undefined) delete process.env.AETHER_SKILLS_CONFIG
+    else process.env.AETHER_SKILLS_CONFIG = previous
+  })
+  const fake = fakeRegistry(t, {
+    find: `${GODOT_SOURCE}@docker-expert  — Docker expert\n${GODOT_SOURCE}@kube-helper  — Kubernetes helper\n`,
+    skills: { 'docker-expert': { description: 'Docker expert' }, 'kube-helper': { description: 'Kubernetes helper' } },
+  })
+  const r = callFind(w, fake, { topics: ['containers'] })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(r.candidates.map((c) => c.name), ['kube-helper'])
 })
