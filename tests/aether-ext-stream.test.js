@@ -312,3 +312,26 @@ test('a query with no key name cannot cut the host out of an error text', async 
   s.server.close()
   assert.equal(e.message, `${s.host} answered 500: boom`)
 })
+
+test('an empty tools list omits the tools key and a text-only compaction transcript sends a valid request', async () => {
+  const { compactUserMessage, NEUTRAL } = await import(require('node:url').pathToFileURL(path.join(__dirname, '..', 'plugins', 'aether-ext', 'hooks', 'protocol.mjs')).href)
+  const s = await serve(ok)
+  const userText = compactUserMessage([
+    { role: 'user', text: 'run ls', toolUses: [] },
+    { role: 'assistant', text: 'running', toolUses: [{ name: 'Bash', input: { command: 'ls' } }], toolResults: [{ content: 'a.txt' }] },
+  ])
+  const r = await run(payload(s.port, {
+    system: NEUTRAL.intro.text,
+    messages: [{ role: 'user', content: userText }],
+    tools: [],
+  }))
+  s.server.close()
+  assert.equal(r.code, 0)
+  const body = JSON.parse(s.seen[0].body)
+  assert.equal('tools' in body, false)
+  assert.equal(body.system, NEUTRAL.intro.text)
+  assert.equal(body.messages.length, 1)
+  assert.equal(body.messages[0].role, 'user')
+  assert.equal(typeof body.messages[0].content, 'string')
+  assert.ok(body.messages[0].content.includes('[tool Bash]'))
+})

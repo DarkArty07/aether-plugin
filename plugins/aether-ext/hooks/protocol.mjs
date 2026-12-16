@@ -80,6 +80,99 @@ export const NEUTRAL = Object.freeze({
   dropped: ['endconv_deferred_hint', 'llm_rnd_capabilities'],
 })
 
+export const COMPACT_TOOL_MAX_CHARS = 2000
+
+// Neutral compaction instruction (spec 055, R2): no Anthropic policy text, no warnings or lectures.
+export const COMPACT_PROMPT = [
+  'Summarize the conversation above so the session can continue without losing context.',
+  'Begin with one line stating that this session continues from an earlier summarized conversation.',
+  'Keep what is needed to go on:',
+  '- What the user asked for, in their own words.',
+  '- The decisions made.',
+  '- The files touched or created.',
+  '- The work in progress and what has already been verified.',
+  '- The next step.',
+  'Be concise and factual. Do not invent details that are not in the transcript.',
+].join('\n')
+
+function clipCompactText(value, max = COMPACT_TOOL_MAX_CHARS) {
+  let raw
+  if (typeof value === 'string') raw = value
+  else {
+    try {
+      raw = JSON.stringify(value ?? '')
+    } catch {
+      raw = String(value ?? '')
+    }
+  }
+  if (!raw) return ''
+  if (raw.length <= max) return raw
+  const suffix = '... [truncated]'
+  return raw.slice(0, Math.max(0, max - suffix.length)) + suffix
+}
+
+function formatToolResultValue(tr) {
+  if (tr === undefined || tr === null) return ''
+  if (typeof tr === 'string') return tr
+  if (typeof tr !== 'object') return String(tr)
+  const raw = tr.content !== undefined ? tr.content : tr.text !== undefined ? tr.text : tr.result !== undefined ? tr.result : tr.output
+  if (Array.isArray(raw)) {
+    return raw
+      .map((b) => (b && b.type === 'text' && typeof b.text === 'string' ? b.text : typeof b === 'string' ? b : ''))
+      .filter(Boolean)
+      .join('\n')
+  }
+  return raw !== undefined ? raw : ''
+}
+
+// Formats SessionMessage[] as a plain-text transcript with tool inputs and results capped at 2,000 chars.
+export function compactTranscript(messages) {
+  if (!Array.isArray(messages)) return ''
+  const lines = []
+  for (const m of messages) {
+    if (!m || typeof m !== 'object') continue
+    const role = m.role === 'assistant' ? 'assistant' : 'user'
+    const text = typeof m.text === 'string' ? m.text.trim() : ''
+    if (text) lines.push(`[${role}] ${text}`)
+    const uses = Array.isArray(m.toolUses) ? m.toolUses : []
+    const results = Array.isArray(m.toolResults) ? m.toolResults : []
+    const usedResultIdx = new Set()
+    for (let i = 0; i < uses.length; i++) {
+      const u = uses[i]
+      if (!u || typeof u !== 'object') continue
+      const name = typeof u.name === 'string' && u.name ? u.name : 'unknown'
+      const input = clipCompactText(u.input ?? {})
+      let matchIdx = -1
+      if (u.id) matchIdx = results.findIndex((r, idx) => !usedResultIdx.has(idx) && r && (r.tool_use_id === u.id || r.id === u.id))
+      if (matchIdx === -1 && i < results.length && !usedResultIdx.has(i)) matchIdx = i
+      let resStr = ''
+      if (matchIdx !== -1) {
+        usedResultIdx.add(matchIdx)
+        resStr = clipCompactText(formatToolResultValue(results[matchIdx]))
+      }
+      lines.push(resStr ? `[tool ${name}] ${input} -> ${resStr}` : `[tool ${name}] ${input}`)
+    }
+    for (let i = 0; i < results.length; i++) {
+      if (usedResultIdx.has(i)) continue
+      const r = results[i]
+      if (!r) continue
+      const name = (typeof r === 'object' && (r.name || r.toolName)) || 'result'
+      const resStr = clipCompactText(formatToolResultValue(r))
+      if (resStr) lines.push(`[tool ${name}] -> ${resStr}`)
+    }
+  }
+  return lines.join('\n')
+}
+
+export function compactUserMessage(messages, instructions) {
+  const transcript = compactTranscript(messages)
+  const extra = typeof instructions === 'string' && instructions.trim() ? `\n\nAdditional instructions:\n${instructions.trim()}` : ''
+  const parts = []
+  if (transcript) parts.push(`Conversation transcript:\n\n${transcript}`)
+  parts.push(`${COMPACT_PROMPT}${extra}`)
+  return parts.join('\n\n')
+}
+
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }

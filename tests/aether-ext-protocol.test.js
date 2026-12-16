@@ -610,3 +610,36 @@ test('a message that ends up with no content is dropped from the request', async
   ])
   assert.deepEqual(out, [{ role: 'user', content: 'hi' }])
 })
+
+test('COMPACT_PROMPT uses the neutral voice and asks for what the Lead needs to go on', async () => {
+  const { COMPACT_PROMPT } = await load()
+  assert.doesNotMatch(COMPACT_PROMPT, /refuse|policy|anthropic|claude/i)
+  assert.match(COMPACT_PROMPT, /continues from an earlier summarized conversation/i)
+  for (const needle of ['decisions', 'files', 'work in progress', 'next step']) {
+    assert.ok(COMPACT_PROMPT.toLowerCase().includes(needle), needle)
+  }
+})
+
+test('compactTranscript formats messages and tools as text and clips inputs and results at 2,000 chars', async () => {
+  const { compactTranscript, compactUserMessage, COMPACT_TOOL_MAX_CHARS } = await load()
+  assert.equal(COMPACT_TOOL_MAX_CHARS, 2000)
+  const big = 'x'.repeat(50000)
+  const out = compactTranscript([
+    { role: 'user', text: 'Fix the bug', toolUses: [] },
+    {
+      role: 'assistant',
+      text: 'Writing file',
+      toolUses: [{ id: 't1', name: 'Write', input: { path: 'a.js', content: big } }],
+      toolResults: [{ tool_use_id: 't1', content: big }],
+    },
+  ])
+  assert.ok(out.includes('[user] Fix the bug'))
+  assert.ok(out.includes('[assistant] Writing file'))
+  assert.ok(out.includes('[tool Write] '))
+  assert.ok(out.includes(' -> '))
+  assert.ok(out.includes('... [truncated]'))
+  assert.equal(out.includes('x'.repeat(2001)), false)
+  const msg = compactUserMessage([{ role: 'user', text: 'hi', toolUses: [] }], 'keep test names')
+  assert.ok(msg.includes('Conversation transcript:\n\n[user] hi'))
+  assert.ok(msg.includes('Additional instructions:\nkeep test names'))
+})

@@ -155,14 +155,15 @@ async function main() {
   const rules = rulesFor(input.pluginRoot, input.model)
   const trimmed = trimSystem(input.system || '', rules)
   if (trimmed.removed > 0) emit({ kind: 'trim', model: input.model, bytes: trimmed.removed })
-  const bodyStr = JSON.stringify({
+  const body = {
     model: input.model,
     max_tokens: positiveInteger(input.maxTokens, DEFAULT_MAX_TOKENS),
     stream: true,
     system: trimmed.system,
     messages: sanitizeMessages(input.messages, input.model, { images: Boolean(rules && rules.images) }),
-    tools,
-  })
+  }
+  if (tools.length > 0) body.tools = tools
+  const bodyStr = JSON.stringify(body)
 
   const key = typeof input.key === 'string' && input.key.length > 0 ? input.key : undefined
   const outcome = await sendRequest(url, key, bodyStr, emit)

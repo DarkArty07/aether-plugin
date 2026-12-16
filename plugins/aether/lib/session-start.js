@@ -648,6 +648,23 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     cleanNote,
     sweepNote(cwd, env),
   ].filter(Boolean).join('\n\n')
+  // The git hygiene sweep (spec 062 R9 a): at a startup, after the stale runs and the tree cleaning above, at most once per
+  // repository every 10 minutes. Its line goes to the person and to the Lead's context. A failure never breaks the hook.
+  let hygieneLine = ''
+  if (source === 'startup' && mainRoot !== null) {
+    try {
+      const { sweep } = require('./git-hygiene.js')
+      const { stampDue, writeStamp } = require('./tree-clean.js')
+      const { dataDir } = require('./run.js')
+      const data = dataDir(env)
+      if (stampDue(data, mainRoot, 'hygiene', now)) {
+        writeStamp(data, mainRoot, 'hygiene', now)
+        hygieneLine = sweep(cwd, { sessionId: input.session_id, env, spanish: isSpanish(env), procRoot, dataDir: data }).line ?? ''
+      }
+    } catch {
+      hygieneLine = ''
+    }
+  }
   // The calibration proposals of the last reading (spec 036 R21): one line of the notes command, never of a part.
   // A note must never stop startup.
   let calibrationNote = ''
@@ -669,11 +686,13 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   try {
     billingLines = billingNotice(env)
   } catch { billingLines = [] }
+  // The pending findings are the main checkout's; the promotion candidates are the ledger of the worktree the session starts in
+  // (spec 061 R4, R6).
   let lessonsLine = ''
   if (source === 'startup' && mainRoot !== null) {
     try {
       const { isSpanish } = require('./continuity-store.js')
-      lessonsLine = require('./lessons.js').startupNotice(mainRoot, { spanish: isSpanish(env) })
+      lessonsLine = require('./lessons.js').startupNotice(mainRoot, { spanish: isSpanish(env), ledgerRoot: workRoot ?? mainRoot })
     } catch { lessonsLine = '' }
   }
   let memoryLine = ''
@@ -695,7 +714,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   // The continuity notice that goes to the Lead's context (none for a project's first session), and the whole context.
   const contextOf = (lines) => {
     const contextNotice = firstSession ? '' : lines.join('\n')
-    const additionalContext = [baseContext, contextNotice, tidyLines.join('\n'), idleLines.join('\n'), topicLines.join('\n'), autoLine, calibrationNote, modelLine, billingLines.join('\n'), lessonsLine, memoryLine, runNote]
+    const additionalContext = [baseContext, hygieneLine, contextNotice, tidyLines.join('\n'), idleLines.join('\n'), topicLines.join('\n'), autoLine, calibrationNote, modelLine, billingLines.join('\n'), lessonsLine, memoryLine, runNote]
       .filter(Boolean)
       .join('\n\n')
     return { contextNotice, additionalContext }
@@ -706,7 +725,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     if (welcomeLine !== null) {
       // The new-models line goes to the person too: the context alone never reaches them. On clear and compact it
       // stays in the context only, and the trim below drops it there first.
-      const sysLines = [welcomeLine, ...lines, autoNews, modelLine, ...billingLines, ...issueNotices.map((n) => noticeLine(n))].filter((s) => typeof s === 'string' && s !== '')
+      const sysLines = [welcomeLine, hygieneLine, ...lines, autoNews, modelLine, ...billingLines, lessonsLine, ...issueNotices.map((n) => noticeLine(n))].filter((s) => typeof s === 'string' && s !== '')
       output.systemMessage = sysLines.join('\n')
     } else if (source === 'clear' && contextNotice) {
       output.systemMessage = contextNotice
@@ -722,15 +741,17 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   }).length + 1
 
   // The payload holds the whole context, so its length is the one to check. The model notice goes first. Then the notices
-  // that come back at every start (lessons, memory, topic, idle, tidy): the owner meets them again next time, so leaving
-  // one out costs least. The skill line goes last: it is said once, and a line left out waits for the next start.
-  while ((modelLine !== '' || autoLine !== '' || lessonsLine !== '' || memoryLine !== '' || topicLines.length > 0 || idleLines.length > 0 || tidyLines.length > 0) && buildPayload(noticeLines).length > PART_LIMIT) {
+  // that come back at every start (lessons, memory, hygiene, topic, idle, tidy): the owner meets them again next time, so
+  // leaving one out costs least. The skill line goes last: it is said once, and a line left out waits for the next start.
+  while ((modelLine !== '' || autoLine !== '' || lessonsLine !== '' || memoryLine !== '' || hygieneLine !== '' || topicLines.length > 0 || idleLines.length > 0 || tidyLines.length > 0) && buildPayload(noticeLines).length > PART_LIMIT) {
     if (modelLine !== '') {
       modelLine = ''
     } else if (lessonsLine !== '') {
       lessonsLine = ''
     } else if (memoryLine !== '') {
       memoryLine = ''
+    } else if (hygieneLine !== '') {
+      hygieneLine = ''
     } else if (topicLines.length > 0) {
       topicLines.pop()
     } else if (idleLines.length > 0) {
