@@ -389,6 +389,8 @@ function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homed
   const feature = `auto-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   const installedTopics = new Set()
   const failedTopics = new Set()
+  // A topic that had a candidate the code stage or the reviewer rejected has an answer: it is not recorded as unfound (C6).
+  const rejectedTopics = new Set()
   try {
     // A topic searched with no eligible candidate is skipped for seven days, so the next topics take its place (finding 2).
     const unfound = unfoundTopics(dataDir, { repo: paths.mainRoot, now: Date.now() })
@@ -397,7 +399,13 @@ function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homed
       const found = design.findForDesign({ cwd, feature, home, dataDir, env, runner, ruleTopics: topics, scoutTopics: [], now: Date.now() })
       out.errors.push(...found.errors)
       // The code stage rejects a candidate before any reviewer runs; its rejection is reported like the reviewer's (finding 3).
-      for (const entry of found.rejected || []) out.rejected.push({ name: entry.name, source: entry.source, reasons: entry.reasons })
+      for (const entry of found.rejected || []) {
+        out.rejected.push({ name: entry.name, source: entry.source, reasons: entry.reasons })
+        if (entry.topic) rejectedTopics.add(entry.topic)
+      }
+      // A skip for a rejection already on record names the skill, not its topic (skill-design.js), so it cannot be tied to
+      // one topic: while one happened, no topic of this search is recorded as unfound, and the next search looks again (C6).
+      const cacheSkipped = (found.skipped || []).some((entry) => /previously rejected$/.test(String(entry)))
       // A topic whose search failed is retried next time; a topic with no skill token is an answer: no candidate.
       for (const message of found.errors) {
         const id = topicOfError(message)
@@ -423,11 +431,13 @@ function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homed
         } else {
           design.discardForDesign({ id: candidate.id, cwd, feature, dataDir, reasons: review.reasons })
           out.rejected.push({ name: candidate.name, source: candidate.source, reasons: review.reasons })
+          rejectedTopics.add(candidate.topic)
         }
       }
-      if (dataDir) {
+      // Only a topic with no answer at all (no eligible candidate, no rejection, no failure, no cache skip) is unfound.
+      if (dataDir && !cacheSkipped) {
         for (const id of found.topics) {
-          if (installedTopics.has(id) || failedTopics.has(id)) continue
+          if (installedTopics.has(id) || failedTopics.has(id) || rejectedTopics.has(id)) continue
           recordUnfoundTopic(dataDir, { repo: paths.mainRoot, topic: id, time: Date.now() })
         }
       }
@@ -560,7 +570,7 @@ function main(argv, { cwd = process.cwd(), stdout = process.stdout, env = proces
   try {
     if (sub === 'drain') {
       if (tail.length > 0) return fail()
-      stdout.write(JSON.stringify(drainPendingSkills({ cwd, home, dataDir, env })) + '\n')
+      stdout.write(JSON.stringify({ ok: true, ...drainPendingSkills({ cwd, home, dataDir, env }) }) + '\n')
       return 0
     }
     if (sub === 'auto') {
@@ -569,7 +579,7 @@ function main(argv, { cwd = process.cwd(), stdout = process.stdout, env = proces
       const trigger = parsed.values['--trigger'] || 'startup'
       if (!TRIGGERS.includes(trigger)) return fail(`unknown trigger "${trigger}"`)
       const session = parsed.values['--session'] || null
-      stdout.write(JSON.stringify(runAutoSkills({ cwd, text: parsed.values['--text'] || '', trigger, session, home, dataDir, env })) + '\n')
+      stdout.write(JSON.stringify({ ok: true, ...runAutoSkills({ cwd, text: parsed.values['--text'] || '', trigger, session, home, dataDir, env }) }) + '\n')
       return 0
     }
     if (sub === 'topics') {
