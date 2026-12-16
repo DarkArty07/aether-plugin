@@ -1193,3 +1193,47 @@ test('spec 060 eighth review, finding 14: AETHER_SKILLS_CONFIG decides the keywo
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.deepEqual(r.candidates.map((c) => c.name), ['kube-helper'])
 })
+
+// Spec 060, ninth review, finding 2: a rejection that only the topic, the installed skills or the accepted topics give skips
+// the candidate and goes on to the next result of the topic. It is not cached, and it does not end the topic.
+test('spec 060 ninth review, finding 2: a result that does not match the topic is skipped and the next result is installed', (t) => {
+  const { dir: repo } = makeRepo(t)
+  const home = tempDir(t)
+  const dataDir = tempDir(t)
+  const runner = (cmd, args, opts) => {
+    if (args.includes('add')) {
+      const name = args[args.indexOf('--skill') + 1]
+      const skillDir = path.join(opts.cwd, '.agents', 'skills', name)
+      fs.mkdirSync(skillDir, { recursive: true })
+      if (name === 'off-topic') fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: off-topic\ndescription: Cooking recipes\n---\nSafe\n')
+      else fs.writeFileSync(path.join(skillDir, 'SKILL.md'), `---\nname: ${name}\ndescription: Godot ${name}\n---\nSafe\n`)
+      return { status: 0, stdout: 'installed\n' }
+    }
+    return { status: 0, stdout: 'a/b@off-topic — Godot off-topic\na/b@godot-good — Godot good\n' }
+  }
+  const res = design.findForDesign({ cwd: repo, feature: 'specs/001-demo', home, dataDir, runner, ruleTopics: ['godot'], now: 12345 })
+  assert.deepEqual(res.candidates.map((c) => c.name), ['godot-good'], JSON.stringify(res))
+  assert.equal(res.candidates[0].topic, 'godot')
+  assert.deepEqual(readRejections(dataDir), [], 'a reason about the topic is not cached')
+})
+
+test('spec 060 ninth review, finding 2: when every result only fails the topic, nothing is cached and the topic has no candidate', (t) => {
+  const { dir: repo } = makeRepo(t)
+  const home = tempDir(t)
+  const dataDir = tempDir(t)
+  const runner = (cmd, args, opts) => {
+    if (args.includes('add')) {
+      const name = args[args.indexOf('--skill') + 1]
+      const skillDir = path.join(opts.cwd, '.agents', 'skills', name)
+      fs.mkdirSync(skillDir, { recursive: true })
+      fs.writeFileSync(path.join(skillDir, 'SKILL.md'), `---\nname: ${name}\ndescription: Cooking recipes\n---\nSafe\n`)
+      return { status: 0, stdout: 'installed\n' }
+    }
+    return { status: 0, stdout: 'a/b@off-one — Godot off-one\na/b@off-two — Godot off-two\n' }
+  }
+  const res = design.findForDesign({ cwd: repo, feature: 'specs/001-demo', home, dataDir, runner, ruleTopics: ['godot'], now: 12345 })
+  assert.deepEqual(res.candidates, [])
+  assert.deepEqual(res.errors, [])
+  assert.equal(res.rejected.length, 2, 'both results are still listed as rejected')
+  assert.deepEqual(readRejections(dataDir), [], 'nothing is written to rejected.jsonl')
+})

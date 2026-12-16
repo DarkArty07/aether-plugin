@@ -525,9 +525,11 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
         }
         const skillDir = path.join(downloaded.dir, '.agents', 'skills', item.name)
         let review = null
+        let stageFailed = false
         try {
           review = codeReview(skillDir, { topic, installedNames: [...names], acceptedKeys: [...acceptedKeys] })
         } catch (err) {
+          stageFailed = true
           review = { ok: false, problems: [`the code stage failed: ${String((err && err.message) || err)}`], durable: [] }
         }
         if (!review.ok) {
@@ -545,7 +547,11 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
               time: typeof now === 'number' ? now : Date.now(),
             })
           }
-          result.rejected.push({ name: item.name, source: item.source, topic: topic.id, reasons: review.problems })
+          // `settles` says the rejection is an answer for the topic: a content verdict or a failed stage. A topic or run reason only
+          // skips this candidate (spec 060 ninth review, finding 2), so the topic goes on to its next result and is not ended here.
+          const settles = stageFailed || review.durable.length > 0
+          result.rejected.push({ name: item.name, source: item.source, topic: topic.id, reasons: review.problems, settles })
+          if (!settles) continue
           done = true
           break
         }

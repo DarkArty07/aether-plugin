@@ -841,3 +841,31 @@ test('eighth review, finding 8: a project whose root is the home folder is not s
   assert.equal(fs.existsSync(path.join(repo, '.agents', 'skills')), false)
   assert.equal(readPending(repo).filter((entry) => entry.class === 'skill-install').length, 1, 'the owner entry stays')
 })
+
+// Spec 060, ninth review, finding 2: a topic whose results only fail the topic (not the content) has no answer, so it is
+// registered as unfound (skipped for seven days), and nothing is written to rejected.jsonl.
+test('runAutoSkills: a topic whose results only fail the topic is registered as unfound, not as rejected (spec 060 ninth review, finding 2)', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const runner = (cmd, args, opts = {}) => {
+    const answer = { status: 0, stdout: '', stderr: '', timedOut: false, error: null }
+    if (args.includes('find')) {
+      const query = args[args.indexOf('find') + 1]
+      if (/godot/i.test(query)) answer.stdout = `dev/pack@cooking-tool ${query} tool\n`
+    }
+    if (args.includes('add')) {
+      const name = args[args.indexOf('--skill') + 1]
+      writeSkillMd(path.join(opts.cwd, '.agents', 'skills', name), name, 'Cooking recipes')
+    }
+    return answer
+  }
+  let reviews = 0
+  const reviewer = () => {
+    reviews += 1
+    return approve()
+  }
+  const out = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer })
+  assert.deepEqual(out.installed, [])
+  assert.equal(reviews, 0, 'a result that fails the topic never reaches the reviewer')
+  assert.deepEqual(readRejections(dataDir), [], 'nothing is cached as rejected')
+  assert.equal(unfoundTopics(dataDir, { repo, now: Date.now() }).has('godot'), true, 'godot is recorded as unfound')
+})
