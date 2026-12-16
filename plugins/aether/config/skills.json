@@ -29,6 +29,16 @@
     "spec", "plan", "config", "json", "new",
     "harness", "codex", "muse", "grok", "quota", "models"
   ],
+  "techTerms": [
+    "postgres", "postgresql", "mysql", "mariadb", "sqlite", "mongodb", "redis", "elasticsearch", "dynamodb",
+    "supabase", "prisma", "kafka", "rabbitmq", "nginx", "kubernetes", "helm", "terraform", "ansible",
+    "aws", "gcp", "azure", "graphql", "grpc", "websocket", "oauth", "jwt", "protobuf", "parquet",
+    "react", "angular", "nextjs", "nuxt", "express", "fastify", "django", "flask", "rails", "laravel",
+    "spring", "electron", "tauri", "flutter", "webgl", "webgpu", "wasm", "stripe", "twilio", "firebase",
+    "pdf", "csv", "xlsx", "docx", "yaml", "xml", "markdown", "godot", "unity", "unreal", "android",
+    "javascript", "typescript", "python", "golang", "rust", "kotlin", "swift", "java", "php", "ruby",
+    "elixir", "haskell", "lua", "vite", "webpack", "eslint", "playwright", "cypress", "selenium"
+  ],
   "topics": [
     {
       "id": "machine-learning",
