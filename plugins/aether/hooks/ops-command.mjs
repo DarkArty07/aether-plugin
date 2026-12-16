@@ -45,9 +45,10 @@ const AUTHOR = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/
 const FEATURE = /^specs\/\d{3}-[A-Za-z0-9][A-Za-z0-9._-]*$/
 const SKILL_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/
 // The short design's document for `skills topics --document`, and the payloads of the skill step: the intent text
-// (`topics --payload`) and a candidate's discard reasons (`discard <id> --payload`).
+// (`topics --payload`) and a candidate's discard reasons (`discard <id> --payload`). The payload is named relative to the
+// checkout (the `cd` before it makes it absolute), so a checkout path with a space never splits the command (spec 060 finding 14).
 const SKILL_DOCUMENT = /^specs\/\d{3}-[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9._-]+\.md$/
-const SKILL_PAYLOAD = /^\/[A-Za-z0-9._/-]+\/\.aether\/tmp\/skills\/[A-Za-z0-9-]+\/(?:intent\.txt|discard-[a-z0-9]+(?:-[a-z0-9]+)*\.json)$/
+const SKILL_PAYLOAD = /^\.aether\/tmp\/skills\/[A-Za-z0-9-]+\/(?:intent\.txt|discard-[a-z0-9]+(?:-[a-z0-9]+)*\.json)$/
 // One skill search topic: a lowercase hyphenated id of 1 to 3 words, which
 // admits no space and no shell character (lib/skill-design.js repeats it).
 const SKILL_TOPIC = /^[a-z0-9]{1,24}(-[a-z0-9]{1,24}){0,2}$/
@@ -172,7 +173,7 @@ const COMMANDS = {
     ...skillsTopicsForms(),
     { checks: [word('skills'), word('install'), is(FEATURE), is(SKILL_ID)] },
     { checks: [word('skills'), word('discard'), is(SKILL_ID)] },
-    { payload: true, checks: [word('skills'), word('discard'), is(SKILL_ID), word('--payload'), is(SKILL_PAYLOAD)], verify: (args, cwd, marker) => marker === args[4] },
+    { payload: true, checks: [word('skills'), word('discard'), is(SKILL_ID), word('--payload'), is(SKILL_PAYLOAD)], verify: (args, cwd, marker) => marker === `${cwd}/${args[4]}` },
   ],
   'aether-exam': [
     { checks: [word('store'), is(FEATURE)] },
@@ -184,13 +185,13 @@ const COMMANDS = {
 }
 
 // The forms of `aether-plan skills topics`: an optional feature (the full design) or --document (the short one), each
-// bare or with --payload, whose path is the one the marker names (the short design's intent text).
+// bare or with --payload, whose relative path under the checkout is the one the marker names (the short design's intent text).
 function skillsTopicsForms() {
   const head = [word('skills'), word('topics')]
   const tails = [[], [is(FEATURE)], [word('--document'), is(SKILL_DOCUMENT)], [is(FEATURE), word('--document'), is(SKILL_DOCUMENT)]]
   return tails.flatMap((tail) => [
     { checks: [...head, ...tail] },
-    { payload: true, checks: [...head, ...tail, word('--payload'), is(SKILL_PAYLOAD)], verify: (args, cwd, marker) => marker === args.at(-1) },
+    { payload: true, checks: [...head, ...tail, word('--payload'), is(SKILL_PAYLOAD)], verify: (args, cwd, marker) => marker === `${cwd}/${args.at(-1)}` },
   ])
 }
 

@@ -311,7 +311,10 @@ const INTENT = `${feature}/intent.md`
 // Where the mod saves a seat round's message, for seat-start to read (lib/seat-calls.js).
 const MESSAGE_PATH = `${repoRoot}/.aether/tmp/seats/${session}/message.md`
 // Where the skills step's payloads go (ops-command.mjs names them): a short design's intent text, and a candidate's discard reasons.
+// The file is written at its absolute path (the marker), but the command names it relative to the checkout, so a path with a
+// space never splits the command line (spec 060 finding 14).
 const SKILLS_DIR = `${repoRoot}/.aether/tmp/skills/${session}`
+const SKILLS_REL = `.aether/tmp/skills/${session}`
 const INTENT_PAYLOAD = `${SKILLS_DIR}/intent.txt`
 
 // Every verdict of the Judge as it was given, and every round with who took it.
@@ -1085,7 +1088,7 @@ function skillReviewMessage(candidate) {
 // added to the candidate's reasons.
 async function discardCandidate(candidate, name, reasons, { byPayload = false } = {}) {
   const payload = byPayload ? { path: `${SKILLS_DIR}/discard-${candidate.id}.json`, text: JSON.stringify({ reasons }) } : null
-  const command = byPayload ? `aether-plan skills discard ${candidate.id} --payload ${payload.path}` : `aether-plan skills discard ${candidate.id}`
+  const command = byPayload ? `aether-plan skills discard ${candidate.id} --payload ${SKILLS_REL}/discard-${candidate.id}.json` : `aether-plan skills discard ${candidate.id}`
   const dropped = await ops(command, { phase: 'Plan', label: `skills: discard ${name}`, payload })
   if (dropped.error || dropped.ok === false) {
     const reason = dropped.error || listOf(dropped.errors).join(' ') || 'the discard failed'
@@ -1098,7 +1101,7 @@ async function discardCandidate(candidate, name, reasons, { byPayload = false } 
 // intent card is read by the bin); a short one passes its document and its intent text by payload. A failed command
 // is logged and gives no topics.
 async function ruleTopics() {
-  const command = mode === 'short' ? `aether-plan skills topics --document ${input.document} --payload ${INTENT_PAYLOAD}` : `aether-plan skills topics ${feature}`
+  const command = mode === 'short' ? `aether-plan skills topics --document ${input.document} --payload ${SKILLS_REL}/intent.txt` : `aether-plan skills topics ${feature}`
   const payload = mode === 'short' ? { path: INTENT_PAYLOAD, text: input.intent } : null
   const out = await ops(command, { phase: 'Plan', label: 'skills: topics', payload })
   if (out.error) {
