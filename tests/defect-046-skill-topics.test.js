@@ -493,7 +493,7 @@ test('design workflow: runs skillsStep in short design and keeps rule topics whe
   for (const args of [SHORT, ARGS]) {
     const run = await go(args, { ops: ruleOps(['godot']), 'skill-scout': () => ({ topics: [] }) })
     assert.equal(run.error, null, run.error && run.error.stack)
-    assert.ok(skillLines(run).includes(args.mode === 'short' ? `aether-plan skills topics --document ${FEATURE}/design.md --payload /repo/.aether/tmp/skills/sess-1/intent.txt` : `aether-plan skills topics ${FEATURE}`), `${args.mode}: the rule runs`)
+    assert.ok(skillLines(run).includes(args.mode === 'short' ? `aether-plan skills topics --document ${FEATURE}/design.md --payload .aether/tmp/skills/sess-1/intent.txt` : `aether-plan skills topics ${FEATURE}`), `${args.mode}: the rule runs`)
     assert.equal(findOf(run), `aether-plan skills find ${FEATURE} --topic godot`, `${args.mode}: the rule's topic is searched`)
   }
 })

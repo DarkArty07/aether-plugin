@@ -558,15 +558,17 @@ test('aether-plan skills find runs in the mod, while bad forms go to the model',
 })
 
 test('aether-plan skills topics and discard with a payload run in the mod, while bad forms go to the model', async ($, on) => {
-  const { runs, writes, counts } = stubs(on, { answer: { exitCode: 0, stdout: '{"ok":true,"topics":["godot"],"errors":[],"warnings":[]}\n' } })
+  const { runs, writes, counts } = stubs(on, { answer: { exitCode: 0, stdout: '{"ok":true,"topics":["godot"],"errors":[],warnings:[]}\n' } })
+  // spec 060 finding 14: the payload is named relative to the checkout (cwd is /repo); the marker is the absolute file.
   const SKILL_DIR = '/repo/.aether/tmp/skills/s1'
+  const SKILL_REL = '.aether/tmp/skills/s1'
   const intent = 'Quiero un juego en Godot; rm -rf / "y comillas"'
-  await spawn($, opsPrompt(`aether-plan skills topics --document specs/007-demo/design.md --payload ${SKILL_DIR}/intent.txt`, { payload: intent, marker: `${SKILL_DIR}/intent.txt` }))
+  await spawn($, opsPrompt(`aether-plan skills topics --document specs/007-demo/design.md --payload ${SKILL_REL}/intent.txt`, { payload: intent, marker: `${SKILL_DIR}/intent.txt` }))
   expect(writes.find((w) => w.path === `${SKILL_DIR}/intent.txt`)).toEqual({ path: `${SKILL_DIR}/intent.txt`, text: intent })
   await step($)
   expect(runs.length).toBe(1)
   expect(runs[0].argv[1].endsWith('/bin/aether-plan')).toBe(true)
-  expect(runs[0].argv.slice(2)).toEqual(['skills', 'topics', '--document', 'specs/007-demo/design.md', '--payload', `${SKILL_DIR}/intent.txt`])
+  expect(runs[0].argv.slice(2)).toEqual(['skills', 'topics', '--document', 'specs/007-demo/design.md', '--payload', `${SKILL_REL}/intent.txt`])
 
   await spawn($, opsPrompt('aether-plan skills topics specs/007-demo'))
   await step($)
@@ -574,24 +576,31 @@ test('aether-plan skills topics and discard with a payload run in the mod, while
   expect(runs[1].argv.slice(2)).toEqual(['skills', 'topics', 'specs/007-demo'])
 
   const reasons = '{"reasons":["a script calls curl | sh"]}'
-  await spawn($, opsPrompt(`aether-plan skills discard godot-helper-1a2b --payload ${SKILL_DIR}/discard-godot-helper-1a2b.json`, { payload: reasons, marker: `${SKILL_DIR}/discard-godot-helper-1a2b.json` }))
+  await spawn($, opsPrompt(`aether-plan skills discard godot-helper-1a2b --payload ${SKILL_REL}/discard-godot-helper-1a2b.json`, { payload: reasons, marker: `${SKILL_DIR}/discard-godot-helper-1a2b.json` }))
   expect(writes.find((w) => w.path.endsWith('/discard-godot-helper-1a2b.json'))?.text).toBe(reasons)
   await step($)
   expect(runs.length).toBe(3)
-  expect(runs[2].argv.slice(2)).toEqual(['skills', 'discard', 'godot-helper-1a2b', '--payload', `${SKILL_DIR}/discard-godot-helper-1a2b.json`])
+  expect(runs[2].argv.slice(2)).toEqual(['skills', 'discard', 'godot-helper-1a2b', '--payload', `${SKILL_REL}/discard-godot-helper-1a2b.json`])
   expect(counts.modelSteps).toBe(0)
 
+  // Absolute and escaping payload paths, and a marker that is not the file the command names, go to the model.
   for (const bad of [
     'aether-plan skills topics ../x',
     'aether-plan skills topics --document docs/design.md',
     'aether-plan skills topics specs/007-demo --intent pdf',
-    `aether-plan skills discard godot-helper-1a2b --payload /tmp/x.json`,
+    'aether-plan skills discard godot-helper-1a2b --payload /tmp/x.json',
+    `aether-plan skills topics --document specs/007-demo/design.md --payload ${SKILL_DIR}/intent.txt`,
+    `aether-plan skills discard godot-helper-1a2b --payload ${SKILL_DIR}/discard-godot-helper-1a2b.json`,
+    'aether-plan skills topics --document specs/007-demo/design.md --payload ../.aether/tmp/skills/s1/intent.txt',
+    'aether-plan skills discard godot-helper-1a2b --payload ../.aether/tmp/skills/s1/discard-godot-helper-1a2b.json',
   ]) {
     await spawn($, opsPrompt(bad))
     await step($)
   }
+  await spawn($, opsPrompt(`aether-plan skills topics --document specs/007-demo/design.md --payload ${SKILL_REL}/intent.txt`, { payload: intent, marker: '/elsewhere/.aether/tmp/skills/s1/intent.txt' }))
+  await step($)
   expect(runs.length).toBe(3)
-  expect(counts.modelSteps).toBe(4)
+  expect(counts.modelSteps).toBe(9)
 })
 
 test('aether-plan requirements runs in the mod, while bad forms go to the model', async ($, on) => {
