@@ -51,7 +51,7 @@ Installing skills is governed by the `skill-install` irreversible autonomy class
   ```
   Only `aether-autonomy trust` writes to `trusted.json`, verifying the owner's exact words.
 - `trusted.json` is a priority only: the autonomous search asks its authors first, and an author outside it is reviewed the same way. It never blocks an install.
-- An autonomous install in the project, after the fixed blocks and `aether:skill-reviewer` approve it, needs no confirmation and is not committed. A global install (`-g`, all projects), a permanent one in `~/.agents/skills/` or `~/.claude/skills/`, and any manual `npx skills add` is classified as `skill-install` and requires the owner's explicit confirmation.
+- An autonomous install in the project, after the fixed blocks and `aether:skill-reviewer` approve it, needs no confirmation and is not committed. A global install (`-g`, all projects), a permanent one in `~/.agents/skills/` or `~/.claude/skills/`, and any manual `npx skills add` is classified as `skill-install`. A manual project install then stays in `.aether/pending.jsonl` until the next background search (at session start or an editing delegate) or `aether-plan skills drain` reviews it and installs or rejects it, with no step of the owner; only a global or permanent install waits for the owner's explicit confirmation.
 - Each project installation is tracked in `skills-lock.json`. Every skill invocation and usage is recorded in `<data dir>/skills/uses.jsonl`.
 
 ## When to Create a Skill
