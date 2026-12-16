@@ -13,7 +13,7 @@ const path = require('node:path')
 const { repoPaths } = require('./git.js')
 const runLib = require('./run.js')
 const { checkSkillFile } = require('./skill-brief.js')
-const { isHashRejected, recordInstall, recordRejection } = require('./skill-registry.js')
+const { isHashRejected, loadSkillsConfig, recordInstall, recordRejection } = require('./skill-registry.js')
 const { authorOf, readTrusted } = require('./skill-rules.js')
 const { installedBlobs, readProjectInstalls, removedInstalls, topicCovered, TOPIC_PATTERN } = require('./skill-topics.js')
 const installLib = require('./skill-install.js')
@@ -331,14 +331,41 @@ function scoutTopic(id) {
   return { id: String(id), label, skillKeywords: [label] }
 }
 
+// The label and skillKeywords a config topic carries; a config entry without them keeps scoutTopic's.
+function topicFromConfig(configured) {
+  const out = {}
+  if (typeof configured.label === 'string' && configured.label.trim()) out.label = configured.label.trim()
+  if (Array.isArray(configured.skillKeywords) && configured.skillKeywords.some((key) => typeof key === 'string' && key.trim())) {
+    out.skillKeywords = configured.skillKeywords.filter((key) => typeof key === 'string' && key.trim())
+  }
+  return out
+}
+
+// A config topic sent by its id (the design flow sends only ids) keeps its own label and skillKeywords,
+// as spec 060 eighth review findings 2 and 14 require; an id that is not in the config keeps scoutTopic's keys.
+function configTopic(id) {
+  let topics = []
+  try {
+    topics = loadSkillsConfig().topics
+  } catch {
+    return null
+  }
+  const found = topics.find((topic) => topic && topic.id === id)
+  return found && typeof found === 'object' ? found : null
+}
+
 function normalizeTopicEntry(entry) {
   if (typeof entry === 'string') {
-    return TOPIC_PATTERN.test(entry) ? scoutTopic(entry) : null
+    if (!TOPIC_PATTERN.test(entry)) return null
+    const configured = configTopic(entry)
+    return configured ? { ...scoutTopic(entry), ...topicFromConfig(configured) } : scoutTopic(entry)
   }
   if (entry && typeof entry === 'object' && typeof entry.id === 'string' && TOPIC_PATTERN.test(entry.id)) {
     const base = scoutTopic(entry.id)
-    const label = typeof entry.label === 'string' && entry.label.trim() ? entry.label.trim() : base.label
-    const skillKeywords = Array.isArray(entry.skillKeywords) && entry.skillKeywords.length > 0 ? entry.skillKeywords : base.skillKeywords
+    const configured = Array.isArray(entry.skillKeywords) && entry.skillKeywords.length > 0 ? null : configTopic(entry.id)
+    const fromConfig = configured ? topicFromConfig(configured) : {}
+    const label = typeof entry.label === 'string' && entry.label.trim() ? entry.label.trim() : (fromConfig.label || base.label)
+    const skillKeywords = Array.isArray(entry.skillKeywords) && entry.skillKeywords.length > 0 ? entry.skillKeywords : (fromConfig.skillKeywords || base.skillKeywords)
     return { ...base, ...entry, id: entry.id, label, skillKeywords }
   }
   return null
