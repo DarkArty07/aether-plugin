@@ -48,7 +48,7 @@ test('the helper scrubs the AETHER_* variables of the libs from the environment 
     env: { ...process.env, ...session },
   })
   assert.equal(r.status, 0, r.stderr)
-  assert.deepEqual(JSON.parse(r.stdout), [])
+  assert.deepEqual(JSON.parse(r.stdout), ['AETHER_AUTO_SKILLS'], 'only the switch that turns the background skill search off (spec 060) is left, set by the helper')
 })
 
 test('Node\u2019s env-proxy switch does not reach a child process started by the tests (issue #254)', () => {
