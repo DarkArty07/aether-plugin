@@ -182,3 +182,22 @@ test('deriveTopics: derives deterministic topics from manifests, extensions, int
   assert.ok(ids.includes('kubernetes'))
   assert.ok(ids.includes('stripe'))
 })
+
+test('deriveTopics: the common words of a delegate prompt give no topic, only technical terms of the text do (spec 060 finding 1)', (t) => {
+  const dir = tempDir(t)
+  const prompt = 'You are implementing the feature. Fix the failing tests and make sure the build works for the user.'
+  assert.deepEqual(topics.deriveTopics({ cwd: dir, text: prompt, home: tempDir(t) }), [])
+  const technical = topics.deriveTopics({ cwd: dir, text: 'Persist the rows in postgres.', home: tempDir(t) }).map((item) => item.id)
+  assert.ok(technical.includes('postgres'))
+})
+
+test('deriveTopics: with text, the topics of the text come before those of the dependencies; without text the order does not change (spec 060 finding 2)', (t) => {
+  const dir = tempDir(t)
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { react: '1', express: '1', lodash: '1' } }))
+  const withoutText = topics.deriveTopics({ cwd: dir, home: tempDir(t) }).map((item) => item.id)
+  assert.deepEqual(withoutText, ['react', 'express', 'lodash'])
+  const withText = topics.deriveTopics({ cwd: dir, text: 'Persist the rows in postgres.', home: tempDir(t) }).map((item) => item.id)
+  assert.equal(withText[0], 'postgres')
+  assert.deepEqual(withText.slice(1), ['react', 'express', 'lodash'])
+  assert.ok(withText.slice(0, 3).includes('postgres'), 'a topic of the text survives the cut to three')
+})

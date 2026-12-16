@@ -10,6 +10,7 @@ const path = require('node:path')
 const { repoPaths } = require('./git.js')
 const { checkSkillFile } = require('./skill-brief.js')
 const {
+  CONFIG_FILE,
   loadSkillsConfig,
   readInstalls,
   readNotices,
@@ -345,9 +346,45 @@ function extractTextTokens(rawText, stopWords) {
   return tokens
 }
 
+// The technical terms (config techTerms: technologies, formats, engines, platforms). A custom config without them has none.
+function techTermsOf(loaded, hasCustomConfig) {
+  if (Array.isArray(loaded.techTerms)) return loaded.techTerms
+  if (hasCustomConfig) return []
+  try {
+    const parsed = JSON.parse(fs.readFileSync(process.env.AETHER_SKILLS_CONFIG || CONFIG_FILE, 'utf8'))
+    return Array.isArray(parsed.techTerms) ? parsed.techTerms : []
+  } catch {
+    return []
+  }
+}
+
+// The only words of a text that may become a topic (spec 060): ids and single words of the config topics,
+// the manifest and extension ids, the technical terms, and the dependency names of the project.
+// Phrases of the config are matched whole by topicSignaled, never split into words here.
+function textVocabulary(loaded, hasCustomConfig, deps) {
+  const vocabulary = new Set()
+  const add = (value) => {
+    if (typeof value !== 'string') return
+    const word = foldText(value).trim()
+    if (VALID_TOPIC_ID.test(word)) vocabulary.add(word)
+  }
+  for (const topic of Array.isArray(loaded.topics) ? loaded.topics : []) {
+    if (!topic || typeof topic !== 'object') continue
+    add(topic.id)
+    for (const word of Array.isArray(topic.words) ? topic.words : []) add(word)
+    for (const word of Array.isArray(topic.skillKeywords) ? topic.skillKeywords : []) add(word)
+  }
+  for (const [, topicId] of MANIFEST_TOPICS) add(topicId)
+  for (const [, topicId] of EXTENSION_TOPICS) add(topicId)
+  for (const term of techTermsOf(loaded, hasCustomConfig)) add(term)
+  for (const dep of deps) add(normalizeTopicId(dep))
+  return vocabulary
+}
+
 // Deterministic rule-based topic derivation from config topics, manifests/deps,
 // shallow file extensions, and technical tokens in text/intent/document, minus
-// topics already covered by an installed skill.
+// topics already covered by an installed skill. When the call has a text, an
+// intent or a document, the topics that come from them go first (spec 060).
 function deriveTopics({ cwd, text = '', intentPath = null, documentPath = null, home, dataDir, config = null } = {}) {
   const loaded = config || loadSkillsConfig()
   let root = cwd || process.cwd()
@@ -362,41 +399,49 @@ function deriveTopics({ cwd, text = '', intentPath = null, documentPath = null, 
     .toLowerCase()
   const blobs = installedBlobs({ cwd: root, home, dataDir })
   const stopWords = buildStopWords(loaded, Boolean(config))
-  const seen = new Set()
-  const derived = []
+  const vocabulary = textVocabulary(loaded, Boolean(config), deps)
+  const hasText = Boolean((typeof text === 'string' && text.trim()) || intentPath || documentPath)
+  const candidates = new Map()
 
-  function consider(candidate) {
-    if (!candidate || !VALID_TOPIC_ID.test(candidate.id) || seen.has(candidate.id)) return
-    seen.add(candidate.id)
-    if (topicCovered(blobs, candidate)) return
+  // A topic keeps the first place it was found in; it counts as a text topic when any signal of it is in the text.
+  function consider(candidate, fromText) {
+    if (!candidate || !VALID_TOPIC_ID.test(candidate.id)) return
+    const known = candidates.get(candidate.id)
+    if (known) {
+      known.fromText = known.fromText || fromText
+      return
+    }
     const label = typeof candidate.label === 'string' && candidate.label ? candidate.label : candidate.id
-    derived.push({ id: candidate.id, label, source: 'rule' })
+    candidates.set(candidate.id, { ...candidate, label, fromText })
   }
 
   const configTopics = Array.isArray(loaded.topics) ? loaded.topics : []
   for (const topic of configTopics) {
     if (!topic || typeof topic.id !== 'string' || !VALID_TOPIC_ID.test(topic.id)) continue
-    if (!topicSignaled(topic, { names, deps, words: rawText })) continue
-    consider(topic)
+    const viaText = topicSignaled(topic, { names: [], deps: new Set(), words: rawText })
+    const viaFiles = topicSignaled(topic, { names, deps, words: '' })
+    if (viaText || viaFiles) consider(topic, viaText)
   }
 
   for (const [manifest, topicId] of MANIFEST_TOPICS) {
-    if (fileSignal(names, manifest)) consider({ id: topicId, label: topicId })
+    if (fileSignal(names, manifest)) consider({ id: topicId, label: topicId }, false)
   }
   for (const dep of deps) {
     const id = normalizeTopicId(dep)
-    if (id && !stopWords.has(id)) consider({ id, label: id })
+    if (id && !stopWords.has(id)) consider({ id, label: id }, false)
   }
 
   for (const [signals, topicId] of EXTENSION_TOPICS) {
-    if (signals.some((signal) => fileSignal(names, signal))) consider({ id: topicId, label: topicId })
+    if (signals.some((signal) => fileSignal(names, signal))) consider({ id: topicId, label: topicId }, false)
   }
 
   for (const token of extractTextTokens(rawText, stopWords)) {
-    consider({ id: token, label: token })
+    if (vocabulary.has(token)) consider({ id: token, label: token }, true)
   }
 
-  return derived
+  const uncovered = [...candidates.values()].filter((candidate) => !topicCovered(blobs, candidate))
+  if (hasText) uncovered.sort((a, b) => Number(b.fromText) - Number(a.fromText))
+  return uncovered.map(({ id, label }) => ({ id, label, source: 'rule' }))
 }
 
 module.exports = {
