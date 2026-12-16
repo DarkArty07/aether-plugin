@@ -150,3 +150,21 @@ test('codeReview refuses a skill that carries node_modules or .git, and passes t
   assert.equal(git.ok, false)
   assert.ok(git.problems.some((p) => p.includes('.git/config')), JSON.stringify(git.problems))
 })
+
+// Spec 060, eighth review, finding 8: copyReviewed never writes a project skill under the home folder, nor under
+// ~/.agents or ~/.claude, whatever the caller passes.
+test('eighth review, finding 8: copyReviewed refuses a project root equal to home, or inside ~/.agents or ~/.claude, and writes nothing', (t) => {
+  const home = tempDir(t, 'aether-install-home-')
+  const from = writeSkill(tempDir(t, 'aether-install-src-'), 'godot-helper')
+  const hash = computedHash(from)
+  for (const projectRoot of [home, path.join(home, '.agents'), path.join(home, '.claude')]) {
+    fs.mkdirSync(projectRoot, { recursive: true })
+    const before = fs.readdirSync(projectRoot).sort()
+    const copied = installLib.copyReviewed({ from, name: 'godot-helper', hash, projectRoot, home })
+    assert.equal(copied.ok, false, `refused for ${projectRoot}`)
+    assert.match(copied.errors.join(' '), /home|personal|global/, copied.errors.join(' '))
+    assert.deepEqual(fs.readdirSync(projectRoot).sort(), before, `nothing written in ${projectRoot}`)
+    assert.equal(fs.existsSync(path.join(projectRoot, '.agents', 'skills', 'godot-helper')), false)
+    assert.equal(fs.existsSync(path.join(projectRoot, '.claude', 'skills', 'godot-helper')), false)
+  }
+})

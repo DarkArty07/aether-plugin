@@ -44,6 +44,21 @@ function errorText(err) {
   return String((err && err.message) || err)
 }
 
+// Spec 060, eighth review, finding 8: the search and the drain run only inside a project, a git repository whose root is
+// not a personal area (the home folder, ~/.agents, ~/.claude). Answers the reason the cwd is not a project, or null.
+function notAProjectReason(cwd, home) {
+  let paths
+  try {
+    paths = repoPaths(cwd || process.cwd())
+  } catch {
+    return 'not a project: no git repository'
+  }
+  if (installLib.isPersonalArea(paths.worktree, home) || installLib.isPersonalArea(paths.mainRoot, home)) {
+    return 'not a project: the root is the home folder or a personal skills folder'
+  }
+  return null
+}
+
 // The command that removes an installed skill: its folder and the project link that copyReviewed creates. Removing the
 // folder alone leaves a dangling link, which blocks a later install of the same skill (finding 15).
 const uninstallCommand = (name) => `rm -rf .agents/skills/${name} .claude/skills/${name}`
@@ -258,6 +273,8 @@ function drainTarget(target, ctx) {
 // Resolves the owner's `skill-install` entries of <mainRoot>/.aether/pending.jsonl in that project. Verified,
 // installed and rejected entries leave the list; a failed one stays for the next drain.
 function drainPendingSkills({ cwd, home = os.homedir(), dataDir, env = process.env, runner, reviewer } = {}) {
+  const skipped = notAProjectReason(cwd, home)
+  if (skipped) return { installed: [], verified: [], rejected: [], errors: [], removed: 0, kept: [], skipped }
   const paths = projectPaths(cwd)
   const reviewFn = reviewer || ((candidate) => reviewSkillWithCli(candidate, { env, runner }))
   const result = { installed: [], verified: [], rejected: [], errors: [], removed: 0, kept: [] }
@@ -376,7 +393,10 @@ function acquireSearchLockWaiting(dataDir, repo, lockWait) {
 // The run holds the repository's search lock; when another live run holds it, this run waits for it, and a wait that
 // runs out records the run as skipped (`busy`, with SKIPPED_MESSAGE) without a search.
 function runAutoSkills(options = {}) {
-  const { cwd, dataDir, trigger = 'startup', session = null, lockWait } = options
+  const { cwd, dataDir, trigger = 'startup', session = null, lockWait, home = os.homedir() } = options
+  // Outside a project nothing is searched, drained or installed, and no run is recorded (finding 8).
+  const skipped = notAProjectReason(cwd, home)
+  if (skipped) return { installed: [], rejected: [], errors: [], drainErrors: [], skipped }
   if (!dataDir) return searchAndInstall(options)
   const { worktree, mainRoot } = projectPaths(cwd)
   let lock = null

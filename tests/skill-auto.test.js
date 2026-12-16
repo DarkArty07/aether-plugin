@@ -788,3 +788,56 @@ test('skills drain and skills auto answer ok: true on a successful run', (t) => 
   assert.equal(auto.status, 0, auto.stderr)
   assert.equal(auto.json.ok, true)
 })
+
+// Spec 060, eighth review, finding 8: the background search never installs outside a project. A cwd that is no git
+// repository, or a project whose root is the home folder, is skipped: nothing is searched, drained or installed.
+test('eighth review, finding 8: a cwd outside any git repository is not searched or drained, and nothing is installed', (t) => {
+  const outside = tempDir(t, 'aether-not-a-project-')
+  fs.writeFileSync(path.join(outside, 'project.godot'), '[application]\n')
+  const dataDir = tempDir(t, 'aether-data-')
+  const home = tempDir(t, 'aether-home-')
+  appendPending(outside, { time: Date.now(), session: 's1', class: 'skill-install', command: 'npx skills add github/awesome-copilot --skill github-issues', cwd: outside, mode: 'log' })
+  const { runner, calls } = skillsCli({ find: (query) => [`dev/pack@${slug(query)}-tool ${query} tool`] })
+  const reviews = []
+  const reviewer = (candidate) => { reviews.push(candidate.name); return approve() }
+
+  const out = runAutoSkills({ cwd: outside, trigger: 'delegate', home, dataDir, env: {}, runner, reviewer })
+  assert.match(out.skipped, /not a project/)
+  assert.deepEqual(out.installed, [])
+  assert.equal(calls.length, 0, 'no skills CLI call')
+  assert.deepEqual(reviews, [], 'no review')
+  assert.equal(fs.existsSync(path.join(outside, '.agents')), false, 'no .agents folder in the cwd')
+  assert.equal(fs.existsSync(path.join(outside, '.claude')), false, 'no .claude folder in the cwd')
+  assert.equal(readPending(outside).filter((entry) => entry.class === 'skill-install').length, 1, 'the owner entry stays')
+
+  const drained = drainPendingSkills({ cwd: outside, home, dataDir, env: {}, runner, reviewer })
+  assert.match(drained.skipped, /not a project/)
+  assert.deepEqual(drained.installed, [])
+  assert.equal(calls.length, 0, 'the drain calls no CLI either')
+  assert.equal(fs.existsSync(path.join(outside, '.agents')), false)
+  assert.equal(readPending(outside).filter((entry) => entry.class === 'skill-install').length, 1)
+})
+
+test('eighth review, finding 8: a project whose root is the home folder is not searched, drained or installed into', (t) => {
+  const { repo, dataDir } = setup(t)
+  // The home folder is itself a git repository here, as the owner's home is not, to prove the root check alone holds.
+  const home = repo
+  addPendingInstall(repo, 'npx skills add github/awesome-copilot --skill github-issues')
+  const { runner, calls } = skillsCli({ find: (query) => [`dev/pack@${slug(query)}-tool ${query} tool`], descriptions: { 'github-issues': 'GitHub issues' } })
+  const reviews = []
+  const reviewer = (candidate) => { reviews.push(candidate.name); return approve() }
+
+  const out = runAutoSkills({ cwd: repo, trigger: 'delegate', home, dataDir, env: {}, runner, reviewer })
+  assert.match(out.skipped, /home/)
+  assert.deepEqual(out.installed, [])
+  assert.equal(calls.length, 0, 'no skills CLI call')
+  assert.deepEqual(reviews, [], 'no review')
+  assert.equal(fs.existsSync(path.join(repo, '.agents', 'skills')), false, 'nothing installed under the home folder')
+
+  const drained = drainPendingSkills({ cwd: repo, home, dataDir, env: {}, runner, reviewer })
+  assert.match(drained.skipped, /home/)
+  assert.deepEqual(drained.installed, [])
+  assert.equal(calls.length, 0, 'the drain calls no CLI either')
+  assert.equal(fs.existsSync(path.join(repo, '.agents', 'skills')), false)
+  assert.equal(readPending(repo).filter((entry) => entry.class === 'skill-install').length, 1, 'the owner entry stays')
+})
