@@ -20,7 +20,8 @@ const { HARNESS_PROCESSES, harnessProcess, isSpanish } = require('./continuity-s
 const DAY_MS = 24 * 60 * 60 * 1000
 const FETCH_TIMEOUT_MS = 15000
 const NAMES_SHOWN = 3
-// Ignored directories that a build or an install regenerates, matched by name at any depth (R2 b).
+// Ignored directories that a build or an install regenerates, matched by name at any depth (R2 b); a root .aether/
+// that is empty or holds only a tmp/ directory is handled separately in isRegenerable.
 const REGENERABLE = new Set(['node_modules', 'dist', 'build', 'coverage', '.next', '.turbo', '.cache', '__pycache__', '.pytest_cache', '.venv', 'target'])
 // What Claude Code writes into a plugin folder each time it loads that plugin with --plugin-dir (R2 b).
 const CLAUDE_GENERATED = [/^plugins\/[^/]+\/tsconfig\.json$/, /^plugins\/[^/]+\/\.claude-plugin\/types\//]
@@ -252,9 +253,40 @@ function worktreeState(dir) {
   return { dirty, ignored }
 }
 
-// True when an ignored path is something a build regenerates: a directory of the fixed list anywhere on its path, or what
-// Claude Code writes into a plugin folder (R2 b). A file's own name does not count, only the folders above it.
-function isRegenerable(ignoredPath) {
+// True when dirPath is a real directory on disk (not a symlink) and readable; false on any read error.
+function isRealDirectory(dirPath) {
+  try {
+    const st = fs.lstatSync(dirPath)
+    return st.isDirectory() && !st.isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
+// True when the root .aether/ of worktreeDir is a real directory that is empty or contains only a real tmp/ directory.
+function isRegenerableAetherRoot(worktreeDir) {
+  if (!worktreeDir) return false
+  const aetherDir = path.join(worktreeDir, '.aether')
+  if (!isRealDirectory(aetherDir)) return false
+  try {
+    const entries = fs.readdirSync(aetherDir)
+    if (entries.length === 0) return true
+    return entries.length === 1 && entries[0] === 'tmp' && isRealDirectory(path.join(aetherDir, 'tmp'))
+  } catch {
+    return false
+  }
+}
+
+// True when an ignored path is something a build regenerates: a directory of the fixed list anywhere on its path, what
+// Claude Code writes into a plugin folder, or a root .aether/ that is empty or holds only tmp/ (R2 b). A file's own
+// name does not count, only the folders above it.
+function isRegenerable(ignoredPath, worktreeDir) {
+  if (ignoredPath === '.aether/') return isRegenerableAetherRoot(worktreeDir)
+  if (ignoredPath.startsWith('.aether/tmp/')) {
+    return Boolean(worktreeDir) &&
+      isRealDirectory(path.join(worktreeDir, '.aether')) &&
+      isRealDirectory(path.join(worktreeDir, '.aether', 'tmp'))
+  }
   if (CLAUDE_GENERATED.some((re) => re.test(ignoredPath))) return true
   const segments = ignoredPath.split('/').filter(Boolean)
   const folders = ignoredPath.endsWith('/') ? segments : segments.slice(0, -1)
@@ -524,7 +556,7 @@ function sweep(cwd, options = {}) {
           keep('worktree', name, msg(spanish, 'midOp'))
           continue
         }
-        const ignoredKept = state.ignored.find((p) => !isRegenerable(p))
+        const ignoredKept = state.ignored.find((p) => !isRegenerable(p, w.path))
         if (ignoredKept) {
           keepNamed('worktree', name, msg(spanish, 'ignoredWt', ignoredKept), 'ignored', `ignored:worktree:${name}`, w.head,
             `${name} (${msg(spanish, 'ignoredExample', ignoredKept)})`)
@@ -709,7 +741,7 @@ function removeMergedWorktree(cwd, worktreePath, { dryRun = false, env = process
     if (state.error) return fail('unreadable', state.error)
     if (state.dirty) return fail('dirtyWt')
     if (operationUnderway(wt.path)) return fail('midOp')
-    const ignoredKept = state.ignored.find((p) => !isRegenerable(p))
+    const ignoredKept = state.ignored.find((p) => !isRegenerable(p, wt.path))
     if (ignoredKept) return fail('ignoredWt', ignoredKept)
     if (isInside(target, realpath(path.join(mainRoot, '.aether')))) return fail('aether')
 

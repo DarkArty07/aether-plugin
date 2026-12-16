@@ -149,7 +149,7 @@ Cuando el trabajo llega a `main`, Aether ordena la basura de git que dejan las c
 **Qué quita.** Un worktree enlazado o una rama local cuyos commits ya contiene la referencia, cuando se cumplen todas estas condiciones:
 - La referencia es `origin/main` si el repositorio tiene remoto, y la rama `main` local si no lo tiene. Con remoto, la barrida hace antes un `fetch` sin preguntas y con un límite de 15 segundos; si falla, usa el último `fetch` y lo dice.
 - El worktree está limpio: sin cambios, sin fusión, rebase ni cherry-pick a medias, y no bloqueado.
-- Sus archivos ignorados son solo regenerables: `node_modules`, `dist`, `build`, `coverage`, `.next`, `.turbo`, `.cache`, `__pycache__`, `.pytest_cache`, `.venv` y `target` en cualquier nivel, y el `tsconfig.json` y `.claude-plugin/types/` que Claude Code escribe en `plugins/*/` al cargar un plugin con `--plugin-dir`.
+- Sus archivos ignorados son solo regenerables: `node_modules`, `dist`, `build`, `coverage`, `.next`, `.turbo`, `.cache`, `__pycache__`, `.pytest_cache`, `.venv` y `target` en cualquier nivel, el `tsconfig.json` y `.claude-plugin/types/` que Claude Code escribe en `plugins/*/` al cargar un plugin con `--plugin-dir`, y un `.aether/` en la raíz del worktree que esté vacío o solo tenga `tmp/` (los temporales de Aether, como los que deja una ronda de `/aether:design`).
 - Nadie lo usa: ninguna sesión viva de Aether lo tiene como directorio de trabajo, y ningún proceso de harness corre dentro.
 - No es reciente. Un worktree o una rama creados hace menos de 24 horas, sin commits propios, se quedan.
 
