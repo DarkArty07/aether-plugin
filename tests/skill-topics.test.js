@@ -216,3 +216,15 @@ test('spec 060 finding 4: an install of another repository covers no topic here,
   fs.rmSync(mine, { recursive: true })
   assert.deepEqual(ids(), ['containers'], 'a deleted install stops counting')
 })
+
+test('deriveTopics: without an explicit intentPath it never reads the intent card of the feature in .specify/feature.json (spec 060, third review finding 1)', (t) => {
+  const dir = tempDir(t)
+  fs.mkdirSync(path.join(dir, '.specify'), { recursive: true })
+  fs.mkdirSync(path.join(dir, 'specs', '001-other'), { recursive: true })
+  fs.writeFileSync(path.join(dir, '.specify', 'feature.json'), JSON.stringify({ feature_directory: 'specs/001-other' }))
+  fs.writeFileSync(path.join(dir, 'specs', '001-other', 'intent.md'), 'Deploy the service on kubernetes with terraform.\n')
+  const ids = topics.deriveTopics({ cwd: dir, text: 'Persist the rows in postgres.', home: tempDir(t) }).map((item) => item.id)
+  assert.deepEqual(ids, ['postgres'], 'only the text given, not the other feature\'s card')
+  const withCard = topics.deriveTopics({ cwd: dir, intentPath: 'specs/001-other/intent.md', home: tempDir(t) }).map((item) => item.id)
+  assert.ok(withCard.includes('kubernetes'), 'an explicit intentPath is still read')
+})

@@ -404,7 +404,8 @@ function deriveTopics({ cwd, text = '', intentPath = null, documentPath = null, 
   try { root = repoPaths(root).worktree } catch {}
   const names = shallowNames(root)
   const deps = dependencyNames(root)
-  const intentText = readIntentText(root, intentPath)
+  // Only an explicit card: the fallback to .specify/feature.json would bring in another feature's intent (spec 060, third review finding 1).
+  const intentText = intentPath ? readIntentText(root, intentPath) : ''
   const docText = readDocumentText(root, documentPath)
   const rawText = [text, intentText, docText]
     .filter((part) => typeof part === 'string' && part.trim())
