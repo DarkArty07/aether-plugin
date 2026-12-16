@@ -1116,6 +1116,8 @@ function skillsLine({ dataDir, repo = null, session = null, cwd = null } = {}) {
   const installed = new Map()
   const rejected = new Map()
   const failures = []
+  // The drain's messages are pending, not failures (seventh review, finding 9): they are listed under their own label.
+  const pending = []
   for (const entry of entries) {
     const runProject = entry.project || (entry.repo ? path.basename(entry.repo) : '') || 'proyecto'
     for (const item of Array.isArray(entry.installed) ? entry.installed : []) {
@@ -1135,6 +1137,13 @@ function skillsLine({ dataDir, repo = null, session = null, cwd = null } = {}) {
       if (at >= 0) failures.splice(at, 1)
       failures.push(text)
     }
+    for (const item of Array.isArray(entry.drainErrors) ? entry.drainErrors : []) {
+      const text = formatErrorItem(item)
+      if (!text) continue
+      const at = pending.indexOf(text)
+      if (at >= 0) pending.splice(at, 1)
+      pending.push(text)
+    }
   }
   const parts = []
   if (installed.size > 0) parts.push(`Instaladas: ${[...installed.values()].join(', ')}`)
@@ -1142,6 +1151,10 @@ function skillsLine({ dataDir, repo = null, session = null, cwd = null } = {}) {
   if (failures.length > 0) {
     const more = failures.length > 1 ? ` (+${failures.length - 1} more)` : ''
     parts.push(`Fallos: ${failures[failures.length - 1]}${more}`)
+  }
+  if (pending.length > 0) {
+    const more = pending.length > 1 ? ` (+${pending.length - 1} more)` : ''
+    parts.push(`Pendientes: ${pending[pending.length - 1]}${more}`)
   }
   return parts.join(' | ')
 }

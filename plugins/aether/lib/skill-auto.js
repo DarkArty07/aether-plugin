@@ -387,8 +387,8 @@ function runAutoSkills(options = {}) {
   }
   if (!lock) {
     const errors = [SKIPPED_MESSAGE]
-    recordAutoRun(dataDir, { time: Date.now(), repo: mainRoot, project: worktree, trigger, session, installed: [], rejected: [], errors })
-    return { installed: [], rejected: [], errors, busy: true }
+    recordAutoRun(dataDir, { time: Date.now(), repo: mainRoot, project: worktree, trigger, session, installed: [], rejected: [], errors, drainErrors: [] })
+    return { installed: [], rejected: [], errors, drainErrors: [], busy: true }
   }
   try {
     return searchAndInstall(options)
@@ -402,9 +402,9 @@ function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homed
   // One root for the search and the drain: the worktree of the cwd, where the session and its delegates work (finding 14).
   const root = paths.worktree
   const reviewFn = reviewer || ((candidate) => reviewSkillWithCli(candidate, { env, runner }))
-  const out = { installed: [], rejected: [], errors: [] }
-  // The drain's messages follow the search's own errors: an entry the drain keeps for the owner repeats on every run,
-  // and must not stand in front of a real search failure in the run's first error.
+  const out = { installed: [], rejected: [], errors: [], drainErrors: [] }
+  // The drain's messages are kept apart from the search's errors (seventh review, finding 9): an entry the drain keeps for the
+  // owner repeats on every run, and it is pending, never the search's failure.
   const drainErrors = []
   try {
     const drained = drainPendingSkills({ cwd, home, dataDir, env, runner, reviewer: reviewFn })
@@ -432,9 +432,6 @@ function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homed
         out.rejected.push({ name: entry.name, source: entry.source, reasons: entry.reasons })
         if (entry.topic) rejectedTopics.add(entry.topic)
       }
-      // A skip for a rejection already on record names the skill, not its topic (skill-design.js), so it cannot be tied to
-      // one topic: while one happened, no topic of this search is recorded as unfound, and the next search looks again (C6).
-      const cacheSkipped = (found.skipped || []).some((entry) => /previously rejected$/.test(String(entry)))
       // A topic whose search failed is retried next time; a topic with no skill token is an answer: no candidate.
       for (const message of found.errors) {
         const id = topicOfError(message)
@@ -463,8 +460,10 @@ function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homed
           rejectedTopics.add(candidate.topic)
         }
       }
-      // Only a topic with no answer at all (no eligible candidate, no rejection, no failure, no cache skip) is unfound.
-      if (dataDir && !cacheSkipped) {
+      // Only a topic with no answer at all is unfound: no install, no failure, no candidate rejected by the code stage or the
+      // reviewer. A topic whose only answers were rejections on record (cache hits) is unfound too, so it is skipped for seven
+      // days and the topics after it are searched; a cache hit of another topic does not stop it (seventh review, finding 2).
+      if (dataDir) {
         for (const id of found.topics) {
           if (installedTopics.has(id) || failedTopics.has(id) || rejectedTopics.has(id)) continue
           recordUnfoundTopic(dataDir, { repo: paths.mainRoot, topic: id, time: Date.now() })
@@ -480,7 +479,7 @@ function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homed
       } catch {}
     }
   }
-  out.errors.push(...drainErrors)
+  out.drainErrors.push(...drainErrors)
   recordAutoRun(dataDir, {
     time: Date.now(),
     repo: paths.mainRoot,
@@ -490,6 +489,7 @@ function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homed
     installed: out.installed,
     rejected: out.rejected,
     errors: out.errors,
+    drainErrors: out.drainErrors,
   })
   return out
 }
@@ -551,6 +551,7 @@ function startupAutoNotice({ dataDir, repo, launched = false, through } = {}) {
   const installed = new Map()
   const rejected = new Map()
   let failure = null
+  const pending = []
   for (const run of fresh) {
     const runProject = run.project || run.repo
     for (const entry of Array.isArray(run.installed) ? run.installed : []) {
@@ -565,10 +566,22 @@ function startupAutoNotice({ dataDir, repo, launched = false, through } = {}) {
       rejected.set(String(entry.name), reasons.length > 0 ? `${oneLine(entry.name)} (${clip(reasons[0], NOTICE_REASON_CHARS)})` : oneLine(entry.name))
     }
     if (Array.isArray(run.errors) && run.errors.length > 0) failure = run.errors[0]
+    // The drain's messages are pending, never a failure of the search (seventh review, finding 9): the latest one is shown.
+    for (const message of Array.isArray(run.drainErrors) ? run.drainErrors : []) {
+      const text = oneLine(message)
+      if (!text) continue
+      const at = pending.indexOf(text)
+      if (at >= 0) pending.splice(at, 1)
+      pending.push(text)
+    }
   }
   if (installed.size > 0) parts.push(`installed ${boundedGroup([...installed.values()]).join(', ')}`)
   if (rejected.size > 0) parts.push(`rejected ${boundedGroup([...rejected.values()]).join(', ')}`)
   if (failure !== null) parts.push(`the search failed: ${clip(oneLine(failure), NOTICE_FAILURE_CHARS)}`)
+  if (pending.length > 0) {
+    const more = pending.length > 1 ? ` (+${pending.length - 1} more)` : ''
+    parts.push(`Pendientes: ${clip(pending[pending.length - 1], NOTICE_FAILURE_CHARS)}${more}`)
+  }
   if (launched) parts.push('a skill search started in the background')
   if (parts.length === 0) return ''
   return `Aether skills: ${parts.join('; ')}.`

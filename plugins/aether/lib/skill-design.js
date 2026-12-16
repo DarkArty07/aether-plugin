@@ -29,6 +29,8 @@ const MAX_PER_DESIGN = 3
 const OWNER_PATTERN = /^[a-z0-9][a-z0-9-]{0,38}$/
 const MAX_OWNERS_PER_TOPIC = 5
 const MAX_DOWNLOADS_PER_TOPIC = 3
+// A cache hit spends no attempt, but it is a download: a topic stops after this many of them (seventh review, finding 2).
+const MAX_CACHED_PER_TOPIC = 3
 const MAX_DOWNLOADS_PER_DESIGN = 3
 const SKILL_ID = installLib.ID_PATTERN
 
@@ -372,7 +374,8 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
     if (!coveredIds.has(topic.id)) continue
     for (const key of topicKeys(topic)) acceptedKeys.add(String(key).toLowerCase().normalize('NFD').replace(/\p{M}/gu, ''))
   }
-  const result = { ok: true, topics: [], candidates: [], rejected: [], pending: [], errors: [], skipped: [] }
+  // `cached` lists each cache hit with its topic, so the caller can tell which topic only had rejections on record.
+  const result = { ok: true, topics: [], candidates: [], rejected: [], pending: [], errors: [], skipped: [], cached: [] }
   const { cmd, prefix } = installLib.skillsBin(env)
   const run = runner || installLib.runSkillBin
   // trusted.json is read once per call to prioritize owner searches first,
@@ -406,6 +409,7 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
     let hadToken = false
     let searchFailed = false
     let attempted = 0
+    let cachedHits = 0
     let accepted = 0
     const seenPairs = new Set()
     let done = false
@@ -480,9 +484,16 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
           installLib.removeDir(downloaded.dir)
           installLib.removeReviewRootIfEmpty(projectRoot)
           result.skipped.push(`skill ${item.name} (${item.source}) skipped: hash ${downloaded.hash} previously rejected`)
-          // A cache hit spends neither an attempt nor a download, and the topic goes on (spec 060 finding 4).
+          result.cached.push({ topic: topic.id, name: item.name, source: item.source, hash: downloaded.hash })
+          // A cache hit spends no attempt and no design-wide download, and the topic goes on (spec 060 finding 4). It is a
+          // download all the same, so the topic's own count of cache hits stops it (seventh review, finding 2).
           attempted -= 1
           downloads -= 1
+          cachedHits += 1
+          if (cachedHits >= MAX_CACHED_PER_TOPIC) {
+            done = true
+            break
+          }
           continue
         }
         const skillDir = path.join(downloaded.dir, '.agents', 'skills', item.name)
@@ -670,8 +681,10 @@ function runSkills(argv, { cwd, stdout, env }) {
       topics.push(topic)
     }
     if (topics.length > 3 || new Set(topics).size !== topics.length) return fail()
-    const result = findForDesign({ cwd, feature: first, home, dataDir, env, topics })
-    stdout.write(JSON.stringify(result) + '\n')
+    // `cached` is data for the callers of findForDesign: the find command keeps its answer shape (seventh review, finding 2).
+    const { cached, ...answer } = findForDesign({ cwd, feature: first, home, dataDir, env, topics })
+    void cached
+    stdout.write(JSON.stringify(answer) + '\n')
     return 0
   }
   const isInstall = sub === 'install' && rest.length === 3 && validFeature(first) && SKILL_ID.test(second || '')
