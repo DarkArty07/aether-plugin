@@ -70,8 +70,8 @@ Para mantener la compatibilidad con Claude Code, en `.claude/skills/` se genera 
 Para descargar skills externas se utiliza `npx skills add`. Como medida de seguridad ante riesgos de cadena de suministro, el filtro es la revisión, no el autor:
 - Aether instala una skill que encontró solo si `aether:skill-reviewer` lee todos sus archivos y la aprueba, y si pasan los bloqueos fijos (nada que toque la configuración de Claude Code ni que pida saltarse `aether-guard`). Una skill que falla cualquiera de los dos no se instala, y sus motivos quedan registrados.
 - La lista de autores de confianza empieza vacía, y `aether-autonomy trust` sigue agregando autores a ella. Ya no bloquea una instalación: solo define el orden en que se pregunta a los autores, de modo que una skill de un autor fuera de la lista se instala si pasa la revisión.
-- Un `npx skills add` manual que Aether no ha revisado sigue siendo una acción irreversible bajo la clase `skill-install`: se anota en `pending.jsonl` y queda en espera del sí explícito del dueño, en sus propias palabras.
-- Bajar skills de forma global con `-g` o desde URLs arbitrarias siempre requiere la confirmación explícita del dueño, sin importar la confianza en el autor.
+- Todo `npx skills add` manual, sea del autor que sea, es una acción de la clase `skill-install`. Si es para el proyecto, se anota en `pending.jsonl` y en el siguiente inicio de sesión la misma revisión decide: si la aprueba, se instala en el proyecto; si no, no se instala.
+- Bajar skills de forma global con `-g`, a una carpeta permanente (`~/.agents/skills/`, `~/.claude/skills/`) o desde URLs arbitrarias siempre requiere la confirmación explícita del dueño, sin importar la confianza en el autor. Esa petición espera tu sí y nunca se drena.
 
 ### Búsqueda autónoma e instalación en el proyecto
 
@@ -91,7 +91,7 @@ Dos cachés mantienen bajo el coste de revisión:
 - **Temas cubiertos** no se vuelven a buscar mientras una skill del proyecto los cubra.
 - **Skills rechazadas** se guardan en caché por huella de su contenido, con sus motivos, en `skills/rejected.jsonl` dentro del directorio de datos. El mismo contenido no se vuelve a revisar; un contenido cambiado sí.
 
-Las entradas `skill-install` del dueño en el `pending.jsonl` de cada proyecto se drenan por la misma revisión en cada ejecución. Una entrada instalada, verificada o rechazada sale de la lista; una cuya revisión no pudo correr espera a la siguiente ejecución.
+Las entradas manuales de proyecto en el `pending.jsonl` de cada proyecto se drenan por la misma revisión al iniciar cada sesión. Una entrada instalada, verificada o rechazada sale de la lista; una cuya revisión no pudo correr espera al siguiente inicio. Las entradas globales o permanentes no se drenan: esperan tu sí.
 
 Los resultados aparecen en dos sitios. Al iniciar la sesión, una línea informa de la última ejecución en segundo plano: cada skill instalada con su proyecto y el comando exacto para quitarla (`rm -rf .agents/skills/<nombre>`), cada skill rechazada con sus motivos y cualquier búsqueda que haya fallado. El brief final lleva la misma información de la ejecución. Un fallo de red o la falta del CLI `claude` se registra como error de la ejecución, y la sesión, el diseño o el delegado continúan. Si se define `AETHER_AUTO_SKILLS=0` en el entorno, no se lanza la búsqueda en segundo plano.
 

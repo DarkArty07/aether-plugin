@@ -70,8 +70,8 @@ To ensure compatibility with Claude Code, `.claude/skills/` contains a symlink t
 Skills from internet registries are installed using `npx skills add`. To protect your environment against supply chain risks, the review is the filter, not the author:
 - A skill found by Aether is installed only when `aether:skill-reviewer` reads every file of it and approves it, and when the fixed blocks pass (nothing that touches Claude Code's configuration and nothing that asks to bypass `aether-guard`). A skill that fails either is not installed, and its reasons are recorded.
 - The trusted authors registry starts empty, and `aether-autonomy trust` still adds to it. It no longer blocks an install: it only sets the order in which authors are asked first, so a skill from an author outside the list is installed when it passes the review.
-- A manual `npx skills add` that Aether has not reviewed is still classified as an irreversible action under the `skill-install` class: it is logged to `pending.jsonl` and pauses until you explicitly approve it with your own words.
-- Installing skills globally with `-g` or from arbitrary URLs always requires explicit owner confirmation, regardless of author trust.
+- Every manual `npx skills add`, whatever the author, is classified under the `skill-install` class. For a project it is logged to `pending.jsonl`, and at the next session start the same review decides: approved, it is installed in the project; rejected, it is not.
+- Installing skills globally with `-g`, into a permanent folder (`~/.agents/skills/`, `~/.claude/skills/`) or from arbitrary URLs always requires explicit owner confirmation, regardless of author trust. Such a request waits for your yes and is never drained.
 
 ### Autonomous search and project installs
 
@@ -91,7 +91,7 @@ Two caches keep the review cost low:
 - **Covered topics** are not searched again while a project skill covers them.
 - **Rejected skills** are cached by a hash of their content, with their reasons, in `skills/rejected.jsonl` under the data directory. The same content is not reviewed again; a changed content is reviewed again.
 
-The owner's `skill-install` entries in each project's `pending.jsonl` drain through the same review at each run. An entry that is installed, verified or rejected leaves the list; one whose review could not run waits for the next run.
+The manual project entries in each project's `pending.jsonl` drain through the same review at each session start. An entry that is installed, verified or rejected leaves the list; one whose review could not run waits for the next start. Global or permanent entries never drain: they wait for your explicit yes.
 
 You see the results in two lines. At session start, one line reports the last background run: each installed skill with its project and the exact command that removes it (`rm -rf .agents/skills/<name>`), each rejected skill with its reasons, and any search that failed. The final brief carries the same information for the run. A network failure or a missing `claude` CLI is recorded as an error of the run, and the session, the design or the delegate goes on. Setting `AETHER_AUTO_SKILLS=0` in the environment stops the background launch.
 

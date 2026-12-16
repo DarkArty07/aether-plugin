@@ -50,7 +50,7 @@ Quién hace qué en el modo Aether ([Components](../reference/components.md) tra
 - El examen oculto: el Examiner lo escribe cuando el diseño queda aprobado y lo guarda fuera del repositorio. El enjambre nunca lo ve, así que un error que las pruebas del enjambre comparten con su código no se le escapa.
 - El freno de cuota: cerca del límite de la ventana de cinco horas de tu cuenta, te avisa una vez, y en una corrida autónoma se detiene en orden, guarda el trabajo y sigue solo cuando la ventana se reinicia.
 - Continuidad de sesión: las notas de sesión en `memory/continuity/` guardan el avance, los cortes y cierres sin llenar la memoria permanente de Claude (`MEMORY.md`), y al arrancar la sesión te dice en 3 a 5 líneas dónde se quedó el trabajo y qué cambió.
-- Skills y orden del proyecto: las skills se organizan en sus cuatro tipos, las de terceros instaladas con `npx skills` exigen autores de confianza, y `/aether:tidy` reporta el desorden sin modificar nada sin tu confirmación.
+- Skills y orden del proyecto: las skills se organizan en sus cuatro tipos, las de terceros solo se instalan en el proyecto si `aether:skill-reviewer` las aprueba, sea cual sea su autor, y las instalaciones globales esperan tu sí, y `/aether:tidy` reporta el desorden sin modificar nada sin tu confirmación.
 
 ## Las opciones
 
