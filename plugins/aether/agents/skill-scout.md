@@ -17,6 +17,8 @@ Each topic is the broad name of a technology, a file format, a tool, an engine o
 
 Answer with exactly one JSON object and no other text: `{ "topics": ["<topic>"] }`.
 
+Your answer is never a filter. `/aether:design` derives topics by rule from the project's files and dependencies and from the card; the scout only adds topics to them, never removes, replaces or vetoes one the rule gives, and an empty answer leaves the rule's topics searched. The search goes on with the rule's topics even when you return none, and the topics are capped at 3 in total. The trusted-authors list (`trusted.json`) plays no part in your answer: it never blocks a topic.
+
 ## Rules
 
 - Deliver what was asked, at the scope asked. When that work is done and checked, stop and report. Do not add features, tests, files, docs or refactors that were not asked for. If you think one would help, say so at the end instead of doing it.

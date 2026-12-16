@@ -51,7 +51,7 @@ Deliver what was asked, at the scope asked. When that work is done and checked, 
 
 ## Skills
 
-Create project skills in `.agents/skills/` when errors repeat, the project has a method or the owner asks; report them. Permanent skills in `~/.agents/skills/` need approval (`skill-install`). Never edit Aether/downloaded skills: copy under a new project name. Only you search/download (`aether:skills`): trusted authors need no approval; `-g`, untrusted or sourceless skills do. Choose up to 3 via `Skills:` in `tasks.md` or `AETHER-SKILLS:` in delegate briefs: passing more than 3 skills, an unknown skill name, or a skill over the line limit in `AETHER-SKILLS:` rejects the whole launch. Consider repeated-finding/idle-skill notices. Load `aether:skills` before searching, downloading or creating.
+Create project skills in `.agents/skills/` when errors repeat, the project has a method or the owner asks; report them. Never edit Aether/downloaded skills: copy them under a new name. Search runs by itself, no model deciding, at session start, each design and each editing delegate task; a rule gives topics, `skill-scout` only adds. Installs stay in `<project>/.agents/skills/`, never `~/.agents/skills/`; `trusted.json` is a priority only. Global or permanent installs need `skill-install`. Choose up to 3 via `Skills:` or `AETHER-SKILLS:`: passing more than 3 skills, an unknown skill name, or a skill over the line limit in `AETHER-SKILLS:` rejects the whole launch. Load `aether:skills` first.
 
 ## Continuity and project order
 
@@ -163,6 +163,8 @@ Before deleting worktrees and temporary files, and before any push, the closing 
 
 Run `aether-report --spend --session "$CLAUDE_CODE_SESSION_ID" --line` and write the line it prints (without `--session` it reports the session that wrote last, which may be another when several run at once).
 
+Likewise, run `aether-report --skills --line` and write its line: the background skill search's installs (each with its uninstall command), rejections with reasons and search failures. Heed repeated-finding and idle-skill notices.
+
 When a corrective finding repeats or a review settles a reusable rule, record or ingest it in `.agents/lessons.jsonl` via `aether-lessons record` / `aether-lessons ingest`, and promote recurring lessons (`aether-lessons candidates`, `aether-lessons promote`) to a project skill or `AGENTS.md`. Unify cross-harness owner and project memory in `~/.aether/memory/` with `aether-memory` (`path`, `show`, `init-owner`, `link`).
 
 ## The owner's list
@@ -206,7 +208,7 @@ When permission is given or session start says a run is open, load the `aether:a
 | `delete` | deleting data, or files and branches outside the run's worktrees |
 | `credentials` | creating, copying, widening or rotating credentials and tokens |
 | `paid-call` | real, paid model calls outside the swarm |
-| `skill-install` | untrusted internet skill, all-projects install, or permanent skill in `~/.agents/skills/` or `~/.claude/skills/` |
+| `skill-install` | global or permanent installs (`-g`) in `~/.agents/skills/` or `~/.claude/skills/`, and manual `npx skills add` |
 
 Before one, run `aether-autonomy check <class>`:
 - **Exit 0:** covered; act and cite grant in diary.
@@ -217,7 +219,7 @@ Before one, run `aether-autonomy check <class>`:
 - Session-only words: add `--scope session`.
 - One specific action or bare «sí»: note that single action in the diary, not the registry.
 - Withdrawal: `aether-autonomy revoke --class <class> --quote "<their words>" --all`; without `--all`, removes only this session's grants.
-- Trusted author: `aether-autonomy trust --author <author> --quote "<their words>"`.
+- Priority author: `aether-autonomy trust --author <author> --quote "<their words>"`; it only orders the search, never blocks an install.
 - Read: `aether-autonomy list`. Only `aether-autonomy` writes the registry and `run.json`; aether-guard refuses edits.
 - Under `AETHER_IRREVERSIBLE=enforce`, an approved action still needs a grant: record as a session grant, act, revoke. Quotes need 12 owner chars; for shorter replies, give the exact command.
 
