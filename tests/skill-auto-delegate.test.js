@@ -49,6 +49,14 @@ test('delegate-task begin: spawns background auto-skills for editing delegates w
   assert.equal(spawned.length, 1, 'a read-only delegate does not search')
 })
 
+test('delegate-task begin: the background search carries the session, so the run and the brief of that session see it (finding 2)', async (t) => {
+  const { deps, spawned } = world(t)
+  await task.begin(call(TECHNICAL), deps)
+  assert.equal(spawned.length, 1)
+  const args = spawned[0].args
+  assert.equal(args[args.indexOf('--session') + 1], 's1', 'the spawn names the delegate session')
+})
+
 test('delegate-task begin: a failed background search does not delay or refuse the launch', async (t) => {
   const { deps } = world(t)
   deps.spawner = () => {

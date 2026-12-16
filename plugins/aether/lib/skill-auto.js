@@ -131,10 +131,10 @@ function skillTargets(command) {
 }
 
 // A global install (-g), or one that writes into a personal skills folder, is never drained into the project (finding 13).
+// A file write into such a folder (`Write <home>/.agents/skills/...`) parses as no install, so the path is checked for it too (finding 6).
 function isPersonalInstall(command, home) {
   const install = skillRules.parseInstall(command)
-  if (!install) return false
-  if (install.global) return true
+  if (install && install.global) return true
   const text = String(command)
   return ['.agents/skills', '.claude/skills'].some((rel) => text.includes(path.join(home, rel)) || text.includes(`~/${rel}`))
 }
@@ -214,17 +214,21 @@ function drainTarget(target, ctx) {
   try {
     code = design.codeReview(skillDir, { topic, installedNames: projectSkillNames(root), acceptedKeys: [] })
   } catch (err) {
-    code = { ok: false, problems: [`the code stage failed: ${errorText(err)}`] }
-  }
-  const rejectWith = (reasons) => {
+    // A code stage that failed judged nothing: no verdict is cached and the owner's entry waits for a retry (finding 7).
     discard()
-    if (dataDir) {
-      recordRejection(dataDir, { hash: downloaded.hash, name, source, topic: name, repo: root, reasons, time: Date.now() })
+    result.errors.push(`${name}: the code stage failed: ${errorText(err)}`)
+    return false
+  }
+  // `durable` holds the reasons about the content alone; the reasons about the topic or the installed skills are reported only (finding 7).
+  const rejectWith = (reasons, durable = reasons) => {
+    discard()
+    if (dataDir && durable.length > 0) {
+      recordRejection(dataDir, { hash: downloaded.hash, name, source, topic: name, repo: root, reasons: durable, time: Date.now() })
     }
     result.rejected.push({ name, source, reasons })
     return true
   }
-  if (!code.ok) return rejectWith(code.problems)
+  if (!code.ok) return rejectWith(code.problems, Array.isArray(code.durable) ? code.durable : [])
   const files = installLib.listEntries(skillDir).filter((entry) => entry.kind === 'file').map((entry) => entry.rel).sort()
   const review = reviewWith(reviewer, { name, source, topic: name, dir: downloaded.dir, files })
   if (!review.approved && review.unavailable) {
@@ -390,6 +394,8 @@ function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homed
     if (topics.length > 0) {
       const found = design.findForDesign({ cwd, feature, home, dataDir, env, runner, ruleTopics: topics, scoutTopics: [], now: Date.now() })
       out.errors.push(...found.errors)
+      // The code stage rejects a candidate before any reviewer runs; its rejection is reported like the reviewer's (finding 3).
+      for (const entry of found.rejected || []) out.rejected.push({ name: entry.name, source: entry.source, reasons: entry.reasons })
       // A topic whose search failed is retried next time; a topic with no skill token is an answer: no candidate.
       for (const message of found.errors) {
         const id = topicOfError(message)
