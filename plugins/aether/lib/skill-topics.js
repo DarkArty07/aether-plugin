@@ -475,7 +475,8 @@ function deriveTopics({ cwd, text = '', intentPath = null, documentPath = null, 
 
   const uncovered = [...candidates.values()].filter((candidate) => !topicCovered(blobs, candidate))
   if (hasText) uncovered.sort((a, b) => Number(b.fromText) - Number(a.fromText))
-  return uncovered.map(({ id, label }) => ({ id, label, source: 'rule' }))
+  // A config topic keeps its skillKeywords, so the search matches its obvious results (docker-* for containers) (spec 060, seventh review finding 1).
+  return uncovered.map(({ id, label, skillKeywords }) => ({ id, label, ...(Array.isArray(skillKeywords) && skillKeywords.length > 0 ? { skillKeywords } : {}), source: 'rule' }))
 }
 
 module.exports = {

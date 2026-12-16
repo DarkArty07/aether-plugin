@@ -151,6 +151,17 @@ test('deriveTopics: derives topics beyond the 6 config topics from manifests, ex
   assert.ok(result.every((item) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(item.id)))
 })
 
+test('deriveTopics: a config rule topic keeps its skillKeywords, so a docker-expert result matches the containers topic (spec 060, seventh review finding 1)', (t) => {
+  const dir = tempDir(t)
+  fs.writeFileSync(path.join(dir, 'Dockerfile'), 'FROM scratch\n')
+  const result = topics.deriveTopics({ cwd: dir, home: tempDir(t) })
+  const containers = result.find((item) => item.id === 'containers')
+  assert.ok(containers, JSON.stringify(result))
+  assert.ok(Array.isArray(containers.skillKeywords) && containers.skillKeywords.includes('docker'), JSON.stringify(containers))
+  const design = require('../plugins/aether/lib/skill-design.js')
+  assert.ok(design.topicKeys(containers).some((key) => design.wordHit('docker-expert', key)))
+})
+
 test('deriveTopics: omits topics already covered by an installed project skill', (t) => {
   const dir = tempDir(t)
   fs.writeFileSync(path.join(dir, 'project.godot'), '[application]\n')
