@@ -86,7 +86,7 @@ Three other causes end in a swarm that is not running:
 - `deploy`: `kubectl apply`, `terraform apply`, `helm upgrade`, `fly deploy`, `vercel --prod` and the like;
 - `delete`: `git reset --hard` (except inside a worktree of Aether, a linked copy under `.aether/worktrees/` or the worktree of a delegate task on Claude under `.claude/worktrees/agent-<hex>`), `git clean -f`, `git branch -D`, removals and renames ordered by `/aether:tidy`, and `rm -rf` of a wide target such as `/`, `~` or `.`;
 - `credentials`: `gh auth login`, `gh secret set`, `npm token create`, `aws configure` and the like;
-- `skill-install`: `npx skills add` with no source, a global install, or an author not in `trusted.json`, and direct writes to personal skills folders (`~/.claude/skills/`, `~/.agents/skills/`). Commands of this class are recorded in `.aether/pending.jsonl` unless covered by an autonomy grant or trusted author list (`aether-autonomy trust`).
+- `skill-install`: any manual `npx skills add`, whatever its author, a global or permanent install, and direct writes to personal skills folders (`~/.claude/skills/`, `~/.agents/skills/`). Commands of this class are recorded in `.aether/pending.jsonl` unless covered by an autonomy grant. A manual project install in that list is reviewed at the next session start and installed if approved; a global or permanent one waits for your yes.
 
 A command of one of these classes that no grant covers is appended to the list with its class, the command, its working directory and its `mode`, and its secret values are redacted. What happens next depends on `AETHER_IRREVERSIBLE`:
 - `enforce`: the command is refused, and the Lead puts the entry in the "Espera tu sí" of its brief. `scripts/aether-lead` sets it unless your shell already did.
