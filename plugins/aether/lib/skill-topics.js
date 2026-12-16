@@ -389,9 +389,10 @@ function techTermsOf(loaded, hasCustomConfig) {
   }
 }
 
-// The only words of a text that may become a topic (spec 060): ids and single words of the config topics,
-// the manifest and extension ids, the technical terms, and the dependency names of the project.
-// Phrases of the config are matched whole by topicSignaled, never split into words here.
+// The only words of a text that may become a topic (spec 060): the ids of the config topics, the manifest and
+// extension ids, the technical terms, and the dependency names of the project. A word of a config topic (its
+// words or skillKeywords) never becomes a topic of its own: topicSignaled gives its config topic by the word,
+// so "modelo" or "compose" give no topic (fifth review, finding 1). Phrases are matched whole by topicSignaled.
 function textVocabulary(loaded, hasCustomConfig, deps) {
   const vocabulary = new Set()
   const add = (value) => {
@@ -402,8 +403,6 @@ function textVocabulary(loaded, hasCustomConfig, deps) {
   for (const topic of Array.isArray(loaded.topics) ? loaded.topics : []) {
     if (!topic || typeof topic !== 'object') continue
     add(topic.id)
-    for (const word of Array.isArray(topic.words) ? topic.words : []) add(word)
-    for (const word of Array.isArray(topic.skillKeywords) ? topic.skillKeywords : []) add(word)
   }
   for (const [, topicId] of MANIFEST_TOPICS) add(topicId)
   for (const [, topicId] of EXTENSION_TOPICS) add(topicId)

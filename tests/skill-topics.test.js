@@ -248,3 +248,23 @@ test('spec 060 fourth review, finding 2: a removed install of this repository is
   reg.recordInstall(w.data, { time: 2, session: null, source: 'x/y', scope: 'project', repo: w.repo.dir, name: 'foo', path: back, hash: 'h' })
   assert.deepEqual(topics.removedInstalls({ dataDir: w.data, cwd: w.repo.dir }), [])
 })
+
+test('spec 060 fifth review, finding 1: a word of a config topic (model, dataset, compose) is no topic of its own, only the config topic it signals', (t) => {
+  const dir = tempDir(t)
+  const model = topics.deriveTopics({ cwd: dir, text: 'Entrena el modelo con el dataset', home: tempDir(t) }).map((item) => item.id)
+  for (const word of ['modelo', 'dataset', 'entrenamiento']) assert.ok(!model.includes(word), `${word} must not be a topic`)
+  assert.ok(model.every((id) => id === 'machine-learning'), `only the config topic may come: ${model}`)
+  const compose = topics.deriveTopics({ cwd: dir, text: 'docker compose up', home: tempDir(t) }).map((item) => item.id)
+  assert.ok(!compose.includes('compose'), 'compose must not be a topic')
+  assert.ok(compose.includes('containers'), 'the config phrase still signals its topic')
+  const gpu = topics.deriveTopics({ cwd: dir, text: 'Usa gdscript en el juego', home: tempDir(t) }).map((item) => item.id)
+  assert.ok(!gpu.includes('gdscript'), 'a config keyword is no topic of its own')
+  assert.ok(gpu.includes('godot'), 'a config word still signals its topic by id')
+})
+
+test('spec 060 fifth review, finding 1: a config topic is signalled by its words and by its id, as before', (t) => {
+  const dir = tempDir(t)
+  assert.ok(topics.deriveTopics({ cwd: dir, text: 'Usa pytorch para el experimento', home: tempDir(t) }).some((item) => item.id === 'machine-learning'))
+  assert.ok(topics.deriveTopics({ cwd: dir, text: 'Abre el cuaderno colab', home: tempDir(t) }).some((item) => item.id === 'google-colab'))
+  assert.ok(topics.deriveTopics({ cwd: dir, text: 'Haz un shaders nuevo', home: tempDir(t) }).some((item) => item.id === 'shaders'))
+})
