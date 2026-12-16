@@ -19,6 +19,7 @@
 // aether-wt sweep --run <id> [--finish] | --stale [--hours N]
 // aether-wt ladder <run> <task> [--verdict <v> --payload <ruta> --digest <huella>]
 // aether-wt gate <run> <task>
+// aether-wt hygiene [--dry-run] [--no-fetch]
 
 const path = require('node:path')
 const wt = require(path.join(__dirname, '..', 'lib', 'worktrees.js'))
@@ -26,8 +27,10 @@ const wtLadder = require(path.join(__dirname, '..', 'lib', 'wt-ladder.js'))
 const wtGate = require(path.join(__dirname, '..', 'lib', 'wt-gate.js'))
 const wtStuck = require(path.join(__dirname, '..', 'lib', 'wt-stuck.js'))
 const wtWatch = require(path.join(__dirname, '..', 'lib', 'wt-watch.js'))
+const gitHygiene = require(path.join(__dirname, '..', 'lib', 'git-hygiene.js'))
+const { isSpanish } = require(path.join(__dirname, '..', 'lib', 'continuity-store.js'))
 
-const USAGE = 'usage: aether-wt ensure|diff|merge|settle|status|salvage|remove <run> <task> | aether-wt save <run> | aether-wt adopt <run> <task> --commit <sha> --reason <text> [--keep-patch] | aether-wt stuck <run> <task> --payload <ruta> --digest <huella> | aether-wt stuck-tick <run> <task> --seconds <1 a 120> | aether-wt stuck-end <run> <task> --outcome <expired|ceiling|declined|merged|rejected> | aether-wt deliver <run> <task> --commit <sha> --reason <texto> [--widen <ruta>[,<ruta>…]] | aether-wt decline <run> <task> --reason <texto> | aether-wt watch <run> [--interval <s>] [--silence <s>] | aether-wt diff <run> --final | aether-wt sweep --run <id> [--finish] | --stale [--hours N] | aether-wt ladder <run> <task> [--verdict <v> --payload <ruta> --digest <huella>] | aether-wt gate <run> <task>'
+const USAGE = 'usage: aether-wt ensure|diff|merge|settle|status|salvage|remove <run> <task> | aether-wt save <run> | aether-wt adopt <run> <task> --commit <sha> --reason <text> [--keep-patch] | aether-wt stuck <run> <task> --payload <ruta> --digest <huella> | aether-wt stuck-tick <run> <task> --seconds <1 a 120> | aether-wt stuck-end <run> <task> --outcome <expired|ceiling|declined|merged|rejected> | aether-wt deliver <run> <task> --commit <sha> --reason <texto> [--widen <ruta>[,<ruta>…]] | aether-wt decline <run> <task> --reason <texto> | aether-wt watch <run> [--interval <s>] [--silence <s>] | aether-wt diff <run> --final | aether-wt sweep --run <id> [--finish] | --stale [--hours N] | aether-wt ladder <run> <task> [--verdict <v> --payload <ruta> --digest <huella>] | aether-wt gate <run> <task> | aether-wt hygiene [--dry-run] [--no-fetch]'
 
 function sweep(rest) {
   if (rest[0] === '--run') return wt.sweepRun(process.cwd(), rest[1], { finish: rest.includes('--finish'), endMark: !rest.includes('--finish') })
@@ -74,6 +77,14 @@ async function main() {
   }
   else if (command === 'gate') result = wtGate.gateCommand(process.cwd(), rest[0], rest[1])
   else if (command === 'sweep') result = sweep(rest)
+  else if (command === 'hygiene') {
+    result = gitHygiene.sweep(process.cwd(), {
+      fetch: !rest.includes('--no-fetch'),
+      dryRun: rest.includes('--dry-run'),
+      sessionId: process.env.CLAUDE_CODE_SESSION_ID || null,
+      spanish: isSpanish(),
+    })
+  }
   else throw new Error(USAGE)
   process.stdout.write(JSON.stringify(result) + '\n')
 }

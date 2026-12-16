@@ -678,3 +678,21 @@ test('session start prunes the delegate log of sessions idle for 30 days and arc
   assert.equal(archived.length, 1)
   assert.equal(JSON.parse(archived[0]).session, 'old-session')
 })
+
+test('R6: a startup puts the lessons line in systemMessage, and the promote count reads the ledger of the worktree it starts in (spec 061)', (t) => {
+  const lessons = require('../plugins/aether/lib/lessons.js')
+  const repo = makeRepo(t)
+  const wt = tempDir(t, 'aether-linked-')
+  repo.git('worktree', 'add', '-q', wt, '-b', 'wt-startup')
+  lessons.capturePending(repo.dir, { scope: ['*'], rule: 'A pending startup finding' })
+  for (let i = 0; i < 2; i++) lessons.recordLesson(repo.dir, { scope: ['*'], rule: 'A candidate in the main checkout' })
+  const english = { LANG: 'en_US.UTF-8', LC_ALL: '', LC_MESSAGES: '' }
+
+  const fromWorktree = start(wt, tempDir(t, 'aether-data-'), { env: english }).out
+  assert.match(fromWorktree.systemMessage, /Aether lessons: 1 pending ruling\(s\) .*\(aether-lessons pending\)/)
+  assert.match(fromWorktree.hookSpecificOutput.additionalContext, /Aether lessons: 1 pending ruling\(s\)/)
+  assert.doesNotMatch(fromWorktree.hookSpecificOutput.additionalContext, /ready to promote/, 'the worktree ledger holds no candidate')
+
+  const fromMain = start(repo.dir, tempDir(t, 'aether-data-'), { env: english }).out
+  assert.match(fromMain.hookSpecificOutput.additionalContext, /1 lesson\(s\) ready to promote/)
+})

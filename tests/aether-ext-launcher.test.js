@@ -72,6 +72,15 @@ test('an AETHER_IRREVERSIBLE the shell already set is kept', () => {
   assert.ok(logged(sb).includes('ENV:AETHER_IRREVERSIBLE=log'))
 })
 
+test('CLAUDE_CODE_ENABLE_AWAY_SUMMARY is forced to 0 whether unset or set in the shell', () => {
+  const unset = sandbox(['aeth'])
+  run(unset, GOOD)
+  assert.ok(logged(unset).includes('ENV:CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0'))
+  const forced = sandbox(['aeth'])
+  run(forced, { ...GOOD, CLAUDE_CODE_ENABLE_AWAY_SUMMARY: '1' })
+  assert.ok(logged(forced).includes('ENV:CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0'))
+})
+
 test('ANTHROPIC_BASE_URL and the account credentials reach the next command as the shell left them, or stay absent', () => {
   const kept = { ANTHROPIC_BASE_URL: 'http://other.test:9/anthropic', ANTHROPIC_API_KEY: 'k1', ANTHROPIC_AUTH_TOKEN: 't2', CLAUDE_CODE_OAUTH_TOKEN: 'o3' }
   const sb = sandbox(['aeth'])

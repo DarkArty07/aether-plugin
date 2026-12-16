@@ -10,7 +10,8 @@ aether-ext is a second plugin of the same marketplace. It lets the main thread o
 
 ## What it changes and what it keeps
 
-- Only the main thread of the Lead goes to the other model. Delegate tasks, the agents of the workflows (Writer, Judge, Examiner, the swarm) and compaction stay on Claude, where they are today.
+- The main thread of the Lead and its compaction (`manual`, `auto` and `plugin` triggers) go to the external model, and `precompute` is skipped while the external model is active. Session recap is turned off for `aeth-ext` sessions (`CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0` in the launcher, without touching settings files).
+- What still goes to Anthropic: delegates, subagents and workflow agents (Writer, Judge, Examiner, the swarm), WebSearch and WebFetch, and a `/recap` you type by hand.
 - The session keeps the Anthropic services: Remote Control, WebSearch, WebFetch and the rest of what your account gives. The tools of the session are offered to the other model, and the session runs them.
 - `ANTHROPIC_BASE_URL` is never changed, and the login is never changed. No request to the endpoint carries an Anthropic credential.
 - The endpoint's key, if you set one, goes only in the `x-api-key` header to that endpoint on Messages requests, and the model list request sends both `x-api-key` and `authorization: Bearer`. It is not written to a file, a log, a status line or an error text.

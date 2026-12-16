@@ -31,7 +31,7 @@ The state directory follows a documented layout maintained by `plugins/aether/li
 | `continuity/` | Harness-agnostic session continuity notes | aether-session-start, aether-continuity | 30 days or until branch merged | never |
 | `broken-runs/` | Quarantined state of corrupted or interrupted runs | aether-plan | until cleaned | never |
 | `pending.jsonl` | Log of irreversible commands pending owner grant | aether-guard | permanent | never |
-| `lessons-pending.jsonl` | Auto-captured delegate and swarm rulings awaiting aether-lessons ingest | aether-delegate, aether-wt, aether-report | until ingested | never |
+| `lessons-pending.jsonl` | Auto-captured delegate and swarm rulings awaiting settlement by `aether-lessons ingest --keep` or `--drop`; in the main checkout, shared by every worktree | aether-delegate, aether-wt, aether-report | until settled | never |
 | `runs/` | State directories for active and completed runs | aether-plan | until cleaned | never |
 | `worktrees/` | Unit worktrees for run tasks (<run>/<task>) | aether-wt | until the run ends | never |
 | `worktrees/lanes/` | Disposable worktrees for read-only lane calls (<run>/<call>) | aether-lane | until the call ends | never |
@@ -118,9 +118,11 @@ All skill reinforcement notices are non-blocking advisory messages that run with
 
 ## Project lessons and error memory
 
-Recurring defects, review rulings, and guardrails are recorded in `.agents/lessons.jsonl` (git-tracked, shared across harnesses) via `aether-lessons`.
+The Lead records recurring defects, review rulings, and guardrails in `.agents/lessons.jsonl` (git-tracked, shared across harnesses) via `aether-lessons`, from the worktree of the work, and commits the ledger with that work.
 
-- **Auto-capture & ingest:** Corrective verdicts (`aether-delegate verdict --verdict fix`, `aether-wt ladder`) and review rulings automatically append candidates to git-excluded `.aether/lessons-pending.jsonl`; `aether-lessons ingest` deduplicates and merges them into `.agents/lessons.jsonl` by normalized rule and scope (`hits += 1`).
+- **Capture & settle:** Corrective verdicts (`aether-delegate verdict --verdict fix`, `aether-wt ladder`) and review rulings append candidates to `.aether/lessons-pending.jsonl`, the pending list in the main checkout. It is git-excluded and shared by every worktree. Before the closing report, the Lead settles them one by one, from the work's worktree: `aether-lessons pending` prints them as JSON, each with a short id; `aether-lessons ingest --keep <id>` merges a reusable rule into the ledger by normalized rule and scope (`hits += 1`), and `--drop <id>` discards a finding without recording it. Findings that are not named stay in the list. To keep a finding in other words, the Lead registers the reworded rule with `aether-lessons record` and then drops the original with `--drop`.
+- **Reminder and startup line:** At Stop, the Lead is reminded once per finding and per session that findings are pending, with the same steps. The startup line names `aether-lessons pending` instead of `ingest`, and the person sees it too, since it goes into `systemMessage`.
+- **Where the ledger lives:** `.agents/lessons.jsonl` is read and written in the worktree the command runs from, not always in the main checkout. A rule kept on a branch reaches `main` when that branch merges. Delegate briefs and swarm plan compilation read the ledger of the worktree they run from. In a repository with one checkout, nothing changes.
 - **Surgical injection:** Only active rules matching the files touched (`*` or overlapping `Owns` globs, capped at 5 rules / 1,500 chars) are injected into editing delegate briefs and compiled swarm unit briefs (`aether-lessons match`).
 - **Promotion ladder & pruning:** `aether-lessons candidates` surfaces rules ready to graduate (`hits >= 2` to a project skill in `.agents/skills/`, `hits >= 3` to `AGENTS.md` or a guard); `aether-lessons promote` marks them `promoted`. `aether-lessons prune` retires single-hit rules older than 90 days or referencing paths no longer in the repository.
 

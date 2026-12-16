@@ -1,6 +1,6 @@
 ---
 title: Maintenance
-description: Platforms Aether runs on, how to update, pin, roll back and uninstall it, where its data lives, and how to leave 0.6
+description: Platforms Aether runs on, how to update, pin, roll back and uninstall it, where its data lives, git hygiene, and how to leave 0.6
 order: 15
 ---
 
@@ -84,3 +84,37 @@ Version 0.6 ran from `aether-mode`, a fish function that loaded a copy installed
 - **Your history stays in `~/.local/share/aether-plugin/`:** `runs.jsonl`, `usage/` and the lane log. Move them into `~/.claude/plugins/data/aether-aether-plugin/` to keep one history.
 - **Removing the old copy is your call:** delete `~/.config/fish/functions/aether-mode.fish` and `~/.local/share/aether-plugin/installed/` when you no longer need them.
 - **The advisor:** `aether-mode` turned it off for Aether sessions. If you configured an advisor, run `/advisor off`.
+
+## Git hygiene
+
+Once work reaches `main`, Aether tidies the git clutter its runs and delegates leave behind: linked worktrees and local branches that `main` already contains. The sweep is `aether-wt hygiene`. It runs by itself in a Lead session, at these moments:
+- at the start of a Lead session, at most every 10 minutes;
+- after a merge to `main` or a push;
+- when `aether-delegate approve` merges a delegate, which removes that delegate's worktree and branch;
+- by hand: `aether-wt hygiene [--dry-run] [--no-fetch]`. `--dry-run` removes and moves nothing (it still fetches; add `--no-fetch` to skip that).
+
+**What it removes.** A linked worktree or a local branch whose commits the reference already contains, when all of these hold:
+- The reference is `origin/main` when the repository has a remote, and the local main otherwise. With a remote, the sweep fetches first, with no prompts and a 15-second limit; if the fetch fails, it uses the last fetch and says so.
+- The worktree is clean: no changes, no merge, rebase or cherry-pick half done, and not locked.
+- Its ignored files are only regenerable ones: `node_modules`, `dist`, `build`, `coverage`, `.next`, `.turbo`, `.cache`, `__pycache__`, `.pytest_cache`, `.venv` and `target` at any depth, the `tsconfig.json` and `.claude-plugin/types/` that Claude Code writes into `plugins/*/` when it loads a plugin with `--plugin-dir`, and a `.aether/` at the root of the worktree that is empty or holds only `tmp/` (Aether's scratch, such as the files a `/aether:design` round leaves).
+- Nobody uses it: no live Aether session has it as its working directory, and no harness process runs in it.
+- It is not new. A worktree or branch created less than 24 hours ago, with no commits of its own, stays.
+
+A branch is removed with `git branch -d`. When git refuses only because the checkout is on another branch, the sweep removes it with `git update-ref -d` against the tip it checked, which does nothing if the branch has moved. The sweep never uses `-D` or `--force`.
+
+**What it never touches.**
+- The main checkout, `main`, and the protected names: `master`, `develop`, `dev`, `trunk`, `staging`, `production`, `prod`, `stable`, `gh-pages`, `release/*`, `hotfix/*`, and the target of `origin/HEAD`.
+- A local branch whose remote branch of the same name exists. That pair follows the remote rule below.
+- Unmerged work. The sweep names it once, the first time it sees that tip, and stays quiet until the tip changes.
+- A worktree holding ignored files that are not regenerable, such as `.env` or a local database. It stays, and the line names the first such path.
+- Worktrees under `.aether/`. The run's own cleaning removes those.
+
+**Fast-forward of the main checkout.** After the fetch, the main checkout moves forward with `git merge --ff-only` only when it is on `main`, clean, with no operation half done, its `main` is strictly behind the reference, and no other session works in it. Otherwise it does not move, and the line says how far behind it is and why. This is the one pull-like step Aether takes in the main checkout.
+
+**Remote branches.** A remote branch that is merged into the reference and is not protected is deleted with `git push origin --delete <branch>` only when a `push` grant covers the session (`aether-autonomy check push`). Otherwise the sweep lists it once, with that exact command. A remote branch counts as new, and stays, when its tip is on the first-parent line of the reference (it did not reach `main` through a merge commit) and its remote-tracking ref is less than 24 hours old: it may have been pushed just now to start work. A branch that reached `main` through a merge commit goes in the same sweep.
+
+**The line.** Each sweep that has something to say prints one line in Spanish or English, like the other startup notices. Its shape is `Higiene de git: quité N worktree(s) y M rama(s) que main ya contiene; adelanté main X commit(s)`, followed, when it applies, by `; no toqué K sin fusionar: a, b, c (+n)`. At session start the line goes to the system message; otherwise it goes to the Lead's context. A sweep with nothing to say prints nothing.
+
+**Not the `delete` class.** The guard's `delete` class covers deleting data, or files and branches outside the run's worktrees. Removing merged worktrees and branches with `git worktree remove` and `git branch -d` is git hygiene, and it is not `delete` (decision A150). The guard does not change: a `git branch -D` typed in Bash is still `delete`.
+
+**Other harnesses.** The owner's rule for this lives in `~/.aether/memory/OWNER.md`, the shared file that Claude Code includes and other harnesses read (decision A147). Other harnesses follow the same rule with the same git commands. The automatic sweep runs only in Aether Lead sessions; a session without the Lead does nothing, with no fetch, no mark and no line.

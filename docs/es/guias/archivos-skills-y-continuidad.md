@@ -1,6 +1,6 @@
 ---
 title: Archivos del proyecto, skills y continuidad
-description: La regla de AGENTS.md y CLAUDE.md, el mapa de .aether/, los cuatro tipos de skills, la continuidad de sesión y el ordenado
+description: La regla de AGENTS.md y CLAUDE.md, el mapa de .aether/, los cuatro tipos de skills, la continuidad de sesión, el ordenado y la higiene de git
 order: 211
 ---
 
@@ -31,7 +31,7 @@ La estructura interna sigue el mapa definido en `plugins/aether/lib/tree-map.js`
 | `continuity/` | Notas de continuidad de sesión agnósticas de harness | aether-session-start, aether-continuity | 30 días o al fusionar rama | nunca |
 | `broken-runs/` | Estado en cuarentena de corridas corruptas o interrumpidas | aether-plan | hasta limpiar | nunca |
 | `pending.jsonl` | Registro de comandos irreversibles pendientes del sí del dueño | aether-guard | permanente | nunca |
-| `lessons-pending.jsonl` | Hallazgos autocapturados de delegados y swarm en espera de aether-lessons ingest | aether-delegate, aether-wt, aether-report | hasta ingerir | nunca |
+| `lessons-pending.jsonl` | Hallazgos autocapturados de delegados y swarm pendientes de resolver con `aether-lessons ingest --keep` o `--drop`; en el checkout principal, compartida por todos los worktrees | aether-delegate, aether-wt, aether-report | hasta resolverlos | nunca |
 | `runs/` | Directorios de estado de corridas activas y completadas | aether-plan | hasta limpiar | nunca |
 | `worktrees/` | Copias de trabajo de unidades de una corrida (<run>/<task>) | aether-wt | hasta el fin de la corrida | nunca |
 | `worktrees/lanes/` | Copias de trabajo desechables para llamadas de lectura (<run>/<call>) | aether-lane | hasta el fin de la llamada | nunca |
@@ -118,9 +118,11 @@ Todos los avisos de refuerzo de skills son mensajes informativos no bloqueantes 
 
 ## Lecciones de proyecto y registro de errores
 
-Los errores recurrentes, hallazgos de revisión y reglas del repositorio se guardan en `.agents/lessons.jsonl` (bajo git, compartido entre harnesses) con `aether-lessons`.
+El Lead registra los errores recurrentes, hallazgos de revisión y reglas del repositorio en `.agents/lessons.jsonl` (bajo git, compartido entre harnesses) con `aether-lessons`, desde el worktree del trabajo, y guarda el libro junto con ese trabajo.
 
-- **Autocaptura e ingesta:** Los veredictos `fix` en delegados (`aether-delegate verdict`), el ladder de swarm (`aether-wt ladder`) y las resoluciones de revisión final escriben capturas en `.aether/lessons-pending.jsonl` (excluido de git); `aether-lessons ingest` las deduplica y consolida en `.agents/lessons.jsonl` sumando `hits`.
+- **Captura y resolución:** Los veredictos `fix` en delegados (`aether-delegate verdict`), el ladder de swarm (`aether-wt ladder`) y las resoluciones de revisión final agregan capturas a `.aether/lessons-pending.jsonl`, la lista de pendientes del checkout principal. Está excluida de git y la comparten todos los worktrees. Antes del informe de cierre, el Lead resuelve una por una, desde el worktree del trabajo: `aether-lessons pending` las imprime en JSON, cada una con un id corto; `aether-lessons ingest --keep <id>` consolida una regla reutilizable en el libro por regla normalizada y alcance (`hits += 1`), y `--drop <id>` descarta un hallazgo sin registrarlo. Los hallazgos que no se nombran se quedan en la lista. Para conservar un hallazgo con otras palabras, el Lead registra la regla reformulada con `aether-lessons record` y luego suelta el original con `--drop`.
+- **Recordatorio y línea de arranque:** En el Stop, el Lead recibe un recordatorio una vez por hallazgo y por sesión, con los mismos pasos. La línea de arranque nombra `aether-lessons pending` en lugar de `ingest`, y la persona también la ve, porque entra en `systemMessage`.
+- **Dónde vive el libro:** `.agents/lessons.jsonl` se lee y se escribe en el worktree desde donde se ejecuta el comando, no siempre en el checkout principal. Una regla guardada en una rama llega a `main` cuando esa rama se fusiona. La inyección a los delegados y la compilación del plan de swarm leen el libro del worktree desde el que corren. En un repositorio con un solo checkout no cambia nada.
 - **Inyección quirúrgica:** Solo se inyectan hasta 5 reglas activas (<= 1 500 caracteres) cuyo alcance coincida con los archivos tocados (`*` o globs de `Owns`) al compilar briefs de swarm y al lanzar delegados de edición (`aether-lessons match`).
 - **Escalera de promoción y poda:** `aether-lessons candidates` señala reglas listas para promover (`hits >= 2` hacia skill en `.agents/skills/`, `hits >= 3` hacia `AGENTS.md` o guard); `aether-lessons promote` las marca promovidas. `aether-lessons prune` retira reglas obsoletas de 1 hit (> 90 días) o de alcance inexistente (`dead-scope`).
 
@@ -156,6 +158,40 @@ Al invocar `/aether:tidy`:
 - Se localizan restos de versiones antiguas en `.aether/` y skills duplicadas entre `.agents/skills/` y carpetas personales.
 - Sin confirmación previa, entrega un informe de solo lectura detallando lo que movería o borraría sin modificar ningún archivo.
 - Aplicar los cambios requiere el sí explícito del dueño bajo la clase de protección `delete`, garantizando que nada se modifique sin tu consentimiento.
+
+## Higiene de git
+
+Cuando el trabajo llega a `main`, Aether ordena la basura de git que dejan las corridas y los delegados: worktrees enlazados y ramas locales que `main` ya contiene. La barrida es `aether-wt hygiene` y corre sola en una sesión de Lead, en estos momentos:
+- al abrir la sesión, como máximo cada 10 minutos;
+- después de una fusión a `main` o de un `push`;
+- cuando `aether-delegate approve` fusiona un delegado, lo que quita el worktree y la rama de ese delegado;
+- a mano: `aether-wt hygiene [--dry-run] [--no-fetch]`. `--dry-run` no quita ni mueve nada (sí hace el `fetch`; agrega `--no-fetch` para evitarlo).
+
+**Qué quita.** Un worktree enlazado o una rama local cuyos commits ya contiene la referencia, cuando se cumplen todas estas condiciones:
+- La referencia es `origin/main` si el repositorio tiene remoto, y la rama `main` local si no lo tiene. Con remoto, la barrida hace antes un `fetch` sin preguntas y con un límite de 15 segundos; si falla, usa el último `fetch` y lo dice.
+- El worktree está limpio: sin cambios, sin fusión, rebase ni cherry-pick a medias, y no bloqueado.
+- Sus archivos ignorados son solo regenerables: `node_modules`, `dist`, `build`, `coverage`, `.next`, `.turbo`, `.cache`, `__pycache__`, `.pytest_cache`, `.venv` y `target` en cualquier nivel, el `tsconfig.json` y `.claude-plugin/types/` que Claude Code escribe en `plugins/*/` al cargar un plugin con `--plugin-dir`, y un `.aether/` en la raíz del worktree que esté vacío o solo tenga `tmp/` (los temporales de Aether, como los que deja una ronda de `/aether:design`).
+- Nadie lo usa: ninguna sesión viva de Aether lo tiene como directorio de trabajo, y ningún proceso de harness corre dentro.
+- No es reciente. Un worktree o una rama creados hace menos de 24 horas, sin commits propios, se quedan.
+
+La rama se borra con `git branch -d`. Cuando git lo rechaza solo porque el checkout está en otra rama, la barrida la borra con `git update-ref -d` contra la punta que comprobó, que no hace nada si la rama se movió. La barrida nunca usa `-D` ni `--force`.
+
+**Qué nunca toca.**
+- El checkout principal, `main` y los nombres protegidos: `master`, `develop`, `dev`, `trunk`, `staging`, `production`, `prod`, `stable`, `gh-pages`, `release/*`, `hotfix/*` y el destino de `origin/HEAD`.
+- Una rama local que tiene una rama remota del mismo nombre. Ese par sigue la regla del remoto.
+- El trabajo sin fusionar. La barrida lo nombra una vez, la primera vez que ve esa punta, y calla hasta que la punta cambie.
+- Un worktree con archivos ignorados que no son regenerables, como `.env` o una base local. Se queda, y la línea nombra la primera de esas rutas.
+- Los worktrees bajo `.aether/`, que quita la limpieza de la propia corrida.
+
+**Avance rápido del checkout principal.** Tras el `fetch`, el checkout principal avanza con `git merge --ff-only` solo cuando está en `main`, limpio, sin operación a medias, su `main` va detrás de la referencia de forma estricta y ninguna otra sesión trabaja en él. Si no, no se mueve, y la línea dice cuántos commits va atrás y por qué. Es el único paso parecido a un `pull` que Aether hace en el checkout principal.
+
+**Ramas remotas.** Una rama remota fusionada en la referencia y no protegida se borra con `git push origin --delete <rama>` solo si un permiso de `push` cubre la sesión (`aether-autonomy check push`). Si no, la barrida la lista una vez con ese comando exacto. Cuenta como nueva, y se queda, la rama cuya punta está en la línea de primeros padres de la referencia (no llegó a `main` por un commit de fusión) y cuya referencia de seguimiento tiene menos de 24 horas: pudo empujarse hace poco para empezar trabajo. La que llegó a `main` por un commit de fusión se va en la misma barrida.
+
+**La línea.** Cada barrida que tiene algo que decir imprime una línea, en español o en inglés como los demás avisos. Tiene esta forma: `Higiene de git: quité N worktree(s) y M rama(s) que main ya contiene; adelanté main X commit(s)`, seguida, cuando aplica, de `; no toqué K sin fusionar: a, b, c (+n)`. Al abrir sesión la línea va al mensaje del sistema; en los demás casos, al contexto del Lead. Una barrida sin nada que decir no imprime nada.
+
+**No es la clase `delete`.** La clase `delete` del guard cubre borrar datos, o archivos y ramas fuera de los worktrees de la corrida. Quitar worktrees y ramas ya fusionados con `git worktree remove` y `git branch -d` es higiene de git, y no es `delete` (decisión A150). El guard no cambia: un `git branch -D` escrito en Bash sigue siendo `delete`.
+
+**Otros harnesses.** La regla del dueño vive en `~/.aether/memory/OWNER.md`, el archivo compartido que Claude Code incluye y que los demás harnesses leen (decisión A147). Los demás harnesses siguen la misma regla con los mismos comandos de git. La barrida automática corre solo en sesiones de Lead de Aether; una sesión sin Lead no hace nada: ni `fetch`, ni marca, ni línea.
 
 ## Páginas relacionadas
 

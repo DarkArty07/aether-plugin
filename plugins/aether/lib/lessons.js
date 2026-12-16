@@ -25,12 +25,19 @@ const MAX_INJECT_CHARS = 1500
 const DAY_MS = 24 * 60 * 60 * 1000
 const PROMOTE_KINDS = ['skill', 'agents', 'hook']
 const VALID_STATUSES = ['active', 'promoted', 'retired', 'all']
+// A private copy of the pending list made by ingest (spec 061 R3): lessons-pending.jsonl.<pid>.<ms>.work, where <ms> is the
+// instant of the rename. A copy whose rename is older than this is the leftover of a run that died.
+const PENDING_WORK = /^lessons-pending\.jsonl\.(\d+)\.(\d+)\.work$/
+const WORK_STALE_MS = 10 * 60 * 1000
 
 const USAGE =
-  'usage: aether-lessons record --rule <text> [--scope <glob>]... [--cause <text>] [--evidence <text>]... [--id <id>] | list [--status active|promoted|retired|all] | match [--path <glob>]... [--max N] | candidates | promote --id <id> --to skill|agents|hook --target <path> | retire --id <id> [--reason <text>] | prune [--days N] [--dry-run] | ingest [--from <file>]'
+  'usage: aether-lessons record --rule <text> [--scope <glob>]... [--cause <text>] [--evidence <text>]... [--id <id>] | list [--status active|promoted|retired|all] | match [--path <glob>]... [--max N] | candidates | promote --id <id> --to skill|agents|hook --target <path> | retire --id <id> [--reason <text>] | prune [--days N] [--dry-run] | pending | ingest [--from <file> | --keep <id>... --drop <id>...]'
 
+// Ledger functions take the root whose .agents/ holds the ledger: the worktree the caller works in (spec 061 R4).
+// Pending functions take the main checkout, whose .aether/ holds the pending list shared by every worktree.
 const lessonsPath = (mainRoot) => path.join(mainRoot, LESSONS_FILE)
 const pendingPath = (mainRoot) => path.join(mainRoot, PENDING_FILE)
+const isPendingEntry = (r) => isObject(r) && isText(r.rule)
 
 function normalizeRule(text) {
   return String(text || '')
@@ -77,7 +84,61 @@ function readLessons(mainRoot) {
 }
 
 function readPending(mainRoot) {
-  return readEntries(pendingPath(mainRoot), (r) => isObject(r) && isText(r.rule))
+  return readEntries(pendingPath(mainRoot), isPendingEntry)
+}
+
+// The id of a pending line (spec 061 R1): pen- and the first 8 hex digits of the SHA-1 of its scope, normalized rule and at.
+function pendingId(entry) {
+  const key = `${normalizeScope(entry.scope).join(',')}\0${normalizeRule(entry.rule)}\0${String(entry.at ?? '')}`
+  return `pen-${crypto.createHash('sha1').update(key).digest('hex').slice(0, 8)}`
+}
+
+// The findings of the pending list, one per id, in file order: two lines with the same id are one finding (spec 061 R1).
+function pendingFindings(mainRoot) {
+  const seen = new Map()
+  for (const entry of readPending(mainRoot)) {
+    const id = pendingId(entry)
+    if (seen.has(id)) continue
+    seen.set(id, {
+      id,
+      scope: normalizeScope(entry.scope),
+      rule: entry.rule,
+      cause: entry.cause ?? null,
+      evidence: Array.isArray(entry.evidence) ? entry.evidence : [],
+      harness: entry.harness ?? null,
+      at: entry.at ?? null,
+    })
+  }
+  return [...seen.values()]
+}
+
+function appendPending(mainRoot, entries) {
+  if (entries.length === 0) return
+  const file = pendingPath(mainRoot)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  for (const entry of entries) fs.appendFileSync(file, JSON.stringify(entry) + '\n')
+}
+
+// Gives back to the list the lines of every private copy whose rename is older than WORK_STALE_MS (spec 061 R3). A younger
+// copy belongs to a run in progress and is never touched. The age comes from the name, never from the file's mtime.
+function recoverStale(mainRoot, now = Date.now()) {
+  const dir = path.dirname(pendingPath(mainRoot))
+  if (!fs.existsSync(dir)) return
+  for (const name of fs.readdirSync(dir)) {
+    const match = PENDING_WORK.exec(name)
+    if (!match) continue
+    const renamedAt = Number(match[2])
+    if (!Number.isFinite(renamedAt) || now - renamedAt <= WORK_STALE_MS) continue
+    const copy = path.join(dir, name)
+    appendPending(mainRoot, readEntries(copy, isPendingEntry))
+    fs.rmSync(copy, { force: true })
+  }
+}
+
+// The pending findings after giving back the leftovers of dead runs: what `aether-lessons pending` prints.
+function listPending(mainRoot) {
+  recoverStale(mainRoot)
+  return pendingFindings(mainRoot)
 }
 
 function writeLessons(mainRoot, rows) {
@@ -163,26 +224,101 @@ function capturePending(mainRoot, { rule, scope = ['*'], cause = 'captured', evi
   }
 }
 
-function ingestPending(mainRoot, { from = null, now = Date.now() } = {}) {
-  const source = from ? path.resolve(from) : pendingPath(mainRoot)
-  if (from && !fs.existsSync(source)) throw new Error(`pending file not found: ${source}`)
-  const entries = readEntries(source, (r) => isObject(r) && isText(r.rule))
-  let created = 0
-  let updated = 0
-  for (const entry of entries) {
-    const res = recordLesson(mainRoot, {
-      rule: entry.rule,
-      scope: entry.scope,
-      cause: entry.cause || 'captured',
-      evidence: entry.evidence,
-      harness: entry.harness,
-      now: entry.at && Number.isFinite(Date.parse(entry.at)) ? Date.parse(entry.at) : now,
-    })
-    if (res.created) created++
-    else updated++
+// Records one pending finding (its first line) in the ledger at ledgerRoot.
+function recordFinding(ledgerRoot, entry, now) {
+  return recordLesson(ledgerRoot, {
+    rule: entry.rule,
+    scope: entry.scope,
+    cause: entry.cause || 'captured',
+    evidence: entry.evidence,
+    harness: entry.harness,
+    now: entry.at && Number.isFinite(Date.parse(entry.at)) ? Date.parse(entry.at) : now,
+  })
+}
+
+const emptyIngest = (ledgerRoot) => ({ ingested: 0, created: 0, updated: 0, dropped: 0, remaining: 0, lessons: readLessons(ledgerRoot) })
+
+// Resolves the pending list (spec 061 R2, R3). Without --from the list is renamed to a private copy first, so a line another
+// session appends meanwhile lands in the new list and survives; the copy is worked on, the findings that stay go back with
+// one append per line, and the copy is deleted. --keep and --drop name finding ids; a finding that no flag names stays. With
+// no flag every finding is kept. With --from the shared list is not touched (S6).
+function ingestPending(mainRoot, { from = null, now = Date.now(), ledgerRoot = mainRoot, keep = [], drop = [], afterRename = null } = {}) {
+  if (from) {
+    const source = path.resolve(from)
+    if (!fs.existsSync(source)) throw new Error(`pending file not found: ${source}`)
+    const entries = readEntries(source, isPendingEntry)
+    let created = 0
+    let updated = 0
+    for (const entry of entries) {
+      if (recordFinding(ledgerRoot, entry, now).created) created++
+      else updated++
+    }
+    return { ingested: entries.length, created, updated, lessons: readLessons(ledgerRoot) }
   }
-  if (!from && fs.existsSync(source)) fs.rmSync(source, { force: true })
-  return { ingested: entries.length, created, updated, lessons: readLessons(mainRoot) }
+
+  recoverStale(mainRoot)
+  const named = [...keep, ...drop]
+  if (named.length > 0) {
+    const known = new Set(readPending(mainRoot).map(pendingId))
+    const unknown = [...new Set(named)].filter((id) => !known.has(id))
+    if (unknown.length > 0) throw new Error(`unknown finding id(s): ${unknown.join(', ')}`)
+  }
+
+  const list = pendingPath(mainRoot)
+  const renamedAt = Date.now()
+  const work = path.join(path.dirname(list), `${path.basename(list)}.${process.pid}.${renamedAt}.work`)
+  try {
+    fs.renameSync(list, work)
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return emptyIngest(ledgerRoot)
+    throw err
+  }
+
+  try {
+    if (typeof afterRename === 'function') afterRename()
+    const groups = new Map()
+    for (const entry of readEntries(work, isPendingEntry)) {
+      const id = pendingId(entry)
+      if (!groups.has(id)) groups.set(id, [])
+      groups.get(id).push(entry)
+    }
+    const keepIds = new Set(keep)
+    const dropIds = new Set(drop)
+    const stays = []
+    let kept = 0
+    let dropped = 0
+    let created = 0
+    let updated = 0
+    for (const [id, lines] of groups) {
+      const action = named.length === 0 ? 'keep' : dropIds.has(id) ? 'drop' : keepIds.has(id) ? 'keep' : 'stay'
+      if (action === 'stay') {
+        stays.push(...lines)
+      } else if (action === 'drop') {
+        dropped++
+      } else {
+        // Lines with one id are one finding: it is recorded once.
+        const res = recordFinding(ledgerRoot, lines[0], now)
+        kept++
+        if (res.created) created++
+        else updated++
+      }
+    }
+    appendPending(mainRoot, stays)
+    fs.rmSync(work, { force: true })
+    return {
+      ingested: kept,
+      created,
+      updated,
+      dropped,
+      remaining: new Set(stays.map(pendingId)).size,
+      lessons: readLessons(ledgerRoot),
+    }
+  } catch (err) {
+    // The copy is given back whole: nothing stays lost when the run fails (S7 accepts that a kept line may repeat).
+    appendPending(mainRoot, readEntries(work, isPendingEntry))
+    fs.rmSync(work, { force: true })
+    throw err
+  }
 }
 
 const isWildcardScope = (scope) => normalizeScope(scope).some((g) => g === '*' || g === '**' || g === '**/*')
@@ -309,16 +445,18 @@ function pruneLessons(mainRoot, { days = DEFAULT_STALE_DAYS, dryRun = false, now
   return { pruned, kept, dryRun }
 }
 
-function startupNotice(mainRoot, { spanish = false } = {}) {
-  const pending = readPending(mainRoot)
-  const promo = candidates(mainRoot)
+// The startup line (spec 058, spec 061 R6): the pending findings of the main checkout and the promotion candidates of
+// ledgerRoot, the worktree the session starts in. It reads only; a leftover copy is counted by no notice (S5).
+function startupNotice(mainRoot, { spanish = false, ledgerRoot = mainRoot } = {}) {
+  const pending = pendingFindings(mainRoot)
+  const promo = candidates(ledgerRoot)
   if (pending.length === 0 && promo.length === 0) return ''
   const parts = []
   if (pending.length > 0) {
     parts.push(
       spanish
-        ? `${pending.length} hallazgo(s) pendiente(s) en .aether/lessons-pending.jsonl (aether-lessons ingest)`
-        : `${pending.length} pending ruling(s) in .aether/lessons-pending.jsonl (aether-lessons ingest)`,
+        ? `${pending.length} hallazgo(s) pendiente(s) en .aether/lessons-pending.jsonl (aether-lessons pending)`
+        : `${pending.length} pending ruling(s) in .aether/lessons-pending.jsonl (aether-lessons pending)`,
     )
   }
   if (promo.length > 0) {
@@ -333,7 +471,7 @@ function startupNotice(mainRoot, { spanish = false } = {}) {
 
 function parseCli(argv, booleanFlags = []) {
   const opts = { multi: new Map(), single: new Map(), flags: new Set() }
-  const multiNames = new Set(['--scope', '--evidence', '--path'])
+  const multiNames = new Set(['--scope', '--evidence', '--path', '--keep', '--drop'])
   const boolSet = new Set(booleanFlags)
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i]
@@ -361,12 +499,12 @@ function parsePositiveCount(raw, flag) {
   return n
 }
 
-function dispatch(sub, rest, mainRoot, env) {
+function dispatch(sub, rest, { mainRoot, ledgerRoot }, env) {
   if (sub === 'record') {
     const opts = parseCli(rest)
     const rule = opts.single.get('--rule')
     if (!rule) throw new Error(USAGE)
-    return recordLesson(mainRoot, {
+    return recordLesson(ledgerRoot, {
       rule,
       scope: opts.multi.get('--scope') || ['*'],
       cause: opts.single.get('--cause') || 'manual',
@@ -379,7 +517,7 @@ function dispatch(sub, rest, mainRoot, env) {
     const opts = parseCli(rest)
     const status = opts.single.get('--status') || 'all'
     if (!VALID_STATUSES.includes(status)) throw new Error(USAGE)
-    const all = readLessons(mainRoot)
+    const all = readLessons(ledgerRoot)
     const lessons = status === 'all' ? all : all.filter((l) => l.status === status)
     return { lessons }
   }
@@ -387,12 +525,12 @@ function dispatch(sub, rest, mainRoot, env) {
     const opts = parseCli(rest)
     const maxRaw = opts.single.get('--max')
     const max = maxRaw === undefined ? MAX_INJECT : parsePositiveCount(maxRaw, '--max')
-    const matched = matchLessons(mainRoot, { paths: opts.multi.get('--path') || [], max })
+    const matched = matchLessons(ledgerRoot, { paths: opts.multi.get('--path') || [], max })
     return { lessons: matched, section: lessonsSection(matched) }
   }
   if (sub === 'candidates') {
     parseCli(rest)
-    return { candidates: candidates(mainRoot) }
+    return { candidates: candidates(ledgerRoot) }
   }
   if (sub === 'promote') {
     const opts = parseCli(rest)
@@ -400,41 +538,55 @@ function dispatch(sub, rest, mainRoot, env) {
     const to = opts.single.get('--to')
     const target = opts.single.get('--target')
     if (!id || !PROMOTE_KINDS.includes(to) || !target) throw new Error(USAGE)
-    return { promoted: promoteLesson(mainRoot, { id, to, target }) }
+    return { promoted: promoteLesson(ledgerRoot, { id, to, target }) }
   }
   if (sub === 'retire') {
     const opts = parseCli(rest)
     const id = opts.single.get('--id')
     if (!id) throw new Error(USAGE)
-    return { retired: retireLesson(mainRoot, { id, reason: opts.single.get('--reason') || 'manual' }) }
+    return { retired: retireLesson(ledgerRoot, { id, reason: opts.single.get('--reason') || 'manual' }) }
   }
   if (sub === 'prune') {
     const opts = parseCli(rest, ['--dry-run'])
     const daysRaw = opts.single.get('--days')
     const days = daysRaw === undefined ? DEFAULT_STALE_DAYS : parsePositiveCount(daysRaw, '--days')
-    return pruneLessons(mainRoot, { days, dryRun: opts.flags.has('--dry-run') })
+    return pruneLessons(ledgerRoot, { days, dryRun: opts.flags.has('--dry-run') })
+  }
+  if (sub === 'pending') {
+    parseCli(rest)
+    return { pending: listPending(mainRoot) }
   }
   if (sub === 'ingest') {
     const opts = parseCli(rest)
-    return ingestPending(mainRoot, { from: opts.single.get('--from') || null })
+    const from = opts.single.get('--from') || null
+    const keep = opts.multi.get('--keep') || []
+    const drop = opts.multi.get('--drop') || []
+    // --from reads one file and leaves the shared list alone, so it takes no finding flag; an id under both flags is refused.
+    if (from && (keep.length > 0 || drop.length > 0)) throw new Error(USAGE)
+    if (keep.some((id) => drop.includes(id))) throw new Error(USAGE)
+    return ingestPending(mainRoot, { from, ledgerRoot, keep, drop })
   }
   throw new Error(USAGE)
 }
 
+const SUBCOMMANDS = ['record', 'list', 'match', 'candidates', 'promote', 'retire', 'prune', 'pending', 'ingest']
+
 function main(argv, { cwd = process.cwd(), env = process.env, stdout = process.stdout, stderr = process.stderr } = {}) {
   const sub = argv[0]
-  if (!sub || !['record', 'list', 'match', 'candidates', 'promote', 'retire', 'prune', 'ingest'].includes(sub)) {
+  if (!sub || !SUBCOMMANDS.includes(sub)) {
     stderr.write(`${USAGE}\n`)
     return 2
   }
   try {
-    let mainRoot
+    // The ledger is the worktree's own (spec 061 R4); the pending list is the main checkout's, shared by every worktree.
+    let roots
     try {
-      mainRoot = repoPaths(cwd).mainRoot
+      const paths = repoPaths(cwd)
+      roots = { mainRoot: paths.mainRoot, ledgerRoot: paths.worktree }
     } catch {
-      mainRoot = path.resolve(cwd)
+      roots = { mainRoot: path.resolve(cwd), ledgerRoot: path.resolve(cwd) }
     }
-    const result = dispatch(sub, argv.slice(1), mainRoot, env)
+    const result = dispatch(sub, argv.slice(1), roots, env)
     stdout.write(`${JSON.stringify(result)}\n`)
     return 0
   } catch (err) {
@@ -464,6 +616,9 @@ module.exports = {
   lessonId,
   readLessons,
   readPending,
+  pendingId,
+  pendingFindings,
+  listPending,
   recordLesson,
   capturePending,
   ingestPending,

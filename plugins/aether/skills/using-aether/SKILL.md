@@ -155,38 +155,40 @@ Design runs from the owner's intent to an approved plan. You decide no round, an
 
 Do not write `spec.md`, `plan.md`, `tasks.md` or `art-direction.md` without `/aether:design`, except for a short design requested by the owner. The workflow uses `aether:writer`, `aether:judge`, `aether:specify` and `aether:examiner`. At most two revisions per document. Never override the Judge silently. Irreversible actions without a grant go to `.aether/pending.jsonl`.
 
-Use `aether-report --seats` for the rounds, `aether-exam store specs/NNN-<topic>` to store an exam, and `aether-exam run` to run it after the build.
+Use `aether-report --seats` for the rounds; `aether-exam store specs/NNN-<topic>` stores an exam and `aether-exam run` runs it after the build.
 
 ## The closing report
 
 Before deleting worktrees and temporary files, and before any push, the closing report carries this session's list-price spend from aether-report --spend. This holds for every Aether session, including one that is not an autonomous run and not a swarm.
 
-Run `aether-report --spend --session "$CLAUDE_CODE_SESSION_ID" --line` and write the line it prints (without `--session` it reports the session that wrote last, which may be another when several run at once).
+Run `aether-report --spend --session "$CLAUDE_CODE_SESSION_ID" --line` and write the line it prints (without `--session` it may report another session).
 
-Likewise, run `aether-report --skills --line` and write its line: the background skill search's installs (each with its uninstall command), rejections with reasons and search failures. Heed repeated-finding and idle-skill notices.
+Likewise, run `aether-report --skills --line` and write its line, with each install's uninstall command. Heed repeated-finding and idle-skill notices.
 
-When a corrective finding repeats or a review settles a reusable rule, record or ingest it in `.agents/lessons.jsonl` via `aether-lessons record` / `aether-lessons ingest`, and promote recurring lessons (`aether-lessons candidates`, `aether-lessons promote`) to a project skill or `AGENTS.md`. Unify cross-harness owner and project memory in `~/.aether/memory/` with `aether-memory` (`path`, `show`, `init-owner`, `link`).
+When a corrective finding repeats or a review settles a reusable rule, record or ingest it in `.agents/lessons.jsonl`. Before the closing report, settle the captured findings from the work's worktree: `aether-lessons pending` lists them, `aether-lessons ingest --keep <id>` keeps each reusable project rule (reword with `record`), `--drop <id>` drops the rest, and the ledger is committed with the work. Promote recurring lessons (`aether-lessons candidates`, `promote`) to a project skill or `AGENTS.md`. Unify cross-harness memory in `~/.aether/memory/` with `aether-memory` (`path`, `show`, `init-owner`, `link`).
+
+After taking work to `main`, `cd` out and run `aether-wt hygiene`; report it.
 
 ## The owner's list
 
-Put irreversible actions and owner-only decisions in one list atop each brief:
+List irreversible actions and owner-only decisions atop each brief:
 
 «acción · clase · por qué · si dices que no · cómo se revierte · el comando exacto»
 
-aether-guard checks your and agents' Bash for all irreversible classes except `paid-call`. Uncovered commands enter the main checkout's `.aether/pending.jsonl`:
+aether-guard checks your and agents' Bash for every irreversible class but `paid-call`; uncovered commands enter the main checkout's `.aether/pending.jsonl`:
 - `enforce` (`AETHER_IRREVERSIBLE=enforce`, launcher default): refused; add to the owner's list.
 - `log`: ran; report under "Hice" and, if it should have waited, "Decidí".
 
 ## Fallbacks never reach the owner
 
-Handle defined fallbacks immediately and log them in the diary, never asking the owner or using "Espera tu sí": «siempre con fallback hacia nosotros»; «que me lo tengas que preguntar es una falla de diseño».
+Handle defined fallbacks at once and log them in the diary; never ask the owner or use "Espera tu sí": «siempre con fallback hacia nosotros»; «que me lo tengas que preguntar es una falla de diseño».
 - Lane unavailable at start: next candidate, then native; failure after start: same call native.
-- Design round: `/aether:design` falls back to native, retries an empty answer once, returns the result.
+- Design round: `/aether:design` falls back to native and retries an empty answer once.
 - Swarm merge failure, exhausted ladder or skipped unit: `aether:swarm`, §5.
 - Failed delegate: "The delegate ladder".
 - Command leaves a dirty worktree: stash its changes and continue.
 
-If the same fallback fails twice at one step, apply "Autonomous runs"' repetition rule.
+If a fallback fails twice at one step, apply the repetition rule of "Autonomous runs".
 
 ## Autonomous runs
 
@@ -195,17 +197,17 @@ Permission such as «trabaja por horas» confirms intent and opens a run, whatev
 When permission is given or session start says a run is open, load the `aether:autonomous-runs` skill and follow it. A run belongs to the session that opened it.
 - `aether-autonomy status <id>`: see another session's run.
 - `aether-autonomy end <id> --outcome incomplete`: close another session's run.
-- `aether-autonomy continue <id>`: continue your own after a restart that gave the session a new id.
+- `aether-autonomy continue <id>`: continue your own after a restart that changed its session id.
 
 **Irreversible actions.** These eight classes need authorization; local reversible work proceeds.
 
 | Class | Covers |
 |---|---|
-| `merge-main` | merge or fast-forward into `main` or `master`, including PR merge |
+| `merge-main` | merge or fast-forward into `main`/`master`, PR merges included |
 | `push` | sending commits to any remote, or opening a pull request |
-| `publish` | publishing a package or a release, or making a repository public |
+| `publish` | publishing a package or release, or making a repository public |
 | `deploy` | deploying, restarting or stopping services |
-| `delete` | deleting data, or files and branches outside the run's worktrees |
+| `delete` | deleting data, or files and branches outside the run's worktrees (git hygiene is not `delete`) |
 | `credentials` | creating, copying, widening or rotating credentials and tokens |
 | `paid-call` | real, paid model calls outside the swarm |
 | `skill-install` | global or permanent installs (`-g`) in `~/.agents/skills/` or `~/.claude/skills/`, and manual `npx skills add` |
@@ -215,14 +217,13 @@ Before one, run `aether-autonomy check <class>`:
 - **Exit 2:** uncovered; unless authorized in owner's words, list action, class and exact command in "Espera tu sí" and continue.
 
 **Recording the owner's authorizations,** in a run or not:
-- General words naming an action («todos los merges a main», «siempre»): `aether-autonomy grant --class <class> --quote "<their words>"`, valid in this repo until revoked.
-- Session-only words: add `--scope session`.
-- One specific action or bare «sí»: note that single action in the diary, not the registry.
-- Withdrawal: `aether-autonomy revoke --class <class> --quote "<their words>" --all`; without `--all`, removes only this session's grants.
+- General words naming an action («todos los merges a main», «siempre»): `aether-autonomy grant --class <class> --quote "<their words>"`, valid in this repo until revoked; session-only words add `--scope session`.
+- One specific action or a bare «sí»: the diary only, not the registry.
+- Withdrawal: `aether-autonomy revoke --class <class> --quote "<their words>" --all` (without `--all`, only this session's grants).
 - Priority author: `aether-autonomy trust --author <author> --quote "<their words>"`; it only orders the search, never blocks an install.
 - Read: `aether-autonomy list`. Only `aether-autonomy` writes the registry and `run.json`; aether-guard refuses edits.
-- Under `AETHER_IRREVERSIBLE=enforce`, an approved action still needs a grant: record as a session grant, act, revoke. Quotes need 12 owner chars; for shorter replies, give the exact command.
+- Under `AETHER_IRREVERSIBLE=enforce`, record a session grant, act, then revoke it. Quotes need 12 owner chars; for shorter replies, give the exact command.
 
-**Repetition.** Stop work without progress: the same task redesigned twice or unit relaunched twice unsuccessfully. Record the defect, defer as the smallest reversible path, and continue. Delegate failures follow the ladder (rejected attempts climb one rung; a cause repeated in two attempts blocks the task on its rung); this applies after the fifth rung (Opus `xhigh`).
+**Repetition.** Stop work without progress (a task redesigned twice, a unit relaunched twice unsuccessfully): record the defect, defer as the smallest reversible path, and continue. Delegate failures follow the ladder (rejected attempts climb one rung; a cause repeated in two attempts blocks the task on its rung); this applies after the fifth rung (Opus `xhigh`).
 
-**Every brief,** in a run or not, opens with "Espera tu sí" and "Supuestos", ordered by veto likelihood. Outside a run the brief is short: intent, spec/plan paths (~5 lines each), decisions, owner's list, assumptions, unverified work and applicable RADAR lines. Stop at the plan; put execution and your method in "Espera tu sí".
+**Every brief,** in a run or not, opens with "Espera tu sí" and "Supuestos", ordered by veto likelihood. Outside a run the brief is short: intent, spec/plan paths, decisions, owner's list, assumptions, unverified work and RADAR lines. Stop at the plan; put execution and your method in "Espera tu sí".

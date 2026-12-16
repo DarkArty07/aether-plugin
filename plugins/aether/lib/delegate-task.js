@@ -761,11 +761,12 @@ async function begin(input, deps = {}) {
       claudePrompt = `${claudePrompt.trimEnd()}\n\n${skillsText}`
       externalPrompt = `${externalPrompt.trimEnd()}\n\n${skillsText}`
     }
-    let mainRoot = null
+    // The lessons are the ledger of the worktree the Lead works in (spec 061 R4), not the main checkout's.
+    let ledgerRoot = null
     if (edits && brief.owns.length > 0) {
-      try { mainRoot = repoPaths(r.cwd).mainRoot } catch {}
+      try { ledgerRoot = repoPaths(r.cwd).worktree } catch {}
     }
-    const lessonsText = mainRoot ? lessonsSection(matchLessons(mainRoot, { paths: brief.owns })).trimEnd() : ''
+    const lessonsText = ledgerRoot ? lessonsSection(matchLessons(ledgerRoot, { paths: brief.owns })).trimEnd() : ''
     if (lessonsText) {
       claudePrompt = `${claudePrompt.trimEnd()}\n\n${lessonsText}`
       externalPrompt = `${externalPrompt.trimEnd()}\n\n${lessonsText}`
