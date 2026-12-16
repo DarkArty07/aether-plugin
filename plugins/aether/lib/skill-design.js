@@ -15,7 +15,7 @@ const runLib = require('./run.js')
 const { checkSkillFile } = require('./skill-brief.js')
 const { isHashRejected, recordInstall, recordRejection } = require('./skill-registry.js')
 const { authorOf, readTrusted } = require('./skill-rules.js')
-const { installedBlobs, readProjectInstalls, topicCovered } = require('./skill-topics.js')
+const { installedBlobs, readProjectInstalls, removedInstalls, topicCovered, TOPIC_PATTERN } = require('./skill-topics.js')
 const installLib = require('./skill-install.js')
 
 const SKILLS_USAGE = 'usage: aether-plan skills find <feature> [--topic <t>]... | aether-plan skills install <feature> <id> | aether-plan skills discard <id> [--payload <path>]'
@@ -31,10 +31,6 @@ const MAX_OWNERS_PER_TOPIC = 5
 const MAX_DOWNLOADS_PER_TOPIC = 3
 const MAX_DOWNLOADS_PER_DESIGN = 3
 const SKILL_ID = installLib.ID_PATTERN
-// One search topic: a lowercase hyphenated id of 1 to 3 words, so a scout
-// answer never becomes a command or a huge query. Checked in three places:
-// the flow, the mod and main.
-const TOPIC_PATTERN = /^[a-z0-9]{1,24}(-[a-z0-9]{1,24}){0,2}$/
 
 function worktreeOf(cwd) {
   try {
@@ -369,6 +365,8 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
   const names = installedNames({ cwd: projectRoot, home, dataDir })
   const runNames = new Set(names)
   const runPairs = installedPairs({ dataDir, cwd: projectRoot })
+  // Skills the owner removed by hand: never searched again, downloaded or reviewed (spec 060, fourth review finding 2).
+  const removed = new Set(removedInstalls({ dataDir, cwd: projectRoot }).map((entry) => entry.name))
   const acceptedKeys = new Set()
   for (const topic of combined) {
     if (!coveredIds.has(topic.id)) continue
@@ -443,6 +441,12 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
         }
         if (!item.name || !item.source) continue
         if (!SKILL_ID.test(item.name)) continue
+        if (removed.has(item.name)) {
+          // Not an attempt nor a download: the topic goes on to its next result.
+          const note = `skill ${item.name} (${item.source}) skipped: removed by the owner`
+          if (!result.skipped.includes(note)) result.skipped.push(note)
+          continue
+        }
         if (!matchesKeys(item.name, item.description, keys)) continue
         if (runNames.has(item.name) || runPairs.has(`${item.source}@${item.name}`)) continue
         if (matchesKeys(item.name, item.description, [...acceptedKeys])) continue

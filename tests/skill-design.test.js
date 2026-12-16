@@ -203,14 +203,16 @@ test('spec 060 finding 4: an install of another repository covers no topic or na
   assert.equal(fake.counts().find, 1)
 })
 
-test('spec 060 finding 4: a deleted install of this repository no longer counts as installed', (t) => {
+test('spec 060 finding 4: a deleted install of this repository no longer counts as installed, and an owner-removed skill is not downloaded again (fourth review finding 2)', (t) => {
   const w = setup(t)
   const fake = fakeRegistry(t, { find: GODOT_FIND, skills: { 'godot-helper': {} } })
   const gone = path.join(tempDir(t, 'aether-gone-'), 'godot-helper')
   recordInstall(w.data, { time: 1, session: null, source: GODOT_SOURCE, scope: 'project', repo: w.repo.dir, name: 'godot-helper', path: gone, hash: 'x' })
   const r = callFind(w, fake, { topics: ['godot'] })
   assert.equal(r.ok, true, JSON.stringify(r))
-  assert.deepEqual(r.candidates.map((c) => c.name), ['godot-helper'])
+  assert.deepEqual(r.candidates, [])
+  assert.equal(fake.counts().add, 0, 'the removed skill is not downloaded')
+  assert.ok(r.skipped.some((line) => line.includes('removed by the owner')), JSON.stringify(r.skipped))
 })
 
 test('R22: the query is the topic id with spaces', (t) => {
@@ -1079,4 +1081,20 @@ test('spec 060 finding 5 and 22: a discard without a payload removes the folder 
   })
   assert.equal(JSON.parse(out[0]).ok, true)
   assert.deepEqual(readRejections(w.data), [], 'the bin without --payload records nothing')
+})
+
+test('spec 060 fourth review, finding 2: a skill the owner removed is not searched, downloaded or reviewed again; the topic goes on to its next result', (t) => {
+  const w = setup(t)
+  const gone = path.join(tempDir(t, 'aether-gone-'), 'foo')
+  recordInstall(w.data, { time: 1, session: null, source: GODOT_SOURCE, scope: 'project', repo: w.repo.dir, name: 'foo', path: gone, hash: 'x' })
+  const fake = fakeRegistry(t, {
+    find: `${GODOT_SOURCE}@foo  9 installs\n${GODOT_SOURCE}@godot-helper  1.2K installs\n`,
+    skills: { foo: {}, 'godot-helper': {} },
+  })
+  const r = callFind(w, fake, { topics: ['godot'] })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(r.candidates.map((c) => c.name), ['godot-helper'])
+  assert.ok(!fake.counts().adds.some((entry) => entry.endsWith('--skill foo')), 'foo is never downloaded')
+  assert.equal(fake.counts().find, 1)
+  assert.ok(r.skipped.some((line) => line.includes('foo') && line.includes('removed by the owner')), JSON.stringify(r.skipped))
 })

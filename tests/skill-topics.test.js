@@ -228,3 +228,23 @@ test('deriveTopics: without an explicit intentPath it never reads the intent car
   const withCard = topics.deriveTopics({ cwd: dir, intentPath: 'specs/001-other/intent.md', home: tempDir(t) }).map((item) => item.id)
   assert.ok(withCard.includes('kubernetes'), 'an explicit intentPath is still read')
 })
+
+test('spec 060 fourth review, finding 1: a scoped dependency of four segments gives no topic, and the valid topics keep the first places', (t) => {
+  const dir = tempDir(t)
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { '@radix-ui/react-accordion': '1', react: '1', express: '1', lodash: '1' } }))
+  const ids = topics.deriveTopics({ cwd: dir, home: tempDir(t) }).map((item) => item.id)
+  assert.deepEqual(ids, ['react', 'express', 'lodash'])
+  assert.ok(ids.every((id) => topics.TOPIC_PATTERN.test(id)))
+  const withText = topics.deriveTopics({ cwd: dir, text: 'Persist the rows in postgres.', home: tempDir(t) }).map((item) => item.id)
+  assert.deepEqual(withText.slice(0, 3), ['postgres', 'react', 'express'])
+})
+
+test('spec 060 fourth review, finding 2: a removed install of this repository is listed, unless an install of the same name is still on disk', (t) => {
+  const w = world(t)
+  const gone = path.join(w.repo.dir, '.agents', 'skills', 'foo')
+  reg.recordInstall(w.data, { time: 1, session: null, source: 'x/y', scope: 'project', repo: w.repo.dir, name: 'foo', path: gone, hash: 'h' })
+  assert.deepEqual(topics.removedInstalls({ dataDir: w.data, cwd: w.repo.dir }).map((entry) => entry.name), ['foo'])
+  const back = skill(w.repo.dir, 'foo', { description: 'Use for foo work.' })
+  reg.recordInstall(w.data, { time: 2, session: null, source: 'x/y', scope: 'project', repo: w.repo.dir, name: 'foo', path: back, hash: 'h' })
+  assert.deepEqual(topics.removedInstalls({ dataDir: w.data, cwd: w.repo.dir }), [])
+})

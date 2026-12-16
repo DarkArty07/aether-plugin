@@ -183,6 +183,20 @@ function readProjectInstalls({ dataDir, cwd }) {
   })
 }
 
+// The installs of this repository whose folder the owner removed (spec 060, fourth review finding 2): the record stays,
+// the folder is gone, and no install of the same name is still on disk.
+function removedInstalls({ dataDir, cwd }) {
+  if (!dataDir) return []
+  const here = canonicalRepo({ repo: mainRootOf(cwd || process.cwd()) })
+  const live = new Set(readProjectInstalls({ dataDir, cwd }).map((entry) => entry.name))
+  return readInstalls(dataDir).filter((entry) => {
+    if (!entry || typeof entry !== 'object' || entry.scope === 'global') return false
+    if (typeof entry.name !== 'string' || !entry.name || typeof entry.path !== 'string' || !entry.path) return false
+    if (fs.existsSync(entry.path) || live.has(entry.name)) return false
+    return canonicalRepo(entry) === here
+  })
+}
+
 function installedBlobs({ cwd, home, dataDir }) {
   const blobs = []
   const roots = new Set()
@@ -288,6 +302,10 @@ function intentPathOf(file, cwd) {
 }
 
 const VALID_TOPIC_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/
+// One search topic: a lowercase hyphenated id of 1 to 3 words, so a scout
+// answer never becomes a command or a huge query. Checked in three places:
+// the flow, the mod and main. Defined here so skill-design.js and deriveTopics share it.
+const TOPIC_PATTERN = /^[a-z0-9]{1,24}(-[a-z0-9]{1,24}){0,2}$/
 
 const MANIFEST_TOPICS = [
   ['project.godot', 'godot'],
@@ -419,7 +437,8 @@ function deriveTopics({ cwd, text = '', intentPath = null, documentPath = null, 
 
   // A topic keeps the first place it was found in; it counts as a text topic when any signal of it is in the text.
   function consider(candidate, fromText) {
-    if (!candidate || !VALID_TOPIC_ID.test(candidate.id)) return
+    // A topic the search cannot use (a scoped package name, say) never takes one of the places (spec 060, fourth review finding 1).
+    if (!candidate || !VALID_TOPIC_ID.test(candidate.id) || !TOPIC_PATTERN.test(candidate.id)) return
     const known = candidates.get(candidate.id)
     if (known) {
       known.fromText = known.fromText || fromText
@@ -467,9 +486,11 @@ module.exports = {
   fileSignal,
   dependencyNames,
   installedBlobs,
+  removedInstalls,
   topicCovered,
   intentPathOf,
   wordIn,
   readIntentText,
   deriveTopics,
+  TOPIC_PATTERN,
 }
