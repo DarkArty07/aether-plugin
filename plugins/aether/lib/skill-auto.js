@@ -450,7 +450,8 @@ function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homed
       // The code stage rejects a candidate before any reviewer runs; its rejection is reported like the reviewer's (finding 3).
       for (const entry of found.rejected || []) {
         out.rejected.push({ name: entry.name, source: entry.source, reasons: entry.reasons })
-        if (entry.topic) rejectedTopics.add(entry.topic)
+        // Only a rejection that answers the topic counts; a topic or run reason skips one result, and the topic may still have no answer.
+        if (entry.topic && entry.settles) rejectedTopics.add(entry.topic)
       }
       // A topic whose search failed is retried next time; a topic with no skill token is an answer: no candidate.
       for (const message of found.errors) {
