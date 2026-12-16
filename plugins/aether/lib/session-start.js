@@ -714,14 +714,19 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     return JSON.stringify(output) + '\n'
   }
 
-  // The payload holds the whole context, so its length is the one to check: the model notice goes first, then the
-  // skill search line, the lessons and memory notices, disorder, idle and topic lines.
+  // The length of the skill line alone, in a payload of its own: a line that fits alone and is left out here waits for the
+  // next start (finding 15), so the cursor below does not move past it.
+  const autoAloneLength = autoLine === '' ? 0 : JSON.stringify({
+    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: autoLine },
+    ...(autoNews ? { systemMessage: autoNews } : {}),
+  }).length + 1
+
+  // The payload holds the whole context, so its length is the one to check. The model notice goes first. Then the notices
+  // that come back at every start (lessons, memory, topic, idle, tidy): the owner meets them again next time, so leaving
+  // one out costs least. The skill line goes last: it is said once, and a line left out waits for the next start.
   while ((modelLine !== '' || autoLine !== '' || lessonsLine !== '' || memoryLine !== '' || topicLines.length > 0 || idleLines.length > 0 || tidyLines.length > 0) && buildPayload(noticeLines).length > PART_LIMIT) {
     if (modelLine !== '') {
       modelLine = ''
-    } else if (autoLine !== '') {
-      autoLine = ''
-      autoNews = ''
     } else if (lessonsLine !== '') {
       lessonsLine = ''
     } else if (memoryLine !== '') {
@@ -730,8 +735,11 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
       topicLines.pop()
     } else if (idleLines.length > 0) {
       idleLines.pop()
-    } else {
+    } else if (tidyLines.length > 0) {
       tidyLines.pop()
+    } else {
+      autoLine = ''
+      autoNews = ''
     }
   }
 
@@ -740,9 +748,11 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   }
 
   // The background runs the notice covered are marked once, so the next start does not repeat them (finding 12). The mark
-  // moves on even when the line was trimmed away above: a line that never fits would otherwise grow the backlog without
-  // end (finding 14). The line is bounded, so a trim is rare. A note must never stop startup.
-  if (autoThrough !== null && autoData) {
+  // moves on when the line is in the payload, and also when it was trimmed away but cannot fit even alone: such a line would
+  // otherwise grow the backlog without end (finding 14). A line trimmed only because the rest of the payload was too long
+  // keeps its mark back, so the next start shows it (finding 15). A note must never stop startup.
+  const autoHeld = autoLine === '' && autoAloneLength > 0 && autoAloneLength <= PART_LIMIT
+  if (autoThrough !== null && autoData && !autoHeld) {
     try {
       require('./skill-auto.js').markStartupNoticeShown({ dataDir: autoData, repo: mainRoot, through: autoThrough })
     } catch { /* A note must never stop startup. */ }
