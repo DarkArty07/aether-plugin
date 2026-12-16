@@ -175,8 +175,13 @@ function writeState(dataDir, feature, state) {
 
 // The deterministic code stage (R23 a, b, c): no model runs before it.
 // Reads every file of the folder; a failing skill is rejected, never installed.
+// `durable` lists the reasons that hold for the content alone (the file form and
+// the content and security checks): only those are cached by hash (spec 060
+// finding 3). A reason about the topic, the installed skills or the accepted
+// topics of this run is reported in `problems` and never cached.
 function codeReview(dir, { topic, installedNames = [], acceptedKeys = [] } = {}) {
   const problems = []
+  const dependent = []
   const folderName = path.basename(dir)
   const entries = installLib.listEntries(dir)
   // A skill that carries instruction files Claude Code could load, or more
@@ -249,14 +254,14 @@ function codeReview(dir, { topic, installedNames = [], acceptedKeys = [] } = {})
   }
   const front = parseSkillFront(skillText)
   if (!matchesKeys(front.name, front.description, topicKeys(topic))) {
-    problems.push(`SKILL.md does not match the topic "${topic && topic.id}"`)
+    dependent.push(`SKILL.md does not match the topic "${topic && topic.id}"`)
   }
   const claimed = front.name || folderName
-  if (claimed && installedNames.includes(claimed)) problems.push(`it duplicates the installed skill "${claimed}"`)
+  if (claimed && installedNames.includes(claimed)) dependent.push(`it duplicates the installed skill "${claimed}"`)
   if (acceptedKeys.length > 0 && matchesKeys(front.name, front.description, acceptedKeys)) {
-    problems.push(`SKILL.md duplicates an already accepted topic: "${front.name || folderName}" matches a covered topic of this run`)
+    dependent.push(`SKILL.md duplicates an already accepted topic: "${front.name || folderName}" matches a covered topic of this run`)
   }
-  return { ok: problems.length === 0, problems }
+  return { ok: problems.length === 0 && dependent.length === 0, problems: [...problems, ...dependent], durable: problems }
 }
 
 // The name and description of a SKILL.md front matter, read the same way the
@@ -471,6 +476,9 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
           installLib.removeDir(downloaded.dir)
           installLib.removeReviewRootIfEmpty(projectRoot)
           result.skipped.push(`skill ${item.name} (${item.source}) skipped: hash ${downloaded.hash} previously rejected`)
+          // A cache hit spends neither an attempt nor a download, and the topic goes on (spec 060 finding 4).
+          attempted -= 1
+          downloads -= 1
           continue
         }
         const skillDir = path.join(downloaded.dir, '.agents', 'skills', item.name)
@@ -478,19 +486,20 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
         try {
           review = codeReview(skillDir, { topic, installedNames: [...names], acceptedKeys: [...acceptedKeys] })
         } catch (err) {
-          review = { ok: false, problems: [`the code stage failed: ${String((err && err.message) || err)}`] }
+          review = { ok: false, problems: [`the code stage failed: ${String((err && err.message) || err)}`], durable: [] }
         }
         if (!review.ok) {
           installLib.removeDir(downloaded.dir)
           installLib.removeReviewRootIfEmpty(projectRoot)
-          if (dataDir) {
+          // Only the content's own reasons are cached: a rejection for the topic or the run is not a verdict on the hash (spec 060 finding 3).
+          if (dataDir && review.durable && review.durable.length > 0) {
             recordRejection(dataDir, {
               hash: downloaded.hash,
               name: item.name,
               source: item.source,
               topic: topic.id,
               repo: projectRoot,
-              reasons: review.problems,
+              reasons: review.durable,
               time: typeof now === 'number' ? now : Date.now(),
             })
           }
@@ -581,6 +590,8 @@ function installForDesign({ cwd, feature, id, home, dataDir, env, now } = {}) {
   return { ok: true, name: review.name, hash: copied.hash, path: target, committed: false, warnings }
 }
 
+// The reasons of a rejection are recorded only when the caller passed them by payload (an array); a discard without one
+// (a reviewer that gave no valid verdict, a failed install) removes the folder and records nothing (spec 060 finding 5 and 22).
 function discardForDesign({ id, cwd, feature, dataDir, reasons } = {}) {
   void feature
   if (!dataDir) return { ok: false, errors: ['no data directory: set AETHER_DATA_DIR'] }
@@ -600,14 +611,14 @@ function discardForDesign({ id, cwd, feature, dataDir, reasons } = {}) {
   } catch {
     review = null
   }
-  if (review && typeof review.hash === 'string' && review.hash) {
+  if (review && typeof review.hash === 'string' && review.hash && Array.isArray(reasons)) {
     recordRejection(dataDir, {
       hash: review.hash,
       name: typeof review.name === 'string' ? review.name : null,
       source: typeof review.source === 'string' ? review.source : null,
       topic: typeof review.topic === 'string' ? review.topic : null,
       repo: root,
-      reasons: Array.isArray(reasons) ? reasons : [],
+      reasons,
     })
   }
   installLib.removeDir(dir)
@@ -666,7 +677,7 @@ function runSkills(argv, { cwd, stdout, env }) {
   if (isInstall) {
     result = installForDesign({ cwd, feature: first, id: second, home, dataDir, env })
   } else {
-    let reasons = []
+    let reasons = null
     if (rest.length === 4) {
       const payloadPath = path.resolve(cwd || '.', rest[3])
       try {

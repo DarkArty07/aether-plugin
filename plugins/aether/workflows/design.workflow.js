@@ -1079,11 +1079,14 @@ function skillReviewMessage(candidate) {
   )
 }
 
-// Drops a candidate's folder and records its reasons in rejected.jsonl, through a payload file (never free text on the
-// command line). A failed discard is logged and its failure is added to the candidate's reasons.
-async function discardCandidate(candidate, name, reasons) {
-  const payload = { path: `${SKILLS_DIR}/discard-${candidate.id}.json`, text: JSON.stringify({ reasons }) }
-  const dropped = await ops(`aether-plan skills discard ${candidate.id} --payload ${payload.path}`, { phase: 'Plan', label: `skills: discard ${name}`, payload })
+// Drops a candidate's folder. Only a valid reviewer rejection (`byPayload`) records its reasons in rejected.jsonl, through a
+// payload file (never free text on the command line); any other discard is bare, so a missing answer or a failed install
+// is never cached as a verdict on the skill (spec 060 finding 5 and 22). A failed discard is logged and its failure is
+// added to the candidate's reasons.
+async function discardCandidate(candidate, name, reasons, { byPayload = false } = {}) {
+  const payload = byPayload ? { path: `${SKILLS_DIR}/discard-${candidate.id}.json`, text: JSON.stringify({ reasons }) } : null
+  const command = byPayload ? `aether-plan skills discard ${candidate.id} --payload ${payload.path}` : `aether-plan skills discard ${candidate.id}`
+  const dropped = await ops(command, { phase: 'Plan', label: `skills: discard ${name}`, payload })
   if (dropped.error || dropped.ok === false) {
     const reason = dropped.error || listOf(dropped.errors).join(' ') || 'the discard failed'
     log(`skills: the discard of ${name} failed: ${reason}; the design goes on`)
@@ -1115,8 +1118,8 @@ async function ruleTopics() {
 // pending, never a failure. A
 // rejection of the search's own code stage is logged and listed with its
 // reason. A reviewer that ends without an answer, answers without an approved
-// verdict, or fails, drops the candidate's folder (fail closed). A failed
-// install or discard is logged and the candidate counts as rejected. The step
+// verdict, or fails, drops the candidate's folder (fail closed); only a valid
+// rejection records its reasons. A failed install or discard is logged and the candidate counts as rejected. The step
 // always sets `skills`, so every result after it carries the key.
 async function skillsStep() {
   const empty = () => {
@@ -1204,11 +1207,9 @@ async function skillsStep() {
         rejected.push({ name, reasons })
       }
     } else {
-      const reasons =
-        answer !== null && fits(SKILL_REVIEW_SCHEMA, answer)
-          ? listOf(answer.reasons)
-          : [answer === null ? 'the reviewer ended without an answer' : 'the reviewer answered without an approved verdict']
-      await discardCandidate(candidate, name, reasons)
+      const verdicted = answer !== null && fits(SKILL_REVIEW_SCHEMA, answer)
+      const reasons = verdicted ? listOf(answer.reasons) : [answer === null ? 'the reviewer ended without an answer' : 'the reviewer answered without an approved verdict']
+      await discardCandidate(candidate, name, reasons, { byPayload: verdicted })
       rejected.push({ name, reasons })
       log(`skills: ${name} rejected: ${reasons.join(' ')}`)
     }

@@ -41,6 +41,8 @@ const skillsOps = (find) => (call, fallback) => {
 const reviewByName = (verdicts) => (call) => verdicts[call.label.replace('skills: review ', '')]
 // A discard carries its reasons by payload (SKILLS_DIR in design.workflow.js: the session's tmp/skills folder).
 const discardOf = (id) => `aether-plan skills discard ${id} --payload /repo/.aether/tmp/skills/sess-1/discard-${id}.json`
+// spec 060 finding 5 and 22: only a valid reviewer rejection carries its reasons by payload; a missing or invalid answer and a failed install discard without one.
+const discardBare = (id) => `aether-plan skills discard ${id}`
 
 function handlers() {
   return {
@@ -128,7 +130,8 @@ test('R23: a reviewer that ends without an answer, answers something invalid or 
     assert.equal(run.error, null, run.error && run.error.stack)
     const lines = run.calls.filter((c) => c.command).map((c) => c.command.line)
     assert.equal(lines.includes(`aether-plan skills install ${FEATURE} godot-helper-1a2b`), false)
-    assert.ok(lines.includes(discardOf('godot-helper-1a2b')))
+    assert.ok(lines.includes(discardBare('godot-helper-1a2b')), lines.join('\n'))
+    assert.equal(lines.some((line) => line.startsWith('aether-plan skills discard') && line.includes('--payload')), false, 'no reasons by payload for a reviewer that gave no valid verdict')
     assert.deepEqual(run.result.skills.rejected.map((s) => s.name), ['godot-helper'])
     assert.deepEqual(run.result.skills.installed, [])
   }
@@ -266,7 +269,7 @@ test('R23: a failed install is logged and the candidate counts as rejected', asy
     assert.ok(run.result.skills.rejected[0].reasons.join(' ').length > 0)
     // spec 054 minor 22: a failed install runs discard too, and its failure is one of the reasons
     const lines = run.calls.filter((c) => c.command).map((c) => c.command.line)
-    assert.ok(lines.includes(discardOf('godot-helper-1a2b')), lines.join('\n'))
+    assert.ok(lines.includes(discardBare('godot-helper-1a2b')), lines.join('\n'))
     assert.deepEqual(run.result.skills.rejected[0].reasons, [install.error || install.errors[0]])
   }
 })
@@ -279,7 +282,7 @@ test('R23: the install of a skill the reviewer approved is followed by a discard
   const run = await go(ARGS, { ops, 'skill-reviewer': reviewByName({ 'godot-helper': { verdict: 'approved', reasons: [] } }) })
   assert.equal(run.error, null, run.error && run.error.stack)
   const lines = run.calls.filter((c) => c.command).map((c) => c.command.line)
-  assert.ok(lines.indexOf(discardOf('godot-helper-1a2b')) > lines.indexOf(`aether-plan skills install ${FEATURE} godot-helper-1a2b`))
+  assert.ok(lines.indexOf(discardBare('godot-helper-1a2b')) > lines.indexOf(`aether-plan skills install ${FEATURE} godot-helper-1a2b`))
   assert.ok(run.logs.some((line) => line.includes('the install of godot-helper failed: disk full')), run.logs.join('\n'))
 })
 

@@ -508,7 +508,8 @@ test('a design from a linked worktree reviews, discards and installs under that 
   assert.equal(found.candidates.length, 1)
   const [candidate] = found.candidates
   assert.ok(candidate.dir.startsWith(path.join(wtDir, '.aether', 'tmp', 'skill-review') + path.sep), candidate.dir)
-  const gone = design.discardForDesign({ id: candidate.id, cwd: wtDir, dataDir: w.data })
+  // A rejection records its hash only with its reasons by payload (spec 060 finding 5 and 22).
+  const gone = design.discardForDesign({ id: candidate.id, cwd: wtDir, dataDir: w.data, reasons: ['not wanted'] })
   assert.equal(gone.ok, true, JSON.stringify(gone))
   assert.equal(fs.existsSync(candidate.dir), false)
   const foundAgain = design.findForDesign({ cwd: wtDir, feature: w.feature, home: fake.home, dataDir: w.data, env: fake.env, topics: ['pdf'] })
