@@ -37,6 +37,7 @@ const { matchesAny } = require('./globs.js')
 const { readGenerated } = require('./plan.js')
 const { selectSkills, skillsSection, parseSkillNames } = require('./skill-brief.js')
 const { recordUse } = require('./skill-registry.js')
+const { spawnAutoSkills } = require('./skill-auto.js')
 const { validAlternates } = require('./delegate-chain.js')
 const { matchLessons, lessonsSection, capturePending } = require('./lessons.js')
 
@@ -200,6 +201,15 @@ function resolve(deps) {
     ladder: deps.ladder || ladderLib.loadLadder(),
     home: deps.home || os.homedir(),
     pluginRoot: deps.pluginRoot || path.resolve(__dirname, '..'),
+  }
+}
+
+// Starts the background skill search of an editing delegate (spec 060, R1). Its failure is ignored: a launch never waits for it.
+function startAutoSkills(r, deps, { prompt }) {
+  try {
+    spawnAutoSkills({ cwd: r.cwd, text: prompt, trigger: 'delegate', dataDir: r.dataDir, env: deps.env || process.env, spawner: deps.spawner })
+  } catch {
+    // A search that could not start is not a failed delegate.
   }
 }
 
@@ -852,6 +862,10 @@ async function begin(input, deps = {}) {
     notes.push(stepNote(id, step, launchAttempt, launchKind, args, pick, edits))
     // Spec 036 R7: the mod relays plan.notes, so the detach warning lives there, and the brief stays as the Lead wrote it.
     if (edits && pick !== null && prompt.includes('checkout --detach')) notes.push(DETACHED_NOTE)
+    // Spec 060 R1: an editing delegate starts the project's skill search in the background only now, when nothing below can
+    // refuse the task (every refusal above returns before the launch is written). The search never blocks or delays the
+    // launch, and its failure never refuses it.
+    if (edits) startAutoSkills(r, deps, { prompt })
     // Returned fields stay `attempt` for caller compatibility.
     return emptyPlan({ id, step, kind: launchKind, attempt: launchAttempt, args, notes, external, answerOf: external === null ? { task: id, attempt: launchAttempt } : null })
   } catch (err) {

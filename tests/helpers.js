@@ -44,6 +44,9 @@ const AETHER_VARIABLES = [
 // variables the code does not read (the owner's own settings, a retired name), and a test must not inherit those either (the
 // scan in tests/env-scrub.test.js still compares the list with what the code reads).
 for (const name of Object.keys(process.env)) if (name.startsWith('AETHER_')) delete process.env[name]
+// The background skill search (spec 060) would reach the network from any delegate begin a test runs, in process or in a
+// child that inherits process.env. Off for every child of a test; a test that needs it on sets it itself, with a stub spawner.
+process.env.AETHER_AUTO_SKILLS = '0'
 delete process.env.CLAUDE_PLUGIN_OPTION_OBSERVEDEV
 delete process.env.CLAUDE_PLUGIN_OPTION_AUTOISSUE
 // npm test may run inside a live Lead or implementer session, and helpers.compile, finishedRun and the bins would
