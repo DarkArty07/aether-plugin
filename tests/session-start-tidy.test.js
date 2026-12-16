@@ -441,3 +441,83 @@ test('session-start: an install of an earlier run is named at the next start eve
   assert.equal(second.systemMessage.includes('godot-ui-control'), false, 'the shown install is not repeated')
   assert.equal(second.hookSpecificOutput.additionalContext.includes('godot-ui-control'), false)
 })
+
+// Spec 060 finding 15: when the payload is too long, the recurring notices go before the skill line, which is the last to go
+// (after the model notice). The cursor moves only when the line is in the payload, or when it cannot fit even alone.
+const installedRun = (project) => ({
+  time: Date.now() - 60000, repo: project, project, trigger: 'startup',
+  installed: [{ name: 'godot-ui-control', source: 'dev/pack', project, uninstallCmd: 'npx skills remove godot-ui-control' }],
+  rejected: [], errors: [],
+})
+// A run note with its reset date padded by `pad` spaces: the run note is in the context and no trim removes it, so it sizes the payload.
+function writeRun(w, pad) {
+  const reset = 'Nov 07 2998 12:00:00 GMT'
+  put(path.join(w.repo.dir, '.aether', 'autonomy', 'auto-test', 'run.json'), JSON.stringify({
+    id: 'auto-test', session: 's1', started: new Date().toISOString(), ended: null,
+    ceilings: { hours: 8, usd: 50 }, spend: [],
+    quotaPauses: [{ resetsAt: reset.replace(' GMT', `${' '.repeat(pad)} GMT`), resumeAt: '2999-01-01T00:00:00Z' }],
+  }))
+}
+function startLead(w) {
+  return (session) => {
+    const chunks = []
+    const input = { hook_event_name: 'SessionStart', session_id: session, source: 'startup', agent_type: 'aether:lead' }
+    const env = { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN, AETHER_DATA_DIR: w.data, CLAUDE_CONFIG_DIR: w.configDir, HOME: w.home, LANG: 'en_US.UTF-8' }
+    for (const key of ['LC_ALL', 'LC_MESSAGES', 'CLAUDE_ENV_FILE', 'AETHER_AUTO_SKILLS']) delete env[key]
+    main({ input, env, cwd: w.repo.dir, stdout: { write: (text) => chunks.push(text) }, spawner: () => ({ unref() {} }) })
+    const raw = chunks.join('')
+    assert.ok(raw.length <= PART_LIMIT, `${raw.length} characters exceeds ${PART_LIMIT}`)
+    return { raw, out: JSON.parse(raw) }
+  }
+}
+
+test('a long idle notice goes before the skill line, which stays and is not repeated at the next start (spec 060 R10, finding 15)', (t) => {
+  const w = world(t)
+  fs.mkdirSync(path.join(w.repo.dir, '.aether', 'runs'), { recursive: true })
+  recordAutoRun(w.data, installedRun(w.repo.dir))
+  // 150 idle skills with long names: one idle line of about 11000 characters, more than the whole limit.
+  const created = []
+  for (let i = 0; i < 150; i++) {
+    const name = `idle-skill-${String(i).padStart(3, '0')}-${'x'.repeat(50)}`
+    const dir = path.join(w.repo.dir, '.agents', 'skills', name)
+    put(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: d\n---\nrules\n`)
+    created.push(JSON.stringify({ time: Date.now() - 40 * 86400000, session: 'x', repo: w.repo.dir, name, path: dir, type: 'project' }))
+  }
+  put(path.join(w.data, 'skills', 'created.jsonl'), created.join('\n') + '\n')
+
+  const start = startLead(w)
+  const first = start('s2')
+  const context = first.out.hookSpecificOutput.additionalContext
+  assert.equal(context.includes('Skills nobody used in 30 days'), false, 'the idle notice is the one trimmed')
+  assert.ok(context.includes('installed godot-ui-control'), 'the skill line stays in the context')
+  assert.ok(first.out.systemMessage.includes('installed godot-ui-control'), 'and in the person message')
+
+  const second = start('s3')
+  assert.equal(second.out.systemMessage.includes('installed godot-ui-control'), false, 'the kept line is not repeated')
+  assert.equal(second.out.hookSpecificOutput.additionalContext.includes('installed godot-ui-control'), false)
+})
+
+test('a skill line left out with the rest of the payload keeps the cursor, and the next start shows it (spec 060 R10, finding 15)', (t) => {
+  // The measuring world gives the length of the payload with the line and no other padding.
+  const measure = world(t)
+  const w = world(t)
+  for (const x of [measure, w]) {
+    fs.mkdirSync(path.join(x.repo.dir, '.aether', 'runs'), { recursive: true })
+    recordAutoRun(x.data, installedRun(x.repo.dir))
+  }
+  writeRun(measure, 0)
+  const baseline = startLead(measure)('s1')
+  assert.ok(baseline.out.hookSpecificOutput.additionalContext.includes('installed godot-ui-control'), 'the fixture shows the line when it fits')
+
+  // The run note grows past the limit with the line in the payload, and the line alone fits: the line is left out.
+  writeRun(w, PART_LIMIT - baseline.raw.length + 1)
+  const first = startLead(w)('s1')
+  assert.ok(first.out.hookSpecificOutput.additionalContext.includes('the run resumes'), 'the long run note stays')
+  assert.equal(first.out.hookSpecificOutput.additionalContext.includes('installed godot-ui-control'), false)
+  assert.equal(first.out.systemMessage.includes('installed godot-ui-control'), false)
+
+  // The run note is short again: the next start shows the line, because the cursor did not move past it.
+  writeRun(w, 0)
+  const second = startLead(w)('s1')
+  assert.ok(second.out.systemMessage.includes('installed godot-ui-control'), second.out.systemMessage)
+})
