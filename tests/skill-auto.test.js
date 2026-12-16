@@ -9,6 +9,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { execFileSync, spawnSync } = require('node:child_process')
+const { EventEmitter } = require('node:events')
 const { makeRepo, tempDir, runBin, PLAN_BIN } = require('./helpers.js')
 const auto = require('../plugins/aether/lib/skill-auto.js')
 const { appendPending, readPending } = require('../plugins/aether/lib/pending.js')
@@ -314,6 +315,20 @@ test('spawnAutoSkills: spawns the detached bin in the background, unrefs it, and
   const off = spawnAutoSkills({ cwd: dir, trigger: 'delegate', dataDir: dir, env: { AETHER_AUTO_SKILLS: '0' }, spawner })
   assert.deepEqual(off, { launched: false })
   assert.equal(spawned.length, 1, 'no second spawn')
+})
+
+test('spawnAutoSkills, spec 060 sixth review, finding 11: an asynchronous spawn error (EAGAIN, ENOENT of a missing cwd) does not throw into the caller or crash the process', async (t) => {
+  const dir = tempDir(t, 'aether-spawn-async-')
+  const spawner = () => {
+    const child = new EventEmitter()
+    child.unref = () => { child.unrefed = true }
+    process.nextTick(() => child.emit('error', new Error('spawn EAGAIN')))
+    return child
+  }
+  const launched = spawnAutoSkills({ cwd: dir, trigger: 'startup', dataDir: dir, env: {}, spawner })
+  assert.deepEqual(launched, { launched: true })
+  // Let the error event fire: with no listener it would be an uncaught exception that fails this test.
+  await new Promise((resolve) => setImmediate(resolve))
 })
 
 test('startupAutoNotice: one synchronous line with the last background result and the launch', (t) => {

@@ -249,6 +249,16 @@ test('spec 060 fourth review, finding 2: a removed install of this repository is
   assert.deepEqual(topics.removedInstalls({ dataDir: w.data, cwd: w.repo.dir }), [])
 })
 
+test('spec 060 sixth review, finding 1: a skill installed from a linked worktree that was later removed is not reported as removed by the owner', (t) => {
+  const w = world(t)
+  const wt = path.join(w.repo.dir, '.worktrees', 'task')
+  w.repo.git('worktree', 'add', '-q', '-b', 'task', wt)
+  reg.recordInstall(w.data, { time: 1, session: null, source: 'x/y', scope: 'project', repo: wt, name: 'foo', path: path.join(wt, '.agents', 'skills', 'foo'), hash: 'h' })
+  fs.rmSync(wt, { recursive: true, force: true })
+  w.repo.git('worktree', 'prune')
+  assert.deepEqual(topics.removedInstalls({ dataDir: w.data, cwd: w.repo.dir }), [])
+})
+
 test('spec 060 fifth review, finding 1: a word of a config topic (model, dataset, compose) is no topic of its own, only the config topic it signals', (t) => {
   const dir = tempDir(t)
   const model = topics.deriveTopics({ cwd: dir, text: 'Entrena el modelo con el dataset', home: tempDir(t) }).map((item) => item.id)
