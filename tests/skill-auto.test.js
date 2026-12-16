@@ -629,3 +629,59 @@ test('drainPendingSkills: a code rejection caches only its durable reasons; a to
     t.mock.restoreAll()
   }
 })
+
+// C6 and R9 (spec 060): a rejected skill is not reviewed again while its content stays the same, and it is reviewed
+// again when its content changes. A topic whose candidate the reviewer rejected is not suppressed as unfound.
+test('runAutoSkills: a rejected skill is reviewed once per content: not again while unchanged, again after a change (spec 060 C6, R9)', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  let description = 'godot draft one'
+  const reviewed = []
+  const runner = (cmd, args, opts = {}) => {
+    const answer = { status: 0, stdout: '', stderr: '', timedOut: false, error: null }
+    if (args.includes('find')) {
+      const query = args[args.indexOf('find') + 1]
+      if (/godot/i.test(query)) answer.stdout = `dev/pack@${slug(query)}-tool ${query} tool\n`
+    }
+    if (args.includes('add')) {
+      const name = args[args.indexOf('--skill') + 1]
+      writeSkillMd(path.join(opts.cwd, '.agents', 'skills', name), name, description)
+    }
+    return answer
+  }
+  const reviewer = (candidate) => {
+    reviewed.push(candidate.name)
+    return description === 'godot draft one' ? reject('stub: unsafe') : approve()
+  }
+
+  // Round 1: the search finds the skill and the reviewer rejects it.
+  const round1 = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer })
+  assert.equal(reviewed.length, 1, 'round 1 reviews the candidate once')
+  assert.equal(round1.rejected.length, 1)
+  assert.deepEqual(round1.installed, [])
+
+  // Round 2: the same content, so the reviewer is not called again.
+  const round2 = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer })
+  assert.equal(reviewed.length, 1, 'round 2 does not review unchanged content again')
+  assert.deepEqual(round2.installed, [])
+
+  // Round 3: the downloaded content changes, the reviewer approves it, and the skill is installed.
+  description = 'godot draft two'
+  const round3 = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer })
+  assert.equal(reviewed.length, 2, 'round 3 reviews the changed content')
+  assert.equal(round3.installed.length, 1, `round 3 installs: ${JSON.stringify(round3)}`)
+  assert.ok(skillInstalled(repo, round3.installed[0].name), 'the skill lands in the project')
+})
+
+// `aether-plan skills drain` and `skills auto` answer one JSON line with ok: true, as topics does (finding 2).
+test('skills drain and skills auto answer ok: true on a successful run', (t) => {
+  const { repo } = setup(t)
+  const data = tempDir(t, 'aether-ok-data-')
+  const home = tempDir(t, 'aether-ok-home-')
+  const drain = runBin(PLAN_BIN, ['skills', 'drain'], repo, { AETHER_DATA_DIR: data, HOME: home })
+  assert.equal(drain.status, 0, drain.stderr)
+  assert.equal(drain.json.ok, true)
+  const emptyRepo = makeRepo(t).dir
+  const auto = runBin(PLAN_BIN, ['skills', 'auto', '--trigger', 'startup'], emptyRepo, { AETHER_DATA_DIR: data, HOME: home })
+  assert.equal(auto.status, 0, auto.stderr)
+  assert.equal(auto.json.ok, true)
+})
