@@ -12,7 +12,7 @@ const { spawnSync } = require('node:child_process')
 const { makeRepo, tempDir, runBin, PLAN_BIN } = require('./helpers.js')
 const design = require('../plugins/aether/lib/skill-design.js')
 const { readPending } = require('../plugins/aether/lib/pending.js')
-const { recordRejection, readRejections, computedHash } = require('../plugins/aether/lib/skill-registry.js')
+const { recordInstall, recordRejection, readRejections, computedHash } = require('../plugins/aether/lib/skill-registry.js')
 
 const GODOT_AUTHOR = 'godot-author'
 const GODOT_SOURCE = `${GODOT_AUTHOR}/godot-skills`
@@ -188,6 +188,29 @@ test('R22: a covered topic registered in installs.jsonl is not searched', (t) =>
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.deepEqual(r.topics, [])
   assert.equal(fake.counts().find, 0)
+})
+
+test('spec 060 finding 4: an install of another repository covers no topic or name here', (t) => {
+  const w = setup(t)
+  const other = makeRepo(t)
+  const fake = fakeRegistry(t, { find: GODOT_FIND, skills: { 'godot-helper': {} } })
+  const installed = tempDir(t, 'aether-installed-')
+  writeSkill(installed, 'stew-book', { description: 'A recipe book for stews.' })
+  recordInstall(w.data, { time: 1, session: null, source: GODOT_SOURCE, scope: 'project', repo: other.dir, name: 'godot-helper', path: path.join(installed, 'stew-book'), hash: 'x' })
+  const r = callFind(w, fake, { topics: ['godot'] })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(r.candidates.map((c) => c.name), ['godot-helper'])
+  assert.equal(fake.counts().find, 1)
+})
+
+test('spec 060 finding 4: a deleted install of this repository no longer counts as installed', (t) => {
+  const w = setup(t)
+  const fake = fakeRegistry(t, { find: GODOT_FIND, skills: { 'godot-helper': {} } })
+  const gone = path.join(tempDir(t, 'aether-gone-'), 'godot-helper')
+  recordInstall(w.data, { time: 1, session: null, source: GODOT_SOURCE, scope: 'project', repo: w.repo.dir, name: 'godot-helper', path: gone, hash: 'x' })
+  const r = callFind(w, fake, { topics: ['godot'] })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(r.candidates.map((c) => c.name), ['godot-helper'])
 })
 
 test('R22: the query is the topic id with spaces', (t) => {

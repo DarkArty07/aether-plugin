@@ -13,9 +13,9 @@ const path = require('node:path')
 const { repoPaths } = require('./git.js')
 const runLib = require('./run.js')
 const { checkSkillFile } = require('./skill-brief.js')
-const { isHashRejected, readInstalls, recordInstall, recordRejection } = require('./skill-registry.js')
+const { isHashRejected, recordInstall, recordRejection } = require('./skill-registry.js')
 const { authorOf, readTrusted } = require('./skill-rules.js')
-const { installedBlobs, topicCovered } = require('./skill-topics.js')
+const { installedBlobs, readProjectInstalls, topicCovered } = require('./skill-topics.js')
 const installLib = require('./skill-install.js')
 
 const SKILLS_USAGE = 'usage: aether-plan skills find <feature> [--topic <t>]... | aether-plan skills install <feature> <id> | aether-plan skills discard <id> [--payload <path>]'
@@ -101,17 +101,17 @@ function installedNames({ cwd, home, dataDir }) {
     for (const name of skillDirNames(home)) names.add(name)
   }
   if (dataDir) {
-    for (const entry of readInstalls(dataDir)) {
+    for (const entry of readProjectInstalls({ dataDir, cwd })) {
       if (entry && typeof entry.name === 'string' && entry.name) names.add(entry.name)
     }
   }
   return names
 }
 
-function installedPairs({ dataDir }) {
+function installedPairs({ dataDir, cwd }) {
   const pairs = new Set()
   if (dataDir) {
-    for (const entry of readInstalls(dataDir)) {
+    for (const entry of readProjectInstalls({ dataDir, cwd })) {
       if (entry && typeof entry.source === 'string' && entry.source && typeof entry.name === 'string' && entry.name) {
         pairs.add(`${entry.source}@${entry.name}`)
       }
@@ -368,7 +368,7 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
   const wanted = combined.filter((topic) => !coveredIds.has(topic.id)).slice(0, MAX_PER_DESIGN)
   const names = installedNames({ cwd: projectRoot, home, dataDir })
   const runNames = new Set(names)
-  const runPairs = installedPairs({ dataDir })
+  const runPairs = installedPairs({ dataDir, cwd: projectRoot })
   const acceptedKeys = new Set()
   for (const topic of combined) {
     if (!coveredIds.has(topic.id)) continue
