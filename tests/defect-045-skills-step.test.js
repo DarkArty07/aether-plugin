@@ -170,7 +170,7 @@ test('R25: find that does not run, answers ok:false or has errors is logged and 
 
 test('R22: a short design runs the skills step first, with its intent by payload and no free text on the command line', async () => {
   const run = await go(SHORT, {
-    ops: (call, fallback) => (call.command.verb === 'skills' && call.command.rest[0] === 'topics' ? { ok: true, topics: ['godot'], errors: [], warnings: [] } : skillsOps(FIND([godot]))(call, fallback)),
+    ops: (call, fallback) => (call.command.verb === 'skills' && call.command.rest[0] === 'topics' ? { ok: true, topics: [{ id: 'godot', label: 'godot', source: 'rule' }], errors: [], warnings: [] } : skillsOps(FIND([godot]))(call, fallback)),
     'skill-scout': () => ({ topics: [] }),
     'skill-reviewer': () => ({ verdict: 'approved', reasons: [] }),
   })
