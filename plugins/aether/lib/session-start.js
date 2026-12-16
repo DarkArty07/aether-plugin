@@ -595,15 +595,23 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   let autoLine = ''
   let autoNews = ''
   let autoLaunched = false
+  // The runs this notice covers (spec 060 R10, finding 12): counted before the launch, and marked as shown once the notice
+  // is in the output. A notice trimmed away below keeps its runs for the next start.
+  let autoThrough = null
+  let autoData = null
+  let autoDropped = false
   if (source === 'startup' && mainRoot !== null) {
     try {
-      const { spawnAutoSkills, startupAutoNotice } = require('./skill-auto.js')
+      const { spawnAutoSkills, startupAutoNotice, autoRunCount } = require('./skill-auto.js')
       const { dataDir } = require('./run.js')
       const data = dataDir(env)
+      const through = autoRunCount({ dataDir: data, repo: mainRoot })
       const { launched } = spawnAutoSkills({ cwd: workRoot ?? cwd, trigger: 'startup', dataDir: data, env, spawner, session: input?.session_id ?? null })
       autoLaunched = Boolean(launched)
-      autoLine = startupAutoNotice({ dataDir: data, repo: mainRoot, launched })
-      autoNews = startupAutoNotice({ dataDir: data, repo: mainRoot, launched: false })
+      autoLine = startupAutoNotice({ dataDir: data, repo: mainRoot, launched, through })
+      autoNews = startupAutoNotice({ dataDir: data, repo: mainRoot, launched: false, through })
+      autoData = data
+      autoThrough = through
     } catch { /* A background search must never stop startup. */ }
   }
 
@@ -715,6 +723,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     } else if (autoLine !== '') {
       autoLine = ''
       autoNews = ''
+      autoDropped = true
     } else if (lessonsLine !== '') {
       lessonsLine = ''
     } else if (memoryLine !== '') {
@@ -730,6 +739,14 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
 
   while (noticeLines.length > 1 && buildPayload(noticeLines).length > PART_LIMIT) {
     noticeLines.pop()
+  }
+
+  // The background runs the notice covered are shown now: marked once, so the next start does not repeat them (finding 12).
+  // A notice trimmed away above is not marked, and it comes back at the next start. A note must never stop startup.
+  if (autoThrough !== null && autoData && !autoDropped) {
+    try {
+      require('./skill-auto.js').markStartupNoticeShown({ dataDir: autoData, repo: mainRoot, through: autoThrough })
+    } catch { /* A note must never stop startup. */ }
   }
 
   if (idleLines.length > 0 && idleEntries.length > 0 && idleDataDir) {
