@@ -281,8 +281,9 @@ test('skillsLine: includes network/CLI errors and handles multiple runs or strin
   assert.ok(line.includes('rm -rf .agents/skills/pxl'))
   assert.ok(line.includes('unsafe-one'))
   assert.ok(line.includes('line1'))
-  assert.ok(line.includes('network timeout'))
-  assert.ok(line.includes('npx skills failed'))
+  // Several different failures show the most recent one and how many more there were (finding 10).
+  assert.ok(line.includes('shaders: npx skills failed (+1 more)'), line)
+  assert.equal(line.includes('network timeout'), false, line)
 })
 
 test('aether-report --skills --line [--repo <path>] prints skillsLine output', (t) => {
@@ -384,4 +385,22 @@ test('aether-report --skills --line defaults to the repo of the working director
   assert.ok(byEnv.includes('alpha') && !byEnv.includes('beta'), byEnv)
   const otherRepo = run(['--repo', other.dir])
   assert.ok(otherRepo.includes('CLI missing') && !otherRepo.includes('alpha'), otherRepo)
+})
+
+// Spec 060 R10, finding 10 of the fourth review: the runs of one session repeat the same install, rejection and failure
+// when a topic is retried, so the line lists each one once; several different failures show the latest and how many more.
+test('skillsLine lists each installed skill, rejection and failure once across the runs of a session (finding 10)', (t) => {
+  const dataDir = tempDir(t)
+  const base = { repo: '/tmp/my-app', project: 'my-app', trigger: 'delegate', session: 's1' }
+  writeRun(dataDir, { ...base, time: 100, installed: [{ name: 'pxl', source: 'a/b', project: '/work/my-app' }], rejected: [{ name: 'bad-skill', reasons: ['touches settings.json'] }], errors: ['network timeout'] })
+  writeRun(dataDir, { ...base, time: 200, installed: [{ name: 'pxl', source: 'a/b', project: '/work/my-app' }], rejected: [{ name: 'bad-skill', reasons: ['touches settings.json'] }], errors: ['network timeout'] })
+  writeRun(dataDir, { ...base, time: 300, installed: [{ name: 'pxl', source: 'a/b', project: '/work/my-app' }, { name: 'pxl', source: 'a/b', project: '/work/other' }], rejected: [{ name: 'bad-skill', reasons: ['touches settings.json'] }], errors: ['network timeout', 'CLI missing'] })
+  const line = skillsLine({ dataDir, repo: '/tmp/my-app', session: 's1' })
+  const count = (text) => line.split(text).length - 1
+  assert.equal(count('pxl (/work/my-app: '), 1, line)
+  assert.equal(count('pxl (/work/other: '), 1, line)
+  assert.equal(count('bad-skill'), 1, line)
+  assert.equal(count('network timeout'), 0, line)
+  assert.equal(count('CLI missing'), 1, line)
+  assert.ok(line.includes('Fallos: CLI missing (+1 more)'), line)
 })
