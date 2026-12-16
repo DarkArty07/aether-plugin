@@ -564,6 +564,36 @@ function unfoundTopics(dataDir, { repo = null, now = Date.now() } = {}) {
   return live
 }
 
+// The startup notice shows each background run once (spec 060 R10, finding 12). The file keeps one line per notice shown,
+// per repository: `runs` is how many of the repository's runs (in auto-runs.jsonl order) that notice had covered. A count
+// is used rather than a time, so runs recorded in the same millisecond are never lost or shown twice.
+function noticeShownFile(dataDir) {
+  return path.join(skillsDir(dataDir), 'notice-shown.jsonl')
+}
+
+function recordNoticeShown(dataDir, { repo = null, runs = 0, time = Date.now() } = {}) {
+  if (!dataDir || typeof runs !== 'number' || !Number.isFinite(runs)) return false
+  try {
+    appendJsonl(noticeShownFile(dataDir), { repo: repo != null ? repo : null, runs, time })
+    return true
+  } catch {
+    return false
+  }
+}
+
+// How many of the repository's runs the last notice shown already covered; 0 when none was shown.
+function noticeShownRuns(dataDir, { repo = null } = {}) {
+  if (!dataDir) return 0
+  let covered = 0
+  const filter = repoFilter(repo)
+  for (const entry of readJsonl(noticeShownFile(dataDir))) {
+    if (!entry || typeof entry.runs !== 'number') continue
+    if (!sameRepo(entry, filter)) continue
+    covered = entry.runs
+  }
+  return covered
+}
+
 function readAutoRuns(dataDir, { repo } = {}) {
   if (!dataDir) return []
   const entries = readJsonl(autoRunsFile(dataDir))
@@ -867,6 +897,8 @@ module.exports = {
   isHashRejected,
   recordAutoRun,
   readAutoRuns,
+  recordNoticeShown,
+  noticeShownRuns,
   recordUnfoundTopic,
   unfoundTopics,
   canonicalRepo,

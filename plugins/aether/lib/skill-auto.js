@@ -19,7 +19,7 @@ const { deriveTopics } = require('./skill-topics.js')
 const design = require('./skill-design.js')
 const installLib = require('./skill-install.js')
 const skillRules = require('./skill-rules.js')
-const { isHashRejected, readAutoRuns, recordAutoRun, recordInstall, recordRejection, recordUnfoundTopic, unfoundTopics } = require('./skill-registry.js')
+const { isHashRejected, noticeShownRuns, readAutoRuns, recordAutoRun, recordInstall, recordNoticeShown, recordRejection, recordUnfoundTopic, unfoundTopics } = require('./skill-registry.js')
 
 const TRIGGERS = ['startup', 'delegate']
 const MAX_TOPICS = 3
@@ -177,15 +177,17 @@ function updateSkillsLock(projectRoot, { name, source, hash }) {
 
 // One pending target: verified when already installed, else downloaded, cache-checked, code-reviewed, reviewed and
 // installed in the owner's project or rejected into rejected.jsonl. Answers true when the target is settled (its
-// pending entry may go), false when it must wait for a retry (no name, a bad source, a failed download).
+// pending entry may go), false when it must wait for a retry (no name, a bad source, a failed download). The owner's
+// project is the main checkout (`mainRoot`), where pending.jsonl lives: a skill already there is verified, not
+// downloaded again, and a missing one is installed there, whatever the worktree of the cwd (finding 11).
 function drainTarget(target, ctx) {
   const { name, source } = target
-  const { root, home, dataDir, env, runner, reviewer, result } = ctx
+  const { root, mainRoot, home, dataDir, env, runner, reviewer, result } = ctx
   if (!name || !installLib.ID_PATTERN.test(name)) {
     result.errors.push(`skill-install of "${source}" names no valid skill: kept in the owner's list`)
     return false
   }
-  if (isSkillFolder(skillFolder(root, name))) {
+  if (isSkillFolder(skillFolder(root, name)) || isSkillFolder(skillFolder(mainRoot, name))) {
     result.verified.push(name)
     return true
   }
@@ -238,18 +240,18 @@ function drainTarget(target, ctx) {
     return false
   }
   if (!review.approved) return rejectWith(review.reasons)
-  const copied = installLib.copyReviewed({ from: skillDir, name, hash: downloaded.hash, projectRoot: root, home })
+  const copied = installLib.copyReviewed({ from: skillDir, name, hash: downloaded.hash, projectRoot: mainRoot, home })
   discard()
   if (!copied.ok) {
     result.errors.push(`${name}: ${copied.errors.join('; ')}`)
     return false
   }
   if (dataDir) {
-    recordInstall(dataDir, { time: Date.now(), session: null, source, scope: 'project', repo: root, name, path: skillFolder(root, name), hash: copied.hash })
+    recordInstall(dataDir, { time: Date.now(), session: null, source, scope: 'project', repo: mainRoot, name, path: skillFolder(mainRoot, name), hash: copied.hash })
   }
-  const lockWarning = updateSkillsLock(root, { name, source, hash: copied.hash })
+  const lockWarning = updateSkillsLock(mainRoot, { name, source, hash: copied.hash })
   if (lockWarning) result.errors.push(`${name}: ${lockWarning}`)
-  result.installed.push({ name, source, project: root, uninstallCmd: uninstallCommand(name) })
+  result.installed.push({ name, source, project: mainRoot, uninstallCmd: uninstallCommand(name) })
   return true
 }
 
@@ -259,7 +261,7 @@ function drainPendingSkills({ cwd, home = os.homedir(), dataDir, env = process.e
   const paths = projectPaths(cwd)
   const reviewFn = reviewer || ((candidate) => reviewSkillWithCli(candidate, { env, runner }))
   const result = { installed: [], verified: [], rejected: [], errors: [], removed: 0, kept: [] }
-  const ctx = { root: paths.worktree, home, dataDir, env, runner, reviewer: reviewFn, result }
+  const ctx = { root: paths.worktree, mainRoot: paths.mainRoot, home, dataDir, env, runner, reviewer: reviewFn, result }
   const entries = readPending(paths.mainRoot).filter((entry) => entry.class === 'skill-install')
   for (const entry of entries) {
     if (isPersonalInstall(entry.command, home)) {
@@ -475,30 +477,55 @@ function spawnAutoSkills({ cwd, text = '', trigger = 'startup', session = null, 
   }
 }
 
-// One line for the session start (R10): the last recorded background run of the project gives each installed skill
-// with its project and its uninstall command, each rejected skill with its reasons, and its search failure; the
-// launch of a search in the background is said when `launched`. Empty when there is nothing to say.
-function startupAutoNotice({ dataDir, repo, launched = false } = {}) {
+// How many background runs the project has recorded: the cursor of the startup notice (see markStartupNoticeShown).
+function autoRunCount({ dataDir, repo } = {}) {
+  if (!dataDir) return 0
+  return readAutoRuns(dataDir, repo ? { repo } : {}).length
+}
+
+// One line for the session start (R10, finding 12): the background runs of the project that the last shown notice did
+// not cover (every run after the cursor, `through` at most) give each installed skill with its project and its uninstall
+// command, each rejected skill with its reasons, and the newest search failure. A run that found nothing is covered too,
+// but says nothing, so an install is never hidden by an empty run that follows it. The launch of a search in the
+// background is said when `launched`. Empty when there is nothing to say.
+function startupAutoNotice({ dataDir, repo, launched = false, through } = {}) {
   const parts = []
   const runs = dataDir ? readAutoRuns(dataDir, repo ? { repo } : {}) : []
-  const last = runs[runs.length - 1]
-  if (last) {
-    const installed = (last.installed || [])
-      .filter((entry) => entry && entry.name)
-      .map((entry) => `${oneLine(entry.name)} (${oneLine(entry.project || last.project || last.repo)}: ${oneLine(entry.uninstallCmd || uninstallCommand(entry.name))})`)
-    const rejected = (last.rejected || [])
-      .filter((entry) => entry && entry.name)
-      .map((entry) => {
-        const reasons = (Array.isArray(entry.reasons) ? entry.reasons : []).map(oneLine).filter(Boolean)
-        return reasons.length > 0 ? `${oneLine(entry.name)} (${reasons.join(', ')})` : oneLine(entry.name)
-      })
-    if (installed.length > 0) parts.push(`installed ${installed.join(', ')}`)
-    if (rejected.length > 0) parts.push(`rejected ${rejected.join(', ')}`)
-    if ((last.errors || []).length > 0) parts.push(`the search failed: ${oneLine(last.errors[0])}`)
+  const end = Number.isInteger(through) ? Math.min(through, runs.length) : runs.length
+  const start = Math.min(noticeShownRuns(dataDir, { repo }), end)
+  const fresh = runs.slice(start, end).filter(Boolean)
+  const installed = new Map()
+  const rejected = new Map()
+  let failure = null
+  for (const run of fresh) {
+    const runProject = run.project || run.repo
+    for (const entry of Array.isArray(run.installed) ? run.installed : []) {
+      if (!entry || !entry.name) continue
+      const project = oneLine(entry.project || runProject)
+      const uninstall = oneLine(entry.uninstallCmd || uninstallCommand(entry.name))
+      installed.set(`${entry.name}\0${project}`, `${oneLine(entry.name)} (${project}: ${uninstall})`)
+    }
+    for (const entry of Array.isArray(run.rejected) ? run.rejected : []) {
+      if (!entry || !entry.name) continue
+      const reasons = (Array.isArray(entry.reasons) ? entry.reasons : []).map(oneLine).filter(Boolean)
+      rejected.set(String(entry.name), reasons.length > 0 ? `${oneLine(entry.name)} (${reasons.join(', ')})` : oneLine(entry.name))
+    }
+    if (Array.isArray(run.errors) && run.errors.length > 0) failure = run.errors[0]
   }
+  if (installed.size > 0) parts.push(`installed ${[...installed.values()].join(', ')}`)
+  if (rejected.size > 0) parts.push(`rejected ${[...rejected.values()].join(', ')}`)
+  if (failure !== null) parts.push(`the search failed: ${oneLine(failure)}`)
   if (launched) parts.push('a skill search started in the background')
   if (parts.length === 0) return ''
   return `Aether skills: ${parts.join('; ')}.`
+}
+
+// Marks the runs up to `through` (the count of autoRunCount taken before the notice was built) as shown, so the next
+// startup starts after them (finding 12). The session start calls it only when the notice was not trimmed away.
+function markStartupNoticeShown({ dataDir, repo, through } = {}) {
+  if (!dataDir) return false
+  const runs = Number.isInteger(through) ? through : autoRunCount({ dataDir, repo })
+  return recordNoticeShown(dataDir, { repo: repo ?? null, runs, time: Date.now() })
 }
 
 function topicsFor({ cwd, feature, documentPath, text, home, dataDir }) {
@@ -574,6 +601,8 @@ module.exports = {
   runAutoSkills,
   spawnAutoSkills,
   startupAutoNotice,
+  autoRunCount,
+  markStartupNoticeShown,
   skillTargets,
   uninstallCommand,
   lockPath,

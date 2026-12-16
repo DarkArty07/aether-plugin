@@ -365,3 +365,32 @@ test('a first startup whose background search launched drops the visible-signals
   assert.equal(reg.readNotices(w.data).filter((n) => n.kind === 'topic-search').length, 0, 'no topic-search notice is recorded')
   assert.ok(spawned[0].args.join(' ').length > 0)
 })
+
+test('session-start: an install of an earlier run is named at the next start even after an empty delegate run, and not repeated after it is shown (spec 060 R10, finding 12)', (t) => {
+  const w = world(t)
+  fs.mkdirSync(path.join(w.repo.dir, '.aether', 'runs'), { recursive: true })
+  recordAutoRun(w.data, {
+    time: Date.now() - 120000,
+    repo: w.repo.dir,
+    project: w.repo.dir,
+    trigger: 'startup',
+    installed: [{ name: 'godot-ui-control', source: 'dev/pack', project: w.repo.dir, uninstallCmd: 'npx skills remove godot-ui-control' }],
+    rejected: [],
+    errors: [],
+  })
+  recordAutoRun(w.data, { time: Date.now() - 60000, repo: w.repo.dir, project: w.repo.dir, trigger: 'delegate', installed: [], rejected: [], errors: [] })
+  const spawner = () => ({ unref() {} })
+  const run = () => {
+    const chunks = []
+    const input = { hook_event_name: 'SessionStart', session_id: 's2', source: 'startup', agent_type: 'aether:lead' }
+    const env = { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN, AETHER_DATA_DIR: w.data, CLAUDE_CONFIG_DIR: w.configDir, HOME: w.home, LANG: 'en_US.UTF-8' }
+    for (const key of ['LC_ALL', 'LC_MESSAGES', 'CLAUDE_ENV_FILE', 'AETHER_AUTO_SKILLS']) delete env[key]
+    main({ input, env, cwd: w.repo.dir, stdout: { write: (text) => chunks.push(text) }, spawner })
+    return JSON.parse(chunks.join(''))
+  }
+  const first = run()
+  assert.ok(first.systemMessage.includes('installed godot-ui-control'), first.systemMessage)
+  const second = run()
+  assert.equal(second.systemMessage.includes('godot-ui-control'), false, 'the shown install is not repeated')
+  assert.equal(second.hookSpecificOutput.additionalContext.includes('godot-ui-control'), false)
+})

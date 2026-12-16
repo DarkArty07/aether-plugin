@@ -16,7 +16,7 @@ const { computedHash, readAutoRuns, readInstalls, readRejections } = require('..
 const { deriveTopics } = require('../plugins/aether/lib/skill-topics.js')
 const design = require('../plugins/aether/lib/skill-design.js')
 
-const { drainPendingSkills, runAutoSkills, reviewSkillWithCli, spawnAutoSkills, startupAutoNotice, uninstallCommand, lockPath } = auto
+const { drainPendingSkills, runAutoSkills, reviewSkillWithCli, spawnAutoSkills, startupAutoNotice, uninstallCommand, lockPath, autoRunCount, markStartupNoticeShown } = auto
 
 const linkExists = (file) => {
   try {
@@ -441,12 +441,18 @@ test('uninstallCommand removes the skill folder and its project link, so the ski
   assert.deepEqual(again.installed.map((entry) => entry.name), ['godot-ui-control'])
 })
 
-test('a search and its drain in a linked worktree install into that worktree and record it as the project', (t) => {
-  const { repo, dataDir, home } = setup(t)
-  const wt = path.join(tempDir(t, 'aether-wt-'), 'feature')
-  const added = spawnSync('git', ['worktree', 'add', '-q', '-b', 'feature-060', wt], { cwd: repo, encoding: 'utf8' })
+// A linked worktree of the test repository, with the project's manifest, as the session would see it.
+function linkedWorktree(t, repo, branch) {
+  const wt = path.join(tempDir(t, 'aether-wt-'), branch)
+  const added = spawnSync('git', ['worktree', 'add', '-q', '-b', branch, wt], { cwd: repo, encoding: 'utf8' })
   assert.equal(added.status, 0, added.stderr)
   fs.writeFileSync(path.join(wt, 'project.godot'), '[application]\n')
+  return wt
+}
+
+test('a search and its drain in a linked worktree: the search installs into that worktree, the drain into the main checkout (finding 11)', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const wt = linkedWorktree(t, repo, 'feature-060')
   // The owner's entry names a skill that covers no topic of the project, so the search still finds its own candidate.
   addPendingInstall(repo, 'npx skills add github/awesome-copilot --skill github-issues')
   const { runner } = skillsCli({
@@ -455,13 +461,57 @@ test('a search and its drain in a linked worktree install into that worktree and
   })
   const out = runAutoSkills({ cwd: wt, trigger: 'startup', home, dataDir, env: {}, runner, reviewer: () => approve() })
 
-  assert.ok(out.installed.length >= 2, `drained and searched: ${out.installed.length}`)
-  for (const entry of out.installed) {
-    assert.equal(entry.project, wt, `${entry.name} is installed in the worktree`)
+  const drained = out.installed.filter((entry) => entry.name === 'github-issues')
+  const searched = out.installed.filter((entry) => entry.name !== 'github-issues')
+  assert.equal(drained.length, 1, 'the owner entry is drained')
+  assert.ok(searched.length >= 1, `searched: ${searched.length}`)
+  for (const entry of searched) {
+    assert.equal(entry.project, wt, `${entry.name} is searched into the worktree`)
     assert.ok(skillInstalled(wt, entry.name), `${entry.name} lands in the worktree`)
     assert.equal(skillInstalled(repo, entry.name), false, `${entry.name} is not in the main checkout`)
   }
+  assert.equal(drained[0].project, repo, 'the drained skill is recorded in the main checkout')
+  assert.ok(skillInstalled(repo, 'github-issues'), 'the drained skill lands in the main checkout')
+  assert.equal(skillInstalled(wt, 'github-issues'), false, 'the drained skill is not in the worktree')
   assert.equal(readAutoRuns(dataDir, { repo })[0].project, wt)
+})
+
+test('drainPendingSkills from a linked worktree: a skill already in the main checkout is verified, not downloaded again (finding 11)', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const wt = linkedWorktree(t, repo, 'feature-060')
+  const kept = path.join(repo, '.agents', 'skills', 'github-issues')
+  writeSkillMd(kept, 'github-issues', 'GitHub issues')
+  const before = computedHash(kept)
+  addPendingInstall(repo, 'npx skills add github/awesome-copilot --skill github-issues')
+  const { runner, calls } = skillsCli({ descriptions: { 'github-issues': 'GitHub issues' } })
+  let reviews = 0
+  const out = drainPendingSkills({ cwd: wt, home, dataDir, env: {}, runner, reviewer: () => { reviews += 1; return approve() } })
+
+  assert.deepEqual(out.verified, ['github-issues'])
+  assert.equal(calls.some((c) => c.args.includes('add')), false, 'no download')
+  assert.equal(reviews, 0, 'no review')
+  assert.equal(computedHash(kept), before, 'the main checkout copy is untouched')
+  assert.equal(skillInstalled(wt, 'github-issues'), false, 'nothing is installed in the worktree')
+  assert.equal(readPending(repo).filter((entry) => entry.class === 'skill-install').length, 0)
+})
+
+test('the startup notice names an install of an earlier run even when a later delegate run is empty, and a shown notice is not repeated (finding 12)', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const { runner } = skillsCli({ find: (query) => [`dev/pack@${slug(query)}-tool ${query} tool`] })
+  const out = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer: () => approve() })
+  assert.ok(out.installed.length >= 1)
+  // A delegate that edits records a run that finds nothing: the newest run of the project is empty.
+  runAutoSkills({ cwd: repo, trigger: 'delegate', home, dataDir, env: {}, runner: skillsCli({ find: () => [] }).runner, reviewer: () => approve() })
+  const newest = readAutoRuns(dataDir, { repo }).at(-1)
+  assert.equal(newest.trigger, 'delegate')
+  assert.equal(newest.installed.length + newest.rejected.length, 0)
+
+  const line = startupAutoNotice({ dataDir, repo, launched: false })
+  for (const entry of out.installed) assert.ok(line.includes(entry.name), `${entry.name} is still named`)
+  assert.ok(!line.includes('\n'))
+
+  markStartupNoticeShown({ dataDir, repo, through: autoRunCount({ dataDir, repo }) })
+  assert.equal(startupAutoNotice({ dataDir, repo, launched: false }), '', 'the next start does not repeat it')
 })
 
 test('spawnAutoSkills passes the session to the CLI, and the auto-run records it', (t) => {
