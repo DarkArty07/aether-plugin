@@ -484,8 +484,10 @@ for (const [name, scout] of [
 
 // The rule's topics (aether-plan skills topics) come before the scout's, in a full and a short design alike.
 const SHORT = { ...ARGS, mode: 'short', document: `${FEATURE}/design.md`, intent: 'Quiero un juego en Godot', author: 'opus' }
-const ruleOps = (topics) => (call, fallback) =>
-  call.command.verb === 'skills' && call.command.rest[0] === 'topics' ? { ok: true, topics, errors: [], warnings: [] } : fallback(call)
+const ruleOps = (ids) => (call, fallback) =>
+  call.command.verb === 'skills' && call.command.rest[0] === 'topics'
+    ? { ok: true, topics: ids.map((id) => ({ id, label: id, source: 'rule' })), errors: [], warnings: [] }
+    : fallback(call)
 
 test('design workflow: runs skillsStep in short design and keeps rule topics when scout returns empty', async () => {
   for (const args of [SHORT, ARGS]) {
@@ -493,6 +495,20 @@ test('design workflow: runs skillsStep in short design and keeps rule topics whe
     assert.equal(run.error, null, run.error && run.error.stack)
     assert.ok(skillLines(run).includes(args.mode === 'short' ? `aether-plan skills topics --document ${FEATURE}/design.md --payload /repo/.aether/tmp/skills/sess-1/intent.txt` : `aether-plan skills topics ${FEATURE}`), `${args.mode}: the rule runs`)
     assert.equal(findOf(run), `aether-plan skills find ${FEATURE} --topic godot`, `${args.mode}: the rule's topic is searched`)
+  }
+})
+
+// The real shape of `aether-plan skills topics` (lib/skill-topics.js deriveTopics): an array of { id, label, source }.
+test('design workflow: the rule topics in their real shape reach find when the scout returns none', async () => {
+  for (const args of [SHORT, ARGS]) {
+    const realShape = [{ id: 'godot', label: 'godot', source: 'rule' }]
+    const run = await go(args, {
+      ops: (call, fallback) =>
+        call.command.verb === 'skills' && call.command.rest[0] === 'topics' ? { ok: true, topics: realShape, errors: [], warnings: [] } : fallback(call),
+      'skill-scout': () => ({ topics: [] }),
+    })
+    assert.equal(run.error, null, run.error && run.error.stack)
+    assert.equal(findOf(run), `aether-plan skills find ${FEATURE} --topic godot`, `${args.mode}: the rule's topic object is searched by its id`)
   }
 })
 

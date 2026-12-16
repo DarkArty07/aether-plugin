@@ -1105,7 +1105,9 @@ async function ruleTopics() {
     log(`skills: the rule gave no topics: ${out.error}; the design goes on`)
     return []
   }
-  return listOf(out.topics)
+  // The bin answers { id, label, source } objects (lib/skill-topics.js); a bare string is accepted too.
+  const ids = Array.isArray(out.topics) ? out.topics.map((topic) => (typeof topic === 'string' ? topic : isObject(topic) && typeof topic.id === 'string' ? topic.id : null)) : []
+  return ids.filter((id) => id !== null)
 }
 
 // The skills step (R22 to R25): at the start of a short design and after
