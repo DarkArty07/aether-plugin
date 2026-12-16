@@ -220,6 +220,35 @@ test('R2 b: the files Claude Code writes into a plugin folder are regenerable; .
   assert.equal(sweep(f.dir, old(f)).line, null)
 })
 
+test('R2 b (issue 373): a worktree whose only ignored content is .aether/tmp/seats/s1/message.md goes', (t) => {
+  const f = fixture(t)
+  const wt = addWorktree(f, 'aether-tmp', 'feat-aether-tmp')
+  fs.mkdirSync(path.join(wt, '.aether', 'tmp', 'seats', 's1'), { recursive: true })
+  fs.writeFileSync(path.join(wt, '.aether', 'tmp', 'seats', 's1', 'message.md'), 'seat\n')
+  const r = sweep(f.dir, old(f))
+  assert.deepEqual(r.removed.worktrees.map((w) => w.branch), ['feat-aether-tmp'])
+  assert.equal(fs.existsSync(wt), false)
+})
+
+test('R2 b (issue 373): a worktree whose .aether/ is empty goes', (t) => {
+  const f = fixture(t)
+  const wt = addWorktree(f, 'aether-empty', 'feat-aether-empty')
+  fs.mkdirSync(path.join(wt, '.aether'))
+  const r = sweep(f.dir, old(f))
+  assert.deepEqual(r.removed.worktrees.map((w) => w.branch), ['feat-aether-empty'])
+  assert.equal(fs.existsSync(wt), false)
+})
+
+test('R2 b (issue 373): a worktree with .aether/continuity/note.md stays and names .aether/', (t) => {
+  const f = fixture(t)
+  const wt = addWorktree(f, 'aether-cont', 'feat-aether-cont')
+  fs.mkdirSync(path.join(wt, '.aether', 'continuity'), { recursive: true })
+  fs.writeFileSync(path.join(wt, '.aether', 'continuity', 'note.md'), 'note\n')
+  const r = sweep(f.dir, old(f))
+  assert.equal(fs.existsSync(wt), true)
+  assert.match(linesOf(r), /kept for ignored files: feat-aether-cont \(e\.g\. \.aether\/\)/)
+})
+
 test('R2 c: a worktree under the checkout .aether/ stays (its runs sweep it)', (t) => {
   const f = fixture(t)
   const dir = path.join(f.dir, '.aether', 'worktrees', RUN, 'task-1')
@@ -562,6 +591,18 @@ test('removeMergedWorktree (R7): a dirty worktree and one with an ignored .env s
   assert.equal(b.removed, false)
   assert.match(b.reason, /\.env/)
   assert.equal(fs.existsSync(envWt), true)
+})
+
+test('R2 b (issue 373): removeMergedWorktree removes a worktree whose only ignored content is .aether/tmp/x', (t) => {
+  const f = fixture(t)
+  const wt = addWorktree(f, 'agent-tmp', 'worktree-agent-tmp')
+  fs.mkdirSync(path.join(wt, '.aether', 'tmp'), { recursive: true })
+  fs.writeFileSync(path.join(wt, '.aether', 'tmp', 'x'), 'scratch\n')
+  git(f.dir, 'merge', '-q', '--ff-only', 'worktree-agent-tmp')
+  const r = removeMergedWorktree(f.dir, wt, { env: {} })
+  assert.equal(r.removed, true, r.reason)
+  assert.equal(r.branchRemoved, true)
+  assert.equal(fs.existsSync(wt), false)
 })
 
 test('removeMergedWorktree (R7): a worktree whose HEAD is not in the checkout HEAD stays', (t) => {
