@@ -201,3 +201,18 @@ test('deriveTopics: with text, the topics of the text come before those of the d
   assert.deepEqual(withText.slice(1), ['react', 'express', 'lodash'])
   assert.ok(withText.slice(0, 3).includes('postgres'), 'a topic of the text survives the cut to three')
 })
+
+test('spec 060 finding 4: an install of another repository covers no topic here, and a deleted install stops counting', (t) => {
+  const w = world(t)
+  const other = makeRepo(t)
+  fs.writeFileSync(path.join(w.repo.dir, 'Dockerfile'), 'FROM scratch')
+  const ids = () => topics.detectUncoveredTopics({ ...w.opts, dataDir: w.data }).map((x) => x.id)
+  const elsewhere = skill(other.dir, 'docker-kit', { description: 'Use for Docker containers work.' })
+  reg.recordInstall(w.data, { time: 1, session: null, source: 'x/y', scope: 'project', repo: other.dir, name: 'docker-kit', path: elsewhere, hash: 'h' })
+  assert.deepEqual(ids(), ['containers'], 'an install of another repository covers nothing here')
+  const mine = skill(w.repo.dir, 'docker-kit', { description: 'Use for Docker containers work.' })
+  reg.recordInstall(w.data, { time: 2, session: null, source: 'x/y', scope: 'project', repo: w.repo.dir, name: 'docker-kit', path: mine, hash: 'h' })
+  assert.deepEqual(ids(), [], 'an install of this repository covers the topic')
+  fs.rmSync(mine, { recursive: true })
+  assert.deepEqual(ids(), ['containers'], 'a deleted install stops counting')
+})

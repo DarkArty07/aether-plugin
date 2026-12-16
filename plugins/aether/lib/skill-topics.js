@@ -170,6 +170,19 @@ function frontBlob(dir) {
   }
 }
 
+// The installs that count for the project at `cwd` (spec 060, finding 4): global ones and those
+// recorded for this repository, and only while their folder still exists on disk.
+function readProjectInstalls({ dataDir, cwd }) {
+  if (!dataDir) return []
+  const here = canonicalRepo({ repo: mainRootOf(cwd || process.cwd()) })
+  return readInstalls(dataDir).filter((entry) => {
+    if (!entry || typeof entry !== 'object') return false
+    if (typeof entry.path !== 'string' || !entry.path || !fs.existsSync(entry.path)) return false
+    if (entry.scope === 'global') return true
+    return canonicalRepo(entry) === here
+  })
+}
+
 function installedBlobs({ cwd, home, dataDir }) {
   const blobs = []
   const roots = new Set()
@@ -198,7 +211,7 @@ function installedBlobs({ cwd, home, dataDir }) {
     }
   }
   if (dataDir) {
-    for (const entry of readInstalls(dataDir)) {
+    for (const entry of readProjectInstalls({ dataDir, cwd: working })) {
       const blob = typeof entry.path === 'string' && entry.path ? frontBlob(entry.path) : ''
       if (blob) blobs.push(blob)
     }
@@ -446,6 +459,7 @@ function deriveTopics({ cwd, text = '', intentPath = null, documentPath = null, 
 
 module.exports = {
   detectUncoveredTopics,
+  readProjectInstalls,
   topicLine,
   startupTopicNotice,
   shallowNames,
