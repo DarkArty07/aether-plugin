@@ -8,6 +8,9 @@ order: 31
 
 ## Status
 
+Version 0.53.1: the fix of issue 373 (no new decision). What changed since 0.53.0:
+- **Git hygiene removes a merged worktree that holds only Aether's scratch (issue 373).** `aether-wt hygiene` and the cleanup after `aether-delegate approve` kept every merged worktree with an ignored `.aether/`, and a `/aether:design` round leaves its temporary files in `.aether/tmp/seats/` of the worktree it runs in, so the Lead's own feature worktree was never removed. A `.aether/` at the root of a worktree that is empty or holds only `tmp/` now counts as regenerable; anything else under `.aether/` still keeps the worktree.
+
 Version 0.53.0: specs 061 and 062 (decisions A149 and A150): the lessons a session captures are settled before the closing report, and after work reaches `main` the Lead tidies the worktrees and branches that `main` already contains (issues 370 and 371). What changed since 0.52.1:
 - **Lessons settled at the close (spec 061, decision A149).** The lessons a session captures are settled before the closing report, instead of waiting for someone to remember them.
 - **Settle one by one.** `aether-lessons pending` lists the captured findings with short ids. `aether-lessons ingest --keep <id>` records a reusable rule in the ledger, and `--drop <id>` discards a finding without recording it; a finding that is not named stays in the list. An unknown id exits 1 and changes nothing; the same id in both flags, or either flag with `--from`, exits 2.
