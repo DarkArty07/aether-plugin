@@ -8,13 +8,23 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const { execFileSync, spawnSync } = require('node:child_process')
 const { makeRepo, tempDir, runBin, PLAN_BIN } = require('./helpers.js')
 const auto = require('../plugins/aether/lib/skill-auto.js')
 const { appendPending, readPending } = require('../plugins/aether/lib/pending.js')
 const { computedHash, readAutoRuns, readInstalls, readRejections } = require('../plugins/aether/lib/skill-registry.js')
 const { deriveTopics } = require('../plugins/aether/lib/skill-topics.js')
 
-const { drainPendingSkills, runAutoSkills, reviewSkillWithCli, spawnAutoSkills, startupAutoNotice } = auto
+const { drainPendingSkills, runAutoSkills, reviewSkillWithCli, spawnAutoSkills, startupAutoNotice, uninstallCommand, lockPath } = auto
+
+const linkExists = (file) => {
+  try {
+    fs.lstatSync(file)
+    return true
+  } catch {
+    return false
+  }
+}
 
 const approve = () => ({ verdict: 'approved', reasons: [] })
 const reject = (reason = 'stub: the skill does not pass the review') => ({ verdict: 'rejected', reasons: [reason] })
@@ -85,7 +95,7 @@ test('drainPendingSkills: verifies already-installed skill without overwriting a
   assert.equal(calls.some((c) => c.args.includes('nodejs-backend-patterns')), false)
   // 2. Missing and approved: installed in the project's own skills folder.
   assert.deepEqual(out.installed.map((entry) => entry.name), ['godot-ui-control'])
-  assert.equal(out.installed[0].uninstallCmd, 'rm -rf .agents/skills/godot-ui-control')
+  assert.equal(out.installed[0].uninstallCmd, 'rm -rf .agents/skills/godot-ui-control .claude/skills/godot-ui-control')
   assert.ok(skillInstalled(repo, 'godot-ui-control'))
   // 3. Missing and rejected: not installed, its hash kept in rejected.jsonl.
   assert.deepEqual(out.rejected.map((entry) => entry.name), ['github-issues'])
@@ -355,4 +365,134 @@ test('skills CLI: topics answers the derived topics, and an unknown trigger is a
   const bad = runBin(PLAN_BIN, ['skills', 'auto', '--trigger', 'nope'], repo)
   assert.equal(bad.status, 1)
   assert.equal(bad.json.ok, false)
+})
+
+// Review round of the findings 2, 11, 12, 13, 14, 15, 21, 24, 25 and 26 (spec 060): one search lock per repository,
+// no drain of global installs, one root for search and drain, the uninstall command of both links, the session of
+// each run and the topics searched without an eligible candidate.
+
+test('runAutoSkills: a live lock of another run keeps this run from searching, and the lock is released after the run', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const { runner, calls } = skillsCli({ find: (query) => [`dev/pack@${slug(query)}-tool ${query} tool`] })
+  let inner = null
+  let innerSearches = -1
+  // The first run is still holding its lock when a second run starts, as a delegate's run would during a search.
+  const reviewer = () => {
+    if (!inner) {
+      const before = calls.length
+      inner = runAutoSkills({ cwd: repo, trigger: 'delegate', home, dataDir, env: {}, runner, reviewer: () => approve() })
+      innerSearches = calls.length - before
+    }
+    return approve()
+  }
+  const out = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer })
+  assert.ok(inner && inner.busy === true, 'the second run gives way')
+  assert.equal(innerSearches, 0, 'the second run starts no search')
+  assert.ok(out.installed.length >= 1, 'the first run keeps its install')
+  assert.equal(readAutoRuns(dataDir, { repo }).length, 1, 'only the first run is recorded')
+  assert.equal(fs.existsSync(lockPath(dataDir, repo)), false, 'the lock is released when the run ends')
+})
+
+test('runAutoSkills: a lock left by a run that is no longer alive is taken over', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const dead = spawnSync(process.execPath, ['-e', '']).pid
+  fs.mkdirSync(path.dirname(lockPath(dataDir, repo)), { recursive: true })
+  fs.writeFileSync(lockPath(dataDir, repo), String(dead))
+  const { runner } = skillsCli({ find: (query) => [`dev/pack@${slug(query)}-tool ${query} tool`] })
+  const out = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer: () => approve() })
+  assert.notEqual(out.busy, true)
+  assert.ok(out.installed.length >= 1)
+  assert.equal(fs.existsSync(lockPath(dataDir, repo)), false)
+})
+
+test('drainPendingSkills: a global skill-install entry stays in pending.jsonl and is installed nowhere', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  addPendingInstall(repo, 'npx skills add gamedev-skills/awesome-gamedev-agent-skills --skill godot-ui-control -g')
+  const { runner } = skillsCli({ descriptions: { 'godot-ui-control': 'Godot UI control' } })
+  const reviewed = []
+  const out = drainPendingSkills({ cwd: repo, home, dataDir, env: {}, runner, reviewer: (candidate) => { reviewed.push(candidate.name); return approve() } })
+  assert.deepEqual(reviewed, [], 'the global request is not downloaded or reviewed')
+  assert.deepEqual(out.installed, [])
+  assert.equal(out.removed, 0)
+  assert.equal(skillInstalled(repo, 'godot-ui-control'), false)
+  assert.equal(fs.existsSync(path.join(home, '.agents', 'skills')), false)
+  const left = readPending(repo).filter((entry) => entry.class === 'skill-install')
+  assert.equal(left.length, 1, 'the owner keeps the entry')
+  assert.match(left[0].command, /-g$/)
+})
+
+test('uninstallCommand removes the skill folder and its project link, so the skill can be installed again', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const command = 'npx skills add gamedev-skills/awesome-gamedev-agent-skills --skill godot-ui-control'
+  const { runner } = skillsCli({ descriptions: { 'godot-ui-control': 'Godot UI control' } })
+  addPendingInstall(repo, command)
+  drainPendingSkills({ cwd: repo, home, dataDir, env: {}, runner, reviewer: () => approve() })
+  assert.ok(skillInstalled(repo, 'godot-ui-control'))
+  assert.equal(linkExists(path.join(repo, '.claude', 'skills', 'godot-ui-control')), true, 'the project link exists')
+  assert.equal(uninstallCommand('godot-ui-control'), 'rm -rf .agents/skills/godot-ui-control .claude/skills/godot-ui-control')
+
+  execFileSync('sh', ['-c', uninstallCommand('godot-ui-control')], { cwd: repo })
+  assert.equal(linkExists(path.join(repo, '.claude', 'skills', 'godot-ui-control')), false, 'no dangling link')
+  assert.equal(linkExists(path.join(repo, '.agents', 'skills', 'godot-ui-control')), false)
+
+  addPendingInstall(repo, command)
+  const again = drainPendingSkills({ cwd: repo, home, dataDir, env: {}, runner, reviewer: () => approve() })
+  assert.deepEqual(again.installed.map((entry) => entry.name), ['godot-ui-control'])
+})
+
+test('a search and its drain in a linked worktree install into that worktree and record it as the project', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const wt = path.join(tempDir(t, 'aether-wt-'), 'feature')
+  const added = spawnSync('git', ['worktree', 'add', '-q', '-b', 'feature-060', wt], { cwd: repo, encoding: 'utf8' })
+  assert.equal(added.status, 0, added.stderr)
+  fs.writeFileSync(path.join(wt, 'project.godot'), '[application]\n')
+  // The owner's entry names a skill that covers no topic of the project, so the search still finds its own candidate.
+  addPendingInstall(repo, 'npx skills add github/awesome-copilot --skill github-issues')
+  const { runner } = skillsCli({
+    find: (query) => [`dev/pack@${slug(query)}-tool ${query} tool`],
+    descriptions: { 'github-issues': 'GitHub issues' },
+  })
+  const out = runAutoSkills({ cwd: wt, trigger: 'startup', home, dataDir, env: {}, runner, reviewer: () => approve() })
+
+  assert.ok(out.installed.length >= 2, `drained and searched: ${out.installed.length}`)
+  for (const entry of out.installed) {
+    assert.equal(entry.project, wt, `${entry.name} is installed in the worktree`)
+    assert.ok(skillInstalled(wt, entry.name), `${entry.name} lands in the worktree`)
+    assert.equal(skillInstalled(repo, entry.name), false, `${entry.name} is not in the main checkout`)
+  }
+  assert.equal(readAutoRuns(dataDir, { repo })[0].project, wt)
+})
+
+test('spawnAutoSkills passes the session to the CLI, and the auto-run records it', (t) => {
+  const dir = tempDir(t, 'aether-session-')
+  const spawned = []
+  const spawner = (cmd, args) => {
+    spawned.push(args)
+    return { unref() {} }
+  }
+  spawnAutoSkills({ cwd: dir, trigger: 'startup', session: 's-42', dataDir: dir, env: {}, spawner })
+  assert.deepEqual(spawned[0].slice(3), ['--trigger', 'startup', '--session', 's-42'])
+
+  const { dir: repo } = makeRepo(t)
+  const data = tempDir(t, 'aether-session-data-')
+  const r = runBin(PLAN_BIN, ['skills', 'auto', '--trigger', 'startup', '--session', 's-42'], repo, { AETHER_DATA_DIR: data })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(readAutoRuns(data, { repo })[0].session, 's-42')
+})
+
+test('runAutoSkills: a topic searched with no eligible candidate is not searched again for seven days, and the next topic takes its place', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  fs.writeFileSync(path.join(repo, 'requirements.txt'), 'flask\n')
+  fs.writeFileSync(path.join(repo, 'Cargo.toml'), '[package]\n')
+  fs.writeFileSync(path.join(repo, 'Dockerfile'), 'FROM node\n')
+  const first = []
+  const found = skillsCli({ find: (query) => { first.push(query); return [] } })
+  runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: found.runner, reviewer: () => approve() })
+  assert.equal(new Set(first).size, 3, 'the first run searches 3 topics')
+
+  const second = []
+  const again = skillsCli({ find: (query) => { second.push(query); return [] } })
+  runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: again.runner, reviewer: () => approve() })
+  assert.equal(second.some((query) => first.includes(query)), false, 'the topics with no candidate are skipped')
+  assert.ok(second.length >= 1, 'the next topic is searched')
 })
