@@ -571,9 +571,11 @@ function noticeShownFile(dataDir) {
   return path.join(skillsDir(dataDir), 'notice-shown.jsonl')
 }
 
+// A line is written only when the cursor moves forward: a start that shows nothing new adds nothing (finding 15).
 function recordNoticeShown(dataDir, { repo = null, runs = 0, time = Date.now() } = {}) {
   if (!dataDir || typeof runs !== 'number' || !Number.isFinite(runs)) return false
   try {
+    if (runs <= noticeShownRuns(dataDir, { repo })) return true
     appendJsonl(noticeShownFile(dataDir), { repo: repo != null ? repo : null, runs, time })
     return true
   } catch {
@@ -582,16 +584,20 @@ function recordNoticeShown(dataDir, { repo = null, runs = 0, time = Date.now() }
 }
 
 // How many of the repository's runs the last notice shown already covered; 0 when none was shown.
+// The file grows with each notice, so every line of one repository is read under one resolution memo (finding 15): a line
+// with the wanted path as written matches at once, and any other path is resolved to its repository once.
 function noticeShownRuns(dataDir, { repo = null } = {}) {
   if (!dataDir) return 0
-  let covered = 0
-  const filter = repoFilter(repo)
-  for (const entry of readJsonl(noticeShownFile(dataDir))) {
-    if (!entry || typeof entry.runs !== 'number') continue
-    if (!sameRepo(entry, filter)) continue
-    covered = entry.runs
-  }
-  return covered
+  return withResolutionMemo(() => {
+    let covered = 0
+    const filter = repoFilter(repo)
+    for (const entry of readJsonl(noticeShownFile(dataDir))) {
+      if (!entry || typeof entry.runs !== 'number') continue
+      if (entry.repo !== repo && !sameRepo(entry, filter)) continue
+      covered = entry.runs
+    }
+    return covered
+  })
 }
 
 function readAutoRuns(dataDir, { repo } = {}) {
