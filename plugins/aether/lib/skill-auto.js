@@ -347,20 +347,49 @@ function topicOfError(message) {
   return match ? match[1] : null
 }
 
+// A run that finds the repository's lock held by another live run waits for it (finding 8): it polls every few seconds
+// for up to 15 minutes, in the background process that runs it, so no session waits. `lockWait` overrides the wait in
+// tests. When the wait runs out, the run is recorded with the error below, so the notice and the brief show it.
+const SEARCH_LOCK_WAIT = { timeoutMs: 15 * 60 * 1000, intervalMs: 5 * 1000 }
+const SKIPPED_MESSAGE = 'skill search skipped: another search held the lock'
+
+// Sleeps the thread without spinning (Atomics.wait on a private cell): the waiting run is a background process.
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, ms))
+}
+
+// Answers a release handle once the lock is free, or null when it stays held past the wait.
+function acquireSearchLockWaiting(dataDir, repo, lockWait) {
+  const wait = { ...SEARCH_LOCK_WAIT, sleep: sleepSync, ...(lockWait || {}) }
+  const deadline = Date.now() + wait.timeoutMs
+  for (;;) {
+    const lock = acquireSearchLock(dataDir, repo)
+    if (lock) return lock
+    const left = deadline - Date.now()
+    if (left <= 0) return null
+    wait.sleep(Math.min(wait.intervalMs, left))
+  }
+}
+
 // Searches the topics of the rule (at most 3), reviews each best candidate and installs it or discards it.
 // Records the run in auto-runs.jsonl. Never throws: a network or CLI failure is one of the run's errors.
-// The run holds the repository's search lock; a run that finds it held by another live run answers `busy` and searches nothing.
+// The run holds the repository's search lock; when another live run holds it, this run waits for it, and a wait that
+// runs out records the run as skipped (`busy`, with SKIPPED_MESSAGE) without a search.
 function runAutoSkills(options = {}) {
-  const { cwd, dataDir } = options
+  const { cwd, dataDir, trigger = 'startup', session = null, lockWait } = options
   if (!dataDir) return searchAndInstall(options)
-  const { mainRoot } = projectPaths(cwd)
+  const { worktree, mainRoot } = projectPaths(cwd)
   let lock = null
   try {
-    lock = acquireSearchLock(dataDir, mainRoot)
+    lock = acquireSearchLockWaiting(dataDir, mainRoot, lockWait)
   } catch (err) {
     return { installed: [], rejected: [], errors: [`search lock failed: ${errorText(err)}`] }
   }
-  if (!lock) return { installed: [], rejected: [], errors: [], busy: true }
+  if (!lock) {
+    const errors = [SKIPPED_MESSAGE]
+    recordAutoRun(dataDir, { time: Date.now(), repo: mainRoot, project: worktree, trigger, session, installed: [], rejected: [], errors })
+    return { installed: [], rejected: [], errors, busy: true }
+  }
   try {
     return searchAndInstall(options)
   } finally {
@@ -493,6 +522,18 @@ function autoRunCount({ dataDir, repo } = {}) {
   return readAutoRuns(dataDir, repo ? { repo } : {}).length
 }
 
+// The line is bounded so that it always fits the start (finding 14): a few names per group, the rest counted as
+// `(+K more)`, one short reason per rejection and a cut failure text.
+const NOTICE_MAX_NAMES = 5
+const NOTICE_REASON_CHARS = 80
+const NOTICE_FAILURE_CHARS = 200
+const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 3)}...` : text)
+function boundedGroup(values) {
+  const shown = values.slice(0, NOTICE_MAX_NAMES)
+  const more = values.length - shown.length
+  return more > 0 ? [...shown, `(+${more} more)`] : shown
+}
+
 // One line for the session start (R10, finding 12): the background runs of the project that the last shown notice did
 // not cover (every run after the cursor, `through` at most) give each installed skill with its project and its uninstall
 // command, each rejected skill with its reasons, and the newest search failure. A run that found nothing is covered too,
@@ -518,13 +559,13 @@ function startupAutoNotice({ dataDir, repo, launched = false, through } = {}) {
     for (const entry of Array.isArray(run.rejected) ? run.rejected : []) {
       if (!entry || !entry.name) continue
       const reasons = (Array.isArray(entry.reasons) ? entry.reasons : []).map(oneLine).filter(Boolean)
-      rejected.set(String(entry.name), reasons.length > 0 ? `${oneLine(entry.name)} (${reasons.join(', ')})` : oneLine(entry.name))
+      rejected.set(String(entry.name), reasons.length > 0 ? `${oneLine(entry.name)} (${clip(reasons[0], NOTICE_REASON_CHARS)})` : oneLine(entry.name))
     }
     if (Array.isArray(run.errors) && run.errors.length > 0) failure = run.errors[0]
   }
-  if (installed.size > 0) parts.push(`installed ${[...installed.values()].join(', ')}`)
-  if (rejected.size > 0) parts.push(`rejected ${[...rejected.values()].join(', ')}`)
-  if (failure !== null) parts.push(`the search failed: ${oneLine(failure)}`)
+  if (installed.size > 0) parts.push(`installed ${boundedGroup([...installed.values()]).join(', ')}`)
+  if (rejected.size > 0) parts.push(`rejected ${boundedGroup([...rejected.values()]).join(', ')}`)
+  if (failure !== null) parts.push(`the search failed: ${clip(oneLine(failure), NOTICE_FAILURE_CHARS)}`)
   if (launched) parts.push('a skill search started in the background')
   if (parts.length === 0) return ''
   return `Aether skills: ${parts.join('; ')}.`
