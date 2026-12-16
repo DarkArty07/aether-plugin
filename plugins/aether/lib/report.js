@@ -1069,11 +1069,14 @@ function finalize(cwd, runId, options = {}) {
 
 const cleanLinePart = (text) => String(text ?? '').replace(/[\r\n]+/g, ' ').trim()
 
+// The command that removes an installed skill from the project and its link (spec 060 R10, finding 15): the same text
+// as the uninstall command of skill-auto.js, built from the name so that a run recorded with the short form still reads right.
+const uninstallCommandFor = (name) => `rm -rf .agents/skills/${name} .claude/skills/${name}`
+
 function formatInstalledItem(item, project) {
   const name = cleanLinePart(typeof item === 'string' ? item : item && item.name)
   if (!name) return null
-  const cmd = cleanLinePart((item && typeof item === 'object' && item.uninstallCmd) || `rm -rf .agents/skills/${name}`)
-  return `${name} (${project}: ${cmd})`
+  return `${name} (${project}: ${uninstallCommandFor(name)})`
 }
 
 function formatRejectedItem(item) {
@@ -1094,16 +1097,27 @@ function formatErrorItem(item) {
   return detail || topic || null
 }
 
-// Formats auto-skill search runs in one line for the closing brief (spec 060 R10). Returns '' when there is no activity.
-function skillsLine({ dataDir, repo } = {}) {
-  const entries = readAutoRuns(dataDir, { repo })
+// Formats auto-skill search runs in one line for the closing brief (spec 060 R10). Only the runs of `repo` (by default
+// the main checkout of `cwd`, the root the runs are recorded under) and, when `session` is given, of that session: a run
+// with no session is left out then. Returns '' when there is no activity.
+function skillsLine({ dataDir, repo = null, session = null, cwd = null } = {}) {
+  let scope = repo
+  if (!scope && cwd) {
+    try {
+      scope = repoPaths(cwd).mainRoot
+    } catch {
+      scope = path.resolve(cwd)
+    }
+  }
+  const entries = readAutoRuns(dataDir, { repo: scope }).filter((entry) => !session || entry.session === session)
   if (entries.length === 0) return ''
   const installed = []
   const rejected = []
   const errors = []
   for (const entry of entries) {
-    const project = cleanLinePart(entry.project || (entry.repo ? path.basename(entry.repo) : '') || 'proyecto')
+    const runProject = entry.project || (entry.repo ? path.basename(entry.repo) : '') || 'proyecto'
     for (const item of Array.isArray(entry.installed) ? entry.installed : []) {
+      const project = cleanLinePart((item && typeof item === 'object' && item.project) || runProject)
       const text = formatInstalledItem(item, project)
       if (text) installed.push(text)
     }

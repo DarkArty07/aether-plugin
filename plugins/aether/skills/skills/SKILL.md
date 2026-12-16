@@ -24,7 +24,7 @@ Every skill belongs to one of four types, each with its designated location and 
 
 ## Finding and Downloading Skills
 
-Search for a skill when the visible-signals notice fires (on the first Aether startup in a new project, or when writing `specs/NNN-<topic>/intent.md`) or whenever the Lead enters a new practical topic where step-by-step operational procedures matter (such as Machine Learning or Google Colab).
+The system already searches the practical topics in the background at each Aether startup, each design and each delegate task that edits; its `Aether skills:` line says what it installed or rejected, and the uninstall command of each. Search for a skill by hand only when the visible-signals notice fires: on the first Aether startup in a new project (the notice appears there only when the background search did not start), or when writing `specs/NNN-<topic>/intent.md`. Also search by hand whenever the Lead enters a new practical topic where step-by-step operational procedures matter (such as Machine Learning or Google Colab).
 
 Skills are for practical processes and repeatable procedures. The API documentation of a library is looked up with Context7, not by installing a skill. When Context7 is not connected, read the library's own documentation.
 

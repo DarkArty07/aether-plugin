@@ -106,18 +106,19 @@ function timeBound(raw, { endOfDay = false } = {}) {
   throw new Error(SKILLS_USAGE)
 }
 
-// --skills reads only the resolved data directory. It takes --repo, --since, --until and --session (or --line [--repo]).
+// --skills reads only the resolved data directory. It takes --repo, --since, --until and --session (or --line [--repo]
+// [--session]). The line is scoped to the working directory's project and to one session (spec 060 R10).
 function skills(argv) {
   const line = argv.includes('--line')
   if (argv.filter((a) => a === '--line').length > 1) throw new Error(SKILLS_USAGE)
   const rest = argv.filter((a) => a !== '--skills' && a !== '--line')
-  const allowed = new Set(line ? ['--repo'] : ['--repo', '--since', '--until', '--session'])
+  const allowed = new Set(line ? ['--repo', '--session'] : ['--repo', '--since', '--until', '--session'])
   for (let i = 0; i < rest.length; i += 2) {
     if (!allowed.has(rest[i]) || rest[i + 1] === undefined || rest[i + 1].startsWith('--')) throw new Error(SKILLS_USAGE)
   }
   const rawRepo = value(rest, '--repo')
   const repo = rawRepo === null ? null : path.resolve(rawRepo)
-  if (line) return skillsLine({ dataDir: dataDir(), repo })
+  if (line) return skillsLine({ dataDir: dataDir(), repo, session: value(rest, '--session') || process.env.CLAUDE_CODE_SESSION_ID, cwd: process.cwd() })
   return skillsReport(dataDir(), { repo, since: timeBound(value(rest, '--since')), until: timeBound(value(rest, '--until'), { endOfDay: true }), session: value(rest, '--session') })
 }
 
