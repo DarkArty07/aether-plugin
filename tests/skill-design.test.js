@@ -1062,6 +1062,40 @@ test('spec 060 finding 4: a cached rejection of a trusted author does not spend 
   assert.ok(res.skipped.some((s) => s.includes('godot-cached')), JSON.stringify(res.skipped))
 })
 
+// Seventh review, finding 2: a cache hit comes back as data with its topic, and the cache hits of one topic are capped by
+// their own count, so a topic whose answers were all rejected before is not downloaded again without a limit.
+test('spec 060 seventh review finding 2: cache hits come back with their topic, and a topic stops after its cache-hit cap', (t) => {
+  const { dir: repo } = makeRepo(t)
+  const home = tempDir(t)
+  const dataDir = tempDir(t)
+  const count = 5
+  const contentOf = (n) => `---\nname: s${n}\ndescription: Godot s${n}\n---\nBody ${n}\n`
+  for (let n = 1; n <= count; n++) {
+    const src = tempDir(t, 'aether-cache-src-')
+    fs.writeFileSync(path.join(src, 'SKILL.md'), contentOf(n))
+    recordRejection(dataDir, { hash: computedHash(src), name: `s${n}`, source: 'a/b', topic: 'godot', repo, reasons: ['bad'], time: 1 })
+  }
+  const adds = []
+  const runner = (cmd, args, opts) => {
+    if (args.includes('add')) {
+      const name = args[args.indexOf('--skill') + 1]
+      adds.push(name)
+      const skillDir = path.join(opts.cwd, '.agents', 'skills', name)
+      fs.mkdirSync(skillDir, { recursive: true })
+      fs.writeFileSync(path.join(skillDir, 'SKILL.md'), contentOf(name.slice(1)))
+      return { status: 0, stdout: 'installed\n' }
+    }
+    return { status: 0, stdout: Array.from({ length: count }, (_, i) => `a/b@s${i + 1} — Godot s${i + 1}`).join('\n') + '\n' }
+  }
+  const res = design.findForDesign({ cwd: repo, feature: 'specs/001-demo', home, dataDir, runner, ruleTopics: ['godot'] })
+  assert.equal(res.candidates.length, 0)
+  assert.deepEqual(res.errors, [])
+  assert.deepEqual(res.cached.map((entry) => entry.topic), ['godot', 'godot', 'godot'], 'each cache hit is data with its topic')
+  assert.deepEqual(res.cached.map((entry) => entry.name), ['s1', 's2', 's3'])
+  assert.ok(res.skipped.some((s) => s.includes('s1') && s.includes('previously rejected')), JSON.stringify(res.skipped))
+  assert.ok(adds.length <= 3, `the cache-hit downloads of one topic are capped: ${adds.length} downloads`)
+})
+
 test('spec 060 finding 5 and 22: a discard without a payload removes the folder and records no rejection', (t) => {
   const w = setup(t)
   const fake = fakeRegistry(t, { find: `${GODOT_SOURCE}@godot-helper  5 installs of godot helper\n`, skills: { 'godot-helper': {} } })

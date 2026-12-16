@@ -13,7 +13,7 @@ const { EventEmitter } = require('node:events')
 const { makeRepo, tempDir, runBin, PLAN_BIN } = require('./helpers.js')
 const auto = require('../plugins/aether/lib/skill-auto.js')
 const { appendPending, readPending } = require('../plugins/aether/lib/pending.js')
-const { computedHash, readAutoRuns, readInstalls, readRejections } = require('../plugins/aether/lib/skill-registry.js')
+const { computedHash, readAutoRuns, readInstalls, readRejections, unfoundTopics } = require('../plugins/aether/lib/skill-registry.js')
 const { deriveTopics } = require('../plugins/aether/lib/skill-topics.js')
 const design = require('../plugins/aether/lib/skill-design.js')
 
@@ -255,7 +255,9 @@ test('runAutoSkills: an unresolvable pending entry is reported after the search 
   const failing = () => ({ status: 1, stdout: '', stderr: 'ENOTFOUND registry', timedOut: false, error: null })
   const out = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: failing, reviewer: () => approve() })
   assert.match(out.errors[0], /ENOTFOUND/)
-  assert.ok(out.errors.some((message) => /without a source/.test(message)))
+  // Seventh review, finding 9: the drain's message is kept apart from the search's errors.
+  assert.ok(out.drainErrors.some((message) => /without a source/.test(message)))
+  assert.equal(out.errors.some((message) => /without a source/.test(message)), false)
 })
 
 test('reviewSkillWithCli: approves only an explicit approved verdict and fails closed otherwise', (t) => {
@@ -370,6 +372,62 @@ test('startupAutoNotice: a failed search is in the line, followed by the backgro
   assert.ok(!line.includes('\n'))
   assert.match(line, /the search failed: .*ENOTFOUND/)
   assert.match(line, /started in the background/)
+})
+
+// Seventh review, finding 9: a drain message is shown under its own label; a run with no search failure never says one.
+test('startupAutoNotice: a drain message is pending, next to the real search failure (seventh review, finding 9)', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  addPendingInstall(repo, 'npx skills add --skill github-issues')
+  const failing = () => ({ status: 1, stdout: '', stderr: 'ENOTFOUND registry', timedOut: false, error: null })
+  runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: failing, reviewer: () => approve() })
+  const line = startupAutoNotice({ dataDir, repo, launched: false })
+  assert.match(line, /the search failed: .*ENOTFOUND/)
+  assert.match(line, /Pendientes: .*without a source/)
+  assert.equal(line.includes('\n'), false)
+})
+
+test('startupAutoNotice: a run with a drain message and no search failure says no search failure (seventh review, finding 9)', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  addPendingInstall(repo, 'npx skills add --skill github-issues')
+  // A search that answers a skill unrelated to the topic: no candidate and no error, so the run has no search failure.
+  const { runner } = skillsCli({ find: () => ['dev/pack@unrelated-tool unrelated tool'] })
+  const run = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer: () => approve() })
+  assert.deepEqual(run.errors, [])
+  const line = startupAutoNotice({ dataDir, repo, launched: false })
+  assert.match(line, /Pendientes: .*without a source/)
+  assert.equal(/the search failed|Fallos/.test(line), false, line)
+})
+
+// Seventh review, finding 2: a topic whose only answers are cache hits (nothing installed, nothing reviewed) is registered
+// as unfound, so the next run skips it for seven days and searches the topics after it.
+test('runAutoSkills: a topic whose answers were all rejected before is registered as unfound, and the next run goes on (seventh review, finding 2)', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  fs.writeFileSync(path.join(repo, 'requirements.txt'), 'flask\n')
+  fs.writeFileSync(path.join(repo, 'Cargo.toml'), '[package]\n')
+  fs.writeFileSync(path.join(repo, 'Dockerfile'), 'FROM node\n')
+  const godotOnly = (queries) => skillsCli({
+    find: (query) => {
+      queries.push(query)
+      return /godot/i.test(query) ? [`dev/pack@${slug(query)}-tool ${query} tool`] : []
+    },
+  })
+  // Round 1: the godot candidate is rejected by the reviewer, so its content is on record.
+  const round1 = []
+  const first = godotOnly(round1)
+  runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: first.runner, reviewer: () => reject('stub: unsafe') })
+  assert.ok(round1.some((query) => /godot/i.test(query)), 'round 1 searches godot')
+  // Round 2: the same content is a cache hit only, so godot has no answer but its cache hit.
+  const round2 = []
+  const second = godotOnly(round2)
+  const cachedRun = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: second.runner, reviewer: () => approve() })
+  assert.deepEqual(cachedRun.installed, [])
+  assert.deepEqual(cachedRun.rejected, [])
+  assert.equal(unfoundTopics(dataDir, { repo, now: Date.now() }).has('godot'), true, 'godot is recorded as unfound')
+  // Round 3: godot is skipped for seven days, so it is not searched again.
+  const round3 = []
+  const third = godotOnly(round3)
+  runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: third.runner, reviewer: () => approve() })
+  assert.equal(round3.some((query) => /godot/i.test(query)), false, 'godot is not searched again')
 })
 
 test('skills CLI: topics answers the derived topics, and an unknown trigger is a usage error', (t) => {
@@ -701,9 +759,17 @@ test('runAutoSkills: a rejected skill is reviewed once per content: not again wh
   assert.equal(reviewed.length, 1, 'round 2 does not review unchanged content again')
   assert.deepEqual(round2.installed, [])
 
-  // Round 3: the downloaded content changes, the reviewer approves it, and the skill is installed.
+  // Round 3: the downloaded content changes. The topic was only ever answered by that rejection, so it is skipped for seven
+  // days (seventh review, finding 2): the change is reviewed once that time has passed, and the skill is installed then.
   description = 'godot draft two'
-  const round3 = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer })
+  const realNow = Date.now
+  let round3
+  try {
+    Date.now = () => realNow() + 8 * 24 * 60 * 60 * 1000
+    round3 = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer })
+  } finally {
+    Date.now = realNow
+  }
   assert.equal(reviewed.length, 2, 'round 3 reviews the changed content')
   assert.equal(round3.installed.length, 1, `round 3 installs: ${JSON.stringify(round3)}`)
   assert.ok(skillInstalled(repo, round3.installed[0].name), 'the skill lands in the project')

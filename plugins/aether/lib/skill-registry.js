@@ -521,6 +521,8 @@ function recordAutoRun(dataDir, entry = {}) {
     installed: Array.isArray(entry.installed) ? entry.installed : [],
     rejected: Array.isArray(entry.rejected) ? entry.rejected : [],
     errors: Array.isArray(entry.errors) ? entry.errors : [],
+    // The owner's pending messages of the drain, apart from the search's errors (seventh review, finding 9).
+    drainErrors: Array.isArray(entry.drainErrors) ? entry.drainErrors : [],
   }
   try {
     appendJsonl(autoRunsFile(dataDir), record)
