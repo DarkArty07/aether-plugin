@@ -341,3 +341,27 @@ test('an oversized skill line is trimmed out of the context and the person messa
   assert.ok(!out.systemMessage.includes('Aether skills:'), 'the person message drops it too')
   assert.ok(out.systemMessage.includes('No earlier session in this project.'), 'the continuity notice is kept')
 })
+
+test('a first startup whose background search launched drops the visible-signals notice and its topic record, and passes the session (spec 060 R10, finding 23)', (t) => {
+  const w = world(t)
+  put(path.join(w.repo.dir, 'notebook.ipynb'), '{}\n')
+  // A spawner stub: the search is launched and nothing waits for it (no network, no model).
+  const spawned = []
+  const spawner = (cmd, args, opts) => {
+    spawned.push({ args, opts })
+    return { unref() {} }
+  }
+  const env = { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN, AETHER_DATA_DIR: w.data, CLAUDE_CONFIG_DIR: w.configDir, HOME: w.home, LANG: 'en_US.UTF-8' }
+  for (const key of ['LC_ALL', 'LC_MESSAGES', 'CLAUDE_ENV_FILE', 'AETHER_AUTO_SKILLS']) delete env[key]
+  const chunks = []
+  main({ input: { hook_event_name: 'SessionStart', session_id: 's1', source: 'startup', agent_type: 'aether:lead' }, env, cwd: w.repo.dir, stdout: { write: (text) => chunks.push(text) }, spawner })
+
+  assert.equal(spawned.length, 1, 'the background search is launched once')
+  const out = JSON.parse(chunks.join(''))
+  const context = out.hookSpecificOutput.additionalContext
+  assert.ok(context.includes('a skill search started in the background'), context)
+  assert.equal(context.includes('visible signals of'), false, 'the manual search notice is not added when the search launched')
+  const reg = require('../plugins/aether/lib/skill-registry.js')
+  assert.equal(reg.readNotices(w.data).filter((n) => n.kind === 'topic-search').length, 0, 'no topic-search notice is recorded')
+  assert.ok(spawned[0].args.join(' ').length > 0)
+})

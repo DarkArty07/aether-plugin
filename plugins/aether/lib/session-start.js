@@ -587,10 +587,31 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     }
   }
 
+  // The background skill search (spec 060 R1, R10): every startup of a project launches it, the first session or not, and
+  // nothing waits for it. Its one line (the last recorded run and this launch) is built here, at once, for the context. The
+  // person gets only the results of the last run in systemMessage: the launch is said to the Lead, not on every start to
+  // the person (the welcome line is the person's line, spec 024 R9). Both are trimmed when the payload is too long.
+  // It runs before the topic notice, which is only for a search that did not launch (spec 060 finding 23).
+  let autoLine = ''
+  let autoNews = ''
+  let autoLaunched = false
+  if (source === 'startup' && mainRoot !== null) {
+    try {
+      const { spawnAutoSkills, startupAutoNotice } = require('./skill-auto.js')
+      const { dataDir } = require('./run.js')
+      const data = dataDir(env)
+      const { launched } = spawnAutoSkills({ cwd: workRoot ?? cwd, trigger: 'startup', dataDir: data, env, spawner, session: input?.session_id ?? null })
+      autoLaunched = Boolean(launched)
+      autoLine = startupAutoNotice({ dataDir: data, repo: mainRoot, launched })
+      autoNews = startupAutoNotice({ dataDir: data, repo: mainRoot, launched: false })
+    } catch { /* A background search must never stop startup. */ }
+  }
+
   let topicLines = []
   let topicEntries = []
   let topicDataDir = null
-  if (source === 'startup' && firstSession && mainRoot !== null) {
+  // A launched background search replaces the manual notice: the Lead searches by hand only when it did not start.
+  if (source === 'startup' && firstSession && mainRoot !== null && !autoLaunched) {
     const runsPath = path.join(mainRoot, '.aether', 'runs')
     const autonomyPath = path.join(mainRoot, '.aether', 'autonomy')
     if (!fs.existsSync(runsPath) && !fs.existsSync(autonomyPath)) {
@@ -610,23 +631,6 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
         }
       } catch {}
     }
-  }
-
-  // The background skill search (spec 060 R1, R10): every startup of a project launches it, the first session or not, and
-  // nothing waits for it. Its one line (the last recorded run and this launch) is built here, at once, for the context. The
-  // person gets only the results of the last run in systemMessage: the launch is said to the Lead, not on every start to
-  // the person (the welcome line is the person's line, spec 024 R9). Both are trimmed when the payload is too long.
-  let autoLine = ''
-  let autoNews = ''
-  if (source === 'startup' && mainRoot !== null) {
-    try {
-      const { spawnAutoSkills, startupAutoNotice } = require('./skill-auto.js')
-      const { dataDir } = require('./run.js')
-      const data = dataDir(env)
-      const { launched } = spawnAutoSkills({ cwd: workRoot ?? cwd, trigger: 'startup', dataDir: data, env, spawner })
-      autoLine = startupAutoNotice({ dataDir: data, repo: mainRoot, launched })
-      autoNews = startupAutoNotice({ dataDir: data, repo: mainRoot, launched: false })
-    } catch { /* A background search must never stop startup. */ }
   }
 
   const baseContext = [

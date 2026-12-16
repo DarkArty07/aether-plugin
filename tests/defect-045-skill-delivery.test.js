@@ -309,7 +309,7 @@ test('aether-report --skills --line [--repo <path>] prints skillsLine output', (
   })
   const out = execFileSync('node', [REPORT_BIN, '--skills', '--line', '--repo', repo.dir], {
     cwd: repo.dir,
-    env: { ...process.env, AETHER_DATA_DIR: dataDir },
+    env: REPORT_ENV(dataDir),
     encoding: 'utf8',
   })
   const trimmed = out.trim()
@@ -319,11 +319,69 @@ test('aether-report --skills --line [--repo <path>] prints skillsLine output', (
   assert.ok(trimmed.includes('rm -rf .agents/skills/godot-ui'))
   assert.equal(trimmed.includes('CLI missing'), false)
 
-  const allOut = execFileSync('node', [REPORT_BIN, '--skills', '--line'], {
+  // Without --repo the line is the working directory's project only (spec 060 R10, finding 11).
+  const ownOut = execFileSync('node', [REPORT_BIN, '--skills', '--line'], {
     cwd: repo.dir,
-    env: { ...process.env, AETHER_DATA_DIR: dataDir },
+    env: REPORT_ENV(dataDir),
     encoding: 'utf8',
   })
-  assert.ok(allOut.includes('godot-ui'))
-  assert.ok(allOut.includes('CLI missing'))
+  assert.ok(ownOut.includes('godot-ui'))
+  assert.equal(ownOut.includes('CLI missing'), false)
+})
+
+// Spec 060 R10, findings 11, 14 and 15 of the final review: the brief's line is scoped to the session and the project,
+// names each skill's own project, and gives the full uninstall command. The runs are written as lines here, so the
+// session field does not depend on recordAutoRun.
+const autoRunsFile = (dataDir) => path.join(dataDir, 'skills', 'auto-runs.jsonl')
+function writeRun(dataDir, entry) {
+  fs.mkdirSync(path.dirname(autoRunsFile(dataDir)), { recursive: true })
+  fs.appendFileSync(autoRunsFile(dataDir), JSON.stringify({ time: 100, installed: [], rejected: [], errors: [], ...entry }) + '\n')
+}
+const REPORT_ENV = (dataDir, extra = {}) => ({ ...process.env, AETHER_DATA_DIR: dataDir, CLAUDE_CODE_SESSION_ID: '', ...extra })
+
+test('skillsLine keeps only the runs of the given session; a run without a session shows only with no session filter (finding 11)', (t) => {
+  const dataDir = tempDir(t)
+  writeRun(dataDir, { time: 100, repo: '/tmp/my-app', project: 'my-app', trigger: 'startup', session: 's1', installed: [{ name: 'alpha', source: 'a/b' }] })
+  writeRun(dataDir, { time: 200, repo: '/tmp/my-app', project: 'my-app', trigger: 'startup', session: 's2', installed: [{ name: 'beta', source: 'a/b' }] })
+  writeRun(dataDir, { time: 300, repo: '/tmp/my-app', project: 'my-app', trigger: 'startup', installed: [{ name: 'gamma', source: 'a/b' }] })
+  const one = skillsLine({ dataDir, repo: '/tmp/my-app', session: 's1' })
+  assert.ok(one.includes('alpha'), one)
+  assert.equal(one.includes('beta') || one.includes('gamma'), false, one)
+  const all = skillsLine({ dataDir, repo: '/tmp/my-app' })
+  assert.ok(all.includes('alpha') && all.includes('beta') && all.includes('gamma'), all)
+})
+
+test('skillsLine names the project of each installed skill from the item before the run (finding 14)', (t) => {
+  const dataDir = tempDir(t)
+  writeRun(dataDir, { repo: '/tmp/my-app', project: 'entry-project', trigger: 'startup', installed: [{ name: 'pxl', source: 'a/b', project: '/work/item-project' }] })
+  const line = skillsLine({ dataDir, repo: '/tmp/my-app' })
+  assert.ok(line.includes('(/work/item-project: '), line)
+  assert.equal(line.includes('entry-project'), false, line)
+})
+
+test('skillsLine gives the full uninstall command, project and skills folders alike (finding 15)', (t) => {
+  const dataDir = tempDir(t)
+  writeRun(dataDir, { repo: '/tmp/my-app', project: 'my-app', trigger: 'startup', installed: [{ name: 'pxl', source: 'a/b', uninstallCmd: 'rm -rf .agents/skills/pxl' }, { name: 'bare', source: 'a/b' }] })
+  const line = skillsLine({ dataDir, repo: '/tmp/my-app' })
+  assert.ok(line.includes('(my-app: rm -rf .agents/skills/pxl .claude/skills/pxl)'), line)
+  assert.ok(line.includes('(my-app: rm -rf .agents/skills/bare .claude/skills/bare)'), line)
+})
+
+test('aether-report --skills --line defaults to the repo of the working directory and to the session of CLAUDE_CODE_SESSION_ID (findings 11, 14)', (t) => {
+  const repo = makeRepo(t)
+  const other = makeRepo(t)
+  const dataDir = tempDir(t, 'aether-data-')
+  writeRun(dataDir, { repo: repo.dir, project: 'repo-one', trigger: 'startup', session: 's1', installed: [{ name: 'alpha', source: 'a/b' }] })
+  writeRun(dataDir, { repo: repo.dir, project: 'repo-one', trigger: 'startup', session: 's2', installed: [{ name: 'beta', source: 'a/b' }] })
+  writeRun(dataDir, { repo: other.dir, project: 'repo-two', trigger: 'delegate', session: 's1', errors: ['CLI missing'] })
+  const run = (args, env = {}) => execFileSync('node', [REPORT_BIN, '--skills', '--line', ...args], { cwd: repo.dir, env: REPORT_ENV(dataDir, env), encoding: 'utf8' }).trim()
+  const byDefault = run([])
+  assert.equal(byDefault.includes('CLI missing'), false, 'the other repo is not in the line')
+  assert.ok(byDefault.includes('alpha') && byDefault.includes('beta'), byDefault)
+  const bySession = run(['--session', 's2'])
+  assert.ok(bySession.includes('beta') && !bySession.includes('alpha'), bySession)
+  const byEnv = run([], { CLAUDE_CODE_SESSION_ID: 's1' })
+  assert.ok(byEnv.includes('alpha') && !byEnv.includes('beta'), byEnv)
+  const otherRepo = run(['--repo', other.dir])
+  assert.ok(otherRepo.includes('CLI missing') && !otherRepo.includes('alpha'), otherRepo)
 })

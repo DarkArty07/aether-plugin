@@ -44,3 +44,10 @@ test('plugin skills and agents: reflect autonomous project-scoped skill search a
   const reviewer = read('plugins/aether/agents/skill-reviewer.md')
   assert.match(reviewer, /only filter|sole filter|only gate/, 'the review and the fixed blocks are the only filter')
 })
+
+test('spec 060 finding 23: skills/SKILL.md says the system searches and the Lead searches by hand only when the search did not start', () => {
+  const text = read('plugins/aether/skills/skills/SKILL.md')
+  assert.match(text, /already searches/, 'the system searches by itself')
+  assert.match(text, /did not start/, 'the Lead searches by hand only when the background search did not start')
+  assert.match(text, /visible-signals notice/, 'the manual search still follows the visible-signals notice')
+})
