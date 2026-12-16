@@ -599,7 +599,6 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   // is in the output. A notice trimmed away below keeps its runs for the next start.
   let autoThrough = null
   let autoData = null
-  let autoDropped = false
   if (source === 'startup' && mainRoot !== null) {
     try {
       const { spawnAutoSkills, startupAutoNotice, autoRunCount } = require('./skill-auto.js')
@@ -723,7 +722,6 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     } else if (autoLine !== '') {
       autoLine = ''
       autoNews = ''
-      autoDropped = true
     } else if (lessonsLine !== '') {
       lessonsLine = ''
     } else if (memoryLine !== '') {
@@ -741,9 +739,10 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     noticeLines.pop()
   }
 
-  // The background runs the notice covered are shown now: marked once, so the next start does not repeat them (finding 12).
-  // A notice trimmed away above is not marked, and it comes back at the next start. A note must never stop startup.
-  if (autoThrough !== null && autoData && !autoDropped) {
+  // The background runs the notice covered are marked once, so the next start does not repeat them (finding 12). The mark
+  // moves on even when the line was trimmed away above: a line that never fits would otherwise grow the backlog without
+  // end (finding 14). The line is bounded, so a trim is rare. A note must never stop startup.
+  if (autoThrough !== null && autoData) {
     try {
       require('./skill-auto.js').markStartupNoticeShown({ dataDir: autoData, repo: mainRoot, through: autoThrough })
     } catch { /* A note must never stop startup. */ }

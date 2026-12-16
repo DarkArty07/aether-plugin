@@ -322,24 +322,71 @@ test('session-start: launches background skill search on subsequent sessions too
   assert.ok(raw.length <= PART_LIMIT, `${raw.length} characters exceeds ${PART_LIMIT}`)
 })
 
-test('an oversized skill line is trimmed out of the context and the person message, and the start stays within PART_LIMIT (spec 060 R10)', (t) => {
+// Spec 060 finding 14: the line is bounded (a few names per group, the rest counted, one short reason each), so 80 long
+// rejections fit and are told; a later start reports what is new and repeats nothing it already showed.
+test('80 long rejections fit in the skill line, and a later start reports only the new run (spec 060 R10, finding 14)', (t) => {
   const w = world(t)
   fs.mkdirSync(path.join(w.repo.dir, '.aether', 'runs'), { recursive: true })
   const rejected = Array.from({ length: 80 }, (_, i) => ({ name: `unsafe-${i}`, source: 'dev/pack', reasons: ['r'.repeat(180)] }))
-  recordAutoRun(w.data, { time: Date.now() - 60000, repo: w.repo.dir, project: w.repo.dir, trigger: 'startup', installed: [], rejected, errors: [] })
+  recordAutoRun(w.data, { time: Date.now() - 120000, repo: w.repo.dir, project: w.repo.dir, trigger: 'startup', installed: [], rejected, errors: [] })
   const spawner = () => ({ unref() {} })
-  const chunks = []
-  const input = { hook_event_name: 'SessionStart', session_id: 's2', source: 'startup', agent_type: 'aether:lead' }
-  const env = { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN, AETHER_DATA_DIR: w.data, CLAUDE_CONFIG_DIR: w.configDir, HOME: w.home, LANG: 'en_US.UTF-8' }
-  for (const key of ['LC_ALL', 'LC_MESSAGES', 'CLAUDE_ENV_FILE', 'AETHER_AUTO_SKILLS']) delete env[key]
-  main({ input, env, cwd: w.repo.dir, stdout: { write: (text) => chunks.push(text) }, spawner })
+  const run = (session) => {
+    const chunks = []
+    const input = { hook_event_name: 'SessionStart', session_id: session, source: 'startup', agent_type: 'aether:lead' }
+    const env = { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN, AETHER_DATA_DIR: w.data, CLAUDE_CONFIG_DIR: w.configDir, HOME: w.home, LANG: 'en_US.UTF-8' }
+    for (const key of ['LC_ALL', 'LC_MESSAGES', 'CLAUDE_ENV_FILE', 'AETHER_AUTO_SKILLS']) delete env[key]
+    main({ input, env, cwd: w.repo.dir, stdout: { write: (text) => chunks.push(text) }, spawner })
+    const raw = chunks.join('')
+    assert.ok(raw.length <= PART_LIMIT, `${raw.length} characters exceeds ${PART_LIMIT}`)
+    return JSON.parse(raw)
+  }
 
-  const raw = chunks.join('')
-  assert.ok(raw.length <= PART_LIMIT, `${raw.length} characters exceeds ${PART_LIMIT}`)
-  const out = JSON.parse(raw)
-  assert.ok(!out.hookSpecificOutput.additionalContext.includes('Aether skills:'), 'the context drops the line first')
-  assert.ok(!out.systemMessage.includes('Aether skills:'), 'the person message drops it too')
-  assert.ok(out.systemMessage.includes('No earlier session in this project.'), 'the continuity notice is kept')
+  const first = run('s2')
+  const line = first.hookSpecificOutput.additionalContext.split('\n\n').find((section) => section.startsWith('Aether skills:'))
+  assert.ok(line, 'the line fits and is kept in the context')
+  assert.ok(line.includes('rejected unsafe-0 (') && line.includes('(+75 more)'), line)
+  assert.ok(first.systemMessage.includes('Aether skills:'), 'the person message keeps it too')
+
+  // A new run after the first start: the second start names it, and does not repeat the 80 shown rejections.
+  recordAutoRun(w.data, {
+    time: Date.now(),
+    repo: w.repo.dir,
+    project: w.repo.dir,
+    trigger: 'delegate',
+    installed: [{ name: 'godot-ui-control', source: 'dev/pack', project: w.repo.dir, uninstallCmd: 'npx skills remove godot-ui-control' }],
+    rejected: [],
+    errors: [],
+  })
+  const second = run('s3')
+  assert.ok(second.systemMessage.includes('installed godot-ui-control'), second.systemMessage)
+  assert.equal(second.systemMessage.includes('unsafe-0'), false, 'the shown rejections are not repeated')
+})
+
+test('a skill line that still cannot fit is trimmed out of the context and the person message, the start stays within PART_LIMIT, and the next start moves on (spec 060 R10, finding 14)', (t) => {
+  const w = world(t)
+  fs.mkdirSync(path.join(w.repo.dir, '.aether', 'runs'), { recursive: true })
+  // An install whose project path alone is longer than the whole limit: no bound on the names makes the line fit.
+  const project = `/${'p'.repeat(PART_LIMIT + 500)}`
+  recordAutoRun(w.data, { time: Date.now() - 60000, repo: w.repo.dir, project: w.repo.dir, trigger: 'startup', installed: [{ name: 'godot-ui-control', source: 'dev/pack', project, uninstallCmd: 'npx skills remove godot-ui-control' }], rejected: [], errors: [] })
+  const spawner = () => ({ unref() {} })
+  const run = (session) => {
+    const chunks = []
+    const input = { hook_event_name: 'SessionStart', session_id: session, source: 'startup', agent_type: 'aether:lead' }
+    const env = { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN, AETHER_DATA_DIR: w.data, CLAUDE_CONFIG_DIR: w.configDir, HOME: w.home, LANG: 'en_US.UTF-8' }
+    for (const key of ['LC_ALL', 'LC_MESSAGES', 'CLAUDE_ENV_FILE', 'AETHER_AUTO_SKILLS']) delete env[key]
+    main({ input, env, cwd: w.repo.dir, stdout: { write: (text) => chunks.push(text) }, spawner })
+    const raw = chunks.join('')
+    assert.ok(raw.length <= PART_LIMIT, `${raw.length} characters exceeds ${PART_LIMIT}`)
+    return JSON.parse(raw)
+  }
+
+  const first = run('s2')
+  assert.ok(!first.hookSpecificOutput.additionalContext.includes('Aether skills:'), 'the context drops the line first')
+  assert.ok(!first.systemMessage.includes('Aether skills:'), 'the person message drops it too')
+  assert.ok(first.systemMessage.includes('No earlier session in this project.'), 'the continuity notice is kept')
+  // The cursor moves past the dropped run, so the backlog does not grow without end.
+  const second = run('s3')
+  assert.equal(second.systemMessage.includes('Aether skills:'), false, 'the dropped run is not carried to the next start')
 })
 
 test('a first startup whose background search launched drops the visible-signals notice and its topic record, and passes the session (spec 060 R10, finding 23)', (t) => {

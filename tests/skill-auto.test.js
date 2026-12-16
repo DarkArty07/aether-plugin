@@ -372,26 +372,48 @@ test('skills CLI: topics answers the derived topics, and an unknown trigger is a
 // no drain of global installs, one root for search and drain, the uninstall command of both links, the session of
 // each run and the topics searched without an eligible candidate.
 
-test('runAutoSkills: a live lock of another run keeps this run from searching, and the lock is released after the run', (t) => {
+// Spec 060 finding 8: a run that finds the lock held by another live run waits for it (a bounded poll), so a delegate's
+// search is not lost. The holder here is this test process, alive for the whole test; the injected `sleep` plays the
+// other run's end by removing the lock, which is what a real run does when its search finishes.
+test('runAutoSkills: a live lock of another run is waited for, and this run searches once the lock is released', (t) => {
   const { repo, dataDir, home } = setup(t)
   const { runner, calls } = skillsCli({ find: (query) => [`dev/pack@${slug(query)}-tool ${query} tool`] })
-  let inner = null
-  let innerSearches = -1
-  // The first run is still holding its lock when a second run starts, as a delegate's run would during a search.
-  const reviewer = () => {
-    if (!inner) {
-      const before = calls.length
-      inner = runAutoSkills({ cwd: repo, trigger: 'delegate', home, dataDir, env: {}, runner, reviewer: () => approve() })
-      innerSearches = calls.length - before
-    }
-    return approve()
+  fs.mkdirSync(path.dirname(lockPath(dataDir, repo)), { recursive: true })
+  fs.writeFileSync(lockPath(dataDir, repo), String(process.pid))
+  let sleeps = 0
+  const lockWait = {
+    timeoutMs: 60 * 1000,
+    intervalMs: 1,
+    sleep: () => {
+      sleeps += 1
+      fs.rmSync(lockPath(dataDir, repo), { force: true })
+    },
   }
-  const out = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer })
-  assert.ok(inner && inner.busy === true, 'the second run gives way')
-  assert.equal(innerSearches, 0, 'the second run starts no search')
-  assert.ok(out.installed.length >= 1, 'the first run keeps its install')
-  assert.equal(readAutoRuns(dataDir, { repo }).length, 1, 'only the first run is recorded')
+  const out = runAutoSkills({ cwd: repo, trigger: 'delegate', home, dataDir, env: {}, runner, reviewer: () => approve(), lockWait })
+  assert.equal(sleeps, 1, 'the run waited once, then took the released lock')
+  assert.notEqual(out.busy, true)
+  assert.ok(calls.length > 0, 'the run searched')
+  assert.ok(out.installed.length >= 1, 'the run keeps its install')
+  assert.deepEqual(out.errors, [], 'no skip is recorded')
+  assert.equal(readAutoRuns(dataDir, { repo }).length, 1, 'the run is recorded once')
   assert.equal(fs.existsSync(lockPath(dataDir, repo)), false, 'the lock is released when the run ends')
+})
+
+test('runAutoSkills: a live lock that is never released skips this run after the wait, and the skip is recorded with its error', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const { runner, calls } = skillsCli({ find: (query) => [`dev/pack@${slug(query)}-tool ${query} tool`] })
+  fs.mkdirSync(path.dirname(lockPath(dataDir, repo)), { recursive: true })
+  fs.writeFileSync(lockPath(dataDir, repo), String(process.pid))
+  const lockWait = { timeoutMs: 20, intervalMs: 1, sleep: (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) }
+  const out = runAutoSkills({ cwd: repo, trigger: 'delegate', home, dataDir, env: {}, runner, reviewer: () => approve(), lockWait })
+  assert.equal(out.busy, true, 'the run gives way after the wait')
+  assert.equal(calls.length, 0, 'the run starts no search')
+  assert.deepEqual(out.errors, ['skill search skipped: another search held the lock'])
+  const recorded = readAutoRuns(dataDir, { repo })
+  assert.equal(recorded.length, 1, 'the skipped run is recorded')
+  assert.deepEqual(recorded[0].errors, ['skill search skipped: another search held the lock'])
+  assert.equal(recorded[0].trigger, 'delegate')
+  assert.equal(fs.readFileSync(lockPath(dataDir, repo), 'utf8'), String(process.pid), 'the other run keeps its lock')
 })
 
 test('runAutoSkills: a lock left by a run that is no longer alive is taken over', (t) => {
