@@ -509,6 +509,9 @@ function spawnAutoSkills({ cwd, text = '', trigger = 'startup', session = null, 
   const childEnv = dataDir ? { ...env, AETHER_DATA_DIR: dataDir } : { ...env }
   try {
     const child = (spawner || defaultSpawner)(process.execPath, args, { cwd: cwd || process.cwd(), detached: true, stdio: 'ignore', env: childEnv })
+    // A failed spawn (EAGAIN, ENOMEM, a missing cwd) is reported as an 'error' event on a later tick, not as a throw:
+    // without a listener it would crash the caller (spec 060, sixth review, finding 11).
+    if (child && typeof child.on === 'function') child.on('error', () => {})
     child.unref()
     return { launched: true }
   } catch {

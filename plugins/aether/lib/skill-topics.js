@@ -184,7 +184,8 @@ function readProjectInstalls({ dataDir, cwd }) {
 }
 
 // The installs of this repository whose folder the owner removed (spec 060, fourth review finding 2): the record stays,
-// the folder is gone, and no install of the same name is still on disk.
+// the folder is gone, and no install of the same name is still on disk. A record whose project folder (entry.repo, the
+// worktree or checkout it was installed in) no longer exists was not removed by the owner: the worktree went (sixth review, finding 1).
 function removedInstalls({ dataDir, cwd }) {
   if (!dataDir) return []
   const here = canonicalRepo({ repo: mainRootOf(cwd || process.cwd()) })
@@ -192,6 +193,7 @@ function removedInstalls({ dataDir, cwd }) {
   return readInstalls(dataDir).filter((entry) => {
     if (!entry || typeof entry !== 'object' || entry.scope === 'global') return false
     if (typeof entry.name !== 'string' || !entry.name || typeof entry.path !== 'string' || !entry.path) return false
+    if (typeof entry.repo !== 'string' || !entry.repo || !fs.existsSync(entry.repo)) return false
     if (fs.existsSync(entry.path) || live.has(entry.name)) return false
     return canonicalRepo(entry) === here
   })
