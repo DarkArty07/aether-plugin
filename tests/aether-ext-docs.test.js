@@ -21,7 +21,7 @@ test('the guide page has a title, a description and an integer order, and the in
 
 test('the page explains the command, the variables with their defaults, /aeth-ext and the setup', () => {
   const text = read(PAGE)
-  for (const name of ['aeth-ext', 'AETH_EXT_URL', 'AETH_EXT_MODEL', 'AETH_EXT_KEY', 'AETH_EXT_CTX', 'AETH_EXT_MAX_TOKENS', 'AETH_EXT_COMPACT_PCT', '/aeth-ext on', '/aeth-ext off', '/aeth-ext status', '/aeth-ext models', '/aeth-ext model', 'authorization: Bearer', '/model', '/aether-ext:setup']) {
+  for (const name of ['aeth-ext', 'AETH_EXT_URL', 'AETH_EXT_MODEL', 'AETH_EXT_KEY', 'AETH_EXT_CTX', 'AETH_EXT_MAX_TOKENS', 'AETH_EXT_COMPACT_PCT', '/aeth-ext on', '/aeth-ext off', '/aeth-ext status', '/aeth-ext models', '/aeth-ext model', '/aeth-ext effort', 'authorization: Bearer', '/model', '/aether-ext:setup']) {
     assert.ok(text.includes(name), name)
   }
   for (const value of ['200000', '16384', '80']) assert.ok(text.includes(value), value)

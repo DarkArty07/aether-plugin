@@ -13,7 +13,10 @@ const OFF_TEXT = "Off: the session's Anthropic model answers."
 const CONTEXT_SUFFIX = ' The conversation is too long for this model. Compaction will be attempted when the turn ends with shortened tool outputs; if that fails, the notice will say what to do.'
 const PICKER_PANE_ID = 'aeth-ext-models'
 const PICKER_SELECT_KEY = 'aeth-ext-model-select'
-const ARGUMENT_HINT = 'on|off|status|models [text]|model <id>'
+const EFFORT_PANE_ID = 'aeth-ext-effort'
+const EFFORT_SELECT_KEY = 'aeth-ext-effort-select'
+const EFFORT_LEVELS = ['auto', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
+const ARGUMENT_HINT = 'on|off|status|models [text]|model <id>|effort [level]'
 const USAGE_TEXT = `Usage: /aeth-ext ${ARGUMENT_HINT}`
 const MODEL_CMD_PREFIX = '<local-command-stdout>Set model to '
 
@@ -111,15 +114,34 @@ function currentCtx(state, cfg) {
 }
 
 function statusText(state, cfg) {
-  return `${currentModel(state, cfg)} · ${formatK(state.lastTokens)}/${formatK(currentCtx(state, cfg))}`
+  const effort = state.effort ? ` · ${state.effort}` : ''
+  return `${currentModel(state, cfg)}${effort} · ${formatK(state.lastTokens)}/${formatK(currentCtx(state, cfg))}`
+}
+
+function effortPart(state) {
+  return state.effort ? `, effort ${state.effort}` : ''
 }
 
 function activeText(state, cfg) {
-  return `External model ${currentModel(state, cfg)} active (${hostOf(cfg.url)}, ${formatK(currentCtx(state, cfg))} ctx).`
+  return `External model ${currentModel(state, cfg)} active (${hostOf(cfg.url)}, ${formatK(currentCtx(state, cfg))} ctx${effortPart(state)}).`
 }
 
 function offStatusText(state, cfg) {
-  return `${OFF_TEXT} (Last external: ${currentModel(state, cfg)}, ${formatK(currentCtx(state, cfg))} ctx.)`
+  return `${OFF_TEXT} (Last external: ${currentModel(state, cfg)}, ${formatK(currentCtx(state, cfg))} ctx${effortPart(state)}.)`
+}
+
+// null means auto: no effort is sent, so the endpoint's default applies.
+function setEffort($, state, cfg, level) {
+  state.effort = level
+  if (state.enabled) setStatus($, statusText(state, cfg))
+}
+
+function effortConfirmation(level) {
+  return level ? `External effort set to ${level}.` : "External effort set to auto (the model's default; none is sent)."
+}
+
+function formatEffortListText(state) {
+  return `External effort levels: ${EFFORT_LEVELS.join(', ')}. Current: ${state.effort || 'auto'}. Use /aeth-ext effort <level>.`
 }
 
 function setStatus($, text) {
@@ -284,6 +306,7 @@ async function payloadFor(state, $, cfg, e) {
     configDir,
   }
   if (cfg.key) payload.key = cfg.key
+  if (state.effort) payload.effort = state.effort
   return payload
 }
 
@@ -296,6 +319,9 @@ export function register(on) {
     enabled: true,
     chosen: null,
     picker: null,
+    // The reasoning effort sent as output_config.effort; null (auto) sends none. Lives in the session only.
+    effort: null,
+    effortPicker: null,
     needsCompact: false,
     compactGuard: null,
     lastTokens: 0,
@@ -314,7 +340,7 @@ export function register(on) {
     try {
       await $.command.register({
         name: 'aeth-ext',
-        description: 'Control the external Lead model (on, off, status, models [text], model <id>).',
+        description: 'Control the external Lead model (on, off, status, models [text], model <id>, effort [level]).',
         argumentHint: ARGUMENT_HINT,
       })
     } catch {
@@ -397,6 +423,36 @@ export function register(on) {
       return { text: `External model switched to ${found.id} (${formatK(currentCtx(state, cfg))} ctx).${warn}` }
     }
 
+    if (raw === 'effort' || /^effort\s/.test(raw)) {
+      const level = raw.slice('effort'.length).trim()
+      if (level === '') {
+        state.effortPicker = { cfg }
+        let opened = null
+        try {
+          opened = await $.ui.open({ id: EFFORT_PANE_ID, title: 'External effort', focus: true, closeOnEscape: true, holdToasts: true })
+        } catch {
+          opened = null
+        }
+        if (!opened || !opened.isPlaced) {
+          state.effortPicker = null
+          if (opened && opened.isPlaced === false) {
+            try {
+              await $.ui.close({ id: EFFORT_PANE_ID })
+            } catch {
+              // Ignore close errors when pane could not be placed.
+            }
+          }
+          return { text: formatEffortListText(state) }
+        }
+        return { text: `Choose an effort for the external model in the picker (current: ${state.effort || 'auto'}).` }
+      }
+      if (/\s/.test(level)) return { text: USAGE_TEXT }
+      // Any other single token is stored as written: the endpoint decides what it accepts.
+      const chosen = level.toLowerCase() === 'auto' ? null : level
+      setEffort($, state, cfg, chosen)
+      return { text: effortConfirmation(chosen) }
+    }
+
     return { text: USAGE_TEXT }
   })
 
@@ -451,6 +507,42 @@ export function register(on) {
   on('ui.close', { id: PICKER_PANE_ID }, async ($, e, next) => {
     const res = await next(e)
     if (state.active) state.picker = null
+    return res
+  })
+
+  on('ui.render', { component: 'Pane', requestId: EFFORT_PANE_ID }, async ($, e, next) => {
+    const cfg = await config(state, $)
+    if (!cfg || !state.effortPicker) return next(e)
+    const { Box, Text, Select } = $.ui.resolve(e)
+    if (typeof Select !== 'function') return next(e)
+    const picker = state.effortPicker
+    const selectEl = Select({
+      key: EFFORT_SELECT_KEY,
+      label: 'External effort',
+      options: EFFORT_LEVELS.map((level) => ({ value: level, label: level === 'auto' ? 'auto (model default)' : level })),
+      value: state.effort || 'auto',
+      autoFocus: true,
+      onSelect: async (value) => {
+        const chosen = value === 'auto' ? null : value
+        setEffort($, state, picker.cfg, chosen)
+        state.effortPicker = null
+        try {
+          await $.ui.close({ id: EFFORT_PANE_ID })
+        } catch {
+          // Pane may already be closing.
+        }
+        logMessage($, effortConfirmation(chosen))
+      },
+    })
+    if (typeof Box === 'function' && typeof Text === 'function') {
+      return Box({ flexDirection: 'column', gap: 1, children: [Text({ children: 'Sent as output_config.effort in every request of the main thread and of compaction.' }), selectEl] })
+    }
+    return selectEl
+  })
+
+  on('ui.close', { id: EFFORT_PANE_ID }, async ($, e, next) => {
+    const res = await next(e)
+    if (state.active) state.effortPicker = null
     return res
   })
 
@@ -576,6 +668,7 @@ export function register(on) {
       configDir: '',
     }
     if (cfg.key) payload.key = cfg.key
+    if (state.effort) payload.effort = state.effort
     let final = null
     let error = null
     try {
