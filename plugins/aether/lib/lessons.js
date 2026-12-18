@@ -15,6 +15,7 @@ const { git, repoPaths } = require('./git.js')
 const { matchesAny, normalizePattern, patternsOverlap } = require('./globs.js')
 const { currentHarness, ensureExcluded } = require('./run.js')
 const { appendArchive, appendCaseEvent, caseState, causeKey, groupCases, normalizeRule, parseIssue, readArchive, readCaseEvents } = require('./lessons-cases.js')
+const delivery = require('./lessons-delivery.js')
 
 const LESSONS_FILE = path.join('.agents', 'lessons.jsonl')
 const PENDING_FILE = path.join('.aether', 'lessons-pending.jsonl')
@@ -32,7 +33,7 @@ const PENDING_WORK = /^lessons-pending\.jsonl\.(\d+)\.(\d+)\.work$/
 const WORK_STALE_MS = 10 * 60 * 1000
 
 const USAGE =
-  'usage: aether-lessons record --rule <text> [--scope <glob>]... [--cause <text>] [--evidence <text>]... [--job <run:id|task:id@session>]... [--case <cas-id>] [--id <id>] | list [--status active|promoted|retired|all] | match [--path <glob>]... [--max N] | candidates | promote --id <id> --to skill|agents|hook --target <path> | retire --id <id> [--reason <text>] | prune [--days N] [--dry-run] | pending | ingest [--from <file> | --keep <id>... --drop <id>...] | case merge <cas-id>... | case split <pen-id> | case link <cas-id> --issue <number|URL> | case close <cas-id> [--as corrected|dismissed] | case show <cas-id> | restore --id <pen-… | les-…>'
+  'usage: aether-lessons record --rule <text> [--scope <glob>]... [--cause <text>] [--evidence <text>]... [--job <run:id|task:id@session>]... [--case <cas-id>] [--id <id>] | list [--status active|promoted|retired|all] | match [--path <glob>]... [--max N] | candidates | promote --id <id> --to skill|agents|hook --target <path> | retire --id <id> [--reason <text>] | prune [--days N] [--dry-run] | pending | ingest [--from <file> | --keep <id>... --drop <id>...] | case merge <cas-id>... | case split <pen-id> | case link <cas-id> --issue <number|URL> | case close <cas-id> [--as corrected|dismissed] | case show <cas-id> | restore --id <pen-… | les-…> | recurrences'
 
 // Ledger functions take the root whose .agents/ holds the ledger: the worktree the caller works in (spec 061 R4).
 // Pending functions take the main checkout, whose .aether/ holds the pending list shared by every worktree.
@@ -437,7 +438,8 @@ function scopeMatches(lessonScope, targetPaths) {
   return lessonScope.some((g) => targetPaths.some((p) => patternsOverlap(g, p)))
 }
 
-function matchLessons(mainRoot, { paths = [], max = MAX_INJECT, maxChars = MAX_INJECT_CHARS } = {}) {
+// spec 066 R13: the selection of the brief, and the matching active rules the maximum count or the character limit left out.
+function matchLessonsDetailed(mainRoot, { paths = [], max = MAX_INJECT, maxChars = MAX_INJECT_CHARS } = {}) {
   const rawPaths = Array.isArray(paths) ? paths : [paths]
   const targets = rawPaths.filter(isText).map((p) => normalizePattern(p)).filter(Boolean)
   const matching = readLessons(mainRoot)
@@ -461,7 +463,12 @@ function matchLessons(mainRoot, { paths = [], max = MAX_INJECT, maxChars = MAX_I
     if (selected.length === 0 && lessonsSection(next).length > maxChars) break
     selected.push(lesson)
   }
-  return selected
+  // The loop stops at the first rule that does not fit, so every rule after the selection is left out.
+  return { selected, omitted: matching.slice(selected.length) }
+}
+
+function matchLessons(mainRoot, options = {}) {
+  return matchLessonsDetailed(mainRoot, options).selected
 }
 
 // spec 066 R10 to R12: a proposal counts the distinct known jobs of an active row, never its hits, so a skill needs two jobs and an
@@ -841,10 +848,20 @@ function dispatch(sub, rest, { mainRoot, ledgerRoot }, env) {
     return ingestPending(mainRoot, { from, ledgerRoot, keep, drop })
   }
   if (sub === 'case') return caseCommand(mainRoot, rest)
+  if (sub === 'recurrences') {
+    parseCli(rest)
+    // spec 066 R13 to R16: reads only; the deliveries and the pending findings come from the main checkout, the rules from the ledger.
+    const links = readCaseEvents(mainRoot).filter((event) => event.event === 'rule')
+    const recurrences = delivery.recurrences(delivery.readDeliveries(mainRoot), pendingFindings(mainRoot), readLessons(ledgerRoot), {
+      links,
+      roots: worktreeRoots(mainRoot),
+    })
+    return { recurrences }
+  }
   throw new Error(USAGE)
 }
 
-const SUBCOMMANDS = ['record', 'list', 'match', 'candidates', 'promote', 'retire', 'prune', 'pending', 'ingest', 'case', 'restore']
+const SUBCOMMANDS = ['record', 'list', 'match', 'candidates', 'promote', 'retire', 'prune', 'pending', 'ingest', 'case', 'restore', 'recurrences']
 
 function main(argv, { cwd = process.cwd(), env = process.env, stdout = process.stdout, stderr = process.stderr } = {}) {
   const sub = argv[0]
@@ -898,6 +915,7 @@ module.exports = {
   capturePending,
   ingestPending,
   matchLessons,
+  matchLessonsDetailed,
   lessonsSection,
   candidates,
   promoteLesson,

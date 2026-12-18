@@ -14,6 +14,7 @@ const { PLUGIN, PLAN_BIN, tempDir, makeRepo, compile, runBin } = require('./help
 const { task, plan } = require('./plan-fixtures.js')
 const lessons = require('../plugins/aether/lib/lessons.js')
 const lessonCases = require('../plugins/aether/lib/lessons-cases.js')
+const delivery = require('../plugins/aether/lib/lessons-delivery.js')
 const delegateTask = require('../plugins/aether/lib/delegate-task.js')
 const { parsePlan, renderBrief } = require('../plugins/aether/lib/plan.js')
 const { ladderCommand } = require('../plugins/aether/lib/wt-ladder.js')
@@ -957,4 +958,58 @@ test('R17: from a linked worktree, retire archives the row in the main checkout 
   assert.equal(cli(dir, ['restore', '--id', lesson.id]).status, 0)
   assert.deepEqual(lessons.readLessons(dir)[0], before)
   assert.ok(readArchive(repo.dir).some((a) => a.event === 'restore' && a.id === lesson.id))
+})
+
+test('R13: matchLessonsDetailed splits what entered the brief from what the limits left out; matchLessons is unchanged', (t) => {
+  const repo = makeRepo(t)
+  for (let i = 0; i < 7; i++) lessons.recordLesson(repo.dir, { scope: ['*'], rule: `Global rule number ${i}`, now: BASE + i * 1000 })
+  const d = lessons.matchLessonsDetailed(repo.dir, { paths: ['src/a.js'] })
+  assert.equal(d.selected.length, 5)
+  assert.equal(d.omitted.length, 2)
+  assert.deepEqual(lessons.matchLessons(repo.dir, { paths: ['src/a.js'] }).map((l) => l.id), d.selected.map((l) => l.id))
+  const tight = lessons.matchLessonsDetailed(repo.dir, { paths: ['src/a.js'], max: 10, maxChars: 300 })
+  assert.equal(tight.selected.length + tight.omitted.length, 7)
+  assert.ok(lessons.lessonsSection(tight.selected).length <= 300)
+})
+
+test('S9 S10 S14 R16: recurrences flags a rule delivered before the problem returned, and keeps omitted and without evidence apart', (t) => {
+  const repo = makeRepo(t)
+  const a = lessons.recordLesson(repo.dir, { scope: ['src/a.js'], rule: 'Missing null guard on config lookup', now: BASE }).lesson
+  const b = lessons.recordLesson(repo.dir, { scope: ['src/b.js'], rule: 'Close the handle on error', now: BASE }).lesson
+  const c = lessons.recordLesson(repo.dir, { scope: ['src/c.js'], rule: 'Pin the cache key', now: BASE }).lesson
+  const at = (ms) => new Date(BASE + ms).toISOString()
+  delivery.recordDelivery(repo.dir, [
+    { at: at(1000), job: 'run:run-a', task: 'task-1', lesson: a.id, state: 'delivered', via: 'swarm' },
+    { at: at(1000), job: 'run:run-a', task: 'task-2', lesson: b.id, state: 'omitted', via: 'swarm' },
+  ])
+  lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule: 'Missing null guard on config lookup', evidence: ['run:run-a', 'task:task-1'] }, { now: BASE + 5000 })
+  lessons.capturePending(repo.dir, { scope: ['src/b.js'], rule: 'Close the handle on error', evidence: ['run:run-a', 'task:task-2'] }, { now: BASE + 5000 })
+  lessons.capturePending(repo.dir, { scope: ['src/c.js'], rule: 'Pin the cache key', evidence: ['run:run-a', 'task:task-3'] }, { now: BASE + 5000 })
+  const r = cli(repo.dir, ['recurrences'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(r.json.recurrences.flagged.map((x) => x.lesson), [a.id])
+  assert.deepEqual(r.json.recurrences.omitted.map((x) => x.lesson), [b.id])
+  assert.deepEqual(r.json.recurrences.noEvidence.map((x) => x.lesson), [c.id])
+  assert.equal(fs.existsSync(path.join(repo.dir, '.aether', 'lessons-pending.jsonl')), true, 'recurrences writes nothing')
+})
+
+test('S14: an observation older than the delivery does not flag the rule', (t) => {
+  const repo = makeRepo(t)
+  const a = lessons.recordLesson(repo.dir, { scope: ['src/a.js'], rule: 'Missing null guard on config lookup', now: BASE }).lesson
+  lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule: 'Missing null guard on config lookup', evidence: ['run:run-a', 'task:task-1'] }, { now: BASE + 1000 })
+  delivery.recordDelivery(repo.dir, [{ at: new Date(BASE + 9000).toISOString(), job: 'run:run-a', task: 'task-1', lesson: a.id, state: 'delivered', via: 'swarm' }])
+  const r = cli(repo.dir, ['recurrences']).json.recurrences
+  assert.equal(r.flagged.length, 0)
+  assert.equal(r.noEvidence.length, 1)
+})
+
+test('R16: a rule rewritten by the Lead and tied with record --case is flagged by its case', (t) => {
+  const repo = makeRepo(t)
+  lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule: 'Missing null guard on config lookup', evidence: ['run:run-a', 'task:task-1'] }, { now: BASE + 5000 })
+  const id = cli(repo.dir, ['ingest']).json.cases[0].id
+  const rec = cli(repo.dir, ['record', '--rule', 'Always guard the config lookup', '--scope', 'src/a.js', '--job', 'run:run-a', '--case', id])
+  assert.equal(rec.status, 0, rec.stderr)
+  const lesson = lessons.readLessons(repo.dir)[0]
+  delivery.recordDelivery(repo.dir, [{ at: new Date(BASE + 1000).toISOString(), job: 'run:run-a', task: 'task-1', lesson: lesson.id, state: 'delivered', via: 'swarm' }])
+  assert.deepEqual(cli(repo.dir, ['recurrences']).json.recurrences.flagged.map((x) => x.lesson), [lesson.id])
 })
