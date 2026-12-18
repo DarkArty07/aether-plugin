@@ -142,7 +142,7 @@ test('components.md lists account-refusal.js among the loose modules, and the mo
 
 test('components.md declares the lessons family with lessons.js as its orchestrator and no longer lists lessons.js as loose (spec 066)', () => {
   const section = fs.readFileSync(path.join(__dirname, '..', 'docs', 'reference', 'components.md'), 'utf8').split(/^## /m).find((part) => part.startsWith('Library families'))
-  assert.match(section, /^\| lessons \| `lessons-` \| `lessons-cases\.js` \| `lessons\.js` \|$/m)
+  assert.match(section, /^\| lessons \| `lessons-` \| `lessons-cases\.js`, `lessons-delivery\.js` \| `lessons\.js` \|$/m)
   const loose = section.split('\n').find((line) => line.startsWith('Loose modules (no family):'))
   assert.ok(loose, 'the page lists the loose modules')
   assert.ok(!loose.includes('`lessons.js`'), 'lessons.js is not loose')
