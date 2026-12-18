@@ -117,7 +117,7 @@ This repository also declares project plan rules in `.specify/plan-rules.json`. 
 
 While the major version is 0, a minor version (`0.Y.0`) may break compatibility, and the changelog says so explicitly.
 
-1. bump `"version"` in `plugins/aether/.claude-plugin/plugin.json`, the version that `tests/launcher.test.js` pins, the `Version X.Y.Z` line of the README, and the first `Version X.Y.Z:` line of the [changelog](changelog.md); tests/docs-facts.test.js checks the last two; turn the changelog's `## Unreleased` entry into part of that new `Version X.Y.Z:` line;
+1. bump `"version"` in `plugins/aether/.claude-plugin/plugin.json`, the version that `tests/launcher.test.js` pins, the `Version X.Y.Z` line of the README, the first `Version X.Y.Z:` line of the [changelog](changelog.md) and both version labels in `site/index.html` (header and footer). Include any `## Unreleased` entry in that changelog entry. The documentation and site tests check these values.
 2. run `npm run check`;
 3. merge to `main`;
 4. in the main checkout, run `claude plugin tag plugins/aether`, which creates the tag `aether--v<version>`;
