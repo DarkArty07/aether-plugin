@@ -64,7 +64,6 @@ None.
 - A3. Los umbrales de dos y tres trabajos son los actuales del sistema (dos para skill, tres para regla o comprobación), ahora medidos en trabajos independientes. Base: C3.
 - A4. El archivo reversible es un archivo local junto al libro, nunca un borrado. Base: «Archivo reversible y trazable»; el dueño puede elegir otro lugar.
 - A5. La construcción se hace en una tanda, con revisión y examen; la reducción futura de errores reales no se mide en esta entrega. Base: «La reducción futura de errores reales no es demostrable en una sola ejecución».
-
 - A6. Las 201 observaciones están en la lista pendiente `.aether/lessons-pending.jsonl`, no en el almacén de autoobservación (`observe`), que guarda identificadores, clases y conteos y no hallazgos con dictamen. Base: el caso que motiva la tarjeta, dos problemas mencionados en nueve rondas, son hallazgos con dictamen. Si no es así, el Lead lo corrige antes de la corrida de R21.
 - A7. Los casos, las decisiones de unir o separar, los vínculos a issues y el archivo reversible son archivos locales junto a la lista pendiente y el libro, de solo agregar y con una línea por escritura. Base: R17, R19 y A4; es un detalle de diseño reversible.
 - A8. El vínculo a un issue no se verifica en la red: el Lead responde por que el issue existe. Base: «sin crearlo ni duplicarlo automáticamente» y la exclusión de servicios; el dueño puede pedir una comprobación con `gh`.
