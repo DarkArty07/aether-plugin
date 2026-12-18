@@ -13,6 +13,7 @@ const { spawnSync } = require('node:child_process')
 const { PLUGIN, PLAN_BIN, tempDir, makeRepo, compile, runBin } = require('./helpers.js')
 const { task, plan } = require('./plan-fixtures.js')
 const lessons = require('../plugins/aether/lib/lessons.js')
+const lessonCases = require('../plugins/aether/lib/lessons-cases.js')
 const delegateTask = require('../plugins/aether/lib/delegate-task.js')
 const { parsePlan, renderBrief } = require('../plugins/aether/lib/plan.js')
 const { ladderCommand } = require('../plugins/aether/lib/wt-ladder.js')
@@ -286,10 +287,10 @@ test('C4: candidates recommends skill/agents thresholds, promote marks promoted,
   repo.git('commit', '-q', '-m', 'add live.js')
 
   const now = Date.parse('2026-12-14T10:00:00Z')
-  // Skill candidate (2 hits)
-  for (let i = 0; i < 2; i++) lessons.recordLesson(repo.dir, { scope: ['src/live.js'], rule: 'Run edge suite before approving', now: now - 10 * DAY_MS })
-  // Agents candidate (3 hits)
-  for (let i = 0; i < 3; i++) lessons.recordLesson(repo.dir, { scope: ['src/live.js'], rule: 'Never mutate shared config in place', now: now - 5 * DAY_MS })
+  // Skill candidate (2 distinct jobs)
+  for (const job of ['run:run-a', 'run:run-b']) lessons.recordLesson(repo.dir, { scope: ['src/live.js'], rule: 'Run edge suite before approving', jobs: [job], now: now - 10 * DAY_MS })
+  // Agents candidate (3 distinct jobs)
+  for (const job of ['run:run-a', 'run:run-b', 'run:run-c']) lessons.recordLesson(repo.dir, { scope: ['src/live.js'], rule: 'Never mutate shared config in place', jobs: [job], now: now - 5 * DAY_MS })
   // Old 1-hit lesson (> 90 days) -> stale
   const oldRule = lessons.recordLesson(repo.dir, { scope: ['src/live.js'], rule: 'Ancient 1-hit note', now: now - 95 * DAY_MS }).lesson
   // Non-wildcard dead-scope lesson (file never committed / removed) -> dead-scope
@@ -297,7 +298,7 @@ test('C4: candidates recommends skill/agents thresholds, promote marks promoted,
   // Also capture one pending ruling
   lessons.capturePending(repo.dir, { scope: ['src/live.js'], rule: 'Pending review note' }, { now })
 
-  const cand = lessons.candidates(repo.dir)
+  const cand = lessons.candidates(repo.dir).candidates
   assert.equal(cand.length, 2)
   assert.equal(cand.find((c) => c.rule.includes('Never mutate')).recommendedTarget, 'agents')
   assert.equal(cand.find((c) => c.rule.includes('Run edge suite')).recommendedTarget, 'skill')
@@ -337,8 +338,127 @@ test('C4: candidates recommends skill/agents thresholds, promote marks promoted,
   const promoted = lessons.promoteLesson(repo.dir, { id: skillCand.id, to: 'skill', target: '.agents/skills/edge-suite/SKILL.md', now })
   assert.equal(promoted.status, 'promoted')
   assert.equal(promoted.promotedTo.kind, 'skill')
-  assert.equal(lessons.candidates(repo.dir).length, 1)
+  assert.equal(lessons.candidates(repo.dir).candidates.length, 1)
   assert.equal(lessons.matchLessons(repo.dir, { paths: ['src/live.js'] }).length, 1)
+})
+
+test('S7 R10: record --job adds one hit per distinct job; skill at two jobs, rule at three', (t) => {
+  const repo = makeRepo(t)
+  const rec = (job, rule = 'Check null before use') => cli(repo.dir, ['record', '--rule', rule, '--scope', 'src/a.js', '--job', job])
+  assert.equal(rec('run:run-a').status, 0)
+  rec('run:run-a')
+  assert.equal(lessons.readLessons(repo.dir)[0].hits, 1, 'the same job again adds nothing')
+  assert.deepEqual(cli(repo.dir, ['candidates']).json, { candidates: [], unidentified: [] })
+  rec('task:t-1@s-1')
+  let c = cli(repo.dir, ['candidates']).json
+  assert.equal(c.candidates.length, 1)
+  assert.equal(c.candidates[0].recommendedTarget, 'skill')
+  rec('task:t-1@s-2')
+  c = cli(repo.dir, ['candidates']).json
+  assert.equal(c.candidates[0].recommendedTarget, 'agents')
+})
+
+test('S12 R12: an entry with no job identity stays active and is injected, but is never proposed, and is listed apart', (t) => {
+  const repo = makeRepo(t)
+  for (let i = 0; i < 3; i++) cli(repo.dir, ['record', '--rule', 'No identity rule', '--scope', 'src/a.js'])
+  const row = lessons.readLessons(repo.dir)[0]
+  assert.equal(row.hits, 3)
+  assert.equal(row.status, 'active')
+  assert.equal(lessons.matchLessons(repo.dir, { paths: ['src/a.js'] }).length, 1)
+  const c = cli(repo.dir, ['candidates']).json
+  assert.deepEqual(c.candidates, [])
+  assert.equal(c.unidentified.length, 1)
+  assert.equal(c.unidentified[0].id, row.id)
+  assert.equal(c.unidentified[0].recommendedTarget, undefined, 'an unidentified entry has no recommended destination')
+})
+
+test('R10 R12: old calls without job mixed with one job do not reach two known jobs', (t) => {
+  const repo = makeRepo(t)
+  cli(repo.dir, ['record', '--rule', 'Mixed rule', '--scope', 'src/a.js'])
+  cli(repo.dir, ['record', '--rule', 'Mixed rule', '--scope', 'src/a.js'])
+  cli(repo.dir, ['record', '--rule', 'Mixed rule', '--scope', 'src/a.js', '--job', 'run:run-a'])
+  const c = cli(repo.dir, ['candidates']).json
+  assert.deepEqual(c.candidates, [])
+  assert.equal(c.unidentified.length, 1)
+})
+
+test('S8 R11: three tasks of one run are one job; a single job keeps a validated rule and proposes nothing', (t) => {
+  const repo = makeRepo(t)
+  for (const task of ['task-a', 'task-b', 'task-c']) {
+    lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule: 'Missing null guard on config lookup', cause: 'swarm-fix', evidence: ['run:run-a', `task:${task}`] }, { now: BASE + task.charCodeAt(5) })
+  }
+  const c = cli(repo.dir, ['ingest']).json.cases
+  assert.equal(c.length, 1)
+  assert.deepEqual(c[0].jobs, ['run:run-a'])
+  assert.equal(cli(repo.dir, ['ingest', '--keep', c[0].id]).status, 0)
+  const row = lessons.readLessons(repo.dir)[0]
+  assert.equal(row.status, 'active')
+  assert.deepEqual(row.jobs, ['run:run-a'])
+  assert.deepEqual(cli(repo.dir, ['candidates']).json.candidates, [])
+})
+
+test('S7 R11: four attempts and two reviews of one delegate task in one session are one job; two sessions are two', (t) => {
+  const repo = makeRepo(t)
+  const base = { scope: ['src/a.js'], rule: 'Missing null guard on config lookup', cause: 'verdict-fix' }
+  for (let a = 1; a <= 4; a++) lessons.capturePending(repo.dir, { ...base, evidence: ['task:t-1', 'session:s-1', `attempt:${a}`] }, { now: BASE + a })
+  for (const k of [1, 2]) lessons.capturePending(repo.dir, { ...base, evidence: ['task:t-1', 'session:s-1', `review:${k}`] }, { now: BASE + 10 + k })
+  let cs = cli(repo.dir, ['ingest']).json.cases
+  assert.equal(cs.length, 1)
+  assert.deepEqual(cs[0].jobs, ['task:t-1@s-1'])
+  lessons.capturePending(repo.dir, { ...base, evidence: ['task:t-1', 'session:s-2', 'attempt:1'] }, { now: BASE + 99 })
+  cs = cli(repo.dir, ['ingest']).json.cases
+  assert.deepEqual(cs[0].jobs.sort(), ['task:t-1@s-1', 'task:t-1@s-2'])
+  cli(repo.dir, ['ingest', '--keep', cs[0].id])
+  assert.equal(cli(repo.dir, ['candidates']).json.candidates.length, 1)
+})
+
+test('R12: a task with no session and no run is an unknown job and is not counted', (t) => {
+  const repo = makeRepo(t)
+  lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule: 'Orphan task rule', evidence: ['task:t-9', 'attempt:1'] }, { now: BASE })
+  const [one] = cli(repo.dir, ['ingest']).json.cases
+  assert.deepEqual(one.jobs, [])
+  cli(repo.dir, ['ingest', '--keep', one.id])
+  assert.equal(lessons.readLessons(repo.dir)[0].hits, 1)
+  assert.deepEqual(cli(repo.dir, ['candidates']).json.candidates, [])
+})
+
+test('R10: the startup promotion notice appears with enough jobs, in both languages, and not with mentions without a job', (t) => {
+  const repo = makeRepo(t)
+  for (let i = 0; i < 3; i++) lessons.recordLesson(repo.dir, { scope: ['src/a.js'], rule: 'No identity rule', now: BASE + i })
+  assert.doesNotMatch(lessons.startupNotice(repo.dir, { spanish: false }) || '', /ready to promote/)
+  for (const j of ['run:run-a', 'run:run-b']) lessons.recordLesson(repo.dir, { scope: ['src/b.js'], rule: 'Identified rule', jobs: [j], now: BASE + 100 })
+  assert.match(lessons.startupNotice(repo.dir, { spanish: false }), /1 lesson\(s\) ready to promote/)
+})
+
+test('R5 R10: record --case appends a rule event keyed by the pending mentions, then by the recorded rule once none remain', (t) => {
+  const repo = makeRepo(t)
+  const rule = 'Missing null guard on config lookup'
+  lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule, cause: 'swarm-fix', evidence: ['run:run-a'] }, { now: BASE })
+  const [one] = cli(repo.dir, ['ingest']).json.cases
+  assert.equal(cli(repo.dir, ['record', '--rule', rule, '--scope', 'src/a.js', '--case', one.id, '--job', 'run:run-a']).status, 0)
+  const rows = lessons.readLessons(repo.dir)
+  const ruleEvents = () => lessonCases.readCaseEvents(repo.dir).filter((e) => e.event === 'rule')
+  const [{ at, ...first }] = ruleEvents()
+  assert.equal(typeof at, 'string')
+  assert.deepEqual(first, { event: 'rule', case: one.id, keys: [lessonCases.causeKey({ scope: ['src/a.js'], rule })], lesson: rows[0].id })
+
+  assert.equal(cli(repo.dir, ['ingest', '--keep', one.id]).status, 0)
+  const other = 'Guard config lookups before use'
+  assert.equal(cli(repo.dir, ['record', '--rule', other, '--scope', 'src/a.js', '--case', one.id]).status, 0)
+  const second = ruleEvents()[1]
+  assert.deepEqual(second.keys, [lessonCases.causeKey({ scope: ['src/a.js'], rule: other })])
+
+  const bad = cli(repo.dir, ['record', '--rule', 'Unknown case rule', '--scope', 'src/a.js', '--case', 'cas-00000000'])
+  assert.equal(bad.status, 1)
+  assert.equal(lessons.readLessons(repo.dir).some((r) => r.rule === 'Unknown case rule'), false, 'an unknown case writes nothing')
+})
+
+test('R10: record --job refuses a value that is not a job identity and writes nothing', (t) => {
+  const repo = makeRepo(t)
+  const r = cli(repo.dir, ['record', '--rule', 'Bad job rule', '--scope', 'src/a.js', '--job', 'just-a-word'])
+  assert.equal(r.status, 1)
+  assert.match(r.stdout + r.stderr, /invalid --job/)
+  assert.deepEqual(lessons.readLessons(repo.dir), [])
 })
 
 // ---------------------------------------------------------------------------
