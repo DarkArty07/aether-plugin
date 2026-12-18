@@ -304,7 +304,7 @@ test('stop reminds once per pending lesson and per session, in both languages, a
   assert.ok(ctx1.indexOf('aether-delegate verdict') < ctx1.indexOf('aether-lessons pending'), 'the lessons line comes after the unverdicted one')
   const notified = store.readNote(w.dir, 's1').notifiedPendingLessons
   assert.equal(notified.length, 2)
-  assert.ok(notified.every((id) => /^pen-[0-9a-f]{8}$/.test(id)))
+  assert.ok(notified.every((id) => /^cas-[0-9a-f]{8}$/.test(id)))
 
   const again = run(w, 'stop', {})
   assert.equal(again.stdout, '', 'nothing repeats in the same session')
@@ -342,4 +342,29 @@ test('a failed pending-lesson reminder does not prevent the continuity note from
   assert.equal(note.lastMessage, 'Saved despite the reminder')
   assert.equal(note.updatedAt, 5000)
   assert.equal(note.notifiedPendingLessons, undefined)
+})
+
+test('R18: nine mentions of one defect and one of another are two cases in the notice, and are told once', (t) => {
+  const w = world(t)
+  for (let k = 1; k <= 9; k++) lessons.capturePending(w.repo.dir, { scope: ['src/a.js'], rule: 'Missing null guard on config lookup', evidence: ['run:run-a', `review:${k}`] }, { now: Date.parse('2026-12-14T10:00:00Z') + k * 1000 })
+  lessons.capturePending(w.repo.dir, { scope: ['src/b.js'], rule: 'Close the handle on error' }, { now: Date.parse('2026-12-14T11:00:00Z') })
+
+  const first = run(w, 'stop', {})
+  assert.equal(first.status, 0)
+  const ctx1 = JSON.parse(first.stdout).hookSpecificOutput.additionalContext
+  assert.match(ctx1, /there are 2 pending finding\(s\)/, 'the nine mentions of one defect count as one case')
+  assert.match(ctx1, /aether-lessons pending/)
+  assert.match(ctx1, /aether-lessons ingest --keep <id>/)
+  assert.match(ctx1, /aether-lessons ingest --drop <id>/)
+  const notified = store.readNote(w.dir, 's1').notifiedPendingLessons
+  assert.equal(notified.length, 2)
+  assert.ok(notified.every((id) => /^cas-[0-9a-f]{8}$/.test(id)), 'the notice stores case ids')
+
+  const again = run(w, 'stop', {})
+  assert.equal(again.stdout, '', 'a second Stop with no new case says nothing about lessons')
+
+  lessons.capturePending(w.repo.dir, { scope: ['src/a.js'], rule: 'Missing null guard on config lookup', evidence: ['run:run-a', 'review:10'] }, { now: Date.parse('2026-12-14T12:00:00Z') })
+  const tenth = run(w, 'stop', {})
+  assert.equal(tenth.stdout, '', 'a tenth mention of the same defect is not a new case')
+  assert.equal(store.readNote(w.dir, 's1').notifiedPendingLessons.length, 2)
 })

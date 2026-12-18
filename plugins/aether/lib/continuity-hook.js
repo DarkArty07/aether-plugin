@@ -100,25 +100,29 @@ function unverdictedStopMessage(items, es) {
     : `Aether continuity: delegated task result(s) arrived without a verdict in this session: ${list}. Judge each result and run: aether-delegate verdict --task <id> --verdict approve|fix|infeasible before closing the work.`
 }
 
-// The reminder of the pending lessons at Stop (spec 061 R5): one line that says how many findings wait in the shared pending
-// list and what to do, from the work's worktree. Spanish or English as the unverdicted message is.
+// The reminder of the pending lessons at Stop (spec 061 R5, spec 066 R18): one line that says how many cases wait in the shared
+// pending list and what to do, from the work's worktree. Spanish or English as the unverdicted message is.
 function pendingLessonsMessage(count, es) {
   return es
     ? `Aether lecciones: hay ${count} hallazgo(s) pendiente(s) en \`.aether/lessons-pending.jsonl\`. Desde el worktree del trabajo: corre \`aether-lessons pending\`; conserva con \`aether-lessons ingest --keep <id>\` cada regla reutilizable del proyecto (o redáctala con \`aether-lessons record\` y suelta el original), suelta el resto con \`aether-lessons ingest --drop <id>\`, y guarda \`.agents/lessons.jsonl\` en la rama del trabajo.`
     : `Aether lessons: there are ${count} pending finding(s) in \`.aether/lessons-pending.jsonl\`. From the work's worktree: run \`aether-lessons pending\`; keep each reusable project rule with \`aether-lessons ingest --keep <id>\` (or reword it with \`aether-lessons record\` and drop the original), drop the rest with \`aether-lessons ingest --drop <id>\`, and commit \`.agents/lessons.jsonl\` in the work's branch.`
 }
 
-// The findings of the shared pending list that this session has not been told about (spec 061 R5), or null when none. Only
-// the main checkout's list is read: a leftover copy is counted by no notice (S5).
+// The cases of the shared pending list that this session has not been told about (spec 066 R18), or null when none. A case
+// is told once by its id (cas-…): a mention added to a notified case is not fresh, while a new case is. The cases are the
+// ones ingest previews, read from the main checkout's list with --from, which writes nothing: a leftover copy is counted by
+// no notice (S5).
 function pendingLessonsNotice(cwd, prior, es) {
   if (typeof cwd !== 'string' || cwd === '') return null
-  const { pendingFindings } = require('./lessons.js')
+  const { ingestPending, pendingFindings, pendingPath } = require('./lessons.js')
   const mainRoot = mainRootOf(cwd)
   if (!mainRoot) return null
+  if (pendingFindings(mainRoot).length === 0) return null
+  const { cases } = ingestPending(mainRoot, { from: pendingPath(mainRoot) })
   const notified = Array.isArray(prior.notifiedPendingLessons) ? prior.notifiedPendingLessons : []
-  const fresh = pendingFindings(mainRoot).filter((finding) => !notified.includes(finding.id))
+  const fresh = cases.filter((item) => !notified.includes(item.id))
   if (fresh.length === 0) return null
-  return { ids: fresh.map((finding) => finding.id), message: pendingLessonsMessage(fresh.length, es) }
+  return { ids: fresh.map((item) => item.id), message: pendingLessonsMessage(fresh.length, es) }
 }
 
 // Writes the hook's part into the note of input.session_id (creating the note when it is missing), then refreshes the
