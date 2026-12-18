@@ -243,14 +243,15 @@ test('C3: delegate-task verdict fix, wt-ladder fix, and report.recordFinding cap
 
   // Ingest deduplicates matching findings into .agents/lessons.jsonl and removes pending file
   const ingested = lessons.ingestPending(repo.dir, { keep: lessons.pendingFindings(repo.dir).map((f) => f.id) })
-  assert.equal(ingested.ingested, 3)
+  // Spec 066 R23: ingested counts cases, and the two captures of the same rule in one scope are one case (one ruling).
+  assert.equal(ingested.ingested, 2)
   assert.equal(ingested.created, 2)
-  assert.equal(ingested.updated, 1)
+  assert.equal(ingested.updated, 0)
   assert.equal(fs.existsSync(pFile), false)
 
   const all = lessons.readLessons(repo.dir)
   const duplicated = all.find((l) => l.rule === 'Missing null guard on config lookup')
-  assert.equal(duplicated.hits, 2)
+  assert.equal(duplicated.hits, 1)
   const reviewRule = all.find((l) => l.cause === 'review-ruling')
   assert.ok(reviewRule.rule.includes('Export shared parser instead of duplicating it (discarded: out of scope)'))
 })
