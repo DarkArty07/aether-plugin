@@ -6,7 +6,7 @@
 
 const os = require('node:os')
 const { harnessProcess, continuityDir, isSpanish, readNote, updateNote, writeNote } = require('./continuity-store.js')
-const { currentBranch, git, head, repoPaths } = require('./git.js')
+const { currentBranch, head, repoPaths } = require('./git.js')
 const { markerFile, readMark, touchSession } = require('./session.js')
 const { writeFileAtomic } = require('./common.js')
 const { dataDir, ensureExcluded, currentHarness } = require('./run.js')
@@ -108,34 +108,18 @@ function pendingLessonsMessage(count, es) {
     : `Aether lessons: there are ${count} pending finding(s) in \`.aether/lessons-pending.jsonl\`. From the work's worktree: run \`aether-lessons pending\`; keep each reusable project rule with \`aether-lessons ingest --keep <id>\` (or reword it with \`aether-lessons record\` and drop the original), drop the rest with \`aether-lessons ingest --drop <id>\`, and commit \`.agents/lessons.jsonl\` in the work's branch.`
 }
 
-// The worktree roots of the repository at mainRoot, which the cause grouping strips from a rule (spec 066 R3). The same list
-// as lessons.js reads, so the notice counts the cases that ingest previews.
-function worktreeRootsOf(mainRoot) {
-  try {
-    const res = git(['worktree', 'list', '--porcelain'], mainRoot, { allowFail: true })
-    if (res.status !== 0) return []
-    return res.stdout
-      .split('\n')
-      .filter((line) => line.startsWith('worktree '))
-      .map((line) => line.slice('worktree '.length))
-  } catch {
-    return []
-  }
-}
-
 // The cases of the shared pending list that this session has not been told about (spec 066 R18), or null when none. A case
-// is told once by its id (cas-…): a mention added to a notified case is not fresh, while a new case is. Only the main
-// checkout's list is read: a leftover copy is counted by no notice (S5).
+// is told once by its id (cas-…): a mention added to a notified case is not fresh, while a new case is. The cases are the
+// ones ingest previews, read from the main checkout's list with --from, which writes nothing: a leftover copy is counted by
+// no notice (S5).
 function pendingLessonsNotice(cwd, prior, es) {
   if (typeof cwd !== 'string' || cwd === '') return null
-  const { pendingFindings } = require('./lessons.js')
-  const { groupCases, readCaseEvents } = require('./lessons-cases.js')
+  const { ingestPending, pendingFindings, pendingPath } = require('./lessons.js')
   const mainRoot = mainRootOf(cwd)
   if (!mainRoot) return null
-  const findings = pendingFindings(mainRoot)
-  if (findings.length === 0) return null
+  if (pendingFindings(mainRoot).length === 0) return null
+  const { cases } = ingestPending(mainRoot, { from: pendingPath(mainRoot) })
   const notified = Array.isArray(prior.notifiedPendingLessons) ? prior.notifiedPendingLessons : []
-  const cases = groupCases(findings, readCaseEvents(mainRoot), { roots: worktreeRootsOf(mainRoot) })
   const fresh = cases.filter((item) => !notified.includes(item.id))
   if (fresh.length === 0) return null
   return { ids: fresh.map((item) => item.id), message: pendingLessonsMessage(fresh.length, es) }
