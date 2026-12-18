@@ -835,7 +835,11 @@ async function begin(input, deps = {}) {
     log.appendEntry(r.dataDir, launch)
     if (lessonMatch !== null && session !== null && repo !== null) {
       const deliveries = deliveryLines(lessonMatch, { job: delegateJob(session, id), task: id, at: new Date(time).toISOString() })
-      if (deliveries.length > 0) recordDelivery(repo, deliveries)
+      if (deliveries.length > 0) {
+        try { recordDelivery(repo, deliveries) } catch {
+          // A failed delivery record cannot abort a launch already written to the log.
+        }
+      }
     }
     if (loadedSkills && loadedSkills.length > 0) {
       try {

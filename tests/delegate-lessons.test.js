@@ -2,6 +2,8 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
 const { tempDir, makeRepo } = require('./helpers.js')
 const lessons = require('../plugins/aether/lib/lessons.js')
 const cases = require('../plugins/aether/lib/lessons-cases.js')
@@ -15,6 +17,17 @@ const prompt = (task) => `AETHER-TASK: ${task}\nAETHER-OWNS: src/a.js\nAETHER-TE
 const call = (session, text) => ({ ...(session ? { session } : {}), event: { subagent_type: 'general-purpose', description: 'work', prompt: text } })
 const begin = (session, task, d) => delegateTask.begin(call(session, prompt(task)), d)
 const fix = (task, d, over = {}) => delegateTask.verdict({ task, verdict: 'fix', findings: ['src/a.js:5: Missing null guard on config lookup'], ...over }, d)
+
+test('a failed delivery record does not abort an editing launch', async (t) => {
+  const repo = makeRepo(t)
+  lessons.recordLesson(repo.dir, { scope: ['*'], rule: 'Global rule', now: Date.parse('2026-12-01T10:00:00Z') })
+  fs.mkdirSync(path.join(repo.dir, '.aether', 'lessons-delivery.jsonl'), { recursive: true })
+  const begun = await begin('s-1', 't-1', deps(t, repo))
+  assert.equal(begun.args.isolation, 'worktree')
+  assert.equal(begun.args.model, 'haiku')
+  assert.ok(begun.args.prompt.includes('Global rule'))
+  assert.ok(begun.notes.length > 0)
+})
 
 test('R13: a delegate gets one delivered line per rule that entered its prompt, and one omitted per rule the limits left out', async (t) => {
   const repo = makeRepo(t)
