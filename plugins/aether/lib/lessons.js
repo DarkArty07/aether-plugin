@@ -14,7 +14,7 @@ const { isObject, isText, parseJson, readTextOrEmpty, writeAtomic } = require('.
 const { git, repoPaths } = require('./git.js')
 const { matchesAny, normalizePattern, patternsOverlap } = require('./globs.js')
 const { currentHarness, ensureExcluded } = require('./run.js')
-const { appendArchive, appendCaseEvent, caseState, causeKey, groupCases, parseIssue, readCaseEvents } = require('./lessons-cases.js')
+const { appendArchive, appendCaseEvent, caseState, causeKey, groupCases, normalizeRule, parseIssue, readCaseEvents } = require('./lessons-cases.js')
 
 const LESSONS_FILE = path.join('.agents', 'lessons.jsonl')
 const PENDING_FILE = path.join('.aether', 'lessons-pending.jsonl')
@@ -39,15 +39,6 @@ const USAGE =
 const lessonsPath = (mainRoot) => path.join(mainRoot, LESSONS_FILE)
 const pendingPath = (mainRoot) => path.join(mainRoot, PENDING_FILE)
 const isPendingEntry = (r) => isObject(r) && isText(r.rule)
-
-function normalizeRule(text) {
-  return String(text || '')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, ' ')
-}
 
 function normalizeScope(scope) {
   const list = Array.isArray(scope) ? scope : scope == null ? [] : [scope]
