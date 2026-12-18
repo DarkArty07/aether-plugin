@@ -38,7 +38,9 @@ const { readGenerated } = require('./plan.js')
 const { selectSkills, skillsSection, parseSkillNames } = require('./skill-brief.js')
 const { recordUse } = require('./skill-registry.js')
 const { validAlternates } = require('./delegate-chain.js')
-const { matchLessons, lessonsSection, capturePending } = require('./lessons.js')
+const { matchLessonsDetailed, lessonsSection, capturePending } = require('./lessons.js')
+const { delegateJob } = require('./lessons-cases.js')
+const { recordDelivery } = require('./lessons-delivery.js')
 
 const ID_RE = /^[A-Za-z0-9_-]+$/
 const TASK_PREFIX = 'AETHER-TASK:'
@@ -756,7 +758,8 @@ async function begin(input, deps = {}) {
     if (edits && brief.owns.length > 0) {
       try { ledgerRoot = repoPaths(r.cwd).worktree } catch {}
     }
-    const lessonsText = ledgerRoot ? lessonsSection(matchLessons(ledgerRoot, { paths: brief.owns })).trimEnd() : ''
+    const lessonMatch = ledgerRoot ? matchLessonsDetailed(ledgerRoot, { paths: brief.owns }) : null
+    const lessonsText = lessonMatch ? lessonsSection(lessonMatch.selected).trimEnd() : ''
     if (lessonsText) {
       claudePrompt = `${claudePrompt.trimEnd()}\n\n${lessonsText}`
       externalPrompt = `${externalPrompt.trimEnd()}\n\n${lessonsText}`
@@ -830,6 +833,10 @@ async function begin(input, deps = {}) {
     if (tree !== null) launch.tree = tree
     if (outside !== null) launch.outside = outside
     log.appendEntry(r.dataDir, launch)
+    if (lessonMatch !== null && session !== null && repo !== null) {
+      const deliveries = deliveryLines(lessonMatch, { job: delegateJob(session, id), task: id, at: new Date(time).toISOString() })
+      if (deliveries.length > 0) recordDelivery(repo, deliveries)
+    }
     if (loadedSkills && loadedSkills.length > 0) {
       try {
         recordUse(r.dataDir, { session, kind: 'delegate', task: id, skills: launch.skills, time, repo })
@@ -980,6 +987,13 @@ function parsedFindings(findings) {
   return { parsed }
 }
 
+// spec 066 R13, R14: one delivery line per rule the launch's prompt carries and one per rule the limits left out, all on the
+// launch's job. The selection is what the prompt carries; with no rule to carry and none left out, nothing is written.
+function deliveryLines({ selected, omitted }, { job, task, at }) {
+  const line = (rule, state) => ({ at, job, task, lesson: rule.id, state, via: 'delegate' })
+  return [...selected.map((rule) => line(rule, 'delivered')), ...omitted.map((rule) => line(rule, 'omitted'))]
+}
+
 // The session a verdict belongs to: the one it names, or the one of the task's last launch.
 function sessionOf(dataDir, task, session) {
   if (typeof session === 'string' && session) return session
@@ -1071,7 +1085,9 @@ async function verdict(input, deps = {}) {
     })
     if (kind === 'fix' && repo && verdictInput.findings.length > 0) {
       for (const f of verdictInput.findings) {
-        capturePending(repo, { scope: [f.file], rule: f.what, cause: 'verdict-fix', evidence: [`task:${task}`, `attempt:${launch.attempt}`] }, { now: r.now() })
+        // spec 066 R11: the session of the verdict makes the job of the capture; a task with no session has no job.
+        const evidence = [`task:${task}`, ...(session ? [`session:${session}`] : []), `attempt:${launch.attempt}`]
+        capturePending(repo, { scope: [f.file], rule: f.what, cause: 'verdict-fix', evidence }, { now: r.now() })
       }
     }
     // An approved external unit's corrected Owns goes into the unit's graph here, so every way of merging it reads the
