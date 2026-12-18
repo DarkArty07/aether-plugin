@@ -14,6 +14,16 @@ const ARCHIVE_FILE = path.join('.aether', 'lessons-archive.jsonl')
 
 const sha8 = (text) => crypto.createHash('sha1').update(text).digest('hex').slice(0, 8)
 
+// The one normalization of a rule's text, shared with lessons.js (which imports it from here, so lib/ keeps no require cycle).
+function normalizeRule(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, ' ')
+}
+
 // spec 066 R3: removes each worktree root (with the path under it, keeping the relative part) and the line and column numbers.
 function stripPlace(text, roots) {
   let out = String(text ?? '')
@@ -31,7 +41,6 @@ function stripPlace(text, roots) {
 
 // spec 066 R3: the fingerprint of a cause, eight hex digits over the scope and the normalized rule, with no place in it.
 function causeKey(entry, { roots = [] } = {}) {
-  const { normalizeRule } = require('./lessons.js')
   const scopes = Array.isArray(entry.scope) ? entry.scope : [entry.scope]
   const scope = scopes
     .filter((item) => typeof item === 'string')
@@ -198,6 +207,7 @@ const appendArchive = (mainRoot, record) => appendLine(archivePath(mainRoot), re
 const readArchive = (mainRoot) => readLines(archivePath(mainRoot))
 
 module.exports = {
+  normalizeRule,
   causeKey,
   jobOf,
   swarmJob,

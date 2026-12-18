@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict'
 
-// aether-lessons <record|list|match|candidates|promote|retire|prune|pending|ingest>
+// aether-lessons <record|list|match|candidates|promote|retire|prune|pending|ingest|case>
 // Manages .agents/lessons.jsonl and git-excluded .aether/lessons-pending.jsonl.
 
 const path = require('node:path')
