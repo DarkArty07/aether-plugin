@@ -36,6 +36,9 @@ function isSafeToDelete(target, mainRoot) {
     path.join(aether, 'worktrees'),
     path.join(aether, 'pending.jsonl'),
     path.join(aether, 'lessons-pending.jsonl'),
+    path.join(aether, 'lessons-cases.jsonl'),
+    path.join(aether, 'lessons-delivery.jsonl'),
+    path.join(aether, 'lessons-archive.jsonl'),
   ]
   for (const f of forbidden) {
     if (resolvedTarget === f || containsPath(f, resolvedTarget)) {
@@ -345,6 +348,7 @@ module.exports = {
   STAMP_INTERVAL_MS,
   TMP_HOURS,
   WORK_DAYS,
+  isSafeToDelete,
   stampFile,
   stampDue,
   writeStamp,

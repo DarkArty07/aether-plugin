@@ -32,6 +32,9 @@ La estructura interna sigue el mapa definido en `plugins/aether/lib/tree-map.js`
 | `broken-runs/` | Estado en cuarentena de corridas corruptas o interrumpidas | aether-plan | hasta limpiar | nunca |
 | `pending.jsonl` | Registro de comandos irreversibles pendientes del sí del dueño | aether-guard | permanente | nunca |
 | `lessons-pending.jsonl` | Hallazgos autocapturados de delegados y swarm pendientes de resolver con `aether-lessons ingest --keep` o `--drop`; en el checkout principal, compartida por todos los worktrees | aether-delegate, aether-wt, aether-report | hasta resolverlos | nunca |
+| `lessons-cases.jsonl` | Casos de hallazgos capturados: uniones, separaciones, vínculos con issues, cierres y reglas del Lead | aether-lessons | permanente | nunca |
+| `lessons-delivery.jsonl` | Qué reglas recibió cada unidad de delegado y de swarm, o cuáles se omitieron | aether-delegate, aether-wt | permanente | nunca |
+| `lessons-archive.jsonl` | Archivo reversible de hallazgos resueltos y reglas retiradas, restaurable con aether-lessons restore | aether-lessons | permanente | nunca |
 | `runs/` | Directorios de estado de corridas activas y completadas | aether-plan | hasta limpiar | nunca |
 | `worktrees/` | Copias de trabajo de unidades de una corrida (<run>/<task>) | aether-wt | hasta el fin de la corrida | nunca |
 | `worktrees/lanes/` | Copias de trabajo desechables para llamadas de lectura (<run>/<call>) | aether-lane | hasta el fin de la llamada | nunca |
