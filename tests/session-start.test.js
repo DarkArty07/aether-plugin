@@ -685,7 +685,7 @@ test('R6: a startup puts the lessons line in systemMessage, and the promote coun
   const wt = tempDir(t, 'aether-linked-')
   repo.git('worktree', 'add', '-q', wt, '-b', 'wt-startup')
   lessons.capturePending(repo.dir, { scope: ['*'], rule: 'A pending startup finding' })
-  for (let i = 0; i < 2; i++) lessons.recordLesson(repo.dir, { scope: ['*'], rule: 'A candidate in the main checkout' })
+  for (const job of ['run:run-a', 'run:run-b']) lessons.recordLesson(repo.dir, { scope: ['*'], rule: 'A candidate in the main checkout', jobs: [job] })
   const english = { LANG: 'en_US.UTF-8', LC_ALL: '', LC_MESSAGES: '' }
 
   const fromWorktree = start(wt, tempDir(t, 'aether-data-'), { env: english }).out
@@ -695,4 +695,16 @@ test('R6: a startup puts the lessons line in systemMessage, and the promote coun
 
   const fromMain = start(repo.dir, tempDir(t, 'aether-data-'), { env: english }).out
   assert.match(fromMain.hookSpecificOutput.additionalContext, /1 lesson\(s\) ready to promote/)
+})
+
+test('R10 R12: mentions with no job identity raise no promotion notice, however many there are', (t) => {
+  const lessons = require('../plugins/aether/lib/lessons.js')
+  const repo = makeRepo(t)
+  for (let i = 0; i < 3; i++) lessons.recordLesson(repo.dir, { scope: ['*'], rule: 'An unidentified mention' })
+  const english = { LANG: 'en_US.UTF-8', LC_ALL: '', LC_MESSAGES: '' }
+
+  const out = start(repo.dir, tempDir(t, 'aether-data-'), { env: english }).out
+  const context = out?.hookSpecificOutput?.additionalContext ?? ''
+  assert.doesNotMatch(context, /ready to promote/)
+  assert.doesNotMatch(context, /Aether lessons:/)
 })

@@ -3,7 +3,7 @@
 // Universal learning and errors ledger for spec 058: stores verified project rules in
 // .agents/lessons.jsonl (git-tracked, shared across harnesses), auto-captures delegate and swarm
 // rulings into git-excluded .aether/lessons-pending.jsonl, injects matching rules by scope,
-// surfaces promotion candidates (skills at 2 hits, AGENTS.md/guard at 3 hits), and prunes stale
+// surfaces promotion candidates (skills at 2 known jobs, AGENTS.md/guard at 3; spec 066 R10), and prunes stale
 // or dead-scope entries.
 // Family: lessons.
 
@@ -32,7 +32,7 @@ const PENDING_WORK = /^lessons-pending\.jsonl\.(\d+)\.(\d+)\.work$/
 const WORK_STALE_MS = 10 * 60 * 1000
 
 const USAGE =
-  'usage: aether-lessons record --rule <text> [--scope <glob>]... [--cause <text>] [--evidence <text>]... [--id <id>] | list [--status active|promoted|retired|all] | match [--path <glob>]... [--max N] | candidates | promote --id <id> --to skill|agents|hook --target <path> | retire --id <id> [--reason <text>] | prune [--days N] [--dry-run] | pending | ingest [--from <file> | --keep <id>... --drop <id>...] | case merge <cas-id>... | case split <pen-id> | case link <cas-id> --issue <number|URL> | case close <cas-id> [--as corrected|dismissed] | case show <cas-id> | restore --id <pen-… | les-…>'
+  'usage: aether-lessons record --rule <text> [--scope <glob>]... [--cause <text>] [--evidence <text>]... [--job <run:id|task:id@session>]... [--case <cas-id>] [--id <id>] | list [--status active|promoted|retired|all] | match [--path <glob>]... [--max N] | candidates | promote --id <id> --to skill|agents|hook --target <path> | retire --id <id> [--reason <text>] | prune [--days N] [--dry-run] | pending | ingest [--from <file> | --keep <id>... --drop <id>...] | case merge <cas-id>... | case split <pen-id> | case link <cas-id> --issue <number|URL> | case close <cas-id> [--as corrected|dismissed] | case show <cas-id> | restore --id <pen-… | les-…>'
 
 // Ledger functions take the root whose .agents/ holds the ledger: the worktree the caller works in (spec 061 R4).
 // Pending functions take the main checkout, whose .aether/ holds the pending list shared by every worktree.
@@ -148,9 +148,21 @@ function cleanEvidence(evidence) {
   return [...new Set(raw.filter(isText).map((s) => s.trim()).filter(Boolean))]
 }
 
+// The distinct known jobs of a list (spec 066 R11, R12): a job is text; an empty or missing one counts for nothing.
+const distinctJobs = (jobs) => [...new Set((Array.isArray(jobs) ? jobs : []).filter(isText).map((job) => job.trim()).filter(Boolean))]
+
+// A job is `run:<id>` or `task:<id>@<session>` (spec 066 R4, R5). The CLI refuses any other value (spec 066 R10).
+const JOB_SHAPE = /^(run:\S+|task:\S+@\S+)$/
+function parseJob(job) {
+  const trimmed = String(job).trim()
+  if (!JOB_SHAPE.test(trimmed)) throw new Error(`invalid --job: ${job}`)
+  return trimmed
+}
+
 // Adds a rule to rows, or counts a hit on the rule it matches (spec 058). The caller writes rows; a batch writes once.
-// `jobs` is accepted and not stored yet (spec 066 R14 stores it with the job record).
-function upsertLesson(rows, { rule, scope = ['*'], cause = 'manual', evidence = [], id = null, harness = currentHarness(), now = Date.now() } = {}) {
+// `jobs` (spec 066 R10 to R12) names the jobs that met the rule: with it the row stores the distinct jobs and its hits grow by one
+// per job it did not have yet; without it hits grow by one per call and the row keeps the jobs it had. The caller writes rows.
+function upsertLesson(rows, { rule, scope = ['*'], cause = 'manual', evidence = [], id = null, harness = currentHarness(), jobs = null, now = Date.now() } = {}) {
   if (!isText(rule) || !rule.trim()) throw new Error('record requires a non-empty --rule')
   const normScope = normalizeScope(scope)
   const cleanRule = rule.trim()
@@ -159,6 +171,7 @@ function upsertLesson(rows, { rule, scope = ['*'], cause = 'manual', evidence = 
   const iso = new Date(now).toISOString()
   const ev = cleanEvidence(evidence)
   const scopeKey = normScope.join(',')
+  const jobList = Array.isArray(jobs) ? distinctJobs(jobs) : null
 
   const idx = rows.findIndex(
     (r) => r.id === targetId || (normalizeScope(r.scope).join(',') === scopeKey && normalizeRule(r.rule) === normKey),
@@ -166,13 +179,17 @@ function upsertLesson(rows, { rule, scope = ['*'], cause = 'manual', evidence = 
 
   if (idx >= 0) {
     const existing = rows[idx]
+    const known = distinctJobs(existing.jobs)
+    const fresh = jobList ? jobList.filter((job) => !known.includes(job)) : []
+    const base = Number.isInteger(existing.hits) && existing.hits > 0 ? existing.hits : 1
     const updated = {
       ...existing,
-      hits: (Number.isInteger(existing.hits) && existing.hits > 0 ? existing.hits : 1) + 1,
+      hits: base + (jobList ? fresh.length : 1),
       evidence: [...new Set([...(Array.isArray(existing.evidence) ? existing.evidence : []), ...ev])],
       updatedAt: iso,
       lastHitAt: iso,
       ...(existing.status === 'retired' ? { status: 'active', retiredReason: null } : {}),
+      ...(jobList ? { jobs: [...known, ...fresh] } : {}),
     }
     rows[idx] = updated
     return { lesson: updated, created: false }
@@ -185,13 +202,14 @@ function upsertLesson(rows, { rule, scope = ['*'], cause = 'manual', evidence = 
     rule: cleanRule,
     cause: isText(cause) && cause.trim() ? cause.trim() : 'manual',
     evidence: ev,
-    hits: 1,
+    hits: jobList ? Math.max(1, jobList.length) : 1,
     harness: isText(harness) && harness.trim() ? harness.trim() : currentHarness(),
     createdAt: iso,
     updatedAt: iso,
     lastHitAt: iso,
     promotedTo: null,
     retiredReason: null,
+    ...(jobList ? { jobs: jobList } : {}),
   }
   rows.push(lesson)
   return { lesson, created: true }
@@ -446,11 +464,19 @@ function matchLessons(mainRoot, { paths = [], max = MAX_INJECT, maxChars = MAX_I
   return selected
 }
 
+// spec 066 R10 to R12: a proposal counts the distinct known jobs of an active row, never its hits, so a skill needs two jobs and an
+// agents rule three. A row with hits but fewer known jobs than a skill needs is unidentified: listed apart, with no destination.
 function candidates(mainRoot, { skillHits = SKILL_PROMOTE_HITS, agentsHits = AGENTS_PROMOTE_HITS } = {}) {
-  return readLessons(mainRoot)
-    .filter((l) => l.status === 'active' && (l.hits || 1) >= skillHits)
-    .map((l) => ({ ...l, recommendedTarget: (l.hits || 1) >= agentsHits ? 'agents' : 'skill' }))
+  const active = readLessons(mainRoot).filter((l) => l.status === 'active')
+  const jobCount = (l) => distinctJobs(l.jobs).length
+  const proposed = active
+    .filter((l) => jobCount(l) >= skillHits)
+    .map((l) => ({ ...l, recommendedTarget: jobCount(l) >= agentsHits ? 'agents' : 'skill' }))
+    .sort((a, b) => jobCount(b) - jobCount(a) || a.id.localeCompare(b.id))
+  const unidentified = active
+    .filter((l) => (l.hits || 1) >= skillHits && jobCount(l) < skillHits)
     .sort((a, b) => (b.hits || 1) - (a.hits || 1) || a.id.localeCompare(b.id))
+  return { candidates: proposed, unidentified }
 }
 
 function promoteLesson(mainRoot, { id, to, target, now = Date.now() } = {}) {
@@ -567,7 +593,8 @@ function startupNotice(mainRoot, { spanish = false, ledgerRoot = mainRoot } = {}
   // The notice counts cases, not findings (spec 066 R18); the roots are read only when something is pending.
   const findings = pendingFindings(mainRoot)
   const cases = findings.length > 0 ? groupFindings(findings, mainRoot, worktreeRoots(mainRoot)).length : 0
-  const promo = candidates(ledgerRoot)
+  // Only the proposals count (spec 066 R12): an unidentified row never raises the notice.
+  const promo = candidates(ledgerRoot).candidates
   if (cases === 0 && promo.length === 0) return ''
   const parts = []
   if (cases > 0) {
@@ -589,7 +616,7 @@ function startupNotice(mainRoot, { spanish = false, ledgerRoot = mainRoot } = {}
 
 function parseCli(argv, booleanFlags = []) {
   const opts = { multi: new Map(), single: new Map(), flags: new Set() }
-  const multiNames = new Set(['--scope', '--evidence', '--path', '--keep', '--drop'])
+  const multiNames = new Set(['--scope', '--evidence', '--path', '--keep', '--drop', '--job'])
   const boolSet = new Set(booleanFlags)
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i]
@@ -718,19 +745,40 @@ function caseCommand(mainRoot, rest) {
   throw new Error(USAGE)
 }
 
+// spec 066 R5: records a rule for a case and appends a rule event to the case file. The event names the keys of the case's mentions
+// still pending, or, when none remain, the cause of the rule recorded. An unknown case writes nothing.
+function recordRuleForCase(mainRoot, ledgerRoot, caseId, options) {
+  const found = lookupCase(mainRoot, caseId)
+  if (found === null) throw new Error(`unknown case id: ${caseId}`)
+  const result = recordLesson(ledgerRoot, options)
+  const roots = worktreeRoots(mainRoot)
+  const mentions = pendingFindings(mainRoot).filter((finding) => found.findings.includes(finding.id))
+  const keys = caseKeysOf(mentions, roots)
+  const { scope, rule } = result.lesson
+  const ruleKeys = keys.length > 0 ? keys : [causeKey({ scope, rule }, { roots })]
+  appendCaseEvent(mainRoot, { event: 'rule', case: caseId, keys: ruleKeys, lesson: result.lesson.id })
+  return result
+}
+
 function dispatch(sub, rest, { mainRoot, ledgerRoot }, env) {
   if (sub === 'record') {
     const opts = parseCli(rest)
     const rule = opts.single.get('--rule')
     if (!rule) throw new Error(USAGE)
-    return recordLesson(ledgerRoot, {
+    const jobs = opts.multi.get('--job')
+    const options = {
       rule,
       scope: opts.multi.get('--scope') || ['*'],
       cause: opts.single.get('--cause') || 'manual',
       evidence: opts.multi.get('--evidence') || [],
       id: opts.single.get('--id') || null,
       harness: opts.single.get('--harness') || currentHarness(env),
-    })
+      jobs: jobs ? jobs.map(parseJob) : null,
+    }
+    const caseId = opts.single.get('--case')
+    if (caseId === undefined) return recordLesson(ledgerRoot, options)
+    if (!caseId.startsWith('cas-')) throw new Error(USAGE)
+    return recordRuleForCase(mainRoot, ledgerRoot, caseId, options)
   }
   if (sub === 'list') {
     const opts = parseCli(rest)
@@ -749,7 +797,7 @@ function dispatch(sub, rest, { mainRoot, ledgerRoot }, env) {
   }
   if (sub === 'candidates') {
     parseCli(rest)
-    return { candidates: candidates(ledgerRoot) }
+    return candidates(ledgerRoot)
   }
   if (sub === 'promote') {
     const opts = parseCli(rest)
