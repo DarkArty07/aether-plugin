@@ -253,7 +253,9 @@ test('C3: delegate-task verdict fix, wt-ladder fix, and report.recordFinding cap
 
   const all = lessons.readLessons(repo.dir)
   const duplicated = all.find((l) => l.rule === 'Missing null guard on config lookup')
-  assert.equal(duplicated.hits, 1)
+  // Spec 066 R11: the delegate's fix carries its session, so the loose task and the swarm run are two independent jobs.
+  assert.deepEqual([...duplicated.jobs].sort(), [`run:${compiled.runId}`, 'task:t-cap@s-c3'])
+  assert.equal(duplicated.hits, 2)
   const reviewRule = all.find((l) => l.cause === 'review-ruling')
   assert.ok(reviewRule.rule.includes('Export shared parser instead of duplicating it (discarded: out of scope)'))
 })
