@@ -14,7 +14,7 @@ const { isObject, isText, parseJson, readTextOrEmpty, writeAtomic } = require('.
 const { git, repoPaths } = require('./git.js')
 const { matchesAny, normalizePattern, patternsOverlap } = require('./globs.js')
 const { currentHarness, ensureExcluded } = require('./run.js')
-const { appendArchive, appendCaseEvent, caseState, causeKey, groupCases, normalizeRule, parseIssue, readCaseEvents } = require('./lessons-cases.js')
+const { appendArchive, appendCaseEvent, caseState, causeKey, groupCases, normalizeRule, parseIssue, readArchive, readCaseEvents } = require('./lessons-cases.js')
 
 const LESSONS_FILE = path.join('.agents', 'lessons.jsonl')
 const PENDING_FILE = path.join('.aether', 'lessons-pending.jsonl')
@@ -32,7 +32,7 @@ const PENDING_WORK = /^lessons-pending\.jsonl\.(\d+)\.(\d+)\.work$/
 const WORK_STALE_MS = 10 * 60 * 1000
 
 const USAGE =
-  'usage: aether-lessons record --rule <text> [--scope <glob>]... [--cause <text>] [--evidence <text>]... [--id <id>] | list [--status active|promoted|retired|all] | match [--path <glob>]... [--max N] | candidates | promote --id <id> --to skill|agents|hook --target <path> | retire --id <id> [--reason <text>] | prune [--days N] [--dry-run] | pending | ingest [--from <file> | --keep <id>... --drop <id>...] | case merge <cas-id>... | case split <pen-id> | case link <cas-id> --issue <number|URL> | case close <cas-id> [--as corrected|dismissed] | case show <cas-id>'
+  'usage: aether-lessons record --rule <text> [--scope <glob>]... [--cause <text>] [--evidence <text>]... [--id <id>] | list [--status active|promoted|retired|all] | match [--path <glob>]... [--max N] | candidates | promote --id <id> --to skill|agents|hook --target <path> | retire --id <id> [--reason <text>] | prune [--days N] [--dry-run] | pending | ingest [--from <file> | --keep <id>... --drop <id>...] | case merge <cas-id>... | case split <pen-id> | case link <cas-id> --issue <number|URL> | case close <cas-id> [--as corrected|dismissed] | case show <cas-id> | restore --id <pen-… | les-…>'
 
 // Ledger functions take the root whose .agents/ holds the ledger: the worktree the caller works in (spec 061 R4).
 // Pending functions take the main checkout, whose .aether/ holds the pending list shared by every worktree.
@@ -471,18 +471,26 @@ function promoteLesson(mainRoot, { id, to, target, now = Date.now() } = {}) {
   return rows[idx]
 }
 
-function retireLesson(mainRoot, { id, reason = 'manual', now = Date.now() } = {}) {
+// Appends one archive line per row that is about to change: the previous row whole, with the reason it leaves by (spec 066 R17).
+// The archive is written before the ledger, so a row is never changed without its previous state on record.
+const archiveLessonRow = (archiveRoot, before, reason) =>
+  appendArchive(archiveRoot, { event: 'archive', kind: 'lesson', id: before.id, reason, before })
+
+// `archiveRoot` is the main checkout, where the archive lives whatever worktree holds the ledger (spec 066 R17).
+function retireLesson(mainRoot, { id, reason = 'manual', now = Date.now(), archiveRoot = mainRoot } = {}) {
   if (!isText(id) || !id.trim()) throw new Error('retire requires --id <id>')
   const rows = readLessons(mainRoot)
   const idx = rows.findIndex((r) => r.id === id.trim())
   if (idx < 0) throw new Error(`lesson not found: ${id}`)
   const iso = new Date(now).toISOString()
+  const before = rows[idx]
   rows[idx] = {
-    ...rows[idx],
+    ...before,
     status: 'retired',
     retiredReason: isText(reason) && reason.trim() ? reason.trim() : 'manual',
     updatedAt: iso,
   }
+  archiveLessonRow(archiveRoot, before, rows[idx].retiredReason)
   writeLessons(mainRoot, rows)
   return rows[idx]
 }
@@ -495,33 +503,62 @@ function scopeExistsInRepo(mainRoot, repoFiles, scope) {
   })
 }
 
-function pruneLessons(mainRoot, { days = DEFAULT_STALE_DAYS, dryRun = false, now = Date.now() } = {}) {
+function pruneLessons(mainRoot, { days = DEFAULT_STALE_DAYS, dryRun = false, now = Date.now(), archiveRoot = mainRoot } = {}) {
   const rows = readLessons(mainRoot)
   const ls = git(['ls-files'], mainRoot, { allowFail: true })
   const repoFiles = ls.status === 0 && ls.stdout ? ls.stdout.split('\n').filter(Boolean) : []
   const cutoffMs = now - days * DAY_MS
   const iso = new Date(now).toISOString()
 
-  const pruned = []
+  // Each retired row keeps its previous state, archived before the write; a dry run archives and writes nothing (spec 066 R17).
+  const retired = []
+  const retire = (row, retiredReason) => {
+    const updated = { ...row, status: 'retired', retiredReason, updatedAt: iso }
+    retired.push({ before: row, after: updated })
+    return updated
+  }
   let kept = 0
   const nextRows = rows.map((row) => {
     if (row.status !== 'active') return row
-    if (repoFiles.length > 0 && !scopeExistsInRepo(mainRoot, repoFiles, row.scope)) {
-      const updated = { ...row, status: 'retired', retiredReason: 'dead-scope', updatedAt: iso }
-      pruned.push(updated)
-      return updated
-    }
-    if ((row.hits || 1) <= 1 && lessonEpoch(row) > 0 && lessonEpoch(row) < cutoffMs) {
-      const updated = { ...row, status: 'retired', retiredReason: 'stale', updatedAt: iso }
-      pruned.push(updated)
-      return updated
-    }
+    if (repoFiles.length > 0 && !scopeExistsInRepo(mainRoot, repoFiles, row.scope)) return retire(row, 'dead-scope')
+    if ((row.hits || 1) <= 1 && lessonEpoch(row) > 0 && lessonEpoch(row) < cutoffMs) return retire(row, 'stale')
     kept++
     return row
   })
 
-  if (!dryRun && pruned.length > 0) writeLessons(mainRoot, nextRows)
-  return { pruned, kept, dryRun }
+  if (!dryRun && retired.length > 0) {
+    for (const { before, after } of retired) archiveLessonRow(archiveRoot, before, after.retiredReason)
+    writeLessons(mainRoot, nextRows)
+  }
+  return { pruned: retired.map(({ after }) => after), kept, dryRun }
+}
+
+// Gives back what an archive entry holds (spec 066 R17). A finding returns its original pending lines to the list, unless its id is
+// already there; a lesson returns its previous row to the ledger, in the place of the row now there or added when absent. The latest
+// archive entry of the id is the one restored, and the restore is itself appended to the archive.
+function restoreArchived(mainRoot, ledgerRoot, id) {
+  const entries = readArchive(mainRoot).filter((r) => r.event === 'archive' && r.id === id)
+  const entry = entries[entries.length - 1]
+  if (!entry) throw new Error(`no archive entry for id: ${id}`)
+  if (entry.kind === 'finding') {
+    const lines = (Array.isArray(entry.before) ? entry.before : [entry.before]).filter(isPendingEntry)
+    if (lines.length === 0) throw new Error(`archive entry for ${id} holds no pending line`)
+    if (!pendingFindings(mainRoot).some((finding) => finding.id === id)) appendPending(mainRoot, lines)
+    appendArchive(mainRoot, { event: 'restore', id })
+    return { restored: { id, kind: 'finding' } }
+  }
+  if (entry.kind === 'lesson') {
+    const before = entry.before
+    if (!isObject(before) || before.id !== id) throw new Error(`archive entry for ${id} holds no lesson row`)
+    const rows = readLessons(ledgerRoot)
+    const idx = rows.findIndex((r) => r.id === id)
+    if (idx >= 0) rows[idx] = before
+    else rows.push(before)
+    writeLessons(ledgerRoot, rows)
+    appendArchive(mainRoot, { event: 'restore', id })
+    return { restored: { id, kind: 'lesson' } }
+  }
+  throw new Error(`archive entry for ${id} has an unknown kind: ${entry.kind}`)
 }
 
 // The startup line (spec 058, spec 061 R6): the pending findings of the main checkout and the promotion candidates of
@@ -726,13 +763,19 @@ function dispatch(sub, rest, { mainRoot, ledgerRoot }, env) {
     const opts = parseCli(rest)
     const id = opts.single.get('--id')
     if (!id) throw new Error(USAGE)
-    return { retired: retireLesson(ledgerRoot, { id, reason: opts.single.get('--reason') || 'manual' }) }
+    return { retired: retireLesson(ledgerRoot, { id, reason: opts.single.get('--reason') || 'manual', archiveRoot: mainRoot }) }
   }
   if (sub === 'prune') {
     const opts = parseCli(rest, ['--dry-run'])
     const daysRaw = opts.single.get('--days')
     const days = daysRaw === undefined ? DEFAULT_STALE_DAYS : parsePositiveCount(daysRaw, '--days')
-    return pruneLessons(ledgerRoot, { days, dryRun: opts.flags.has('--dry-run') })
+    return pruneLessons(ledgerRoot, { days, dryRun: opts.flags.has('--dry-run'), archiveRoot: mainRoot })
+  }
+  if (sub === 'restore') {
+    const opts = parseCli(rest)
+    const id = opts.single.get('--id')
+    if (!id || !/^(pen|les)-/.test(id)) throw new Error(USAGE)
+    return restoreArchived(mainRoot, ledgerRoot, id)
   }
   if (sub === 'pending') {
     parseCli(rest)
@@ -753,7 +796,7 @@ function dispatch(sub, rest, { mainRoot, ledgerRoot }, env) {
   throw new Error(USAGE)
 }
 
-const SUBCOMMANDS = ['record', 'list', 'match', 'candidates', 'promote', 'retire', 'prune', 'pending', 'ingest', 'case']
+const SUBCOMMANDS = ['record', 'list', 'match', 'candidates', 'promote', 'retire', 'prune', 'pending', 'ingest', 'case', 'restore']
 
 function main(argv, { cwd = process.cwd(), env = process.env, stdout = process.stdout, stderr = process.stderr } = {}) {
   const sub = argv[0]

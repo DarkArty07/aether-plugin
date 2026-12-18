@@ -753,3 +753,88 @@ test('R18: the startup line counts cases, once, with the same text in both langu
   assert.match(es, /2 hallazgo\(s\) pendiente\(s\) en \.aether\/lessons-pending\.jsonl \(aether-lessons pending\)/)
   assert.equal(en.split('\n').length, 1)
 })
+
+const readArchive = (dir) => {
+  const f = path.join(dir, '.aether', 'lessons-archive.jsonl')
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []
+}
+
+test('S11 R17: retire keeps its effect, archives the previous row whole and restore puts it back exactly', (t) => {
+  const repo = makeRepo(t)
+  const { lesson } = lessons.recordLesson(repo.dir, { scope: ['src/a.js'], rule: 'Check null before use', now: BASE })
+  const before = JSON.parse(JSON.stringify(lessons.readLessons(repo.dir)[0]))
+  const r = cli(repo.dir, ['retire', '--id', lesson.id, '--reason', 'covered'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(lessons.readLessons(repo.dir)[0].status, 'retired')
+  const [entry] = readArchive(repo.dir).filter((a) => a.kind === 'lesson')
+  assert.equal(entry.id, lesson.id)
+  assert.equal(entry.reason, 'covered')
+  assert.deepEqual(entry.before, before)
+  const back = cli(repo.dir, ['restore', '--id', lesson.id])
+  assert.equal(back.status, 0, back.stderr)
+  assert.deepEqual(lessons.readLessons(repo.dir)[0], before)
+  assert.ok(readArchive(repo.dir).some((a) => a.event === 'restore' && a.id === lesson.id))
+})
+
+test('S11 R17: prune archives each retired row with its reason, and a dry run archives nothing', (t) => {
+  const repo = makeRepo(t)
+  lessons.recordLesson(repo.dir, { scope: ['src/gone.js'], rule: 'Legacy deleted file rule', now: Date.now() })
+  const dry = cli(repo.dir, ['prune', '--dry-run'])
+  assert.equal(dry.status, 0, dry.stderr)
+  assert.equal(readArchive(repo.dir).length, 0)
+  const real = cli(repo.dir, ['prune'])
+  assert.equal(real.status, 0, real.stderr)
+  const [entry] = readArchive(repo.dir)
+  assert.equal(entry.kind, 'lesson')
+  assert.equal(entry.reason, 'dead-scope')
+})
+
+test('S11 R17: a duplicate the Lead retires is archived with its reason; a repeated record is not a purge and archives nothing', (t) => {
+  const repo = makeRepo(t)
+  const { lesson } = lessons.recordLesson(repo.dir, { scope: ['src/a.js'], rule: 'Check null before use', now: BASE })
+  lessons.recordLesson(repo.dir, { scope: ['src/a.js'], rule: 'check  null before use', now: BASE + 1000 })
+  assert.equal(lessons.readLessons(repo.dir).length, 1, 'the repeated record united into the one row')
+  assert.deepEqual(readArchive(repo.dir), [], 'a repeated record archives nothing')
+  const before = JSON.parse(JSON.stringify(lessons.readLessons(repo.dir)[0]))
+  assert.equal(cli(repo.dir, ['retire', '--id', lesson.id, '--reason', 'duplicate']).status, 0)
+  const dup = readArchive(repo.dir).filter((a) => a.kind === 'lesson' && a.reason === 'duplicate')
+  assert.equal(dup.length, 1)
+  assert.deepEqual(dup[0].before, before)
+})
+
+test('S11 R17: a finding dropped with ingest --drop is restored whole, and a second restore does not duplicate it', (t) => {
+  const repo = makeRepo(t)
+  seedNine(repo)
+  const c = cli(repo.dir, ['ingest']).json.cases[0]
+  const mention = c.mentions[2]
+  assert.equal(cli(repo.dir, ['ingest', '--drop', c.id]).status, 0)
+  assert.equal(cli(repo.dir, ['pending']).json.pending.length, 0)
+  const back = cli(repo.dir, ['restore', '--id', mention.id])
+  assert.equal(back.status, 0, back.stderr)
+  const restored = cli(repo.dir, ['pending']).json.pending
+  assert.equal(restored.length, 1)
+  assert.deepEqual(restored[0], { at: mention.at, cause: mention.cause, evidence: mention.evidence, harness: mention.harness, id: mention.id, rule: mention.rule, scope: mention.scope })
+  cli(repo.dir, ['restore', '--id', mention.id])
+  assert.equal(cli(repo.dir, ['pending']).json.pending.length, 1)
+})
+
+test('R17: restoring an id the archive does not hold exits 1 and names it', (t) => {
+  const repo = makeRepo(t)
+  const r = cli(repo.dir, ['restore', '--id', 'les-deadbeef'])
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /les-deadbeef/)
+  assert.equal(cli(repo.dir, ['restore']).status, 2)
+})
+
+test('R17: from a linked worktree, retire archives the row in the main checkout and restore puts it back in that worktree ledger', (t) => {
+  const repo = makeRepo(t)
+  const dir = linkedWorktree(t, repo, 'feat/restore-archive')
+  const { lesson } = lessons.recordLesson(dir, { scope: ['src/a.js'], rule: 'Check null before use', now: BASE })
+  const before = JSON.parse(JSON.stringify(lessons.readLessons(dir)[0]))
+  assert.equal(cli(dir, ['retire', '--id', lesson.id, '--reason', 'stale']).status, 0)
+  assert.equal(readArchive(repo.dir).filter((a) => a.kind === 'lesson').length, 1)
+  assert.equal(readArchive(dir).length, 0, 'the linked worktree keeps no archive')
+  assert.equal(cli(dir, ['restore', '--id', lesson.id]).status, 0)
+  assert.deepEqual(lessons.readLessons(dir)[0], before)
+  assert.ok(readArchive(repo.dir).some((a) => a.event === 'restore' && a.id === lesson.id))
+})
