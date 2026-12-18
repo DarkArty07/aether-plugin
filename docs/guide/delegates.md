@@ -83,6 +83,17 @@ A read-only delegate can be charged with a file that another writer of the same 
 
 `aether-delegate` is the bin that holds the ladder. Each verb prints one JSON line. Only `approve` merges, into the current branch, and none of them pushes. The Lead uses `approve`, `verdict` and `authorize`; the mod uses the rest.
 
+For a Claude delegate that edits, run `aether-delegate approve --task <id> --worktree <delegate-worktree>` **from the checkout that must receive the change**. The command records the verdict before attempting the merge. The simpler `verdict --verdict approve` records only the verdict.
+
+Read the returned JSON before reporting delivery. An exit code of zero can accompany a refusal or an aborted merge.
+
+| Result | What to check |
+| --- | --- |
+| `approved: false` | Read `reason` and resolve the refusal before proceeding. |
+| `approved: true`, `merged: false` | The verdict stands. Inspect the integration failure in `reason` and preserve the delegate's commit for recovery. Repeating the verdict on a closed task cannot complete the merge. |
+| `merged: true`, `tests: "failed"` | The merge remains in the receiving checkout. Investigate the failed test command there. |
+| `merged: true`, `tests: "passed"` | Confirm that `branch` is the intended destination and that `testCommand` covered the requested behavior. A successful merge on another branch leaves the intended checkout unchanged. |
+
 - `begin --session <id> --input <file>`: takes the `Agent` call the mod caught and says how the attempt runs: the step's model and effort, the brief with the findings and the earlier work a rise carries, the isolation of an editing task, and the external pair when there is one. It writes the `launch` entry.
 - `verdict --task <id> --verdict <approve, fix or infeasible> [--reason <text>] [--finding <file[:line]: what is missing>]... [--from-scratch] [--worktree <path>] [--ignore <glob>]... [--owns <glob>]... [--owns-reason <text>]`: judges the last attempt, runs the checks before an `approve`, and says what the next launch is. `--owns` and `--owns-reason` correct the Owns of an `approve` ([A corrected Owns](#who-judges)). `--ignore` leaves out of a read-only check the files another writer of the checkout changed.
 - `authorize --model <sonnet|opus> [--effort <low|medium|high|xhigh|max>] --quote <the owner's words> (--task <id> | --scope session) [--session <id>]`: records the owner's words that place a task, or the session's delegates, on a model, after checking the quote (see [Placing a task](#placing-a-task)). It writes an `authorize` line to the log and prints it, or prints an error and writes nothing.

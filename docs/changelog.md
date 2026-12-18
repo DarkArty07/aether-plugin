@@ -8,6 +8,11 @@ order: 31
 
 ## Status
 
+Version 0.54.0: specs 063, 064 and 065 (decisions A154 and A155). What changed since 0.53.1
+- **Lead behavior.** The direct-work notice recognizes script writes more accurately and avoids counting redirects into the temporary directory (issue 376). The Agent tool drops conflicting guidance about spawning agents (issue 377). The existing model ladder, routing rules and warning limits remain in place.
+- **Cost and quality over time.** In Aether sessions the meter counts Lead tool proposals and the plugin records the outcome of integrating a delegate's change. At session end it saves a local summary. Use `aether-report --trends` to review closed sessions by release, including requests, cache traffic, agents, other harnesses, retries and post-merge checks. [Observation guide](guide/observe.md#cost-and-quality-trends).
+- **Development.** The [Lead Eval](contributing.md) measures the route actually taken and checks delivery in isolated fixtures. The [closing report](handoff/2026-12-16-eval-orquestacion-informe.md) explains why the experimental routing changes remain outside this release.
+
 Version 0.53.1: the fix of issue 373 (no new decision). What changed since 0.53.0:
 - **Git hygiene removes a merged worktree that holds only Aether's scratch (issue 373).** `aether-wt hygiene` and the cleanup after `aether-delegate approve` kept every merged worktree with an ignored `.aether/`, and a `/aether:design` round leaves its temporary files in `.aether/tmp/seats/` of the worktree it runs in, so the Lead's own feature worktree was never removed. A `.aether/` at the root of a worktree that is empty or holds only `tmp/` now counts as regenerable; anything else under `.aether/` still keeps the worktree.
 

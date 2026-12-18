@@ -1,17 +1,39 @@
-// The text Claude Code gives the model for its Agent tool, in an Aether session (issue 145).
-//
-// On a Pro account the description of Agent carries a paragraph that starts «Do not spawn agents unless the user asks»,
-// and the Lead's rules (using-aether, "The three paths") send an edit-test-fix loop to a delegate task and long work to
-// the swarm. The two texts reach the Lead together, and nothing in them says which wins. In an Aether session the mod
-// takes that paragraph out of the description (register.js, the tool.describe hook); a plain session keeps the engine's
-// text. The paragraph is one line, so it is found by its first words: a Claude Code that words the rest differently
-// still loses it, and one that words those differently leaves the description as it is, which using-aether's sentence
-// about the owner's request covers.
+// The Agent tool's delegation advice and the Lead's "The three paths" reach the model together.
+// register.js applies this edit to the description in Aether sessions (issues 145 and 377).
 
-const SPAWN_RULE = /\n?\*\*Do not spawn agents unless the user asks\.?\*\*[^\n]*/i
+const SPAWN_RULE = /^\*\*Do not spawn agents unless the user asks\.?\*\*/i
+const WHEN_TO_USE = /^#{1,6}[ \t]+When to use:?[ \t]*$/i
+const SECTION_HEADING = /^#{1,6}[ \t]+|^(?:Examples?|Permissions):/i
+const AGENT_TYPES = /^(?:#{1,6}[ \t]+)?Available agent types(?: for the Agent tool)?:/i
+const FENCE = /^ {0,3}(\x60{3,}|~{3,})(.*)$/
 
-// The description without the paragraph, and the same string when it has none (or is not a string).
+// These clauses were observed in 2.1.348. Match the sentences so adjacent advice survives changes to the paragraph.
+const FRESH_AGENT = /^A fresh agent costs more than it looks\.(?:[ \t]+|$)/
+const WORK_INLINE = /^Do the work yourself when it is a handful of tool calls or a lookup whose target you already know; don't delegate a check you could run inline\.(?:[ \t]+|$)/
+// The closing sentence starts its line or follows another sentence; quoted or prefixed text keeps it.
+const IN_DOUBT = /(?:^|(?<=[.!?])[ \t]+)When in doubt, don't spawn\.(?=[ \t]*$)/
+
 export function withoutSpawnRule(description) {
   if (typeof description !== 'string') return description
-  return description.replace(SPAWN_RULE, '')
+  const lines = description.split('\n')
+  const output = []
+  let whenToUse = false
+  let fence = ''
+  for (const [index, original] of lines.entries()) {
+    const line = original.endsWith('\r') ? original.slice(0, -1) : original
+    const marker = line.match(FENCE)
+    if (fence || marker) {
+      if (!fence) fence = marker[1]
+      else if (marker?.[1].startsWith(fence) && marker[2].trim() === '') fence = ''
+      output.push(original)
+      continue
+    }
+    if (AGENT_TYPES.test(line)) return output.concat(lines.slice(index)).join('\n')
+    if (SPAWN_RULE.test(line)) continue
+    if (SECTION_HEADING.test(line)) whenToUse = WHEN_TO_USE.test(line)
+    const edited = whenToUse ? line.replace(FRESH_AGENT, '').replace(WORK_INLINE, '').replace(IN_DOUBT, '') : line
+    if (edited === line) output.push(original)
+    else if (edited.trim() !== '') output.push(edited + original.slice(line.length))
+  }
+  return output.join('\n')
 }

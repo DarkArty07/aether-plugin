@@ -61,13 +61,42 @@ function isExemptPath(filePath, cwd, input, ctx) {
     (typeof input.scratchpad_dir === 'string' && input.scratchpad_dir !== '' && under(path.dirname(input.scratchpad_dir), abs))
 }
 
-function eachSegment(command, cwd, visit) {
+// A word that is NAME=value, read as a shell assignment (issue 376).
+const SHELL_ASSIGN = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/
+// The patch files that a Bash command reads are small: a bigger one is not read at all.
+const MAX_PATCH_BYTES = 1024 * 1024
+
+// Expands the $NAME and ${NAME} of a shell word from the literal values that this command assigned, and from TMPDIR.
+// A variable with no known value makes the word unknown (null), so a target through it is not counted (issue 376).
+function expandWord(word, vars) {
+  if (typeof word !== 'string') return null
+  let known = true
+  const out = word.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (whole, braced, bare) => {
+    const value = vars.get(braced || bare)
+    if (value === undefined) known = false
+    return value ?? ''
+  })
+  return known && !/[$`]/.test(out) ? out : null
+}
+
+// Walks the simple commands of a Bash line in order, with the base directory each one runs in (after cd) and the
+// shell variables that the earlier lines of the command set. A line of NAME=value words only sets variables.
+function eachSegment(command, cwd, visit, vars = new Map()) {
   let base = cwd
   for (const segment of commandSegments(typeof command === 'string' ? command : '')) {
+    if (segment.length && segment.every((word) => SHELL_ASSIGN.test(word))) {
+      for (const word of segment) {
+        const [, name, value] = SHELL_ASSIGN.exec(word)
+        const expanded = expandWord(value, vars)
+        if (expanded === null) vars.delete(name)
+        else vars.set(name, expanded)
+      }
+      continue
+    }
     const words = dropWrappers(segment)
     if (!words.length) continue
     const name = nameOf(words[0])
-    visit(segment, words, name, base)
+    visit(segment, words, name, base, vars)
     if (name === 'cd') {
       const dir = words.slice(1).find((word) => !word.startsWith('-'))
       if (dir) base = path.resolve(base, dir)
@@ -75,17 +104,277 @@ function eachSegment(command, cwd, visit) {
   }
 }
 
-function bashWriteTargets(command, cwd) {
+const PYTHON = /^python(\d+(\.\d+)?)?$/
+const JS_WRITE_CALLS = new Set(['writeFileSync', 'appendFileSync'])
+// open(path, mode) and Path(path).write_text / write_bytes, with a literal path or a name (groups 2-3 and 5).
+const PY_OPEN = /\bopen\(\s*(?:(['"])(.*?)\1|([A-Za-z_]\w*))\s*,\s*(?:mode\s*=\s*)?(['"])([^'"]*)\4/g
+const PY_PATH = /\bPath\(\s*(?:(['"])(.*?)\1|([A-Za-z_]\w*))\s*\)\s*\.\s*write_(?:text|bytes)\s*\(/g
+// Perl switches whose letters after them are their argument, so a cluster stops there.
+const PERL_ARG = new Set(['I', 'M', 'm', 'x', 'C', 'd', 'F', 'D'])
+
+// The paths of the file-writing calls of a JavaScript snippet (node -e): writeFileSync or appendFileSync called with a
+// string literal as first argument. Strings, comments and identifiers inside them are text, not calls (issue 376).
+function jsWriteLiterals(code) {
+  const out = []
+  const n = code.length
+  const isIdent = (ch) => ch !== undefined && /[A-Za-z0-9_$]/.test(ch)
+  const blank = (at) => {
+    let k = at
+    while (k < n && /\s/.test(code[k])) k++
+    return k
+  }
+  // A string or template from its quote: its value, whether it is literal (no ${ inside), and where it ends.
+  const readString = (at) => {
+    const quote = code[at]
+    let value = ''
+    let literal = true
+    for (let j = at + 1; j < n; j++) {
+      const ch = code[j]
+      if (ch === '\\' && j + 1 < n) value += code[++j]
+      else if (ch === quote) return { value, literal, end: j + 1 }
+      else if (quote === '`' && ch === '$' && code[j + 1] === '{') {
+        literal = false
+        value += ch
+      } else value += ch
+    }
+    return { value, literal: false, end: n }
+  }
+  let i = 0
+  while (i < n) {
+    const ch = code[i]
+    if (ch === '/' && code[i + 1] === '/') {
+      const end = code.indexOf('\n', i)
+      i = end === -1 ? n : end
+    } else if (ch === '/' && code[i + 1] === '*') {
+      const end = code.indexOf('*/', i + 2)
+      i = end === -1 ? n : end + 2
+    } else if (ch === '"' || ch === "'" || ch === '`') {
+      i = readString(i).end
+    } else if (/[A-Za-z_$]/.test(ch) && !isIdent(code[i - 1])) {
+      let j = i
+      while (j < n && isIdent(code[j])) j++
+      if (JS_WRITE_CALLS.has(code.slice(i, j))) {
+        const open = blank(j)
+        const first = code[open] === '(' ? blank(open + 1) : -1
+        if (first !== -1 && /["'`]/.test(code[first] ?? '')) {
+          const str = readString(first)
+          const after = blank(str.end)
+          if (str.literal && (code[after] === ',' || code[after] === ')')) out.push(str.value)
+        }
+      }
+      i = j
+    } else i++
+  }
+  return out
+}
+
+// The script that a Python command runs: the word after -c, or a heredoc that it reads from stdin (`python3 -`,
+// or no script file at all). Null when it runs a file (issue 376).
+function pythonScript(args, segment) {
+  const c = args.indexOf('-c')
+  if (c !== -1) return typeof args[c + 1] === 'string' ? args[c + 1] : null
+  const positional = args.filter((word) => word === '-' || !word.startsWith('-'))
+  if (positional.length > 0 && positional[0] !== '-') return null
+  const bodies = segment.heredocs || []
+  return bodies.length ? bodies.map((body) => body.text).join('\n') : null
+}
+
+// A Python line with its comment removed: a # outside quotes starts one.
+function stripPyComment(line) {
+  let quote = null
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (quote) {
+      if (ch === '\\') i++
+      else if (ch === quote) quote = null
+    } else if (ch === '"' || ch === "'") quote = ch
+    else if (ch === '#') return line.slice(0, i)
+  }
+  return line
+}
+
+// The files that a Python script writes: open(...) with a write mode (w, a, x or +) and Path(...).write_text or
+// write_bytes, whose path is a string literal or a name assigned a string literal earlier in the script (issue 376).
+function pythonWrites(args, segment, base) {
+  const script = pythonScript(args, segment)
+  if (script === null) return []
+  const names = new Map()
+  const out = []
+  for (const raw of script.split('\n')) {
+    const line = stripPyComment(raw)
+    const literal = /^\s*([A-Za-z_]\w*)\s*=\s*(['"])([^'"]*)\2\s*$/.exec(line)
+    if (literal) {
+      names.set(literal[1], literal[3])
+      continue
+    }
+    const reassigned = /^\s*([A-Za-z_]\w*)\s*=(?!=)/.exec(line)
+    if (reassigned) names.delete(reassigned[1])
+    for (const match of line.matchAll(PY_OPEN)) {
+      const file = match[2] ?? names.get(match[3])
+      if (file !== undefined && /[wax+]/.test(match[5])) out.push(file)
+    }
+    for (const match of line.matchAll(PY_PATH)) {
+      const file = match[2] ?? names.get(match[3])
+      if (file !== undefined) out.push(file)
+    }
+  }
+  return out.map((file) => path.resolve(base, file))
+}
+
+// The files that a perl command with an in-place switch (-i, or a cluster such as -pi) edits: the words after its
+// script, which is the word after -e or -E, or the script file (issue 376). Without -i it edits nothing.
+function perlWrites(args, base, vars) {
+  let inplace = false
+  let from = -1
+  let i = 0
+  while (i < args.length && from === -1) {
+    const word = args[i]
+    if (!word.startsWith('-') || word === '-') {
+      // A script file: the words after it are the files.
+      from = i + 1
+      break
+    }
+    let script = null
+    for (let k = 1; k < word.length; k++) {
+      const ch = word[k]
+      if (ch === 'i') {
+        inplace = true
+        break
+      }
+      if (ch === 'e' || ch === 'E') {
+        script = k === word.length - 1 ? 'next' : 'attached'
+        break
+      }
+      if (PERL_ARG.has(ch)) break
+    }
+    i++
+    if (script === 'next') {
+      from = i + 1
+      break
+    }
+    if (script === 'attached') from = i
+  }
+  if (!inplace || from === -1) return []
+  const out = []
+  for (const word of args.slice(from)) {
+    if (word.startsWith('-')) continue
+    const file = expandWord(word, vars)
+    if (file) out.push(path.resolve(base, file))
+  }
+  return out
+}
+
+// The paths that a unified diff names on its +++ lines, with strip leading components removed; /dev/null names none.
+function patchPaths(text, strip) {
+  const out = []
+  for (const line of text.split('\n')) {
+    if (!line.startsWith('+++ ')) continue
+    const file = line.slice(4).split('\t')[0].trim()
+    if (file === '' || file === '/dev/null') continue
+    const parts = file.split('/')
+    if (parts.length <= strip) continue
+    out.push(parts.slice(strip).join('/'))
+  }
+  return out
+}
+
+// A patch file that is read from disk, when it is a small file; null otherwise. Nothing is run.
+function readSmall(file) {
+  try {
+    const stat = fs.statSync(file)
+    return stat.isFile() && stat.size <= MAX_PATCH_BYTES ? fs.readFileSync(file, 'utf8') : null
+  } catch {
+    return null
+  }
+}
+
+// The files that git apply or patch writes. Read-only modes write none; the input is the file named (after <, -i or,
+// for git apply, as its word) or else the heredoc of the segment; a patch from stdin with no heredoc is unknown.
+function patchFiles(rest, segment, base, vars, tool) {
+  const readOnly = tool === 'git' ? ['--check', '--stat', '--numstat', '--summary'] : ['--dry-run']
+  if (rest.some((word) => readOnly.includes(word))) return []
+  let strip = 1
+  let explicit = false
+  let file = null
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i]
+    if (word === '<' || (tool === 'patch' && (word === '-i' || word === '--input'))) {
+      explicit = true
+      file = expandWord(rest[++i], vars)
+    } else if (tool === 'patch' && word.startsWith('--input=')) {
+      explicit = true
+      file = expandWord(word.slice('--input='.length), vars)
+    } else if (/^-p\d*$/.test(word)) {
+      const digits = word.length > 2 ? word.slice(2) : rest[++i]
+      strip = /^\d+$/.test(digits ?? '') ? Number(digits) : NaN
+    } else if (tool === 'git' && !explicit && !word.startsWith('-')) {
+      explicit = true
+      file = expandWord(word, vars)
+    }
+  }
+  if (Number.isNaN(strip)) return []
+  let text = null
+  if (explicit && file !== '-') {
+    if (file === null) return []
+    text = readSmall(path.resolve(base, file))
+  } else if (segment.heredocs && segment.heredocs.length) {
+    text = segment.heredocs.map((body) => body.text).join('')
+  }
+  if (text === null) return []
+  return patchPaths(text, strip).map((target) => path.resolve(base, target))
+}
+
+// The files that a command writes through its own program: node -e, python, perl -i, git apply and patch (issue 376).
+// Each is an absolute path. A command that is not one of these writes none through its arguments.
+function scriptWrites(name, words, segment, base, vars) {
+  const args = words.slice(1)
+  if (name === 'node') {
+    const at = args.findIndex((word) => word === '-e' || word === '--eval' || word.startsWith('--eval='))
+    if (at === -1) return []
+    const code = args[at].startsWith('--eval=') ? args[at].slice('--eval='.length) : args[at + 1]
+    return typeof code === 'string' ? jsWriteLiterals(code).map((file) => path.resolve(base, file)) : []
+  }
+  if (PYTHON.test(name)) return pythonWrites(args, segment, base)
+  if (name === 'perl') return perlWrites(args, base, vars)
+  if (name === 'patch') return patchFiles(args, segment, base, vars, 'patch')
+  if (name === 'git') {
+    let dir = base
+    let i = 0
+    while (i < args.length && args[i].startsWith('-')) {
+      if (args[i] === '-C') {
+        const next = expandWord(args[i + 1], vars)
+        if (next === null) return []
+        dir = path.resolve(dir, next)
+      }
+      i += ['-C', '-c'].includes(args[i]) ? 2 : 1
+    }
+    return args[i] === 'apply' ? patchFiles(args.slice(i + 1), segment, dir, vars, 'git') : []
+  }
+  return []
+}
+
+// The files a Bash command writes, each an absolute path, except those under the TMPDIR of the hook's environment:
+// redirections, tee, sed -i, cp and mv, and the writes of the scripts above (issue 376). A target held in a variable
+// that has no known value is not counted.
+function bashWriteTargets(command, cwd, env = {}) {
   const targets = []
-  eachSegment(command, cwd, (segment, words, name, base) => {
+  const vars = new Map()
+  const tmp = typeof env.TMPDIR === 'string' && env.TMPDIR !== '' ? path.resolve(env.TMPDIR) : null
+  if (tmp) vars.set('TMPDIR', tmp)
+  eachSegment(command, cwd, (segment, words, name, base, scope) => {
+    const args = words.slice(1)
+    const plain = args.filter((word) => !word.startsWith('-'))
     const found = redirectTargets(segment).filter((word) => word && !word.startsWith('&'))
-    const args = words.slice(1).filter((word) => !word.startsWith('-'))
-    if (name === 'tee') found.push(...args)
-    if (name === 'sed' && words.slice(1).some((word) => word === '-i' || word.startsWith('-i') || word === '--in-place' || word.startsWith('--in-place='))) found.push(...args.slice(1))
-    if ((name === 'cp' || name === 'mv') && args.length) found.push(args[args.length - 1])
-    targets.push(...found.map((file) => path.resolve(base, file)))
-  })
-  return targets
+    if (name === 'tee') found.push(...plain)
+    if (name === 'sed' && args.some((word) => word === '-i' || word.startsWith('-i') || word === '--in-place' || word.startsWith('--in-place='))) found.push(...plain.slice(1))
+    if ((name === 'cp' || name === 'mv') && plain.length) found.push(plain[plain.length - 1])
+    for (const word of found) {
+      const file = expandWord(word, scope)
+      if (file) targets.push(path.resolve(base, file))
+    }
+    targets.push(...scriptWrites(name, words, segment, base, scope))
+  }, vars)
+  return tmp ? targets.filter((target) => !under(tmp, target)) : targets
 }
 
 function isDirectEdit(input, ctx) {
@@ -93,7 +382,7 @@ function isDirectEdit(input, ctx) {
   const tool = input.tool_name
   const file = tool === 'NotebookEdit' ? input.tool_input?.notebook_path : input.tool_input?.file_path
   if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) return typeof file === 'string' && file !== '' && !isExemptPath(file, cwd, input, ctx)
-  return tool === 'Bash' && bashWriteTargets(input.tool_input?.command, cwd).some((target) => !isExemptPath(target, cwd, input, ctx))
+  return tool === 'Bash' && bashWriteTargets(input.tool_input?.command, cwd, ctx.env || {}).some((target) => !isExemptPath(target, cwd, input, ctx))
 }
 
 function isDirectRead(input, ctx) {

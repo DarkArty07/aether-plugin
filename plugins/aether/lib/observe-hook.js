@@ -56,6 +56,12 @@ function activeHarnesses(dataDir, session, env) {
 }
 
 function endSession(dataDir, session, input, now, env, modelWatch) {
+  try {
+    require('./observe-costs.js').saveSession(dataDir, session, now)
+  } catch {
+    // A failed snapshot must never suppress the existing end-of-session work.
+    appendEvent(dataDir, { session, time: now, kind: 'CostSnapshotFailure' })
+  }
   const { digestSession } = require('./observe-digest.js')
   const { readObservations } = require('./observe-read.js')
   try {

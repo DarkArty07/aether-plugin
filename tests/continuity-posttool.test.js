@@ -532,3 +532,92 @@ test('the Stop hook no longer asks for the verdict of the corrected task', (t) =
   assert.equal(plain.status, 0, plain.stderr)
   assert.match(JSON.parse(plain.stdout).hookSpecificOutput.additionalContext, /owns-task \(attempt 1\)/)
 })
+
+function patchFor(file) {
+  return `--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-a\n+b\n`
+}
+
+test('Bash code edits with literal destinations count even without an output redirect (#376)', async (t) => {
+  const commands = [
+    ['node -e', `node -e 'require("node:fs").writeFileSync("src/a.js", "b")'`],
+    ['node append and cd', `cd src && node -e 'require("fs").appendFileSync("a.js", "b")'`],
+    ['Python open with literal assignment', "python3 - <<'PY'\np = 'src/a.js'\nwith open(p, 'w') as f:\n    f.write('b')\nPY"],
+    ['Python Path', "python3 - <<'PY'\nfrom pathlib import Path\nPath('src/a.js').write_text('b')\nPY"],
+    ['perl in-place', "perl -pi -e 's/a/b/' src/a.js"],
+    ['shell literal assignment', 'OUT=src/a.js; printf b > "$OUT"'],
+    ['git apply input file', 'git apply change.patch'],
+    ['patch input file', 'patch -p1 < change.patch'],
+    ['patch input option', 'patch -p1 -i change.patch'],
+    ['git apply heredoc', `git apply <<'PATCH'\n${patchFor('src/a.js')}PATCH`],
+  ]
+  for (const [description, command] of commands) {
+    await t.test(description, (t) => {
+      const { call, file } = leadWorld(t, 's-shell-write')
+      fs.writeFileSync(file('change.patch'), patchFor('src/a.js'))
+      for (const target of ['x1.js', 'x2.js']) assert.equal(call('Edit', { file_path: file('src', target) }), null)
+      assert.match(call('Bash', { command })?.additionalContext || '', /3 own edits/, command)
+    })
+  }
+})
+
+test('unknown and temporary shell outputs, read-only patches and script literals do not count as edits (#376)', async (t) => {
+  const commands = [
+    ['unknown variable', 'node tests/x.test.js > "$OUT" 2>&1'],
+    ['temporary environment', 'git diff main...HEAD > "${TMPDIR}/change.patch"'],
+    ['temporary assignment', 'S="$TMPDIR"; node "$S/a.js" > "$S/out.txt"'],
+    ['temporary absolute path', (tmp) => `echo x > "${tmp}/write.log"`],
+    ['exempt assignment', 'OUT=docs/a.md; printf b > "$OUT"'],
+    ['command shown as text', `echo 'node -e "writeFileSync(src/a.js)" > src/a.js'`],
+    ['JavaScript string literal', `node -e 'console.log("writeFileSync(\\'src/a.js\\', \\'text\\')")'`],
+    ['JavaScript file read', `node -e 'require("fs").readFileSync("src/a.js", "utf8")'`],
+    ['JavaScript unknown filename', `node -e 'require("fs").writeFileSync(process.argv[1], "b")' src/a.js`],
+    ['JavaScript docs after cd', `cd docs && node -e 'require("fs").writeFileSync("a.js", "b")'`],
+    ['Python read mode', "python3 - <<'PY'\nopen('src/a.js', 'r').read()\nPY"],
+    ['Python comment', "python3 - <<'PY'\n# open('src/a.js', 'w')\nprint('a')\nPY"],
+    ['heredoc text', "cat <<'PY'\nopen('src/a.js', 'w')\nPY"],
+    ['Perl without in-place flag', "perl -p -e 's/a/b/' src/a.js"],
+    ['git apply check', 'git apply --check change.patch'],
+    ['git apply docs', 'git apply docs.patch'],
+    ['git apply unspecified input', 'git apply'],
+    ['patch dry run', 'patch --dry-run -p1 < change.patch'],
+    ['patch docs heredoc', `patch -p1 <<'PATCH'\n${patchFor('docs/a.md')}PATCH`],
+  ]
+  for (const [description, command] of commands) {
+    await t.test(description, (t) => {
+      const { call, file, ctx } = leadWorld(t, 's-shell-exempt')
+      const tmp = tempDir(t, 'aether-shell-tmp-')
+      ctx.env.TMPDIR = tmp
+      fs.mkdirSync(file('docs'), { recursive: true })
+      fs.writeFileSync(file('change.patch'), patchFor('src/a.js'))
+      fs.writeFileSync(file('docs.patch'), patchFor('docs/a.md'))
+      const source = typeof command === 'function' ? command(tmp) : command
+      for (const target of ['x1.js', 'x2.js']) assert.equal(call('Edit', { file_path: file('src', target) }), null)
+      assert.equal(call('Bash', { command: source }), null, source)
+      assert.match(call('Edit', { file_path: file('src', 'x3.js') })?.additionalContext || '', /3 own edits/)
+    })
+  }
+})
+
+test('the edges of the write rules: a computed path, a reassigned name and a module switch do not count, a perl in-place extension does (#376)', async (t) => {
+  const commands = [
+    ['node computed path', `node -e 'require("fs").writeFileSync("src/" + "a.js", "b")'`, false],
+    ['Python reassigned name', "python3 - <<'PY'\np = 'src/a.js'\np = input()\nopen(p, 'w')\nPY", false],
+    ['perl module switch', 'perl -Mstrict -pe "s/a/b/" src/a.js', false],
+    ['git apply stat', 'git apply --stat change.patch', false],
+    ['perl in-place with extension', 'perl -i.bak -pe "s/a/b/" src/a.js', true],
+  ]
+  for (const [description, command, counts] of commands) {
+    await t.test(description, (t) => {
+      const { call, file } = leadWorld(t, 's-shell-edge')
+      fs.writeFileSync(file('change.patch'), patchFor('src/a.js'))
+      for (const target of ['x1.js', 'x2.js']) assert.equal(call('Edit', { file_path: file('src', target) }), null)
+      const bash = call('Bash', { command })
+      if (counts) {
+        assert.match(bash?.additionalContext || '', /3 own edits/, command)
+      } else {
+        assert.equal(bash, null, command)
+        assert.match(call('Edit', { file_path: file('src', 'x3.js') })?.additionalContext || '', /3 own edits/)
+      }
+    })
+  }
+})

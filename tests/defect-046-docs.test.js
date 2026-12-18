@@ -28,8 +28,8 @@ test('A137 amends A136 with both owner quotes and names skill-scout', () => {
   assert.ok(a.includes('Decided 2026-11-18; spec 046; issue #314'), 'the last column reads Decided 2026-11-18; spec 046; issue #314')
 })
 
-test('the decision range is A1–A150 in the index', () => {
-  assert.ok(read('docs/index.md').includes('A1–A150'), 'docs/index.md names A1–A150')
+test('the decision range is A1–A155 in the index', () => {
+  assert.ok(read('docs/index.md').includes('A1–A155'), 'docs/index.md names A1–A155')
 })
 
 test('the designing skill, the skills skill and both guides name skill-scout', () => {

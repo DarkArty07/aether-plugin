@@ -214,7 +214,7 @@ function readPart(file) {
 
 // The meter's requests of session `id` after the mark `after`. Parts are read one by one, in numeric order; one that
 // cannot be read makes the read incomplete and the others are kept.
-function readUsageEvents(dataDir, id, { after = null, prices = loadPrices() } = {}) {
+function readUsageEvents(dataDir, id, { after = null, prices = loadPrices(), details = false } = {}) {
   const out = emptyRead()
   if (!isSessionId(id)) return out
   const dir = usageDir(dataDir, id)
@@ -252,7 +252,14 @@ function readUsageEvents(dataDir, id, { after = null, prices = loadPrices() } = 
       continue
     }
     if (archived(entry.t, after)) continue
-    out.events.push(meterEvent(entry, agents, prices))
+    const event = meterEvent(entry, agents, prices)
+    if (details) {
+      const { input, output, cacheRead, cacheWrite, activity } = entry
+      if (![input, output, cacheRead, cacheWrite, entry.t].every(n => Number.isSafeInteger(n) && n >= 0)) out.complete = false
+      event.tokens = { input, output, cacheRead, cacheWrite }
+      event.activity = activity
+    }
+    out.events.push(event)
   }
   return out
 }

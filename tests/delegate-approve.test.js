@@ -80,6 +80,7 @@ test('on a feature branch approve gives the verdict, merges the worktree and run
   assert.equal(r.json.approved, true)
   assert.equal(r.json.merged, true)
   assert.equal(r.json.tests, 'passed')
+  assert.deepEqual(require('../plugins/aether/lib/observe.js').readEvents(dataDir).filter(e => e.kind === 'DelegateDelivery').map(e => e.class), ['passed'])
   assert.equal(r.json.testCommand, 'npm test')
   assert.equal(r.json.testSource, 'default')
   assert.equal(r.json.branch, 'feature/x')
@@ -119,6 +120,7 @@ test('a failing test script reports tests failed and keeps the merge', async (t)
   assert.equal(r.status, 0, r.stdout + r.stderr)
   assert.equal(r.json.merged, true)
   assert.equal(r.json.tests, 'failed')
+  assert.deepEqual(require('../plugins/aether/lib/observe.js').readEvents(dataDir).filter(e => e.kind === 'DelegateDelivery').map(e => e.class), ['failed'])
   assert.match(r.json.reason, /kept/)
   assert.equal(fs.readFileSync(path.join(repo.dir, 'src', 'a.js'), 'utf8'), 'kept\n')
   assert.equal(repo.git('log', '-1', '--format=%P').split(' ').length, 2, 'the merge commit stays')
@@ -667,6 +669,7 @@ exec "$REAL_GIT" "$@"
   const r1 = approve(repo, dataDir, ['--task', 'wt-no-advance', '--worktree', side], { PATH: wrappedPath })
   assert.equal(r1.json.approved, true)
   assert.equal(r1.json.merged, false)
+  assert.deepEqual(require('../plugins/aether/lib/observe.js').readEvents(dataDir).filter(e => e.kind === 'DelegateDelivery').map(e => e.class), ['unmerged'])
   assert.match(r1.json.reason, /did not advance/)
 
   // 2. mergeExternal path

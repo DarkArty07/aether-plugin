@@ -156,7 +156,7 @@ function classOf(rel) {
   if (rel === 'baseline.json') return 'baseline'
   if (rel === 'read.json') return 'read'
   const top = rel.split('/')[0]
-  return { faults: 'faults', dev: 'dev', issues: 'issues' }[top]
+  return { faults: 'faults', dev: 'dev', issues: 'issues', trends: 'trends' }[top]
 }
 
 function status(dataDir) {
@@ -166,6 +166,7 @@ function status(dataDir) {
   for (const file of walk(observeDir(dataDir))) {
     const name = classOf(file.rel)
     if (!name) continue
+    if (name === 'trends' && !classes.trends) classes.trends = { files: 0, bytes: 0 }
     classes[name].files += 1
     classes[name].bytes += file.bytes
     bytes += file.bytes

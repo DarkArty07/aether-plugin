@@ -62,7 +62,7 @@ Every piece of the Aether plugin and what it does, and the footprint of Aether i
 | lane | `lane-` | `lane-command.js`, `lane-delegate.js`, `lane-process.js`, `lane-run.js`, `lane-schemas.js`, `lane-sweep.js`, `lane-wait.js` | `lanes.js` |
 | router | `router-` | `router-marks.js`, `router-pick.js`, `router-quota.js`, `router-renewal.js`, `router-slow.js` | `none` |
 | delegate | `delegate-` | `delegate-authorize.js`, `delegate-chain.js`, `delegate-checks.js`, `delegate-log.js`, `delegate-report.js`, `delegate-run.js`, `delegate-task.js` | `ladder.js` |
-| observe | `observe-` | `observe-calibrate.js`, `observe-detect.js`, `observe-dev.js`, `observe-digest.js`, `observe-issue.js`, `observe-read.js` | `observe.js` |
+| observe | `observe-` | `observe-calibrate.js`, `observe-costs.js`, `observe-detect.js`, `observe-dev.js`, `observe-digest.js`, `observe-issue.js`, `observe-read.js`, `observe-trends.js` | `observe.js` |
 | seat | `seat-` | `seat-partial.js`, `seat-round.js` | `seats.js` |
 | spend | `spend-` | `spend-archive.js`, `spend-tokens.js` | `spend.js` |
 | plan | `plan-` | `plan-compile.js`, `plan-design.js`, `plan-number.js`, `plan-requirements.js`, `plan-rules.js`, `plan-scope.js`, `plan-warnings.js` | `plan.js` |

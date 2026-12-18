@@ -284,18 +284,24 @@ async function approve(cwd, { task, worktree, ignore = [], owns, ownsReason, env
 
   const judged = await taskLib.verdict({ task, verdict: 'approve', worktree: targetWorktree, owns, ownsReason }, { dataDir, cwd })
   if (!judged.ok) return refuse(judged.error || 'approve was refused')
+  // Approval precedes the actual merge and tests. Record their outcome without their arguments.
+  const delivery = (result) => {
+    const outcome = result.merged ? result.tests : 'unmerged'
+    require('./observe.js').appendEvent(dataDir, { session: launch.session, time: Date.now(), kind: 'DelegateDelivery', class: outcome })
+    return result
+  }
   // The verdict has put the corrected Owns into the unit's graph; without it the file cannot merge, so the merge stops here.
-  if (judged.unitOwnsReason) return { approved: true, merged: false, reason: judged.unitOwnsReason, branch: currentBranch(cwd) }
+  if (judged.unitOwnsReason) return delivery({ approved: true, merged: false, reason: judged.unitOwnsReason, branch: currentBranch(cwd) })
   const merged = unit ? mergeExternal(cwd, env, unit) : mergeWorktree(cwd, targetWorktree, task)
   const landed = currentBranch(cwd)
-  if (!merged.ok) return { approved: true, merged: false, reason: merged.reason, branch: landed }
+  if (!merged.ok) return delivery({ approved: true, merged: false, reason: merged.reason, branch: landed })
 
   const chosen = resolveTestCommand(cwd, launch)
   const passed = runShell(chosen.command, { cwd, env }).status === 0
   const out = { approved: true, merged: true, ...(merged.already ? { already: true } : {}), tests: passed ? 'passed' : 'failed', testCommand: chosen.command, testSource: chosen.source, branch: landed }
   if (!passed) out.reason = 'the tests failed; the merge was kept'
   else out.cleanup = cleanupOf(cwd, env, { unit, worktree: targetWorktree, landed, session: launch.session, procRoot })
-  return out
+  return delivery(out)
 }
 
 module.exports = { approve }

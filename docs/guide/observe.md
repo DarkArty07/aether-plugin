@@ -34,6 +34,16 @@ The silent faults of the mod (the usage meter, the delegate ladder and the spawn
 
 The detection runs by itself when a Lead session ends: the `SessionEnd` hook digests the session into the durable summary and reads what was gathered.
 
+## Cost and quality trends
+
+At the end of an Aether Lead session, the plugin saves one local record under `observe/trends/` in the active installation's data directory. Closing a resumed session replaces the earlier observation. The filename is a digest of the session id. Each record contains the closing time, version, tariff fingerprint, model families, effort levels, token counts, list costs and operational counts. It stores no conversation, command, tool argument, task name or project path. This adds no model call. The records and any frozen reference survive the 30-day raw log cleanup. The existing observation forget command removes both along with the other observation files.
+
+In an Aether session, run `aether-report --trends`. Use `--days 7` or `--days 15` for recent closes, `--long` for peak prompts of at least 350,000 tokens, `--model sonnet` for single-family sessions, `--version 0.54.0` for one release and `--json` for the complete numbers. From the development repository, `node scripts/costs.js` takes the same filters and reads the installed release. An explicit `AETHER_DATA_DIR` selects one store. The inline and installed observation stores remain separate. The usual spend reader includes calls by other harnesses across installations.
+
+For a first reference, `node scripts/costs.js --freeze` imports closed sessions with retained meter data in this installation. It refuses to replace an existing reference. Without a reference, the report still groups observations by release. Filters on time and release leave the reference fixed. Comparisons require the same model families, effort levels, price table and peak prompt band (below 100,000, from 100,000 to below 350,000, or at least 350,000 tokens). The prior means are weighted by the new session counts within each comparable group. Sessions with incomplete costs, changed releases or an id already in the reference are excluded. Missing observations, sessions without a final close and unrecorded requests can limit coverage.
+
+A request can propose several tools. Lead activity counts proposals, including ones that are refused. The delegate log counts accepted launches and retries. The delivery signal covers edits processed by `aether-delegate approve` and distinguishes failure to merge from the outcome of tests after the merge. Checks, interruptions and fixes are quality signals. They cannot establish user satisfaction. Empty denominators and unavailable historical activity or delivery information appear as null. The [review procedure](../handoff/2026-12-17-medicion-organica.md) explains how to interpret changes.
+
 ## What it points out
 
 The reading is an ordered list of findings, each with its evidence and its numbers. A finding is one of three kinds:

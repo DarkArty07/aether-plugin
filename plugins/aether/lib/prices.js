@@ -35,13 +35,18 @@ function cost(prices, rates, tokens, ttl) {
 
 // The cost of one recorded request (see hooks/register.js), or null for a model with no price.
 // A long-prompt tier applies to the whole request once its prompt reaches the tier's size.
-function priceEntry(entry, prices) {
+function requestRates(entry, prices) {
   const found = ratesFor(prices, entry.model)
   if (!found) return null
   let rates = found.rates
   const prompt = entry.input + entry.cacheRead + entry.cacheWrite
   if (rates.longPrompt && prompt >= rates.longPrompt.minPromptTokens) rates = rates.longPrompt
-  return cost(prices, rates, entry, entry.agent ? prices.cacheWriteTtl.agents : prices.cacheWriteTtl.main)
+  return rates
+}
+
+function priceEntry(entry, prices) {
+  const rates = requestRates(entry, prices)
+  return rates && cost(prices, rates, entry, entry.agent ? prices.cacheWriteTtl.agents : prices.cacheWriteTtl.main)
 }
 
 // Prices the modelUsage of a `claude -p --output-format json` output, next to Claude Code's own
@@ -70,4 +75,4 @@ function priceModelUsage(output, prices, { mainModel = null } = {}) {
   return { basis: `${prices.basis}, ${prices.snapshot}`, totalUsd, listUsd, byModel, unpriced }
 }
 
-module.exports = { PRICES_FILE, loadPrices, ratesFor, priceEntry, priceModelUsage }
+module.exports = { PRICES_FILE, loadPrices, ratesFor, requestRates, priceEntry, priceModelUsage }

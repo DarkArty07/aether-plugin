@@ -8,7 +8,7 @@ type Write = { path: string; text: string }
 const USAGE = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100, cache_creation_input_tokens: 50 }
 
 // Answers what the meter asks Claude Code for, and keeps every file it writes.
-function stubs(on, { env = { HOME: '/home/u', AETHER_DATA_DIR: '/home/u/aether-data' } as Record<string, string>, existing = [] as string[], failWrites = false, marked = true as boolean | 'deny' } = {}) {
+function stubs(on, { env = { HOME: '/home/u', AETHER_DATA_DIR: '/home/u/aether-data' } as Record<string, string>, existing = [] as string[], failWrites = false, marked = true as boolean | 'deny', toolUses = [] as any[] } = {}) {
   const writes: Write[] = []
   mock.clock(on, { now: 1000 })
   mock.env(on, env)
@@ -26,7 +26,7 @@ function stubs(on, { env = { HOME: '/home/u', AETHER_DATA_DIR: '/home/u/aether-d
   // The Lead's first main request names its tools (issue 187): the engine's answer, with Workflow among them.
   on('tool.list', () => ({ value: [{ name: 'Workflow', description: '', mcp: false }] }))
   on('turn.step', async function* ($, e) {
-    return { turnId: e.turnId, index: e.index, answer: 'ok', toolUses: [], stopReason: 'end_turn', usage: { ...USAGE, model: e.model } }
+    return { turnId: e.turnId, index: e.index, answer: 'ok', toolUses, stopReason: 'end_turn', usage: { ...USAGE, model: e.model } }
   })
   // The quota brake asks aether-autonomy for its settings after a step; the call fails here, which
   // leaves the brake inert for these tests (its own are in quota-brake.test.ts).
@@ -76,9 +76,23 @@ test('records main and agent requests with the agent type, and writes part 0 whe
     agents: { 'agent-1': { type: 'aether:implementer', description: 'task-1: implement on haiku (attempt 1)' } },
   })
   expect(part.entries).toEqual([
-    { t: 1000, ms: 0, agent: null, model: 'claude-opus-5-5', effort: null, input: 10, output: 5, cacheRead: 100, cacheWrite: 50 },
+    { t: 1000, ms: 0, agent: null, model: 'claude-opus-5-5', effort: null, input: 10, output: 5, cacheRead: 100, cacheWrite: 50, activity: { turns: 1 } },
     { t: 1000, ms: 0, agent: 'agent-1', model: 'claude-haiku-5-5', effort: null, input: 10, output: 5, cacheRead: 100, cacheWrite: 50 },
   ])
+})
+
+test('the meter counts Lead tool proposals and turns without arguments, custom names or turn ids', async ($, on) => {
+  const toolUses = ['Bash', 'Write', 'Read', 'Glob', 'Workflow', 'Agent', 'AskUserQuestion', 'private-name']
+    .map((name) => ({ name, input: { text: 'private-data' } }))
+  const writes = stubs(on, { toolUses })
+  await step($)
+  await step($, { index: 1 })
+  await step($, { turnId: 'private-turn' })
+  await endTurn($)
+  const entries = files(writes)['/home/u/aether-data/usage/s1/0.json'].entries
+  expect(entries[0].activity).toEqual({ turns: 1, reads: 2, shell: 1, edits: 1, workflows: 1, questions: 1, agentTools: 1 })
+  expect(entries.map((e) => e.activity.turns)).toEqual([1, 0, 1])
+  expect(JSON.stringify(entries).includes('private')).toBe(false)
 })
 
 test('an entry records the effort its request went out with, or null when the event has none', async ($, on) => {

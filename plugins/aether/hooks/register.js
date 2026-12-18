@@ -28,9 +28,10 @@
 // recorded for the verdict). The ladder never breaks a call: a skipped `begin` leaves the call as the Lead made it,
 // and a failed `begin` keeps the Lead's model or falls back to `haiku` with a note for the Lead.
 //
-// It also takes one paragraph out of the description of the Agent tool in an Aether session (agent-text.mjs, issue 145):
-// on a Pro account Claude Code says there to launch no agent unless the user asks, against the Lead's rules. A plain
-// session keeps the engine's text.
+// It also takes out of the description of the Agent tool, in an Aether session, the advice that contradicts the Lead's
+// rules (agent-text.mjs): the paragraph that says to launch no agent unless the user asks (issue 145), and the three
+// directive sentences of the "When to use" section of Claude Code 2.1.348 (issue 377). A plain session keeps the
+// engine's text.
 //
 // It also gives an Aether session the /harnesses command (panel.jsx): a pane with the delegation settings and the quota
 // of each harness, drawn without a model. The Lead's SessionStart declares the command; the command and the pane ask
@@ -336,6 +337,25 @@ async function delegateContext($, state) {
   }
 }
 
+// Fixed categories only. One model request can propose several tools, including tools that are later denied.
+function activityOf(state, e, result) {
+  const counts = { turns: state.lastLeadTurn === e.turnId ? 0 : 1 }
+  state.lastLeadTurn = e.turnId
+  for (const tool of Array.isArray(result.toolUses) ? result.toolUses : []) {
+    const name = tool?.name
+    let key
+    if (['Read', 'Grep', 'Glob'].includes(name)) key = 'reads'
+    else if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(name)) key = 'edits'
+    else if (name === 'Bash') key = 'shell'
+    else if (name === 'AskUserQuestion') key = 'questions'
+    else if (name === 'Workflow') key = 'workflows'
+    else if (name === 'Agent') key = 'agentTools'
+    else continue
+    counts[key] = (counts[key] || 0) + 1
+  }
+  return counts
+}
+
 // One step of the model, metered: its request's tokens and timing join the session's entries.
 async function* meteredStep($, state, e, next) {
   let started = null
@@ -359,6 +379,7 @@ async function* meteredStep($, state, e, next) {
         output: tokens(usage.output_tokens),
         cacheRead: tokens(usage.cache_read_input_tokens),
         cacheWrite: tokens(usage.cache_creation_input_tokens),
+        ...(!e.agentId ? { activity: activityOf(state, e, result) } : {}),
       })
       if (state.entries.length - state.written >= FLUSH_EVERY) await flush($, state)
     }
