@@ -81,6 +81,7 @@ function sendRequest(url, key, bodyStr, emitLine) {
             ok: false,
             message: clean(`${host} answered ${res.statusCode}: ${excerpt}`),
             contextExceeded: isContextExceeded(res.statusCode, body),
+            status: res.statusCode,
           })
         })
         return
@@ -163,6 +164,8 @@ async function main() {
     messages: sanitizeMessages(input.messages, input.model, { images: Boolean(rules && rules.images) }),
   }
   if (tools.length > 0) body.tools = tools
+  // The reasoning effort of the Messages API. Without one the body has no output_config key at all.
+  if (typeof input.effort === 'string' && input.effort.length > 0) body.output_config = { effort: input.effort }
   const bodyStr = JSON.stringify(body)
 
   const key = typeof input.key === 'string' && input.key.length > 0 ? input.key : undefined
@@ -171,7 +174,12 @@ async function main() {
     emit({ kind: 'final', ...outcome.final })
     return
   }
-  fail(outcome.message, outcome.contextExceeded ? { contextExceeded: true } : {})
+  // An endpoint that refuses the effort (400 or 422) is told which effort was sent and how to stop sending it.
+  let message = outcome.message
+  if (input.effort && (outcome.status === 400 || outcome.status === 422) && !outcome.contextExceeded) {
+    message += ` (effort "${input.effort}" was sent; /aeth-ext effort auto stops sending it)`
+  }
+  fail(message, outcome.contextExceeded ? { contextExceeded: true } : {})
 }
 
 main().catch(() => fail('the request could not be made'))

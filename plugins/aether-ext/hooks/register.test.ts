@@ -34,7 +34,7 @@ const fakeAether = (tier: 'prepend' | 'append') => ({
 
 // `refuse(name)` true makes that read of $.env.get fail. The engine takes one env.get hook per test, so with refuse
 // the variables are answered here instead of by mock.env.
-function stubs(on, { env = ENV as Record<string, string>, input = 1000, refuse = null as null | ((name: string) => boolean), models = [{ id: 'ext-model' }, { id: 'other-model', context_length: 64000 }], seenModels = null as null | string[], hookPostSwitch = true } = {}) {
+function stubs(on, { env = ENV as Record<string, string>, input = 1000, refuse = null as null | ((name: string) => boolean), models = [{ id: 'ext-model' }, { id: 'other-model', context_length: 64000 }], seenModels = null as null | string[], seenPayloads = null as null | any[], hookPostSwitch = true } = {}) {
   const counts = { claudeSteps: 0, spawns: 0, compacts: 0, statuses: 0 }
   const writes: string[] = []
   if (refuse) {
@@ -60,6 +60,7 @@ function stubs(on, { env = ENV as Record<string, string>, input = 1000, refuse =
     }
     counts.spawns++
     if (seenModels) seenModels.push(JSON.parse(e.input).model)
+    if (seenPayloads) seenPayloads.push(JSON.parse(e.input))
     yield { stream: 'stdout', text: childOutput(input) }
     return { value: { code: 0, signal: null } }
   })
@@ -405,4 +406,47 @@ test('055 R2, R3: session.compact answers main thread via external model and vet
   expect(res).toEqual({
     messages: [{ role: 'user', text: 'Session continues from an earlier summarized conversation.', toolUses: [] }],
   })
+})
+
+test('effort: the picker sets the effort that the next request carries, and auto sends none', async ($, on) => {
+  const seenPayloads: any[] = []
+  let closeCalls = 0
+  stubs(on, { seenPayloads })
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.close', () => {
+    closeCalls++
+    return { value: undefined }
+  })
+  await $.command.run({ command: 'aeth-ext', args: 'effort' })
+  const mounted = await $.ui.mount({
+    plugin: 'aether-ext',
+    surface: 'terminal',
+    component: 'Pane',
+    requestId: 'aeth-ext-effort',
+    props: { title: 'External effort', isFocused: true, bodyColumns: 80, placement: 'inline', scroll: { offset: 0, bodyRows: 10 }, columns: 80, rows: 10 } as any,
+  })
+  await mounted.select({ key: 'aeth-ext-effort-select', value: 'high' })
+  expect(closeCalls).toBe(1)
+  await step($)
+  expect(seenPayloads[0].effort).toBe('high')
+  await $.command.run({ command: 'aeth-ext', args: 'effort auto' })
+  await step($)
+  expect('effort' in seenPayloads[1]).toBe(false)
+})
+
+test('effort: when the surface refuses the pane, /aeth-ext effort answers the levels as text', async ($, on) => {
+  stubs(on)
+  on('ui.open', () => ({ value: { isPlaced: false, reason: 'narrow' } }))
+  on('ui.close', () => ({ value: undefined }))
+  const out = await $.command.run({ command: 'aeth-ext', args: 'effort' })
+  expect(JSON.stringify(out)).toContain('persistent')
+  expect(JSON.stringify(out)).toContain('/aeth-ext effort <level>')
+})
+
+test('effort <level>: a free value such as none is sent as written', async ($, on) => {
+  const seenPayloads: any[] = []
+  stubs(on, { seenPayloads })
+  expect(JSON.stringify(await $.command.run({ command: 'aeth-ext', args: 'effort none' }))).toContain('External effort set to none.')
+  await step($)
+  expect(seenPayloads[0].effort).toBe('none')
 })

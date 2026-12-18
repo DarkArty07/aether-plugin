@@ -335,3 +335,50 @@ test('an empty tools list omits the tools key and a text-only compaction transcr
   assert.equal(typeof body.messages[0].content, 'string')
   assert.ok(body.messages[0].content.includes('[tool Bash]'))
 })
+
+test('an effort is sent as output_config.effort, and a request with none, or an empty one, has no output_config key', async () => {
+  const s = await serve(ok)
+  await run(payload(s.port, { effort: 'high' }))
+  await run(payload(s.port))
+  await run(payload(s.port, { effort: '' }))
+  await run(payload(s.port, { effort: 'none' }))
+  s.server.close()
+  assert.deepEqual(JSON.parse(s.seen[0].body).output_config, { effort: 'high' })
+  assert.equal('output_config' in JSON.parse(s.seen[1].body), false)
+  assert.equal('output_config' in JSON.parse(s.seen[2].body), false)
+  assert.deepEqual(JSON.parse(s.seen[3].body).output_config, { effort: 'none' })
+})
+
+test('a 400 or 422 that refuses a request with an effort names the effort and how to stop sending it', async () => {
+  for (const status of [400, 422]) {
+    const s = await serve((req, res) => {
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end('{"error":{"message":"unsupported effort"}}')
+    })
+    const r = await run(payload(s.port, { effort: 'ultra' }))
+    s.server.close()
+    const e = failed(r, s.host)
+    assert.ok(e.message.startsWith(`${s.host} answered ${status}:`), e.message)
+    assert.ok(e.message.endsWith(' (effort "ultra" was sent; /aeth-ext effort auto stops sending it)'), e.message)
+  }
+})
+
+test('the effort hint is not added without an effort, on a 401 or 500, or on a context overflow', async () => {
+  const replies = [
+    { status: 400, body: 'bad request', effort: undefined },
+    { status: 401, body: 'invalid key', effort: 'high' },
+    { status: 500, body: 'boom', effort: 'high' },
+    { status: 400, body: '{"error":{"message":"request exceeds the available context size"}}', effort: 'high' },
+  ]
+  for (const { status, body, effort } of replies) {
+    const s = await serve((req, res) => {
+      res.writeHead(status, { 'content-type': 'text/plain' })
+      res.end(body)
+    })
+    const r = await run(payload(s.port, { effort }))
+    s.server.close()
+    const e = failed(r, s.host)
+    assert.equal(e.message.includes('/aeth-ext effort auto'), false, e.message)
+    if (status === 400 && effort) assert.equal(e.contextExceeded, true)
+  }
+})
