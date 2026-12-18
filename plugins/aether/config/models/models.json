@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-01",
+  "generatedAt": "2026-12-18",
   "source": "plugins/aether/config/models/aa-pages.json, from the model pages https://artificialanalysis.ai/models/<slug>",
   "harnesses": ["claude","agy","codex","grok","muse"],
-  "listedOn": {"claude":"2026-10-14","agy":"2026-12-01","codex":"2026-11-17","grok":"2026-10-13","muse":"2026-10-27"},
+  "listedOn": {"claude":"2026-10-14","agy":"2026-12-01","codex":"2026-12-18","grok":"2026-10-13","muse":"2026-10-27"},
   "rules": {
     "newest": "Only the newest generation of each line is used (Sonnet 5.5, not Sonnet 5): an older one is declared superseded in harness-models.json, with its reason and date.",
     "offered": "Only a model the CLI of a chosen harness lists is in, whatever Artificial Analysis lists; a model only the lane table names is not offered.",
@@ -255,11 +255,11 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":9.7,"terminalBench":0,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":104.8,"ttftSeconds":2.39},
-        {"effort":"medium","intelligence":18.5,"terminalBench":0.025,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":118.4,"ttftSeconds":4.7},
-        {"effort":"high","intelligence":21.5,"terminalBench":0.045,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":119.7,"ttftSeconds":9.37},
-        {"effort":"xhigh","intelligence":23.5,"terminalBench":0.081,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":124.5,"ttftSeconds":15.54},
-        {"effort":"max","intelligence":27.9,"terminalBench":0.126,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":138.5,"ttftSeconds":58.38}
+        {"effort":"low","intelligence":9.7,"terminalBench":0,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":120.9,"ttftSeconds":2.11},
+        {"effort":"medium","intelligence":18.5,"terminalBench":0.025,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":121.4,"ttftSeconds":5.11},
+        {"effort":"high","intelligence":21.5,"terminalBench":0.045,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":130.8,"ttftSeconds":9.34},
+        {"effort":"xhigh","intelligence":23.5,"terminalBench":0.081,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":128,"ttftSeconds":17.57},
+        {"effort":"max","intelligence":27.9,"terminalBench":0.126,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":141.9,"ttftSeconds":62.86}
       ],
       "lane": {"roles":["implementer"]},
       "profile": {
@@ -285,11 +285,11 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":29.4,"terminalBench":0.152,"priceInput":1,"priceOutput":5,"tokensPerSecond":56.6,"ttftSeconds":3.06},
-        {"effort":"medium","intelligence":38.1,"terminalBench":0.323,"priceInput":1,"priceOutput":5,"tokensPerSecond":60.2,"ttftSeconds":5.36},
-        {"effort":"high","intelligence":42.5,"terminalBench":0.419,"priceInput":1,"priceOutput":5,"tokensPerSecond":61,"ttftSeconds":12.44},
-        {"effort":"xhigh","intelligence":45.3,"terminalBench":0.465,"priceInput":1,"priceOutput":5,"tokensPerSecond":63.2,"ttftSeconds":37.87},
-        {"effort":"max","intelligence":51.4,"terminalBench":0.556,"priceInput":1,"priceOutput":5,"tokensPerSecond":63.7,"ttftSeconds":194.63}
+        {"effort":"low","intelligence":29.4,"terminalBench":0.152,"priceInput":1,"priceOutput":5,"tokensPerSecond":52,"ttftSeconds":3.49},
+        {"effort":"medium","intelligence":38.1,"terminalBench":0.323,"priceInput":1,"priceOutput":5,"tokensPerSecond":52.9,"ttftSeconds":7.14},
+        {"effort":"high","intelligence":42.5,"terminalBench":0.419,"priceInput":1,"priceOutput":5,"tokensPerSecond":54.2,"ttftSeconds":16.09},
+        {"effort":"xhigh","intelligence":45.3,"terminalBench":0.465,"priceInput":1,"priceOutput":5,"tokensPerSecond":50.5,"ttftSeconds":51.36},
+        {"effort":"max","intelligence":51.4,"terminalBench":0.556,"priceInput":1,"priceOutput":5,"tokensPerSecond":54.5,"ttftSeconds":257.11}
       ],
       "lane": {"roles":["implementer","supervisor"]},
       "profile": {
@@ -314,11 +314,11 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":40.6,"terminalBench":0.379,"priceInput":2,"priceOutput":10,"tokensPerSecond":57.9,"ttftSeconds":2.22},
-        {"effort":"medium","intelligence":52.4,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":60.8,"ttftSeconds":3.58},
-        {"effort":"high","intelligence":54.8,"terminalBench":0.586,"priceInput":2,"priceOutput":10,"tokensPerSecond":58.8,"ttftSeconds":15.65},
-        {"effort":"xhigh","intelligence":55.6,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":61.9,"ttftSeconds":47.55},
-        {"effort":"max","intelligence":57.3,"terminalBench":0.601,"priceInput":2,"priceOutput":10,"tokensPerSecond":63,"ttftSeconds":107.43}
+        {"effort":"low","intelligence":40.6,"terminalBench":0.379,"priceInput":2,"priceOutput":10,"tokensPerSecond":58.1,"ttftSeconds":1.81},
+        {"effort":"medium","intelligence":52.4,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":62.3,"ttftSeconds":3.89},
+        {"effort":"high","intelligence":54.8,"terminalBench":0.586,"priceInput":2,"priceOutput":10,"tokensPerSecond":63.8,"ttftSeconds":16.86},
+        {"effort":"xhigh","intelligence":55.6,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":61.8,"ttftSeconds":49.31},
+        {"effort":"max","intelligence":57.3,"terminalBench":0.601,"priceInput":2,"priceOutput":10,"tokensPerSecond":63,"ttftSeconds":122.3}
       ],
       "lane": {"roles":["implementer","supervisor","reviewer"]},
       "profile": {
@@ -658,6 +658,31 @@
         "checked": "2026-11-17"
       },
       "reason": "The owner keeps Astra out by decision of 2026-11-17: «Astra sigue fuera, es que astra s emueve en costos y niveles nivel fable y nuestro sistema nunca usa fable. me agradfa la nueva escalera configurala». Astra sits at Fable's level of cost and intelligence and Aether does not use that tier; it does not re-enter by itself with a next generation, only by the owner's decision.",
+      "price": null
+    },
+    {
+      "harness": "codex",
+      "model": "gpt-6.3-astra",
+      "family": "gpt-6-3-astra",
+      "name": "GPT-6.3 Astra",
+      "maker": "OpenAI",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max","ultra","persistent"],
+      "scores": [],
+      "lane": null,
+      "profile": {
+        "purpose": "«Our most capable and intuitive model.»",
+        "contextTokens": 272000,
+        "maxOutputTokens": null,
+        "defaultEffort": "medium",
+        "price": {"input":8,"output":40,"note":"per million tokens; cache read 0.4"},
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["~/.codex/models_cache.json (codex-cli 0.178.0, read 2026-12-18)","https://artificialanalysis.ai/models/gpt-6-3-astra"],
+        "checked": "2026-12-18"
+      },
+      "reason": "The owner keeps Astra out; on 2026-12-18, when the listing of codex 0.178.0 added GPT-6.3 Astra, he confirmed: «Si esta bien manten a astra fuera. y aplica el mantenimiento.» Decision A133 stands (the owner's decision of 2026-11-17: Astra sits at Fable's level of cost and intelligence and Aether does not use that tier); it does not re-enter by itself with a next generation, only by the owner's decision.",
       "price": null
     },
     {

@@ -42,6 +42,11 @@ test('Fable 5.2 is priced at the OpenRouter list of its Anthropic endpoint, so a
   close(priceEntry({ model: 'claude-fable-5-2', agent: 'lane', input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 0 }, prices), 8 + 40 + 0.2)
 })
 
+test('GPT-6.1 Terra reads its cache at 0.05 (AA, 2026-12-18) with the input, output and writes unchanged, and no Astra has a price', () => {
+  assert.deepEqual(prices.models['gpt-6.1-terra'], { ids: ['gpt-6.1-terra'], input: 1, output: 5, cacheRead: 0.05, cacheWrite5m: 1, cacheWrite1h: 1, checked: '2026-12-18' })
+  assert.equal(Object.keys(prices.models).some((key) => /astra/.test(key)), false)
+})
+
 test('ratesFor matches exact ids and ids with a suffix, and nothing else', () => {
   assert.equal(ratesFor(prices, 'claude-sonnet-5-5').family, 'sonnet')
   assert.equal(ratesFor(prices, 'claude-sonnet-5-5-20261001').family, 'sonnet')

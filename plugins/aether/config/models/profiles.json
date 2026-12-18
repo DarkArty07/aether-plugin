@@ -331,6 +331,27 @@
       ],
       "checked": "2026-11-17"
     },
+    "gpt-6-3-astra": {
+      "name": "GPT-6.3 Astra",
+      "maker": "OpenAI",
+      "released": null,
+      "purpose": "«Our most capable and intuitive model.»",
+      "contextTokens": 272000,
+      "maxOutputTokens": null,
+      "inputs": ["text", "image", "audio"],
+      "outputs": ["text"],
+      "defaultEffort": "medium",
+      "efforts": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+      "price": { "input": 8, "output": 40, "note": "per million tokens; cache read 0.4" },
+      "knowledgeCutoff": null,
+      "availability": "Codex CLI (codex exec).",
+      "caveats": [],
+      "sources": [
+        "~/.codex/models_cache.json (codex-cli 0.178.0, read 2026-12-18)",
+        "https://artificialanalysis.ai/models/gpt-6-3-astra"
+      ],
+      "checked": "2026-12-18"
+    },
     "gpt-6-2-astra": {
       "name": "GPT-6.2 Astra",
       "maker": "OpenAI",
