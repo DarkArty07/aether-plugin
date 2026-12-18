@@ -174,9 +174,10 @@ function upsertLesson(rows, { rule, scope = ['*'], cause = 'manual', evidence = 
   const scopeKey = normScope.join(',')
   const jobList = Array.isArray(jobs) ? distinctJobs(jobs) : null
 
-  const idx = rows.findIndex(
-    (r) => r.id === targetId || (normalizeScope(r.scope).join(',') === scopeKey && normalizeRule(r.rule) === normKey),
-  )
+  let idx = rows.findIndex((r) => r.id === targetId)
+  if (idx === -1) {
+    idx = rows.findIndex((r) => normalizeScope(r.scope).join(',') === scopeKey && normalizeRule(r.rule) === normKey)
+  }
 
   if (idx >= 0) {
     const existing = rows[idx]
@@ -185,7 +186,7 @@ function upsertLesson(rows, { rule, scope = ['*'], cause = 'manual', evidence = 
     const base = Number.isInteger(existing.hits) && existing.hits > 0 ? existing.hits : 1
     const updated = {
       ...existing,
-      hits: base + (jobList ? fresh.length : 1),
+      hits: base + (jobList && jobList.length ? fresh.length : 1),
       evidence: [...new Set([...(Array.isArray(existing.evidence) ? existing.evidence : []), ...ev])],
       updatedAt: iso,
       lastHitAt: iso,
@@ -295,12 +296,13 @@ function planSelection(cases, { keep = [], drop = [] } = {}) {
 
 // Records the kept cases in one write of the ledger (spec 066 R23): each rule is the oldest mention, whole, with the evidence
 // of every mention. Returns one result per case, in the order given.
-function recordCases(ledgerRoot, cases, now) {
+function recordCases(ledgerRoot, cases, now, events) {
   const rows = readLessons(ledgerRoot)
   const results = cases.map((c) => {
     const oldest = c.mentions[0]
     const at = Date.parse(oldest.at)
     return upsertLesson(rows, {
+      id: caseState(events, c.id).rule,
       rule: oldest.rule,
       scope: c.scope,
       cause: c.cause,
@@ -372,11 +374,11 @@ function ingestPending(mainRoot, { from = null, now = Date.now(), ledgerRoot = m
     const keptIds = keptCases.flatMap((c) => c.findings)
     const leaving = new Set([...keptIds, ...droppedIds])
 
-    const results = recordCases(ledgerRoot, keptCases, now)
+    const events = readCaseEvents(mainRoot)
+    const results = recordCases(ledgerRoot, keptCases, now, events)
     for (const id of keptIds) appendArchive(mainRoot, { event: 'archive', kind: 'finding', id, reason: 'kept', before: linesById.get(id) })
     for (const id of droppedIds) appendArchive(mainRoot, { event: 'archive', kind: 'finding', id, reason: 'dropped', before: linesById.get(id) })
 
-    const events = readCaseEvents(mainRoot)
     keptCases.forEach((c, i) => {
       const members = c.findings.map((id) => byId.get(id))
       // A case keeps the issue its mentions name, unless a link already gave one (spec 066 R7).
@@ -851,7 +853,7 @@ function dispatch(sub, rest, { mainRoot, ledgerRoot }, env) {
   if (sub === 'recurrences') {
     parseCli(rest)
     // spec 066 R13 to R16: reads only; the deliveries and the pending findings come from the main checkout, the rules from the ledger.
-    const links = readCaseEvents(mainRoot).filter((event) => event.event === 'rule')
+    const links = readCaseEvents(mainRoot).filter((event) => (event.event === 'rule' || event.event === 'kept'))
     const recurrences = delivery.recurrences(delivery.readDeliveries(mainRoot), pendingFindings(mainRoot), readLessons(ledgerRoot), {
       links,
       roots: worktreeRoots(mainRoot),

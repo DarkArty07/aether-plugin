@@ -27,13 +27,14 @@ function normalizeRule(text) {
 // spec 066 R3: removes each worktree root (with the path under it, keeping the relative part) and the line and column numbers.
 function stripPlace(text, roots) {
   let out = String(text ?? '')
-  for (const root of roots) {
+  for (const root of [...roots].sort((a, b) => String(b).length - String(a).length)) {
     const base = String(root).replace(/\/+$/, '')
     if (!base) continue
     const literal = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     out = out.replace(new RegExp(literal + '(?![\\w.-])\\/?', 'g'), '')
   }
   return out
+    .replace(/(?<![\w./-])(?:\/[^/\s:]+)*\/?(?:\.aether\/worktrees\/[^/\s]+\/[^/\s]+|\.claude\/worktrees\/[^/\s]+|\.worktrees\/[^/\s]+)\//g, '')
     .replace(/#L\d+/g, '')
     .replace(/:\d+(?::\d+)?/g, '')
     .replace(/\bline \d+\b/gi, '')
@@ -92,7 +93,11 @@ function groupCases(findings, events, { roots = [] } = {}) {
     if (event.event === 'merge' && Array.isArray(event.keys)) {
       const keys = event.keys.filter((key) => typeof key === 'string')
       for (const key of keys) find(key)
-      for (const key of keys.slice(1)) parent.set(find(key), find(keys[0]))
+      // Keep the lowest key as the root, including keys with no pending findings.
+      for (const key of keys.slice(1)) {
+        const [lowest, highest] = [find(keys[0]), find(key)].sort()
+        parent.set(highest, lowest)
+      }
       for (const member of members) if (keys.includes(member.key)) split.delete(member.finding.id)
     } else if (event.event === 'split' && typeof event.finding === 'string') {
       split.add(event.finding)
@@ -110,7 +115,7 @@ function groupCases(findings, events, { roots = [] } = {}) {
     const oldest = ordered[0]
     const id = groupKey.startsWith('split:')
       ? `cas-${sha8(`${oldest.key}\0${oldest.id}`)}`
-      : `cas-${group.map((member) => member.key).sort()[0]}`
+      : `cas-${find(oldest.key)}`
     const jobs = [...new Set(ordered.map((mention) => jobOf(mention.evidence)).filter((job) => job !== null))].sort()
     out.push({
       id,

@@ -107,3 +107,32 @@ test('R19: the case and archive stores add one line per call and skip a malforme
   assert.equal(cases.readArchive(root).length, 1)
   assert.equal(cases.readArchive(tempDir(t)).length, 0)
 })
+
+test('nested worktree paths and removed roots retain the same cause key', (t) => {
+  const root = tempDir(t)
+  const a = `${root}/.aether/worktrees/run/task-1`
+  const b = `${root}/.aether/worktrees/run/task-2`
+  fs.mkdirSync(`${a}/src`, { recursive: true })
+  fs.mkdirSync(`${b}/src`, { recursive: true })
+  const one = finding(1, { rule: `Guard ${a}/src/a.js:42`, scope: [`${a}/src/a.js`] })
+  const two = finding(2, { rule: `Guard ${b}/src/a.js:99`, scope: [`${b}/src/a.js`] })
+  const key = cases.causeKey(one, { roots: [root, a, b] })
+  assert.equal(key, cases.causeKey(two, { roots: [root, a, b] }))
+  assert.equal(key, cases.causeKey(one, { roots: [root] }))
+  for (const layout of ['.aether/worktrees/run/task-1', '.worktrees/unit', '.claude/worktrees/unit']) {
+    for (const prefix of ['', `${root}/`]) {
+      const place = `${prefix}${layout}/src/a.js`
+      assert.equal(key, cases.causeKey(finding(3, { rule: `Guard ${place}:42`, scope: [place] }), { roots: [root] }))
+    }
+  }
+})
+
+test('merged case retains its id when only the other key remains', () => {
+  const one = finding(1)
+  const two = finding(2, { rule: 'Another wording' })
+  const keys = [cases.causeKey(one), cases.causeKey(two)].sort()
+  const events = [{ event: 'merge', keys }]
+  const id = cases.groupCases([one, two], events)[0].id
+  assert.equal(id, `cas-${keys[0]}`)
+  assert.equal(cases.groupCases([cases.causeKey(one) === keys[1] ? one : two], events)[0].id, id)
+})

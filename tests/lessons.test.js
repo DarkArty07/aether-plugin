@@ -1015,3 +1015,68 @@ test('R16: a rule rewritten by the Lead and tied with record --case is flagged b
   delivery.recordDelivery(repo.dir, [{ at: new Date(BASE + 1000).toISOString(), job: 'run:run-a', task: 'task-1', lesson: lesson.id, state: 'delivered', via: 'swarm' }])
   assert.deepEqual(cli(repo.dir, ['recurrences']).json.recurrences.flagged.map((x) => x.lesson), [lesson.id])
 })
+
+for (const [name, withManual] of [
+  ['merged kept case retains state and adds a later paraphrase to the same lesson', false],
+  ['keeping a merged paraphrase credits the linked lesson before a wording match', true],
+]) {
+  test(name, (t) => {
+    const repo = makeRepo(t)
+    const rules = ['Missing null guard on config lookup', 'The config lookup has no null check']
+    const scope = ['src/a.js']
+    const key = (rule) => lessonCases.causeKey({ scope, rule })
+    const [oldest, later] = rules.sort((a, b) => key(a).localeCompare(key(b)))
+    const manual = withManual ? lessons.recordLesson(repo.dir, { scope, rule: later, now: BASE }).lesson : null
+    rules.forEach((rule, i) => lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule, evidence: [`run:old-${i}`] }, { now: BASE + i * 1000 }))
+    const two = cli(repo.dir, ['ingest']).json.cases
+    assert.equal(cli(repo.dir, ['case', 'merge', two[0].id, two[1].id]).status, 0)
+    const merged = cli(repo.dir, ['ingest']).json.cases[0]
+    assert.equal(merged.id, `cas-${key(oldest)}`)
+    assert.equal(cli(repo.dir, ['case', 'link', merged.id, '--issue', '96']).status, 0)
+    assert.equal(cli(repo.dir, ['ingest', '--keep', merged.id]).status, 0)
+    assert.equal(cli(repo.dir, ['case', 'close', merged.id]).status, 0)
+    const lesson = lessons.readLessons(repo.dir).at(-1)
+    assert.equal(lesson.rule, oldest)
+    assert.notEqual(lesson.rule, later)
+    lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule: later, evidence: ['run:new'] }, { now: BASE + 5000 })
+    assert.equal(cli(repo.dir, ['ingest']).json.cases[0].id, merged.id)
+    const state = cli(repo.dir, ['case', 'show', merged.id]).json.case
+    assert.equal(state.rule, lesson.id)
+    assert.equal(state.issue, 96)
+    assert.equal(state.incident, 'corrected')
+    assert.equal(cli(repo.dir, ['ingest', '--keep', merged.id]).status, 0)
+    const rows = lessons.readLessons(repo.dir)
+    assert.deepEqual(rows.map((row) => row.id), manual ? [manual.id, lesson.id] : [lesson.id])
+    if (manual) assert.deepEqual(rows[0], manual)
+    assert.equal(rows.at(-1).hits, lesson.hits + 1)
+  })
+}
+
+test('kept merged paraphrase is flagged after delivery', (t) => {
+  const repo = makeRepo(t)
+  const rules = ['Missing null guard on config lookup', 'The config lookup has no null check']
+  rules.forEach((rule, i) => lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule, evidence: ['run:old'] }, { now: BASE + i * 1000 }))
+  const two = cli(repo.dir, ['ingest']).json.cases
+  assert.equal(cli(repo.dir, ['case', 'merge', two[0].id, two[1].id]).status, 0)
+  const merged = cli(repo.dir, ['ingest']).json.cases[0]
+  const later = merged.mentions[1].rule
+  assert.equal(cli(repo.dir, ['ingest', '--keep', merged.id]).status, 0)
+  const lesson = lessons.readLessons(repo.dir)[0]
+  delivery.recordDelivery(repo.dir, [{ at: new Date(BASE + 3000).toISOString(), job: 'run:new', task: 'task-1', lesson: lesson.id, state: 'delivered', via: 'swarm' }])
+  lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule: later, evidence: ['run:new', 'task:task-1'] }, { now: BASE + 5000 })
+  assert.deepEqual(cli(repo.dir, ['recurrences']).json.recurrences.flagged.map((x) => x.lesson), [lesson.id])
+})
+
+test('unidentified case kept twice gains one hit per call', (t) => {
+  const repo = makeRepo(t)
+  for (let i = 0; i < 2; i++) {
+    lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule: 'Guard the config lookup' }, { now: BASE + i * 1000 })
+    const id = cli(repo.dir, ['ingest']).json.cases[0].id
+    assert.equal(cli(repo.dir, ['ingest', '--keep', id]).status, 0)
+    assert.equal(cli(repo.dir, ['case', 'close', id]).status, 0)
+  }
+  const rows = lessons.readLessons(repo.dir)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].hits, 2)
+  assert.deepEqual(rows[0].jobs, [])
+})
