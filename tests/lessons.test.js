@@ -242,7 +242,7 @@ test('C3: delegate-task verdict fix, wt-ladder fix, and report.recordFinding cap
   assert.equal(fs.existsSync(pFile), true)
 
   // Ingest deduplicates matching findings into .agents/lessons.jsonl and removes pending file
-  const ingested = lessons.ingestPending(repo.dir)
+  const ingested = lessons.ingestPending(repo.dir, { keep: lessons.pendingFindings(repo.dir).map((f) => f.id) })
   assert.equal(ingested.ingested, 3)
   assert.equal(ingested.created, 2)
   assert.equal(ingested.updated, 1)
@@ -346,6 +346,14 @@ test('C4: candidates recommends skill/agents thresholds, promote marks promoted,
 
 const copiesOf = (dir) => fs.readdirSync(path.dirname(lessons.pendingPath(dir))).filter((name) => name.endsWith('.work'))
 const rulesOf = (dir) => lessons.readPending(dir).map((entry) => entry.rule)
+const keepEvery = (ids) => ids.flatMap((id) => ['--keep', id])
+const BASE = Date.parse('2026-12-14T10:00:00Z')
+// Nine mentions of one defect in one run: one case (spec 066 R1).
+function seedNine(repo, over = {}) {
+  for (let k = 1; k <= 9; k++) {
+    lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule: 'Missing null guard on config lookup', cause: 'review-ruling', harness: 'claude', evidence: ['run:run-a', 'task:task-1', `review:${k}`, 'finding:1'], ...over }, { now: BASE + k * 60000 })
+  }
+}
 
 // A linked worktree of repo on a new branch, removed with the test.
 function linkedWorktree(t, repo, branch) {
@@ -428,7 +436,7 @@ test('R2: the same id under --keep and --drop, or a finding flag with --from, ex
   assert.equal(cli(repo.dir, ['pending']).json.pending.length, 1, 'the list is untouched')
 })
 
-test('R2: a flagless ingest keeps every finding, and a repeated --keep names each one', (t) => {
+test('R2: a repeated --keep names each finding, and each one is recorded', (t) => {
   const repo = makeRepo(t)
   lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Rule one' })
   lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Rule two' })
@@ -467,7 +475,8 @@ test('R3: a private copy renamed more than 10 minutes ago is given back by pendi
   assert.deepEqual(copiesOf(repo.dir), [`lessons-pending.jsonl.4243.${young}.work`])
 
   fs.writeFileSync(path.join(dir, `lessons-pending.jsonl.4244.${old}.work`), line('Second old copy rule'))
-  const settled = cli(repo.dir, ['ingest'])
+  const ids = cli(repo.dir, ['pending']).json.pending.map((f) => f.id)
+  const settled = cli(repo.dir, ['ingest', ...keepEvery(ids)])
   assert.equal(settled.status, 0, settled.stderr)
   assert.deepEqual(lessons.readLessons(repo.dir).map((l) => l.rule).sort(), ['Old copy rule', 'Second old copy rule'])
   assert.deepEqual(copiesOf(repo.dir), [`lessons-pending.jsonl.4243.${young}.work`], 'the younger copy is not touched')
@@ -480,6 +489,7 @@ test('R3: the age of a copy comes from its rename instant, so an old list just r
   fs.utimesSync(lessons.pendingPath(repo.dir), longAgo, longAgo)
   let during = null
   lessons.ingestPending(repo.dir, {
+    keep: lessons.pendingFindings(repo.dir).map((f) => f.id),
     afterRename: () => {
       during = { copies: copiesOf(repo.dir).length, listed: lessons.listPending(repo.dir) }
     },
@@ -489,11 +499,11 @@ test('R3: the age of a copy comes from its rename instant, so an old list just r
   assert.deepEqual(copiesOf(repo.dir), [])
 })
 
-test('R3: after a flagless ingest that keeps everything the list does not exist and no copy is left', (t) => {
+test('R3: after an ingest that keeps everything the list does not exist and no copy is left', (t) => {
   const repo = makeRepo(t)
   lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Keep me' })
   lessons.capturePending(repo.dir, { scope: ['*'], rule: 'Keep me too' })
-  const r = cli(repo.dir, ['ingest'])
+  const r = cli(repo.dir, ['ingest', ...keepEvery(lessons.pendingFindings(repo.dir).map((f) => f.id))])
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.json.ingested, 2)
   assert.equal(fs.existsSync(lessons.pendingPath(repo.dir)), false)
@@ -581,4 +591,164 @@ test('R6: the startup texts name aether-lessons pending in both languages and no
   assert.match(es, /\(aether-lessons pending\)/)
   assert.doesNotMatch(en + es, /aether-lessons ingest/)
   assert.match(es, /hallazgo\(s\) pendiente\(s\)/)
+})
+
+// ---------------------------------------------------------------------------
+// Spec 066: cases, the preview of ingest, --keep and --drop by case, the case verbs and the startup count
+// ---------------------------------------------------------------------------
+
+test('S1 R2: ingest with no flag previews one case with nine sources and writes nothing to the ledger', (t) => {
+  const repo = makeRepo(t)
+  assert.deepEqual(cli(repo.dir, ['ingest']).json, { cases: [] })
+  seedNine(repo)
+  const r = cli(repo.dir, ['ingest'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.json.cases.length, 1)
+  assert.deepEqual(Object.keys(r.json.cases[0]).sort(), ['cause', 'findings', 'id', 'jobs', 'mentions', 'scope'])
+  assert.equal(r.json.cases[0].mentions.length, 9)
+  assert.deepEqual(r.json.cases[0].jobs, ['run:run-a'])
+  assert.deepEqual(lessons.readLessons(repo.dir), [])
+  assert.equal(fs.existsSync(path.join(repo.dir, '.agents', 'lessons.jsonl')), false)
+  assert.equal(cli(repo.dir, ['pending']).json.pending.length, 9, 'the list is untouched')
+  const again = cli(repo.dir, ['ingest'])
+  assert.deepEqual(again.json.cases.map((c) => c.id), r.json.cases.map((c) => c.id), 'a second pass is stable')
+})
+
+test('S1 R23: ingest --from previews the cases of that file and leaves the shared list and the ledger alone', (t) => {
+  const repo = makeRepo(t)
+  seedNine(repo)
+  const copy = path.join(tempDir(t), 'copy.jsonl')
+  fs.copyFileSync(lessons.pendingPath(repo.dir), copy)
+  const before = fs.readFileSync(lessons.pendingPath(repo.dir), 'utf8')
+  const r = cli(repo.dir, ['ingest', '--from', copy])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.json.cases.length, 1)
+  assert.equal(fs.readFileSync(lessons.pendingPath(repo.dir), 'utf8'), before)
+  assert.deepEqual(lessons.readLessons(repo.dir), [])
+})
+
+test('S4 R6: a raw case with no rule from the Lead leaves the memory unchanged', (t) => {
+  const repo = makeRepo(t)
+  seedNine(repo)
+  cli(repo.dir, ['ingest'])
+  assert.deepEqual(lessons.readLessons(repo.dir), [])
+  assert.deepEqual(cli(repo.dir, ['ingest']).json.cases[0].findings.length, 9)
+})
+
+test('R23: --keep of a case records one rule once, with the oldest ruling whole, and archives every mention', (t) => {
+  const repo = makeRepo(t)
+  seedNine(repo)
+  const id = cli(repo.dir, ['ingest']).json.cases[0].id
+  const r = cli(repo.dir, ['ingest', '--keep', id])
+  assert.equal(r.status, 0, r.stderr)
+  const rows = lessons.readLessons(repo.dir)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].rule, 'Missing null guard on config lookup')
+  assert.equal(r.json.remaining, 0)
+  assert.equal(fs.existsSync(lessons.pendingPath(repo.dir)), false)
+  const archived = fs.readFileSync(path.join(repo.dir, '.aether', 'lessons-archive.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  assert.equal(archived.filter((a) => a.kind === 'finding' && a.reason === 'kept').length, 9)
+  assert.equal(cli(repo.dir, ['case', 'show', id]).json.case.rule, rows[0].id)
+})
+
+test('R23: --keep by pen id resolves to its case, and --drop of a case drops every finding and archives them', (t) => {
+  const repo = makeRepo(t)
+  seedNine(repo)
+  lessons.capturePending(repo.dir, { scope: ['src/b.js'], rule: 'Close the handle on error', cause: 'review-ruling' }, { now: BASE + 1e6 })
+  const out = cli(repo.dir, ['ingest']).json.cases
+  const nine = out.find((c) => c.findings.length === 9)
+  const one = out.find((c) => c.findings.length === 1)
+  const r = cli(repo.dir, ['ingest', '--keep', nine.findings[3], '--drop', one.id])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.json.ingested, 1, 'one case kept, not nine findings')
+  assert.equal(r.json.created, 1)
+  assert.equal(r.json.updated, 0)
+  assert.equal(r.json.dropped, 1, 'one finding dropped')
+  assert.equal(lessons.readLessons(repo.dir).length, 1)
+  assert.equal(r.json.remaining, 0)
+  const archive = fs.readFileSync(path.join(repo.dir, '.aether', 'lessons-archive.jsonl'), 'utf8')
+  assert.match(archive, /"reason":"dropped"/)
+})
+
+test('R23: an incompatible selection exits 2 with the usage and no effect; an unknown id exits 1', (t) => {
+  const repo = makeRepo(t)
+  seedNine(repo)
+  const c = cli(repo.dir, ['ingest']).json.cases[0]
+  const before = fs.readFileSync(lessons.pendingPath(repo.dir), 'utf8')
+  for (const args of [
+    ['ingest', '--keep', c.findings[0], '--drop', c.findings[1]],
+    ['ingest', '--keep', c.id, '--drop', c.id],
+    ['ingest', '--keep', c.id, '--drop', c.findings[0]],
+  ]) {
+    const r = cli(repo.dir, args)
+    assert.equal(r.status, 2, args.join(' '))
+    assert.match(r.stderr, /usage: aether-lessons/)
+  }
+  const unknown = cli(repo.dir, ['ingest', '--keep', 'cas-deadbeef'])
+  assert.equal(unknown.status, 1)
+  assert.match(unknown.stderr, /cas-deadbeef/)
+  assert.equal(fs.readFileSync(lessons.pendingPath(repo.dir), 'utf8'), before)
+  assert.deepEqual(lessons.readLessons(repo.dir), [])
+})
+
+test('S3 R5: case merge joins paraphrases and case split separates them, and both survive another pass', (t) => {
+  const repo = makeRepo(t)
+  lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule: 'Missing null guard on config lookup' }, { now: BASE })
+  lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule: 'The config lookup has no null check' }, { now: BASE + 1000 })
+  const two = cli(repo.dir, ['ingest']).json.cases
+  assert.equal(two.length, 2)
+  const m = cli(repo.dir, ['case', 'merge', two[0].id, two[1].id])
+  assert.equal(m.status, 0, m.stderr)
+  const merged = cli(repo.dir, ['ingest']).json.cases
+  assert.equal(merged.length, 1)
+  assert.deepEqual(cli(repo.dir, ['ingest']).json.cases.map((c) => c.id), merged.map((c) => c.id))
+  assert.equal(cli(repo.dir, ['case', 'split', merged[0].findings[1]]).status, 0)
+  assert.equal(cli(repo.dir, ['ingest']).json.cases.length, 2)
+  assert.deepEqual(lessons.readLessons(repo.dir), [])
+})
+
+test('S5 R7: case link stores the issue of the Lead with no process and no network; the issue of a deferred finding is the same record', (t) => {
+  const repo = makeRepo(t)
+  const empty = tempDir(t, 'nopath-')
+  lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule: 'Deferred problem', issue: 55 }, { now: BASE })
+  const id = cli(repo.dir, ['ingest']).json.cases[0].id
+  assert.equal(cli(repo.dir, ['case', 'show', id]).json.case.issue, 55)
+  const linked = cli(repo.dir, ['case', 'link', id, '--issue', 'https://github.com/o/r/issues/96'], { PATH: empty })
+  assert.equal(linked.status, 0, linked.stderr)
+  assert.equal(cli(repo.dir, ['case', 'show', id]).json.case.issue, 96)
+  assert.equal(cli(repo.dir, ['case', 'link', id, '--issue', '97'], { PATH: empty }).status, 0)
+  assert.equal(cli(repo.dir, ['case', 'show', id]).json.case.issue, 97)
+  const lines = fs.readFileSync(path.join(repo.dir, '.aether', 'lessons-cases.jsonl'), 'utf8').trim().split('\n')
+  assert.equal(lines.length, 2, 'the earlier link stays in the append-only file')
+  assert.equal(cli(repo.dir, ['case', 'link', id, '--issue', 'nope']).status, 2)
+  assert.equal(lessons.pendingFindings(repo.dir)[0].issue, 55)
+  assert.equal(cli(repo.dir, ['pending']).json.pending[0].issue, undefined, 'pending does not print the issue')
+})
+
+test('S6 R8 R9: closing a corrected incident keeps the rule active and the incident closed; retire and promote leave the case state alone', (t) => {
+  const repo = makeRepo(t)
+  seedNine(repo)
+  const id = cli(repo.dir, ['ingest']).json.cases[0].id
+  cli(repo.dir, ['ingest', '--keep', id])
+  const closed = cli(repo.dir, ['case', 'close', id])
+  assert.equal(closed.status, 0, closed.stderr)
+  const shown = cli(repo.dir, ['case', 'show', id]).json.case
+  assert.equal(shown.incident, 'corrected')
+  assert.ok(shown.rule)
+  assert.equal(lessons.readLessons(repo.dir)[0].status, 'active')
+  cli(repo.dir, ['retire', '--id', shown.rule])
+  assert.deepEqual(cli(repo.dir, ['case', 'show', id]).json.case, shown)
+  assert.equal(cli(repo.dir, ['case', 'close', id, '--as', 'dismissed']).status, 0)
+  assert.equal(cli(repo.dir, ['case', 'show', id]).json.case.incident, 'dismissed')
+})
+
+test('R18: the startup line counts cases, once, with the same text in both languages', (t) => {
+  const repo = makeRepo(t)
+  seedNine(repo)
+  lessons.capturePending(repo.dir, { scope: ['src/b.js'], rule: 'Close the handle on error' }, { now: BASE + 1e6 })
+  const en = lessons.startupNotice(repo.dir, { spanish: false })
+  const es = lessons.startupNotice(repo.dir, { spanish: true })
+  assert.match(en, /2 pending ruling\(s\) in \.aether\/lessons-pending\.jsonl \(aether-lessons pending\)/)
+  assert.match(es, /2 hallazgo\(s\) pendiente\(s\) en \.aether\/lessons-pending\.jsonl \(aether-lessons pending\)/)
+  assert.equal(en.split('\n').length, 1)
 })
