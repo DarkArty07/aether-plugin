@@ -19,7 +19,7 @@ const { ruleWarnings } = require('./plan-rules.js')
 const { isGlob, matchesAny } = require('./globs.js')
 const { repoPaths, currentBranch, head } = require('./git.js')
 const { resolveSkill, selectSkills, recordUse } = require('./skill-brief.js')
-const { matchLessons } = require('./lessons.js')
+const { matchLessonsDetailed } = require('./lessons.js')
 const run = require('./run.js')
 const autonomy = require('./autonomy.js')
 const lanes = require('./lanes.js')
@@ -457,6 +457,9 @@ function compile(planArg, rest, { cwd = process.cwd(), stdout = process.stdout, 
     const unitSkills = loadedSkills.get(id) || []
     const brief = path.join(dir, 'briefs', `${id}.md`)
     fs.mkdirSync(path.dirname(brief), { recursive: true })
+    // The ledger of the integration worktree the plan is compiled from (spec 061 R4). The manifest records which rules the brief
+    // carries and which the limits left out (spec 066 R14); compiling it delivers nothing, ensure does (spec 066 R13).
+    const lessonRules = matchLessonsDetailed(repo.worktree, { paths: t.owns })
     fs.writeFileSync(
       brief,
       renderBrief(t, {
@@ -465,9 +468,14 @@ function compile(planArg, rest, { cwd = process.cwd(), stdout = process.stdout, 
         globalConstraints: parsed.globalConstraints,
         objective,
         skills: unitSkills,
-        // The ledger of the integration worktree the plan is compiled from (spec 061 R4).
-        lessons: matchLessons(repo.worktree, { paths: t.owns }),
+        lessons: lessonRules.selected,
       }),
+    )
+    const manifest = wt.lessonManifestPath(dir, id)
+    fs.mkdirSync(path.dirname(manifest), { recursive: true })
+    fs.writeFileSync(
+      manifest,
+      JSON.stringify({ task: id, delivered: lessonRules.selected.map((l) => l.id), omitted: lessonRules.omitted.map((l) => l.id) }, null, 2) + '\n',
     )
     if (unitSkills.length > 0) {
       recordUse(dataDir, {
