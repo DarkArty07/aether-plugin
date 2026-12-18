@@ -161,9 +161,9 @@ Use `aether-report --seats` for the rounds, `aether-exam store specs/NNN-<topic>
 
 Before deleting worktrees and temporary files, and before any push, the closing report carries this session's list-price spend from aether-report --spend. This holds for every Aether session, including one that is not an autonomous run and not a swarm.
 
-Run `aether-report --spend --session "$CLAUDE_CODE_SESSION_ID" --line` and write the line it prints (without `--session` it reports the session that wrote last, which may be another when several run at once).
+Run `aether-report --spend --session "$CLAUDE_CODE_SESSION_ID" --line` and write the line it prints (without `--session` it reports the last session that wrote, possibly another).
 
-Before the closing report, from the work's worktree, settle the captured findings: `aether-lessons ingest` previews them by case; `case merge` or `case split` the doubtful ones; `ingest --keep <id>` keeps each reusable rule (`record` rewords it first) and `--drop <id>` drops the rest; `case link <cas-id> --issue <n>` links an issue and `case close <cas-id>` closes an incident; run `aether-lessons recurrences` before the report, where silence is not success; commit `.agents/lessons.jsonl` with the work. Promote recurring lessons (`aether-lessons candidates`, `aether-lessons promote`) to a project skill or `AGENTS.md`. Unify cross-harness owner and project memory in `~/.aether/memory/` with `aether-memory` (`path`, `show`, `init-owner`, `link`).
+Before the closing report, from the work's worktree, settle the findings: `aether-lessons ingest` previews by case; `case merge|split` the doubtful ones; `ingest --keep <id>` (`record` rewords) keeps a rule and `--drop <id>` drops the rest; `case link <cas-id> --issue <n>` links an issue, `case close <cas-id>` closes an incident; run `aether-lessons recurrences` before the report, where silence is not success; commit `.agents/lessons.jsonl`. Promote recurring lessons (`aether-lessons candidates`, `aether-lessons promote`) to a project skill or `AGENTS.md`. Unify memory with `aether-memory`.
 
 After taking work to `main`, `cd` out and run `aether-wt hygiene`; report it.
 
