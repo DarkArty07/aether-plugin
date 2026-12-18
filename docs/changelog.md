@@ -8,6 +8,10 @@ order: 31
 
 ## Status
 
+aether-ext 0.4.0 (issue 386, no new decision): the session command of aether-ext gains an `effort [level]` form that chooses the reasoning effort of the external model. The aether plugin stays at 0.54.0.
+- **The picker.** With no level, `effort` opens a picker of `auto`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` and `persistent`; with one, `effort <level>` sets any level the endpoint takes. The level goes as `output_config.effort` in every request of the main thread and of compaction. `auto`, the default, sends none, so the request is as before. The choice lasts for the session, is kept when the model changes, and shows in the status line and in the `status` form.
+- **A refused level.** When the endpoint answers 400 or 422 to a request that carried an effort, the error names the effort and says that `effort auto` stops sending it. Claude Code's `/effort` still does not change the external model.
+
 Version 0.54.0: specs 063, 064 and 065 (decisions A154 and A155). What changed since 0.53.1
 - **Lead behavior.** The direct-work notice recognizes script writes more accurately and avoids counting redirects into the temporary directory (issue 376). The Agent tool drops conflicting guidance about spawning agents (issue 377). The existing model ladder, routing rules and warning limits remain in place.
 - **Cost and quality over time.** In Aether sessions the meter counts Lead tool proposals and the plugin records the outcome of integrating a delegate's change. At session end it saves a local summary. Use `aether-report --trends` to review closed sessions by release, including requests, cache traffic, agents, other harnesses, retries and post-merge checks. [Observation guide](guide/observe.md#cost-and-quality-trends).
