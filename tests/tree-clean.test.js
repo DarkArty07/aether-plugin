@@ -320,3 +320,18 @@ test('when git worktree list fails the sweep keeps expired seat folders with dir
     JSON.stringify(result.kept)
   )
 })
+
+test('R17: tidy never deletes the cases, delivery and archive files of the lessons', (t) => {
+  const repo = makeRepo(t)
+  const dir = path.join(repo.dir, '.aether')
+  fs.mkdirSync(dir, { recursive: true })
+  const old = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000)
+  for (const name of ['lessons-cases.jsonl', 'lessons-delivery.jsonl', 'lessons-archive.jsonl']) {
+    const f = path.join(dir, name)
+    fs.writeFileSync(f, '{}\n')
+    fs.utimesSync(f, old, old)
+    assert.equal(clean.isSafeToDelete(f, repo.dir), false, name)
+  }
+  clean.cleanProject(repo.dir, { now: Date.now(), dataDir: tempDir(t, 'data-') })
+  for (const name of ['lessons-cases.jsonl', 'lessons-delivery.jsonl', 'lessons-archive.jsonl']) assert.equal(fs.existsSync(path.join(dir, name)), true, name)
+})

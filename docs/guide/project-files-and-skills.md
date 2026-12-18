@@ -32,6 +32,9 @@ The state directory follows a documented layout maintained by `plugins/aether/li
 | `broken-runs/` | Quarantined state of corrupted or interrupted runs | aether-plan | until cleaned | never |
 | `pending.jsonl` | Log of irreversible commands pending owner grant | aether-guard | permanent | never |
 | `lessons-pending.jsonl` | Auto-captured delegate and swarm rulings awaiting settlement by `aether-lessons ingest --keep` or `--drop`; in the main checkout, shared by every worktree | aether-delegate, aether-wt, aether-report | until settled | never |
+| `lessons-cases.jsonl` | Cases of captured rulings: the Lead's merges, splits, issue links, closings and rules | aether-lessons | permanent | never |
+| `lessons-delivery.jsonl` | Which rules each delegate and swarm unit was given, or left out | aether-delegate, aether-wt | permanent | never |
+| `lessons-archive.jsonl` | Reversible archive of settled findings and retired rules, restored with aether-lessons restore | aether-lessons | permanent | never |
 | `runs/` | State directories for active and completed runs | aether-plan | until cleaned | never |
 | `worktrees/` | Unit worktrees for run tasks (<run>/<task>) | aether-wt | until the run ends | never |
 | `worktrees/lanes/` | Disposable worktrees for read-only lane calls (<run>/<call>) | aether-lane | until the call ends | never |

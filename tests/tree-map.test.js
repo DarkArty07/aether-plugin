@@ -28,7 +28,7 @@ test('every entry of the map says what it is, who writes it, how long it lasts a
     assert.equal(entry.git, 'never', entry.path)
   }
   assert.deepEqual(map.LAYOUT.filter((e) => e.legacy).map((e) => e.path).sort(), ['delegates/', 'exams/', 'lanes/', 'seats/'])
-  assert.deepEqual([...map.LAYOUT_NAMES].sort(), ['README.md', 'autonomy', 'broken-runs', 'continuity', 'delegates', 'exam', 'exams', 'lanes', 'lessons-pending.jsonl', 'pending.jsonl', 'runs', 'seats', 'tmp', 'work', 'worktrees'])
+  assert.deepEqual([...map.LAYOUT_NAMES].sort(), ['README.md', 'autonomy', 'broken-runs', 'continuity', 'delegates', 'exam', 'exams', 'lanes', 'lessons-archive.jsonl', 'lessons-cases.jsonl', 'lessons-delivery.jsonl', 'lessons-pending.jsonl', 'pending.jsonl', 'runs', 'seats', 'tmp', 'work', 'worktrees'])
 })
 
 test('every path that the code of Aether writes under .aether/ is in the map (C6)', () => {
