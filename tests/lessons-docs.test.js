@@ -40,6 +40,6 @@ test('rewording preserves the case and job in the skill and both guides', () => 
     ['docs', 'es', 'guias', 'archivos-skills-y-continuidad.md'],
   ]) {
     const text = read(...rel)
-    assert.ok(text.includes('record --case <cas-id> --job <job>'), rel.join('/'))
+    assert.ok(text.includes("record --rule '<rule>' --case <cas-id> --job <job>"), rel.join('/'))
   }
 })
