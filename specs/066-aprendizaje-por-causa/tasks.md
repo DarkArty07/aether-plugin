@@ -338,6 +338,7 @@ In `lessons.js` (`require('./lessons-cases.js')` at the top):
   - Check order for `--keep`/`--drop` (ids are `cas-` or `pen-`): usage errors exit 2 (`--from` with a flag; one id under both flags); an unknown id exits 1 naming the unknown ids, before renaming; then each `pen-` resolves to its case and a finding under `--keep` with another finding of the same case under `--drop`, or a case in both flags, exits 2 with the usage and no effect. Then the list is renamed to the private copy, as today.
   - `--keep` of a case: one `recordLesson` with the whole rule of the oldest mention, the scope of the case, its cause, the evidence of all its mentions united, the harness of the oldest, and `jobs` = the distinct known jobs of the case (Task 5 stores them; here pass `jobs` already, `recordLesson` ignores an unknown option until Task 5). With several cases the ledger is written once (a batch), not once per case. All the case's findings leave the list.
   - `--drop` of a finding removes it; of a case, all its findings.
+  - What the result keys count: `ingested` counts the cases kept (one rule per case, however many findings the case held; a lone `pen-` id kept counts its whole case as one), `created` and `updated` count the rules the batch created or updated, `dropped` counts the findings dropped (dropping a case of nine counts nine), `remaining` the distinct findings left in the list.
   - Every finding that leaves the list (kept or dropped) is appended whole to the archive before the remaining ones are given back: `appendArchive(mainRoot, { event: 'archive', kind: 'finding', id: 'pen-…', reason: 'kept'|'dropped', before: [the original pending lines of that finding] })`; each kept or dropped case appends a `kept` or `dropped` event to the case file. If anything fails the private copy is given back whole, as today.
 - New subcommand `case`: `case merge <id>...` (ids are `cas-`; resolves to the keys of those cases and appends one `merge` event), `case split <pen-id>`, `case link <id> --issue <number|URL>` (`parseIssue`; a bad value exits 2 with the usage), `case close <id> [--as corrected|dismissed]` (default `corrected`), `case show <id>`. They only append events; none writes the ledger or runs a process. `case show` prints `{ case: { id, rule, incident, issue, findings } }`, also for a case with no pending findings left. An unknown case id exits 1.
 - `startupNotice(mainRoot, opts)` counts cases (not findings) with the same texts as today, English «N pending ruling(s) in .aether/lessons-pending.jsonl (aether-lessons pending)» and Spanish «N hallazgo(s) pendiente(s) en .aether/lessons-pending.jsonl (aether-lessons pending)», in one line.
@@ -417,7 +418,10 @@ test('R23: --keep by pen id resolves to its case, and --drop of a case drops eve
   const one = out.find((c) => c.findings.length === 1)
   const r = cli(repo.dir, ['ingest', '--keep', nine.findings[3], '--drop', one.id])
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.json.ingested, 1)
+  assert.equal(r.json.ingested, 1, 'one case kept, not nine findings')
+  assert.equal(r.json.created, 1)
+  assert.equal(r.json.updated, 0)
+  assert.equal(r.json.dropped, 1, 'one finding dropped')
   assert.equal(lessons.readLessons(repo.dir).length, 1)
   assert.equal(r.json.remaining, 0)
   const archive = fs.readFileSync(path.join(repo.dir, '.aether', 'lessons-archive.jsonl'), 'utf8')
@@ -527,7 +531,7 @@ Also change, in `tests/lessons.test.js`, exactly the existing tests that R23 lis
 **Interfaces:**
 
 - `retireLesson` and `pruneLessons` keep their effect (the row stays with `status: 'retired'` and its `retiredReason`), and before changing a row each appends `{ event: 'archive', kind: 'lesson', id: 'les-…', reason: <retiredReason: stale | dead-scope | duplicate | covered | the text the Lead gave>, before: <the whole previous row> }` to the archive with `appendArchive`. `prune --dry-run` archives nothing.
-- `recordLesson`, when it unites a duplicate confirmed by the same scope key and rule, appends the archive record of the previous row (reason `duplicate`) before overwriting it. The archive is written next to the pending list, in the main checkout (`repoPaths(ledgerRoot).mainRoot`), whatever worktree holds the ledger.
+- A duplicate the Lead confirms is retired with `retire --reason duplicate`, which archives the row with that reason like any other `retire`. `recordLesson` archives nothing: a `record` of a rule that already has a row (same id, or same scope key and normalized rule) only adds its hit or its job (R10), and that is not a purge. The archive is written next to the pending list, in the main checkout (`repoPaths(ledgerRoot).mainRoot`), whatever worktree holds the ledger.
 - New verb `restore --id <pen-… | les-…>`: for a `pen-` the original pending lines go back to the list (`appendPending`), without duplicating a finding whose `pen-` id is already there; for a `les-` the row returns exactly as it was (`before`) to the ledger of the worktree, replacing the row now in its place or adding it when absent; both append `{ event: 'restore', id }`. Output `{ restored: { id, kind } }`. An id with no archive entry exits 1 naming it. When an id was archived more than once, the latest `archive` entry is restored.
 - `USAGE`, `SUBCOMMANDS` and the bin header name `restore`.
 
@@ -569,14 +573,17 @@ test('S11 R17: prune archives each retired row with its reason, and a dry run ar
   assert.equal(entry.reason, 'dead-scope')
 })
 
-test('S11 R17: a duplicate confirmed by recordLesson archives the previous row', (t) => {
+test('S11 R17: a duplicate the Lead retires is archived with its reason; a repeated record is not a purge and archives nothing', (t) => {
   const repo = makeRepo(t)
-  lessons.recordLesson(repo.dir, { scope: ['src/a.js'], rule: 'Check null before use', now: BASE })
-  const first = JSON.parse(JSON.stringify(lessons.readLessons(repo.dir)[0]))
+  const { lesson } = lessons.recordLesson(repo.dir, { scope: ['src/a.js'], rule: 'Check null before use', now: BASE })
   lessons.recordLesson(repo.dir, { scope: ['src/a.js'], rule: 'check  null before use', now: BASE + 1000 })
+  assert.equal(lessons.readLessons(repo.dir).length, 1, 'the repeated record united into the one row')
+  assert.deepEqual(readArchive(repo.dir), [], 'a repeated record archives nothing')
+  const before = JSON.parse(JSON.stringify(lessons.readLessons(repo.dir)[0]))
+  assert.equal(cli(repo.dir, ['retire', '--id', lesson.id, '--reason', 'duplicate']).status, 0)
   const dup = readArchive(repo.dir).filter((a) => a.kind === 'lesson' && a.reason === 'duplicate')
   assert.equal(dup.length, 1)
-  assert.deepEqual(dup[0].before, first)
+  assert.deepEqual(dup[0].before, before)
 })
 
 test('S11 R17: a finding dropped with ingest --drop is restored whole, and a second restore does not duplicate it', (t) => {
@@ -635,10 +642,10 @@ test('S7 R10: record --job adds one hit per distinct job; skill at two jobs, rul
   rec('task:t-1@s-1')
   let c = cli(repo.dir, ['candidates']).json
   assert.equal(c.candidates.length, 1)
-  assert.equal(c.candidates[0].recommend ?? c.candidates[0].to, 'skill')
+  assert.equal(c.candidates[0].recommendedTarget, 'skill')
   rec('task:t-1@s-2')
   c = cli(repo.dir, ['candidates']).json
-  assert.equal(c.candidates[0].recommend ?? c.candidates[0].to, 'agents')
+  assert.equal(c.candidates[0].recommendedTarget, 'agents')
 })
 
 test('S12 R12: an entry with no job identity stays active and is injected, but is never proposed, and is listed apart', (t) => {
@@ -652,8 +659,7 @@ test('S12 R12: an entry with no job identity stays active and is injected, but i
   assert.deepEqual(c.candidates, [])
   assert.equal(c.unidentified.length, 1)
   assert.equal(c.unidentified[0].id, row.id)
-  assert.equal(c.unidentified[0].recommend, undefined)
-  assert.equal(c.unidentified[0].to, undefined)
+  assert.equal(c.unidentified[0].recommendedTarget, undefined, 'an unidentified entry has no recommended destination')
 })
 
 test('R10 R12: old calls without job mixed with one job do not reach two known jobs', (t) => {
@@ -715,7 +721,7 @@ test('R10: the startup promotion notice appears with enough jobs, in both langua
 })
 ```
 
-Where the existing code names the recommendation key of a candidate (`recommend` or `to`), the tests above use whatever the existing candidate row already carries; do not rename it.
+The recommendation key of a candidate row is `recommendedTarget` (`lessons.js` `candidates` and the existing test of C4 use it); do not rename it, and a row of `unidentified` carries no `recommendedTarget`.
 
 **Acceptance:**
 - `node --test tests/lessons.test.js tests/session-start.test.js` passes with the changed tests and the new ones.
@@ -810,7 +816,7 @@ test('R16: a rule rewritten by the Lead and tied with record --case is flagged b
 
 **Interfaces:**
 
-In `tree-map.js`: three `LAYOUT` entries next to `lessons-pending.jsonl`, with these paths (backticked in both guides' table, each with a row): `lessons-cases.jsonl` (what: `Cases of captured rulings: the Lead's merges, splits, issue links, closings and rules`; writer: `aether-lessons`; lasts `permanent`; git `never`; legacy false), `lessons-delivery.jsonl` (what: `Which rules each delegate and swarm unit was given, or left out`; writer `aether-delegate, aether-wt`; lasts `permanent`; git `never`) and `lessons-archive.jsonl` (what: `Reversible archive of settled findings and retired rules, restored with aether-lessons restore`; writer `aether-lessons`; lasts `permanent`; git `never`); the three names are added to `LAYOUT_NAMES`. In `tree-clean.js` the three paths join the `forbidden` list beside `lessons-pending.jsonl`, so `isSafeToDelete` refuses them. Add the three rows to the layout tables of both guides (the guides' wider prose about `lessons` is Task 12's).
+In `tree-map.js`: three `LAYOUT` entries next to `lessons-pending.jsonl`, with these paths (backticked in both guides' table, each with a row): `lessons-cases.jsonl` (what: `Cases of captured rulings: the Lead's merges, splits, issue links, closings and rules`; writer: `aether-lessons`; lasts `permanent`; git `never`; legacy false), `lessons-delivery.jsonl` (what: `Which rules each delegate and swarm unit was given, or left out`; writer `aether-delegate, aether-wt`; lasts `permanent`; git `never`) and `lessons-archive.jsonl` (what: `Reversible archive of settled findings and retired rules, restored with aether-lessons restore`; writer `aether-lessons`; lasts `permanent`; git `never`); the three names are added to `LAYOUT_NAMES`. In `tree-clean.js` the three paths join the `forbidden` list beside `lessons-pending.jsonl`, so `isSafeToDelete` refuses them. Add the three rows to the layout tables of both guides (the guides' wider prose about `lessons` is Task 12's). The guide rows stay in this task because `tests/project-files-docs.test.js` fails any `LAYOUT` entry that the guides do not name, so the entries and their rows must land together.
 
 **Tests (write first):**
 
@@ -888,9 +894,11 @@ Write both bodies in full in the test files using the fixtures the existing test
 **Interfaces:**
 
 - In `delegate-task.js`, the `fix` verdict capture adds `session:<sid>` to its evidence, using the `session` that `sessionOf` already computes (the named one or the one of the task's last launch), and nothing when it is `null`: evidence becomes `['task:<id>', 'session:<sid>', 'attempt:<n>']`.
-- In `begin`, right after the `launch` line is appended to the log (same `time`, same session), for a task that edits and has owned paths: one delivery line per rule of the `lessonsText` actually appended to `args.prompt` (`state: 'delivered'`) and one per omitted rule (`state: 'omitted'`), with `job = delegateJob(session, task)`, `task`, `via: 'delegate'`, written with `recordDelivery(mainRoot, lines)` where `mainRoot` is the main checkout. Matching uses `matchLessonsDetailed(ledgerRoot, { paths: brief.owns })`. If the launch is refused, or there is no session, nothing is written. The text of the prompt does not change.
+- In `begin`, right after the `launch` line is appended to the log (same `time`, same session), for a task that edits and has owned paths: one delivery line per rule of the `lessonsText` actually appended to `args.prompt` (`state: 'delivered'`) and one per omitted rule (`state: 'omitted'`), with `job = delegateJob(session, task)`, `task`, `via: 'delegate'`, written with `recordDelivery(mainRoot, lines)` where `mainRoot` is the main checkout. Matching uses `matchLessonsDetailed(ledgerRoot, { paths: brief.owns })`. If the launch is refused, or there is no session, nothing is written. The text of the prompt does not change. Note for the tests: a pending id (`pen-…`) hashes scope, rule and `at`, so captures of one defect need a different `deps.now()` each to stay separate findings.
 
 **Tests (write first):** `tests/delegate-lessons.test.js`
+
+The id of a pending finding is the hash of its scope, its normalized rule and its `at` (`lessons.js` `pendingId`), and the capture of a `fix` verdict takes `at` from `deps.now()`. A fixed clock would make every capture of one defect the same finding, keeping only the first evidence, so `deps.now` here advances one second on each call.
 
 ```js
 'use strict'
@@ -904,9 +912,12 @@ const delivery = require('../plugins/aether/lib/lessons-delivery.js')
 const delegateTask = require('../plugins/aether/lib/delegate-task.js')
 
 const NATIVE = { lanes: false, harnesses: [], deadlines: { quotaMs: 1 } }
-const deps = (t, repo, n = 'gen') => ({ dataDir: tempDir(t, 'data-dl-'), cwd: repo.dir, now: () => 1_700_000_000_000, settings: NATIVE, newId: () => n, pickPair: async () => ({ pick: null, quota: [] }) })
+const clock = () => { let n = 1_700_000_000_000; return () => (n += 1000) }
+const deps = (t, repo) => ({ dataDir: tempDir(t, 'data-dl-'), cwd: repo.dir, now: clock(), settings: NATIVE, newId: () => 'gen', pickPair: async () => ({ pick: null, quota: [] }) })
 const prompt = (task) => `AETHER-TASK: ${task}\nAETHER-OWNS: src/a.js\nAETHER-TESTS: npm test\nWork.`
-const begin = (session, task, d) => delegateTask.begin({ session, event: { subagent_type: 'general-purpose', description: 'work', prompt: prompt(task) } }, d)
+const call = (session, text) => ({ ...(session ? { session } : {}), event: { subagent_type: 'general-purpose', description: 'work', prompt: text } })
+const begin = (session, task, d) => delegateTask.begin(call(session, prompt(task)), d)
+const fix = (task, d, over = {}) => delegateTask.verdict({ task, verdict: 'fix', findings: ['src/a.js:5: Missing null guard on config lookup'], ...over }, d)
 
 test('R13: a delegate gets one delivered line per rule that entered its prompt, and one omitted per rule the limits left out', async (t) => {
   const repo = makeRepo(t)
@@ -921,52 +932,65 @@ test('R13: a delegate gets one delivered line per rule that entered its prompt, 
   for (const row of lessons.readLessons(repo.dir)) assert.equal(begun.args.prompt.includes(row.rule), delivered.includes(row.id))
 })
 
-test('R14: a launch that carries no rule, or a read-only task, writes no delivery', async (t) => {
+test('R14: a launch with no rule to carry, a read-only launch and a launch with no session write no delivery', async (t) => {
   const repo = makeRepo(t)
   const d = deps(t, repo)
   await begin('s-1', 't-empty', d)
-  assert.deepEqual(delivery.readDeliveries(repo.dir), [])
+  assert.deepEqual(delivery.readDeliveries(repo.dir), [], 'an editing task with no rule in the ledger delivers nothing')
+  lessons.recordLesson(repo.dir, { scope: ['*'], rule: 'Global rule', now: Date.parse('2026-12-01T10:00:00Z') })
+  const readOnly = await delegateTask.begin(call('s-1', 'AETHER-TASK: t-read\nRead the code and answer.'), d)
+  assert.ok(!(readOnly.args.prompt ?? '').includes('Global rule'), 'a read-only task gets no rules')
+  assert.deepEqual(delivery.readDeliveries(repo.dir), [], 'a read-only task delivers nothing')
+  await delegateTask.begin(call(undefined, prompt('t-nosession')), d)
+  assert.deepEqual(delivery.readDeliveries(repo.dir), [], 'with no session there is no job to deliver to')
 })
 
 test('R15: a retry is a new launch of the same task and session; the first delivery is the one the evaluation takes', async (t) => {
   const repo = makeRepo(t)
-  lessons.recordLesson(repo.dir, { scope: ['src/a.js'], rule: 'Validate the checksum', now: Date.parse('2026-12-01T10:00:00Z') })
+  const rule = lessons.recordLesson(repo.dir, { scope: ['src/a.js'], rule: 'Validate the checksum', now: Date.parse('2026-12-01T10:00:00Z') }).lesson
   const d = deps(t, repo)
   await begin('s-1', 't-1', d)
-  await delegateTask.verdict({ task: 't-1', verdict: 'fix', findings: ['src/a.js:5: Validate the checksum before use'] }, d)
+  await fix('t-1', d, { findings: ['src/a.js:5: Validate the checksum'] })
   await begin('s-1', 't-1', d)
   const lines = delivery.readDeliveries(repo.dir)
-  assert.equal(lines.filter((l) => l.state === 'delivered').length, 2)
+  assert.equal(lines.filter((l) => l.state === 'delivered').length, 2, 'the retry is a second launch with a second delivery')
   const out = delivery.recurrences(lines, lessons.pendingFindings(repo.dir), lessons.readLessons(repo.dir))
-  assert.ok(out.flagged.length + out.noEvidence.length + out.omitted.length >= 0)
+  assert.equal(out.flagged.length, 1, 'the observation came after the first delivery, and the retry does not make a second signal')
+  assert.equal(out.flagged[0].lesson, rule.id)
+  assert.equal(out.flagged[0].job, 'task:t-1@s-1')
+  assert.equal(out.omitted.length, 0)
+  assert.equal(out.noEvidence.length, 0)
 })
 
 test('S13 R11: the fix capture carries the real session: two sessions with one task name are two jobs, two attempts in one session are one', async (t) => {
   const repo = makeRepo(t)
   const d = deps(t, repo)
   await begin('s-1', 't-1', d)
-  await delegateTask.verdict({ task: 't-1', verdict: 'fix', findings: ['src/a.js:5: Missing null guard on config lookup'] }, d)
+  await fix('t-1', d)
   await begin('s-1', 't-1', d)
-  await delegateTask.verdict({ task: 't-1', verdict: 'fix', findings: ['src/a.js:5: Missing null guard on config lookup'] }, d)
+  await fix('t-1', d)
   await begin('s-2', 't-1', d)
-  await delegateTask.verdict({ task: 't-1', verdict: 'fix', session: 's-2', findings: ['src/a.js:5: Missing null guard on config lookup'] }, d)
-  const jobs = lessons.pendingFindings(repo.dir).map((f) => cases.jobOf(f.evidence))
+  await fix('t-1', d, { session: 's-2' })
+  const found = lessons.pendingFindings(repo.dir)
+  assert.equal(found.length, 3, 'the clock advances, so each capture is its own finding')
+  const jobs = found.map((f) => cases.jobOf(f.evidence))
   assert.deepEqual([...new Set(jobs)].sort(), ['task:t-1@s-1', 'task:t-1@s-2'])
   assert.equal(jobs.filter((j) => j === 'task:t-1@s-1').length, 2)
-  assert.ok(lessons.pendingFindings(repo.dir).every((f) => f.evidence.some((e) => /^session:s-[12]$/.test(e))))
+  assert.equal(jobs.filter((j) => j === 'task:t-1@s-2').length, 1)
+  assert.ok(found.every((f) => f.evidence.some((e) => /^session:s-[12]$/.test(e))))
 })
 
-test('S13: a task with no session and no run is an unknown job; the importer never assigns its own session', async (t) => {
+test('S13: a task launched with no session has an unknown job: the capture adds no session of its own', async (t) => {
   const repo = makeRepo(t)
   const d = deps(t, repo)
-  await delegateTask.begin({ event: { subagent_type: 'general-purpose', description: 'work', prompt: prompt('t-nosession') } }, d)
-  await delegateTask.verdict({ task: 't-nosession', verdict: 'fix', findings: ['src/a.js:5: Orphan finding'] }, d)
-  const f = lessons.pendingFindings(repo.dir)
-  if (f.length > 0) assert.equal(cases.jobOf(f[0].evidence), null)
-  assert.ok(f.every((x) => !x.evidence.some((e) => e.startsWith('session:') && e !== `session:${undefined}`)) || f.length === 0)
+  await delegateTask.begin(call(undefined, prompt('t-nosession')), d)
+  await fix('t-nosession', d, { findings: ['src/a.js:5: Orphan finding'] })
+  const found = lessons.pendingFindings(repo.dir)
+  assert.equal(found.length, 1)
+  assert.deepEqual(found[0].evidence, ['task:t-nosession', 'attempt:1'])
+  assert.equal(cases.jobOf(found[0].evidence), null)
 })
 ```
-Replace the last two assertions of the final test by the exact check that fits what `begin` without `session` does in this tree: the capture's evidence has no `session:` item and `jobOf` gives `null`.
 
 **Acceptance:**
 - `node --test tests/delegate-lessons.test.js tests/lessons.test.js tests/delegate-task.test.js tests/delegate-brief.test.js` passes.
@@ -1157,7 +1181,7 @@ test('R22: components.md names the verbs and the three members of the lessons fa
 - Depends on: Task 10 — the real swarm delivery at `ensure`
 - Serves: R17, R19, R20
 
-**Interfaces:** none new: the task only adds the cycle test. When the test finds a defect in earlier work, the implementer fixes nothing outside `tests/lessons-cycle.test.js` and reports the failing assertion.
+**Interfaces:** none new: the task only adds the cycle test. Every capture the test makes needs its own `at` (a pending id hashes scope, rule and `at`): the delegate captures use a clock that advances on each call and the swarm captures a different `now` each. When the test finds a defect in earlier work, the implementer fixes nothing outside `tests/lessons-cycle.test.js` and reports the failing assertion.
 
 **Tests (write first):** `tests/lessons-cycle.test.js`
 
@@ -1260,18 +1284,23 @@ test('R19: each worktree keeps its own ledger and a --keep from one does not tou
 
 test('C3 R11: counted from the real captures, two sessions give two jobs, three tasks of one run give one, and only two jobs propose a skill', async (t) => {
   const repo = makeRepo(t)
-  const deps = { dataDir: tempDir(t, 'data-cy-'), cwd: repo.dir, now: () => 1_700_000_000_000, settings: NATIVE, newId: () => 'gen-cy', pickPair: async () => ({ pick: null, quota: [] }) }
+  // The clock advances on each call: a pending id hashes scope, rule and `at`, so a fixed clock would merge every capture into one finding.
+  let tick = 1_700_000_000_000
+  const deps = { dataDir: tempDir(t, 'data-cy-'), cwd: repo.dir, now: () => (tick += 1000), settings: NATIVE, newId: () => 'gen-cy', pickPair: async () => ({ pick: null, quota: [] }) }
   const begin = (session) => delegateTask.begin({ session, event: { subagent_type: 'general-purpose', description: 'w', prompt: 'AETHER-TASK: t-1\nAETHER-OWNS: src/a.js\nAETHER-TESTS: npm test\nWork.' } }, deps)
   for (const s of ['s-1', 's-1', 's-2']) {
     await begin(s)
     await delegateTask.verdict({ task: 't-1', verdict: 'fix', session: s, findings: ['src/a.js:5: Missing null guard on config lookup'] }, deps)
   }
+  assert.equal(lessons.pendingFindings(repo.dir).length, 3, 'three real captures, each its own finding')
   const [c] = cli(repo.dir, ['ingest']).json.cases
+  assert.equal(c.findings.length, 3)
   assert.deepEqual(c.jobs.sort(), ['task:t-1@s-1', 'task:t-1@s-2'])
   cli(repo.dir, ['ingest', '--keep', c.id])
   assert.equal(cli(repo.dir, ['candidates']).json.candidates.length, 1)
-  for (const k of ['task-a', 'task-b', 'task-c']) lessons.capturePending(repo.dir, { scope: ['src/z.js'], rule: 'Swarm defect', evidence: ['run:run-a', `task:${k}`] }, { now: BASE + k.length })
+  ;['task-a', 'task-b', 'task-c'].forEach((k, i) => lessons.capturePending(repo.dir, { scope: ['src/z.js'], rule: 'Swarm defect', evidence: ['run:run-a', `task:${k}`] }, { now: BASE + i * 1000 }))
   const swarm = cli(repo.dir, ['ingest']).json.cases[0]
+  assert.equal(swarm.findings.length, 3, 'three tasks, each its own finding, in one case')
   assert.deepEqual(swarm.jobs, ['run:run-a'])
   cli(repo.dir, ['ingest', '--keep', swarm.id])
   assert.equal(cli(repo.dir, ['candidates']).json.candidates.length, 1, 'one run proposes nothing new')
