@@ -1010,7 +1010,8 @@ function recordFinding(cwd, runId, { finding, fate, issue = null, reason = null,
   if (typeof rawRule === 'string' && rawRule.trim()) {
     const scope = item && typeof item.file === 'string' && item.file ? [item.file] : ['*']
     const rule = fate === 'discarded' && reason ? `${rawRule.trim()} (discarded: ${reason.trim()})` : rawRule.trim()
-    capturePending(mainRoot, { scope, rule, cause: 'review-ruling', evidence: [`run:${runId}`, `review:${k}`, `finding:${n}`, `fate:${fate}`] })
+    // The issue of a deferred finding reaches its pending line (spec 066 R7); with no --issue, the capture has none.
+    capturePending(mainRoot, { scope, rule, cause: 'review-ruling', evidence: [`run:${runId}`, `review:${k}`, `finding:${n}`, `fate:${fate}`], issue: entry.issue })
   }
   return entry
 }

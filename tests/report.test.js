@@ -10,6 +10,7 @@ const { readJson, writeJson } = require('../plugins/aether/lib/run.js')
 const { appendLog } = require('../plugins/aether/lib/lanes.js')
 const { report, finalize, pruneUsage, seatsReport, recordFinding } = require('../plugins/aether/lib/report.js')
 const { ensure, adoptUnit } = require('../plugins/aether/lib/worktrees.js')
+const lessons = require('../plugins/aether/lib/lessons.js')
 
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} is not ${expected}`)
 const iso = (ms) => new Date(ms).toISOString()
@@ -1293,4 +1294,15 @@ test('finding refuses a fate it cannot record: deferred without an issue, discar
   assert.throws(() => recordFinding(repo.dir, args.runId, { finding: 2, fate: 'fixed' }), /finding 2 is not in final review 1, which has 1/)
   assert.throws(() => recordFinding(repo.dir, args.runId, { finding: 1, fate: 'ignored' }), /--fate must be one of fixed, deferred, discarded/)
   assert.equal(fs.existsSync(fateFile(args)), false)
+})
+
+test('R7: the issue of a deferred finding reaches the pending line and the case', (t) => {
+  const deferred = reviewedRun(t, [CRITICAL])
+  recordFinding(deferred.repo.dir, deferred.args.runId, { finding: 1, fate: 'deferred', issue: 96 })
+  assert.equal(lessons.pendingFindings(deferred.repo.dir)[0].issue, 96)
+
+  const plain = reviewedRun(t, [SECOND_CRITICAL])
+  recordFinding(plain.repo.dir, plain.args.runId, { finding: 1, fate: 'fixed' })
+  assert.equal(lessons.pendingFindings(plain.repo.dir)[0].issue, undefined)
+  assert.equal('issue' in lessons.readPending(plain.repo.dir)[0], false, 'a finding with no issue writes no issue key')
 })

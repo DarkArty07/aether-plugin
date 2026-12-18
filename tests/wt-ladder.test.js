@@ -9,6 +9,8 @@ const { task, plan } = require('./plan-fixtures.js')
 const lanes = require('../plugins/aether/lib/lanes.js')
 const { loadLadder, GATE_CUT } = require('../plugins/aether/lib/ladder.js')
 const { ladderCommand, resetSpent } = require('../plugins/aether/lib/wt-ladder.js')
+const lessons = require('../plugins/aether/lib/lessons.js')
+const { jobOf } = require('../plugins/aether/lib/lessons-cases.js')
 
 const L = loadLadder()
 
@@ -176,4 +178,13 @@ test('a relaunch gives a unit with a spent ladder a new one and keeps the old st
   fs.writeFileSync(path.join(dir, 'task-1.json'), JSON.stringify(again))
   assert.deepEqual(resetSpent(args.runDir, ['task-1']), ['task-1'])
   assert.ok(fs.existsSync(path.join(dir, 'task-1.spent-2.json')))
+})
+
+test('R11: the swarm fix capture carries run and task, and its job is the run', (t) => {
+  const s = setup(t)
+  const { runId } = s.args
+  judged(s, 'fix', fix('missing case'))
+  const f = lessons.pendingFindings(s.repo.dir)[0]
+  assert.deepEqual(f.evidence, [`run:${runId}`, 'task:task-1'])
+  assert.equal(jobOf(f.evidence), `run:${runId}`)
 })
