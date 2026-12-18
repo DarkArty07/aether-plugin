@@ -7,6 +7,8 @@ const { choose } = require('../plugins/aether/lib/superdelegation.js')
 const { loadPairs } = require('../plugins/aether/lib/pairs.js')
 
 const { pairs } = loadPairs()
+// The model pages the pairs are checked against, by slug: the speed of a pair is the page's, as is its intelligence.
+const PAGES = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugins', 'aether', 'config', 'models', 'aa-pages.json'), 'utf8')).pages
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const AA = {
   'gpt-6.2-sol': { base: 'gpt-6-2-sol', points: [40.6, 52.4, 54.8, 55.6, 57.3] },
@@ -18,10 +20,10 @@ const AA = {
 const MEASURED = {
   'gpt-6.2-sol': [0.184, 0.406, 0.564, 0.648, 1.014],
   'gpt-6.1-terra': [0.071, 0.169, 0.259, 0.401, 0.961],
-  'gpt-6-luna': [0.005, 0.042, 0.073, 0.104, 0.152],
+  'gpt-6-luna': [0.006, 0.046, 0.084, 0.135, 0.204],
 }
 
-test('the table has the fifteen pairs of Sol, Terra and Luna with the figures of the photo of the model pages, read on 2026-12-01 (R12)', () => {
+test('the table has the fifteen pairs of Sol, Terra and Luna with the figures of the photo of the model pages, read on 2026-12-18 (R12)', () => {
   assert.equal(pairs.filter((pair) => pair.harness === 'codex').length, 15)
   for (const [model, { base, points }] of Object.entries(AA)) {
     EFFORTS.forEach((effort, i) => {
@@ -30,7 +32,12 @@ test('the table has the fifteen pairs of Sol, Terra and Luna with the figures of
       assert.deepEqual([row.harness, row.group, row.family, row.model, row.effort], ['codex', 'codex', model, model, effort])
       assert.equal(row.slug, effort === 'max' ? base : `${base}-${effort}`)
       assert.equal(row.intelligence, points[i])
-      assert.equal(row.checked, '2026-12-01')
+      // Speed and time to first token come from the same page as the intelligence, read on 2026-12-18 (Luna medium included).
+      const page = PAGES[row.slug]
+      assert.equal(page?.readOn, '2026-12-18', `${row.slug} has a page read on 2026-12-18`)
+      assert.equal(row.outputTokensPerSecond, page.figures.outputTokensPerSecond.value, `${row.id} output tokens per second is the page's`)
+      assert.equal(row.timeToFirstTokenS, page.figures.timeToFirstTokenS.value, `${row.id} time to first token is the page's`)
+      assert.equal(row.checked, '2026-12-18')
       assert.equal(row.costEstimate, undefined, 'a measured cost carries no estimate mark')
       assert.equal(typeof row.costPerTaskUsd, 'number')
     })
@@ -77,7 +84,7 @@ test('R17: with the four harnesses open on the same reset, the pair the rule cho
 })
 
 // The premise changed with the scale: Luna max (27.9) is 2 points under Haiku high (29.9), so it still wins no Haiku-high ask or above, but Luna
-// medium (18.5) reaches Haiku low (18.6) and, at US$ 0.042, is the cheapest pair that does.
+// medium (18.5) reaches Haiku low (18.6) and, at US$ 0.046, is the cheapest pair that does.
 test('R18: Luna max is in the table and under Haiku high minus 1 point, so only the Haiku low ask reaches Luna: at Luna medium', () => {
   assert.ok(pairs.some((pair) => pair.id === 'codex/gpt-6-luna@max'))
   assert.equal(picked('haiku', 'low', CODEX_ONLY), 'codex/gpt-6-luna@medium')

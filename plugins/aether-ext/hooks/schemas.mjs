@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+export { NOT_APPLICABLE, normalizeToolInput } from './tool-input.mjs'
+
 const BUILTIN_TYPES = 'claude-code-tools'
 const MCP_TYPES = 'claude-code-mcp'
 
@@ -46,7 +48,7 @@ export const BUILTIN_TOOL_SCHEMAS = {
       subagent_type: string,
       model: string,
       run_in_background: boolean,
-      isolation: string,
+      isolation: { type: 'string', enum: ['worktree', 'remote'] },
       name: string,
     },
     ['description', 'prompt'],
@@ -184,7 +186,23 @@ function splitTopLevelUnion(typeStr) {
   return parts
 }
 
-export function tsTypeToJsonSchema(raw) {
+// Only the built-in tool types (`opts.builtin`) drop the `undefined` members of a union before deciding: an
+// optional argument is written `"a" | "b" | undefined` there, and it means "a or absent", not "anything".
+function unionSchema(union) {
+  const literals = union.filter((p) => /^"[^"]*"$/.test(p) || /^'[^']*'$/.test(p))
+  if (literals.length === union.length) {
+    return { type: 'string', enum: literals.map((s) => s.slice(1, -1)) }
+  }
+  if (union.every((p) => p === 'string' || /^"[^"]*"$/.test(p))) {
+    return { type: 'string' }
+  }
+  if (union.some((p) => p.startsWith('Array<') || p.endsWith('[]'))) {
+    return { type: 'array' }
+  }
+  return {}
+}
+
+export function tsTypeToJsonSchema(raw, opts = {}) {
   const t = raw.trim().replace(/;$/, '').trim()
   if (t === 'string') return { type: 'string' }
   if (t === 'number') return { type: 'number' }
@@ -197,31 +215,24 @@ export function tsTypeToJsonSchema(raw) {
 
   const union = splitTopLevelUnion(t)
   if (union.length > 1) {
-    const literals = union.filter((p) => /^"[^"]*"$/.test(p) || /^'[^']*'$/.test(p))
-    if (literals.length === union.length) {
-      return { type: 'string', enum: literals.map((s) => s.slice(1, -1)) }
-    }
-    if (union.every((p) => p === 'string' || /^"[^"]*"$/.test(p))) {
-      return { type: 'string' }
-    }
-    if (union.some((p) => p.startsWith('Array<') || p.endsWith('[]'))) {
-      return { type: 'array' }
-    }
-    return {}
+    const members = opts.builtin === true ? union.filter((p) => p !== 'undefined') : union
+    if (members.length === 0) return {}
+    if (members.length === 1) return tsTypeToJsonSchema(members[0], opts)
+    return unionSchema(members)
   }
 
   if (t.startsWith('Array<') && t.endsWith('>')) {
     const inner = t.slice(6, -1).trim()
-    if (inner.startsWith('{')) return { type: 'array', items: parseObjectBody(inner.slice(1, -1)) }
-    return { type: 'array', items: tsTypeToJsonSchema(inner) }
+    if (inner.startsWith('{')) return { type: 'array', items: parseObjectBody(inner.slice(1, -1), opts) }
+    return { type: 'array', items: tsTypeToJsonSchema(inner, opts) }
   }
   if (t.startsWith('{') && t.endsWith('}')) {
-    return parseObjectBody(t.slice(1, -1))
+    return parseObjectBody(t.slice(1, -1), opts)
   }
   return {}
 }
 
-export function parseObjectBody(body) {
+export function parseObjectBody(body, opts = {}) {
   const properties = {}
   const required = []
   const lines = body.split('\n')
@@ -275,7 +286,7 @@ export function parseObjectBody(body) {
           typeText += '\n' + lines[i]
           balance += countDelta(lines[i])
         }
-        const schema = tsTypeToJsonSchema(typeText)
+        const schema = tsTypeToJsonSchema(typeText, opts)
         if (pendingDoc) schema.description = pendingDoc
         properties[key] = schema
         if (!optional) required.push(key)
@@ -292,7 +303,7 @@ export function parseObjectBody(body) {
   return out
 }
 
-export function parseInterfaceMap(src, interfaceName) {
+export function parseInterfaceMap(src, interfaceName, opts = {}) {
   const map = new Map()
   const marker = `interface ${interfaceName} {`
   const start = src.indexOf(marker)
@@ -318,7 +329,7 @@ export function parseInterfaceMap(src, interfaceName) {
           blockLines.push(lines[i])
           i++
         }
-        map.set(toolName, parseObjectBody(blockLines.join('\n')))
+        map.set(toolName, parseObjectBody(blockLines.join('\n'), opts))
         i++
         continue
       }
@@ -372,7 +383,7 @@ export function loadToolSchemas(pluginRoot, configDir) {
   const builtinFile = generatedTypesFile(pluginRoot, configDir, BUILTIN_TYPES)
   if (builtinFile) {
     const src = fs.readFileSync(builtinFile, 'utf8')
-    for (const [name, schema] of parseInterfaceMap(src, 'BuiltinToolInputs')) schemas.set(name, schema)
+    for (const [name, schema] of parseInterfaceMap(src, 'BuiltinToolInputs', { builtin: true })) schemas.set(name, schema)
   }
 
   const mcpFile = generatedTypesFile(pluginRoot, configDir, MCP_TYPES)

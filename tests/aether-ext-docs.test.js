@@ -90,3 +90,19 @@ test('055 R7: guide and decision A148 document external compaction, disabled rec
     assert.ok(a148.includes(quote), quote)
   }
 })
+
+test('067 R11, R21: the guide tells the three context figures and the new behavior', () => {
+  const guide = read('docs/guide/aether-ext.md')
+  for (const needle of ['872000', '272000', 'effective window', 'AETH_EXT_CTX', 'Authorization: Bearer', 'x-api-key', '[aether-ext reduced: N chars omitted]', 'gpt-6.3-astra', 'opaque', '200000', '16384', '80']) {
+    assert.ok(guide.includes(needle), needle)
+  }
+  assert.match(guide, /memory of the (plugin )?process|process memory/i)
+})
+
+
+test('context window precedence distinguishes startup, Astra and other switches', () => {
+  const guide = read(PAGE)
+  assert.match(guide, /At startup and when returning to the starting model,.*AETH_EXT_CTX.*272000.*200000/)
+  assert.match(guide, /When selecting Astra.*AETH_EXT_CTX.*272000/)
+  assert.match(guide, /other non-starting models.*valid.*context_length.*200000.*not.*AETH_EXT_CTX/)
+})

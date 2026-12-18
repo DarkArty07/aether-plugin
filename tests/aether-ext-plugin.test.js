@@ -37,9 +37,12 @@ test('C7, R19: hooks.json loads the module and the module hooks turn.step', () =
   assert.match(module, /export function register\(/)
 })
 
-test('R18, C4: no file of the plugin names the router, in any case, in its text or in its path', () => {
+test('R18, C4: ningún archivo del plugin nombra el servicio, salvo la línea del dueño del destino en responses.mjs', () => {
   const hits = ALL.filter((f) => /router/i.test(rel(f)) || /router/i.test(fs.readFileSync(f, 'utf8'))).map(rel)
-  assert.deepEqual(hits, [])
+  assert.deepEqual(hits, ['plugins/aether-ext/hooks/responses.mjs'])
+  const lines = fs.readFileSync(path.join(PLUGIN, 'hooks', 'responses.mjs'), 'utf8').split('\n').filter((l) => /router/i.test(l))
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /^const TARGET_OWNER = 'aether-router'/)
 })
 
 // Every module specifier of a source: a static import, a side-effect import, a dynamic import() and a require().
@@ -81,7 +84,7 @@ test('R21: no source of the plugin calls fetch or https.get', () => {
 
 test('R1: the plugin ships the pieces the plan lists', () => {
   for (const piece of [
-    '.claude-plugin/plugin.json', 'hooks/hooks.json', 'hooks/register.mjs', 'hooks/stream.mjs', 'hooks/protocol.mjs', 'hooks/schemas.mjs', 'hooks/mcp.mjs',
+    '.claude-plugin/plugin.json', 'hooks/hooks.json', 'hooks/register.mjs', 'hooks/stream.mjs', 'hooks/protocol.mjs', 'hooks/schemas.mjs', 'hooks/mcp.mjs', 'hooks/responses.mjs', 'hooks/tool-input.mjs', 'hooks/continuity.mjs',
     'hooks/register.test.ts', 'launcher/aeth-ext', 'bin/aeth-ext-setup', 'lib/setup.mjs', 'skills/setup/SKILL.md',
   ]) assert.ok(fs.existsSync(path.join(PLUGIN, piece)), piece)
 })

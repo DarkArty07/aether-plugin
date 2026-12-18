@@ -194,3 +194,13 @@ test('R45: fetchModels fails at once when a 200 answer is cut before it complete
   assert.ok(elapsed < 5000, `the cut answer took ${elapsed} ms; it should fail at once, not at the timeout`)
   assert.match(err.message, /cut|closed|connection/i)
 })
+
+test('067 R6: el hijo de modelos entrega owned_by de cada fila', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ data: [{ id: 'gpt-6.3-astra', owned_by: 'aether-router', context_length: 872000 }, { id: 'm2' }] }))
+  })
+  const r = await run({ url: `http://${s.host}/v1/messages`, key: KEY })
+  s.server.close()
+  assert.deepEqual(r.lines, [{ kind: 'models', models: [{ id: 'gpt-6.3-astra', context_length: 872000, owned_by: 'aether-router' }, { id: 'm2' }] }])
+})

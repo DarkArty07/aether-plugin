@@ -86,7 +86,7 @@ The `<dataDir>/router/` directory and `source: 'router'` keep that name, the sam
 
 ## The second plugin: `plugins/aether-ext/`
 
-`plugins/aether-ext/` is a second plugin of the same marketplace, aether-ext 0.4.0. It answers the Lead's main thread with another model over the Anthropic Messages protocol (the guide is [aether-ext](../guide/aether-ext.md)). `claude plugin test plugins/aether-ext` runs its own mod tests, `hooks/register.test.ts` among them, and `npm run validate` checks it.
+`plugins/aether-ext/` is a second plugin of the same marketplace, aether-ext 0.5.0. It answers the Lead's main thread with another model over Anthropic Messages or, for a compatible Astra endpoint, Responses (the guide is [aether-ext](../guide/aether-ext.md)). `claude plugin test plugins/aether-ext` runs its own mod tests, `hooks/register.test.ts` among them, and `npm run validate` checks it.
 
 | Folder | What it does |
 |---|---|
@@ -94,7 +94,10 @@ The `<dataDir>/router/` directory and `source: 'router'` keep that name, the sam
 | `bin/aeth-ext-setup` | Installs the `aeth-ext` stub (`--dir`, `--check`); the work is in `lib/setup.mjs`, which writes only inside the directory it is given and never edits a shell file |
 | `lib/setup.mjs` | The stub: a POSIX sh script that starts the launcher of the newest installed release each time it runs, and replaces only its own stub |
 | `hooks/register.mjs` | The hooks, loaded by `hooks/hooks.json`. They act only in a session that the launcher marked with a URL and a model, and pass every other session through with no output |
-| `hooks/protocol.mjs` and `hooks/schemas.mjs` | The Messages request: its sanitizing, the choice of tools and the decoder of the events (`protocol.mjs`), and the schemas of the built-in and MCP tool types (`schemas.mjs`) |
+| `hooks/protocol.mjs` and `hooks/schemas.mjs` | The Messages request: its sanitizing, the choice of tools and the decoder of the events (`protocol.mjs`), and the schemas of the built-in and MCP tool types (`schemas.mjs`); `protocol.mjs` also holds the compaction budget (`compactBudgetChars`, `COMPACT_PROTECTED_PAIRS`) and `schemas.mjs` re-exports `normalizeToolInput` so optional parameters stay optional |
+| `hooks/tool-input.mjs` | `normalizeToolInput` and `NOT_APPLICABLE`: drops the empty values a model fills in for optional parameters and keeps `false`, `0` and empty strings that carry meaning |
+| `hooks/responses.mjs` | The Responses request, its history and the decoder of its events, for the one compatible target (`gpt-6.3-astra`, a Messages URL and a row of the models list that names the service owner) |
+| `hooks/continuity.mjs` | The opaque state of that model (encrypted reasoning, phased messages and calls) per session; it lives only in the memory of the process |
 | `hooks/stream.mjs` and `hooks/models.mjs` | Children that each run as one process: `stream.mjs` makes one Messages request and writes its events as NDJSON, `models.mjs` reads the endpoint's model list. Neither writes a file or keeps a log |
 | `skills/setup/SKILL.md` | `/aether-ext:setup`, which installs the stub and gives the variables for bash, zsh and fish |
 | `config/sanitize.json` | The per-model trimming of the outbound system prompt, keyed by the exact model id; every other model is untouched |

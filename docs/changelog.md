@@ -8,6 +8,18 @@ order: 31
 
 ## Status
 
+aether-ext 0.5.0 (spec 067, issues 388–391): [Astra sessions](guide/aether-ext.md#the-compatible-target-responses-continuity-and-context) use Responses on compatible endpoints. Other targets keep using Messages.
+- **Continuity.** Astra gets its encrypted reasoning and message phases back across tool calls. This state stays in memory. The extension preserves the order of streamed replies and reports incomplete responses and omitted content.
+- **Context.** Astra defaults to 272,000 tokens and compacts at 217,600 unless configured otherwise. Compaction now shares a budget across tool inputs and results instead of cutting each at 2,000 characters. It protects errors and the six most recent tool pairs.
+- **Tools.** Optional arguments stay optional, and ToolSearch passes the names of the tools it loaded to the model.
+
+aether-ext 0.4.1 (issue 387): the external model now receives the nine-section summary instructions adapted from Claude Code 2.1.352. They ask for the user's requests and constraints, errors and fixes, check results, and where work stopped. Only the instructions changed. The model, compaction triggers and 2,000-character limit per tool input or result stay the same.
+
+Version 0.54.1: a maintenance refresh of the Codex catalog on 2026-12-18 (no new decision; A133 unchanged). What changed since 0.54.0:
+- **Codex pairs.** The fifteen Codex pairs (GPT-6.2 Sol, GPT-6.1 Terra and GPT-6 Luna, each at `low` to `max`) were read again. Only Luna's costs moved, to US$ 0.006, 0.046, 0.084, 0.135 and 0.204 per task from `low` to `max`. Terra's cache read is now US$ 0.05 per million tokens, Artificial Analysis's cache price of 2026-12-18. The speeds of the models table are synchronized with the same pages: Luna 141.9 and Terra 54.5 tokens per second.
+- **Unchanged.** The model selection, the five tiers of the ladder and every default stay as they were. Codex is not on by default: it runs only when the `harnesses` option lists it.
+- **GPT-6.3 Astra stays out.** Codex CLI 0.178.0 lists GPT-6.3 Astra; the owner confirmed on 2026-12-18 that it stays excluded under A133.
+
 aether-ext 0.4.0 (issue 386, no new decision): the session command of aether-ext gains an `effort [level]` form that chooses the reasoning effort of the external model. The aether plugin stays at 0.54.0.
 - **The picker.** With no level, `effort` opens a picker of `auto`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` and `persistent`; with one, `effort <level>` sets any level the endpoint takes. The level goes as `output_config.effort` in every request of the main thread and of compaction. `auto`, the default, sends none, so the request is as before. The choice lasts for the session, is kept when the model changes, and shows in the status line and in the `status` form.
 - **A refused level.** When the endpoint answers 400 or 422 to a request that carried an effort, the error names the effort and says that `effort auto` stops sending it. Claude Code's `/effort` still does not change the external model.

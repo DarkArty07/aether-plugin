@@ -2,9 +2,10 @@
 # Starts Aether mode with another model answering the Lead's main thread. It needs an endpoint that
 # speaks the Anthropic Messages API (/v1/messages) and the name of its model:
 #   AETH_EXT_URL=https://host/v1/messages AETH_EXT_MODEL=model-name aeth-ext
-# Optional: AETH_EXT_KEY (sent only in x-api-key to that endpoint), AETH_EXT_CTX (context size, default
-# 200000), AETH_EXT_MAX_TOKENS (default 16384) and AETH_EXT_COMPACT_PCT (default 80). A value that is not
-# a positive number falls back to its default. Every argument goes on to the Aether launcher (aeth, or
+# Optional: AETH_EXT_KEY (sent only in x-api-key to that endpoint), AETH_EXT_CTX (context size in tokens; a value
+# set here wins. Unset, gpt-6.3-astra uses its catalog figure, 272000, although it advertises 872000 and its
+# effective window is not verified; any other model uses 200000), AETH_EXT_MAX_TOKENS (default 16384) and
+# AETH_EXT_COMPACT_PCT (default 80). A value that is not a positive number falls back to its default. Every argument goes on to the Aether launcher (aeth, or
 # aether-lead when aeth is not installed), so the flags are the same, for example:
 #   aeth-ext -p "<task>"
 #   aeth-ext --resume

@@ -123,3 +123,14 @@ test("through the real aether launcher it opens the Lead session and passes the 
     assert.ok(lines.includes(want), want)
   }
 })
+
+test('067 R11: la ayuda del lanzador (sus comentarios) nombra el 272000 de Astra junto al 200000 y no nombra el servicio', () => {
+  const text = fs.readFileSync(LAUNCHER, 'utf8')
+  const lines = text.split('\n')
+  const at = lines.findIndex((l) => l.startsWith('#') && l.includes('AETH_EXT_CTX'))
+  assert.ok(at >= 0, 'el comentario existe')
+  const help = lines.slice(at, at + 4).join('\n')
+  assert.match(help, /272000/)
+  assert.match(help, /200000/)
+  assert.doesNotMatch(text, /router/i)
+})

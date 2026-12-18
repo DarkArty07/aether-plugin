@@ -77,18 +77,23 @@
       }
     },
     "codex": {
-      "capturedAt": "2026-11-17",
-      "listedBy": "models_cache.json of ~/.codex (codex 0.166.0 has no command that lists models)",
+      "capturedAt": "2026-12-18",
+      "listedBy": "models_cache.json of ~/.codex (codex 0.178.0, compatible with 0.179.0, has no command that lists models)",
       "effortVia": "flag",
       "efforts": ["low", "medium", "high", "xhigh", "max"],
       "excludedEfforts": {
         "ultra": "Artificial Analysis does not measure it, so it has no figure to compare; the owner's words: “no efforts AA does not measure”."
       },
-      "note": "Captured on 2026-11-17 from ~/.codex/models_cache.json with codex 0.166.0 for the owner's account (plan Plus), listing 12 models.",
+      "note": "Captured on 2026-12-18 from ~/.codex/models_cache.json with codex 0.178.0 (compatible with 0.179.0) for the owner's account (plan Plus), listing 13 models: the 12 of 2026-11-17 and gpt-6.3-astra, which is left out. The effort `persistent` is offered only by gpt-6.3-astra and is not an effort of the models in use.",
       "models": [
         "gpt-6.2-sol",
         "gpt-6.1-terra",
         "gpt-6-luna",
+        {
+          "id": "gpt-6.3-astra",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+          "excluded": "The owner keeps Astra out; on 2026-12-18, when the listing of codex 0.178.0 added GPT-6.3 Astra, he confirmed: «Si esta bien manten a astra fuera. y aplica el mantenimiento.» Decision A133 stands (the owner's decision of 2026-11-17: Astra sits at Fable's level of cost and intelligence and Aether does not use that tier); it does not re-enter by itself with a next generation, only by the owner's decision."
+        },
         {
           "id": "gpt-6.2-astra",
           "excluded": "The owner keeps Astra out by decision of 2026-11-17: «Astra sigue fuera, es que astra s emueve en costos y niveles nivel fable y nuestro sistema nunca usa fable. me agradfa la nueva escalera configurala». Astra sits at Fable's level of cost and intelligence and Aether does not use that tier; it does not re-enter by itself with a next generation, only by the owner's decision."

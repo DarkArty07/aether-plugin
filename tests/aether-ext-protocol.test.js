@@ -529,10 +529,13 @@ test('trimSystem removes the Harness block only for the rules given and reports 
   assert.deepEqual(trimSystem(system, { dropBlocks: ['# Missing'] }).removed, 0)
 })
 
-test('config/sanitize.json trims gemini-4-neon-xhigh and no other model', () => {
-  const table = JSON.parse(require('node:fs').readFileSync(path.join(__dirname, '..', 'plugins', 'aether-ext', 'config', 'sanitize.json'), 'utf8'))
-  assert.deepEqual(Object.keys(table.models), ['gemini-4-neon-xhigh'])
-  assert.deepEqual(table.models['gemini-4-neon-xhigh'].dropBlocks, ['# Harness'])
+test('config/sanitize.json trims gemini-4-neon-xhigh and no other model', async () => {
+  const { trimSystem } = await load()
+  const { models } = JSON.parse(require('node:fs').readFileSync(path.join(__dirname, '..', 'plugins', 'aether-ext', 'config', 'sanitize.json'), 'utf8'))
+  assert.deepEqual(Object.keys(models).filter((id) => models[id].dropBlocks?.length), ['gemini-4-neon-xhigh'])
+  assert.deepEqual(models['gemini-4-neon-xhigh'].dropBlocks, ['# Harness'])
+  const system = 'Intro.\n\n# Harness\nKeep this.\n\nAfter.'
+  assert.deepEqual(trimSystem(system, models['gpt-6.3-astra']), { system, removed: 0 })
 })
 
 test('sanitizeMessages lets images through only when the model rules say so, in messages and in tool results', async () => {
@@ -620,26 +623,228 @@ test('COMPACT_PROMPT uses the neutral voice and asks for what the Lead needs to 
   }
 })
 
-test('compactTranscript formats messages and tools as text and clips inputs and results at 2,000 chars', async () => {
-  const { compactTranscript, compactUserMessage, COMPACT_TOOL_MAX_CHARS } = await load()
-  assert.equal(COMPACT_TOOL_MAX_CHARS, 2000)
+// Forma REAL del host: las llamadas en la fila del asistente (con `tool` y `tool_use_id`) y sus resultados en la fila de usuario
+// que sigue (`toolResults`), en orden inverso al de las llamadas. `items` es una lista de [n, texto, isError?].
+const round = (items, { callError = [] } = {}) => [
+  { role: 'assistant', text: '', toolUses: items.map(([n]) => ({ tool_use_id: `t${n}`, tool: 'Bash', input: { command: `cmd${n}` }, ...(callError.includes(n) ? { isError: true } : {}) })) },
+  { role: 'user', text: '', toolResults: items.map(([n, text, isError = false]) => ({ tool_use_id: `t${n}`, text, isError })).reverse() },
+]
+// Forma heredada: el resultado en la misma fila, `name`, `id` y `is_error`.
+const legacyMsg = (i, result, extra = {}) => ({
+  role: 'assistant',
+  text: '',
+  toolUses: [{ id: `t${i}`, name: 'Bash', input: { command: `cmd${i}` } }],
+  toolResults: [{ tool_use_id: `t${i}`, content: result, ...extra }],
+})
+
+test('067 R14: compactTranscript da formato de texto y no recorta nada, con la forma real del host', async () => {
+  const { compactTranscript, compactUserMessage, COMPACT_TOOL_MAX_CHARS, COMPACT_PROMPT } = await load()
+  assert.equal(COMPACT_TOOL_MAX_CHARS, undefined)
   const big = 'x'.repeat(50000)
   const out = compactTranscript([
     { role: 'user', text: 'Fix the bug', toolUses: [] },
-    {
-      role: 'assistant',
-      text: 'Writing file',
-      toolUses: [{ id: 't1', name: 'Write', input: { path: 'a.js', content: big } }],
-      toolResults: [{ tool_use_id: 't1', content: big }],
-    },
+    { role: 'assistant', text: 'Writing file', toolUses: [{ tool_use_id: 't1', tool: 'Write', input: { path: 'a.js', content: big } }] },
+    { role: 'user', text: '', toolResults: [{ tool_use_id: 't1', text: big, isError: false }] },
   ])
   assert.ok(out.includes('[user] Fix the bug'))
   assert.ok(out.includes('[assistant] Writing file'))
-  assert.ok(out.includes('[tool Write] '))
+  assert.ok(out.includes('[tool Write] '), 'el nombre sale de `tool`')
   assert.ok(out.includes(' -> '))
-  assert.ok(out.includes('... [truncated]'))
-  assert.equal(out.includes('x'.repeat(2001)), false)
-  const msg = compactUserMessage([{ role: 'user', text: 'hi', toolUses: [] }], 'keep test names')
-  assert.ok(msg.includes('Conversation transcript:\n\n[user] hi'))
-  assert.ok(msg.includes('Additional instructions:\nkeep test names'))
+  assert.equal(out.includes('... [truncated]'), false)
+  assert.equal(out.split('x'.repeat(50000)).length - 1, 2, 'la entrada y el resultado, cada uno una vez y enteros')
+  const msg = compactUserMessage([{ role: 'user', text: 'hi', toolUses: [] }], 'keep test names', 272000)
+  assert.equal(msg.fits, true)
+  assert.ok(msg.text.includes('Conversation transcript:\n\n[user] hi'))
+  assert.ok(msg.text.includes('Additional instructions:\nkeep test names'))
+  assert.ok(msg.text.includes(COMPACT_PROMPT))
+  assert.equal(compactUserMessage([{ role: 'user', text: 'hi', toolUses: [] }]).fits, true, 'sin ctx cuenta como 200000')
+})
+
+test('067 R14, host: los resultados de la fila de usuario se unen por id a sus llamadas, en cualquier orden, sin repetirse', async () => {
+  const { compactTranscript } = await load()
+  const out = compactTranscript([
+    { role: 'user', text: 'go', toolUses: [] },
+    { role: 'assistant', text: 'two calls', toolUses: [
+      { tool_use_id: 'a', tool: 'Read', input: { file_path: '/a' } },
+      { tool_use_id: 'b', tool: 'Bash', input: { command: 'ls' }, text: 'LISTING', isError: false },
+    ] },
+    { role: 'user', text: '', toolResults: [
+      { tool_use_id: 'b', text: 'LISTING', isError: false },
+      { tool_use_id: 'a', text: 'FILE A', result: { raw: 'PRIVATE-RECORD' }, isError: false },
+    ] },
+  ])
+  assert.ok(out.includes('[tool Read] {"file_path":"/a"} -> FILE A'))
+  assert.ok(out.includes('[tool Bash] {"command":"ls"} -> LISTING'))
+  assert.equal(out.split('LISTING').length - 1, 1, 'el resultado que la llamada ya lleva no se imprime dos veces')
+  assert.equal(out.split('FILE A').length - 1, 1)
+  assert.equal(out.includes('PRIVATE-RECORD'), false, 'se usa el texto visible, no el registro privado')
+  assert.equal(out.includes('[tool result]'), false, 'ningún resultado queda huérfano')
+})
+
+test('067 R14, host: solo se une por id; con ids distintos o sin id no se reconcilia por posición', async () => {
+  const { compactTranscript } = await load()
+  const out = compactTranscript([
+    { role: 'assistant', text: '', toolUses: [{ tool_use_id: 'x', tool: 'Bash', input: { command: 'one' } }] },
+    { role: 'user', text: '', toolResults: [{ tool_use_id: 'y', text: 'OTHER', isError: false }] },
+    { role: 'assistant', text: '', toolUses: [{ name: 'Bash', input: { command: 'two' } }], toolResults: [{ content: 'NO-ID' }] },
+  ])
+  const lines = out.split('\n')
+  assert.ok(lines.includes('[tool Bash] {"command":"one"}'), 'la llamada queda sin resultado')
+  assert.ok(lines.includes('[tool Bash] {"command":"two"}'), 'sin id tampoco hay par por posición')
+  assert.ok(lines.some((l) => l.startsWith('[tool result] -> ') && l.includes('OTHER')))
+  assert.ok(lines.some((l) => l.startsWith('[tool result] -> ') && l.includes('NO-ID')))
+})
+
+test('067 R14: la forma heredada (name, id, resultado en la misma fila, is_error) se sigue leyendo', async () => {
+  const { compactTranscript } = await load()
+  const out = compactTranscript([legacyMsg(1, 'LEGACY RESULT', { is_error: true })])
+  assert.ok(out.includes('[tool Bash] {"command":"cmd1"} -> LEGACY RESULT'))
+})
+
+test('067 R15: el presupuesto es la mitad de la ventana en tokens, a 3 caracteres por token', async () => {
+  const { compactBudgetChars, COMPACT_PROTECTED_PAIRS } = await load()
+  assert.equal(compactBudgetChars(272000), 408000)
+  assert.equal(compactBudgetChars(200001), 300000)
+  assert.equal(COMPACT_PROTECTED_PAIRS, 6)
+})
+
+test('067 R14, S8: un resultado de 5000 caracteres con una decisión después del 2000 aparece entero si cabe', async () => {
+  const { compactUserMessage } = await load()
+  const result = 'a'.repeat(2500) + 'DECISION: keep the retry' + 'b'.repeat(2500)
+  const { text, fits } = compactUserMessage([{ role: 'user', text: 'go', toolUses: [] }, ...round([[1, result]])], undefined, 272000)
+  assert.equal(fits, true)
+  assert.ok(text.includes(result))
+  assert.equal(text.includes('[truncated]'), false)
+  assert.equal(text.includes('[aether-ext reduced:'), false)
+})
+
+test('067 R15, S12: con 10 pares reales desordenados, reduce el más antiguo sin error y conserva el error y los últimos 6, sin duplicar ni dejar huérfanos', async () => {
+  const { compactUserMessage, compactBudgetChars, COMPACT_PROMPT } = await load()
+  const ctx = Math.ceil((COMPACT_PROMPT.length + 8000) / 1.5)
+  const messages = [{ role: 'user', text: 'DECISION: use sqlite', toolUses: [] }]
+  for (let r = 0; r < 5; r++) {
+    messages.push(...round([[2 * r, `${2 * r}`.repeat(1000)], [2 * r + 1, `${2 * r + 1}`.repeat(1000), 2 * r + 1 === 1]]))
+  }
+  messages.push({ role: 'assistant', text: 'ASSISTANT NOTE', toolUses: [{ tool_use_id: 'orphan', tool: 'Read', input: { file_path: '/o' } }] })
+  const { text, fits } = compactUserMessage(messages, 'keep paths', ctx)
+  assert.equal(fits, true)
+  assert.ok(text.length <= compactBudgetChars(ctx))
+  const markers = text.match(/\[aether-ext reduced: \d+ chars omitted\]/g) || []
+  assert.ok(markers.length >= 1)
+  for (const m of markers) assert.match(m, /^\[aether-ext reduced: \d+ chars omitted\]$/)
+  assert.ok(text.includes('DECISION: use sqlite') && text.includes('ASSISTANT NOTE'))
+  assert.ok(text.includes('1'.repeat(1000)), 'el error (isError) se conserva entero')
+  for (let i = 4; i < 10; i++) assert.ok(text.includes(`${i}`.repeat(1000)), `el par ${i} está entre los últimos 6`)
+  assert.equal(text.includes('0'.repeat(1000)), false, 'el par más antiguo sin error se redujo')
+  for (let i = 0; i < 10; i++) assert.equal(text.split(`"command":"cmd${i}"`).length - 1 <= 1, true, `cmd${i} no se duplica`)
+  assert.equal(text.includes('[tool result]'), false, 'ningún resultado quedó huérfano')
+  assert.ok(text.includes('[tool Read] {"file_path":"/o"}'), 'la llamada sin resultado se conserva')
+  assert.ok(text.includes(COMPACT_PROMPT) && text.includes('Additional instructions:\nkeep paths'))
+})
+
+test('067 R15: el isError que lleva la llamada protege también su resultado', async () => {
+  const { compactUserMessage, COMPACT_PROMPT } = await load()
+  const ctx = Math.ceil((COMPACT_PROMPT.length + 6000) / 1.5)
+  const messages = []
+  for (let i = 0; i < 8; i++) messages.push(...round([[i, `${i}`.repeat(i === 0 ? 1000 : 900)]], { callError: i === 0 ? [0] : [] }))
+  const { text, fits } = compactUserMessage(messages, undefined, ctx)
+  assert.equal(fits, false, 'lo protegido (el par con error y los últimos 6) no cabe')
+  assert.ok(text.includes('0'.repeat(1000)))
+  assert.equal(text.includes('1'.repeat(900)), false, 'con fits false, el texto devuelto ya lleva toda reducción posible: el par 1 se redujo')
+})
+
+test('067 R15: una entrada más corta que la marca no se sustituye por ella', async () => {
+  const { compactUserMessage, COMPACT_PROMPT } = await load()
+  const ctx = Math.ceil((COMPACT_PROMPT.length + 700) / 1.5)
+  const messages = Array.from({ length: 8 }, (_, i) => round([[i, `${i}`.repeat(400)]])).flat()
+  const { text } = compactUserMessage(messages, undefined, ctx)
+  for (let i = 0; i < 8; i++) assert.ok(text.includes(`"command":"cmd${i}"`), `la entrada cmd${i} sigue`)
+})
+
+test('067 R15: si lo protegido por sí solo no cabe, fits es false', async () => {
+  const { compactUserMessage, COMPACT_PROMPT } = await load()
+  const ctx = Math.ceil((COMPACT_PROMPT.length + 500) / 1.5)
+  const messages = Array.from({ length: 8 }, (_, i) => round([[i, `${i}`.repeat(1000)]])).flat()
+  assert.equal(compactUserMessage(messages, undefined, ctx).fits, false)
+})
+
+test('067 R15: un resultado sin llamada y una llamada sin resultado no cuentan como pares ni se reducen', async () => {
+  const { compactUserMessage, COMPACT_PROMPT } = await load()
+  const ctx = Math.ceil((COMPACT_PROMPT.length + 3000) / 1.5)
+  const messages = [
+    { role: 'user', text: '', toolResults: [{ tool_use_id: 'lost', text: 'L'.repeat(800), isError: false }] },
+    { role: 'assistant', text: '', toolUses: [{ tool_use_id: 'open', tool: 'Read', input: { file_path: '/open' } }] },
+    ...Array.from({ length: 8 }, (_, i) => round([[i, `${i}`.repeat(900)]])).flat(),
+  ]
+  const { text } = compactUserMessage(messages, undefined, ctx)
+  assert.ok(text.includes('L'.repeat(800)))
+  assert.ok(text.includes('[tool Read] {"file_path":"/open"}'))
+})
+
+test('067 R16: la petición de compactación conserva las nueve secciones del resumen', async () => {
+  const { compactUserMessage, COMPACT_PROMPT } = await load()
+  const { text } = compactUserMessage([{ role: 'user', text: 'hi', toolUses: [] }], undefined, 272000)
+  assert.ok(text.endsWith(COMPACT_PROMPT))
+  assert.equal((COMPACT_PROMPT.match(/^\d\. /gm) || []).length >= 9, true)
+})
+
+test('067 R6: responsesUrlFrom cambia /messages por /responses sin cambiar el origen', async () => {
+  const { responsesUrlFrom } = await load()
+  assert.equal(responsesUrlFrom('http://h:8080/v1/messages?q=1').href, 'http://h:8080/v1/responses?q=1')
+  assert.equal(responsesUrlFrom('https://h/x/v1/messages/').href, 'https://h/x/v1/responses')
+  assert.equal(responsesUrlFrom('http://h/v1/messages#frag').href, 'http://h/v1/responses')
+  for (const bad of ['http://h/v1/chat', 'ftp://h/v1/messages', 'nonsense', '', null, undefined, 42]) assert.equal(responsesUrlFrom(bad), null, String(bad))
+})
+
+test('067 R6: sanitizeModels conserva owned_by imprimible y deja intactas las filas que no lo traen', async () => {
+  const { sanitizeModels } = await load()
+  const res = sanitizeModels({ data: [
+    { id: 'a', owned_by: 'aether-router', context_length: 872000 },
+    { id: 'b' },
+    { id: 'c', context_length: 5 },
+    { id: 'd', owned_by: 42 },
+    { id: 'e', owned_by: 'has space' },
+    { id: 'f', owned_by: 'x'.repeat(201) },
+    { id: 'g', owned_by: '' },
+  ] })
+  assert.deepEqual(res.models, [
+    { id: 'a', context_length: 872000, owned_by: 'aether-router' },
+    { id: 'b' }, { id: 'c', context_length: 5 }, { id: 'd' }, { id: 'e' }, { id: 'f' }, { id: 'g' },
+  ])
+})
+
+test('compactación excluye registro privado cuando el resultado visible está vacío', async () => {
+  const { compactTranscript, compactUserMessage } = await load()
+  const messages = [{ role: 'user', text: '', toolResults: [{ tool_use_id: 'x', text: '', result: { secret: 'PRIVATE-MARK'.repeat(5000) } }] }]
+  assert.doesNotMatch(compactTranscript(messages), /PRIVATE-MARK/)
+  assert.doesNotMatch(compactUserMessage(messages, undefined, 272000).text, /PRIVATE-MARK/)
+})
+
+test('datos privados no alteran transcripción ni presupuesto de llamadas emparejadas', async () => {
+  const { compactTranscript, compactUserMessage } = await load()
+  const clean = [{ role: 'assistant', toolUses: [{ id: 'x', name: 'Read', input: {} }] }, { role: 'user', toolResults: [{ tool_use_id: 'x', text: '' }] }]
+  const dirty = structuredClone(clean)
+  dirty[1].toolResults[0].result = 'PRIVATE'.repeat(100000)
+  dirty[1].toolResults[0].output = { secret: 'PRIVATE'.repeat(100000) }
+  assert.equal(compactTranscript(dirty), compactTranscript(clean))
+  assert.deepEqual(compactUserMessage(dirty, undefined, 272000), compactUserMessage(clean, undefined, 272000))
+})
+
+test('compactación conserva texto heredado y excluye adjuntos y valores opacos', async () => {
+  const { compactTranscript, compactUserMessage } = await load()
+  const visible = [
+    { role: 'assistant', toolUses: [{ id: 'a', name: 'Read' }, { id: 'b', name: 'Read', text: '' }] },
+    { role: 'user', toolResults: [{ tool_use_id: 'a', content: [{ type: 'text', text: 'LEGACY' }] }, { output: 'STRING OUTPUT' }] },
+  ]
+  const dirty = structuredClone(visible)
+  const secret = 'PRIVATE-ATTACHMENT'.repeat(50000)
+  dirty[0].toolUses[1].text = { secret }
+  const [matched, legacy] = dirty[1].toolResults
+  matched.content.push({ type: 'attachment', source: { data: secret } })
+  matched.result = { secret }
+  legacy.result = secret
+  dirty[1].toolResults.push({ content: { secret }, output: { secret }, attachments: [{ data: secret }] })
+  assert.equal(compactTranscript(dirty), '[tool Read] {} -> LEGACY\n[tool Read] {}\n[tool result] -> STRING OUTPUT')
+  assert.equal(compactTranscript(dirty), compactTranscript(visible))
+  assert.deepEqual(compactUserMessage(dirty, undefined, 272000), compactUserMessage(visible, undefined, 272000))
 })

@@ -15,13 +15,13 @@ const listing = read('models', 'harness-models.json').harnesses.codex
 const index = read('models', 'models.json')
 const profiles = read('models', 'profiles.json').profiles
 const IN_USE = ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']
-const OUT = ['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-reserve', 'codex-auto-review']
+const OUT = ['gpt-6.3-astra', 'gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-reserve', 'codex-auto-review']
 const { loadPairs } = require('../plugins/aether/lib/pairs.js')
 const pairs = loadPairs().pairs
 const idOf = (entry) => (typeof entry === 'string' ? entry : entry.id)
 
-test('the listing of the CLI is captured on its day with the twelve models, and everything left out has its reason (R16)', () => {
-  assert.equal(listing.capturedAt, '2026-11-17')
+test('the listing of the CLI is captured on its day with the thirteen models, and everything left out has its reason (R16)', () => {
+  assert.equal(listing.capturedAt, '2026-12-18')
   assert.deepEqual(listing.efforts, ['low', 'medium', 'high', 'xhigh', 'max'])
   assert.deepEqual(listing.models.map(idOf).sort(), [...IN_USE, ...OUT].sort())
   for (const entry of listing.models.filter((item) => OUT.includes(idOf(item)))) {
@@ -34,6 +34,11 @@ test('the listing of the CLI is captured on its day with the twelve models, and 
     assert.ok(/Fable/.test(excluded), id)
     assert.ok(/only by the owner's decision/.test(excluded), id)
   }
+  const astra63 = listing.models.find((item) => idOf(item) === 'gpt-6.3-astra').excluded
+  assert.ok(astra63.includes('A133') && astra63.includes('Si esta bien manten a astra fuera. y aplica el mantenimiento.'), 'GPT-6.3 Astra is excluded by the owner with his exact words and A133')
+  assert.ok(/only by the owner's decision/.test(astra63))
+  assert.equal(/persistent/.test(JSON.stringify(listing.efforts)), false, 'persistent is Astra only and is not an effort in use')
+  assert.equal(pairs.some((pair) => /astra/.test(pair.model)), false, 'no Astra pair')
   assert.equal(/reopens the question/.test(listing.models.find((item) => idOf(item) === 'gpt-6-astra').excluded), false, 'Astra no longer re-enters with a next generation')
   assert.ok(/generation/i.test(listing.models.find((item) => idOf(item) === 'gpt-6.1-sol').excluded))
   assert.ok(/hidden|internal/i.test(listing.models.find((item) => idOf(item) === 'gpt-reserve').excluded))
@@ -44,11 +49,12 @@ test('the listing of the CLI is captured on its day with the twelve models, and 
 
 test('the index lists Sol, Terra and Luna with pair-table intelligence and Terminal-Bench fractions, and the others as excluded (R12, R16)', () => {
   assert.ok(index.harnesses.includes('codex'))
-  assert.equal(index.listedOn.codex, '2026-11-17')
+  assert.equal(index.listedOn.codex, '2026-12-18')
   const used = index.models.filter((model) => model.harness === 'codex')
   assert.deepEqual(used.map((model) => model.model).sort(), [...IN_USE].sort())
   for (const model of used) {
     assert.deepEqual(model.scores.map((score) => score.effort), ['low', 'medium', 'high', 'xhigh', 'max'])
+    assert.deepEqual([...model.efforts].sort(), ['high', 'low', 'max', 'medium', 'xhigh'], `${model.model} takes five efforts, ultra and persistent not among them`)
     for (const score of model.scores) assert.equal(score.intelligence, pairs.find((row) => row.id === `codex/${model.model}@${score.effort}`).intelligence)
     for (const score of model.scores) assert.ok(typeof score.terminalBench === 'number' && score.terminalBench >= 0 && score.terminalBench <= 1)
   }
@@ -57,6 +63,11 @@ test('the index lists Sol, Terra and Luna with pair-table intelligence and Termi
   const excluded = index.excluded.filter((entry) => entry.harness === 'codex')
   assert.deepEqual(excluded.map((entry) => entry.model).sort(), [...OUT].sort())
   assert.ok(excluded.every((entry) => typeof entry.reason === 'string' && entry.reason.length > 20))
+  // GPT-6.3 Astra is excluded with the seven efforts of the CLI's listing, as a set: no pair, no role, no active price.
+  const astra63 = excluded.find((entry) => entry.model === 'gpt-6.3-astra')
+  assert.deepEqual([...astra63.efforts].sort(), ['high', 'low', 'max', 'medium', 'persistent', 'ultra', 'xhigh'])
+  assert.deepEqual([astra63.scores, astra63.lane, astra63.price], [[], null, null])
+  assert.equal(pairs.some((pair) => pair.model === 'gpt-6.3-astra'), false)
   const haiku = index.models.find((model) => model.harness === 'claude' && model.alias === 'haiku')
   assert.equal(haiku.scores.find((score) => score.effort === 'high').intelligence, pairs.find((row) => row.id === 'claude/haiku@high').intelligence)
 })

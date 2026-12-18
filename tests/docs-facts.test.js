@@ -656,7 +656,9 @@ test('R15: the decisions A50 to A121 are recorded in docs/decisions.md with the 
   for (const n of [18, 36, 87]) assert.ok(/Update \(A93\)/.test(line(n)), `A${n} has its update note`)
   const a50 = decisions.split('\n').find((line) => line.startsWith('| A50 |'))
   assert.ok(a50.includes('specs/005-aether-design/spec.md') && a50.includes('Workflow tool'))
-  const changelogVersions = read('docs/changelog.md').split('\n').filter((line) => /^Version \d+\.\d+\.\d+: /.test(line))
+  const allChangelogVersions = read('docs/changelog.md').split('\n').filter((line) => /^Version \d+\.\d+\.\d+: /.test(line))
+  assert.ok(allChangelogVersions[0].startsWith('Version 0.54.1: ') && allChangelogVersions[0].includes('Codex'), allChangelogVersions[0])
+  const changelogVersions = allChangelogVersions.slice(1)
   const issues0550 = [345, 351, 347, 118, 323, 326, 325, 330, 336, 346, 348, 349, 341, 342, 344, 319, 327, 340, 339, 320, 321, 331, 333, 332, 335]
   const changelogLines = read('docs/changelog.md').split('\n')
   const entryStart = changelogLines.findIndex((line) => line.startsWith('Version 0.50.0: '))
@@ -724,7 +726,7 @@ test('R15: the decisions A50 to A121 are recorded in docs/decisions.md with the 
 
 test('the changelog says that /aether:onboard was retired and why, and keeps the history of the release before (R10, C4)', () => {
   const changelog = read('docs/changelog.md')
-  const first = changelog.split('\n').filter((line) => /^Version \d+\.\d+\.\d+: /.test(line))
+  const first = changelog.split('\n').filter((line) => /^Version \d+\.\d+\.\d+: /.test(line)).slice(1)
   assert.ok(first[25].startsWith('Version 0.35.0: ') && first[26].startsWith('Version 0.34.0: '))
   const entry = changelog.slice(changelog.indexOf('Version 0.35.0: '), changelog.indexOf('Version 0.34.0: '))
   assert.ok(entry.includes('`/aether:onboard`') && /retired/.test(entry) && /the automatic note/.test(entry) && /ask the Lead/.test(entry))
