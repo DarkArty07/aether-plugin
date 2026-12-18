@@ -8,6 +8,8 @@ order: 31
 
 ## Status
 
+aether-ext 0.4.1 (issue 387): the external model now receives the nine-section summary instructions adapted from Claude Code 2.1.352. They ask for the user's requests and constraints, errors and fixes, check results, and where work stopped. Only the instructions changed. The model, compaction triggers and 2,000-character limit per tool input or result stay the same.
+
 Version 0.54.1: a maintenance refresh of the Codex catalog on 2026-12-18 (no new decision; A133 unchanged). What changed since 0.54.0:
 - **Codex pairs.** The fifteen Codex pairs (GPT-6.2 Sol, GPT-6.1 Terra and GPT-6 Luna, each at `low` to `max`) were read again. Only Luna's costs moved, to US$ 0.006, 0.046, 0.084, 0.135 and 0.204 per task from `low` to `max`. Terra's cache read is now US$ 0.05 per million tokens, Artificial Analysis's cache price of 2026-12-18. The speeds of the models table are synchronized with the same pages: Luna 141.9 and Terra 54.5 tokens per second.
 - **Unchanged.** The model selection, the five tiers of the ladder and every default stay as they were. Codex is not on by default: it runs only when the `harnesses` option lists it.
