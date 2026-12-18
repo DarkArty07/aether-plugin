@@ -127,6 +127,15 @@ test('nested worktree paths and removed roots retain the same cause key', (t) =>
   }
 })
 
+test('a case scope is relative to its worktree, so a kept rule matches task paths, while each mention keeps its own scope', () => {
+  const absolute = '/home/u/repo/.worktrees/060-unit/plugins/aether/lib/a.js'
+  const out = cases.groupCases([finding(1, { scope: [absolute] }), finding(2, { scope: ['/work/b/plugins/aether/lib/a.js'] })], [], { roots: ['/work/b'] })
+  assert.equal(out.length, 1)
+  assert.deepEqual(out[0].scope, ['plugins/aether/lib/a.js'])
+  assert.deepEqual(out[0].mentions.map((m) => m.scope), [[absolute], ['/work/b/plugins/aether/lib/a.js']])
+  assert.deepEqual(cases.groupCases([finding(3, { scope: ['*'] })], [])[0].scope, ['*'])
+})
+
 test('merged case retains its id when only the other key remains', () => {
   const one = finding(1)
   const two = finding(2, { rule: 'Another wording' })

@@ -120,7 +120,8 @@ function groupCases(findings, events, { roots = [] } = {}) {
     out.push({
       id,
       cause: oldest.cause,
-      scope: oldest.scope,
+      // The case's scope is relative, as in its key, so a kept rule matches the task paths it is delivered to; each mention keeps its own.
+      scope: (Array.isArray(oldest.scope) ? oldest.scope : [oldest.scope]).map((item) => (typeof item === 'string' ? stripPlace(item, roots).trim() || item : item)),
       jobs,
       findings: ordered.map((mention) => mention.id),
       mentions: ordered.map((mention) => ({
