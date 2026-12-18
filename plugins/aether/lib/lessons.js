@@ -301,8 +301,10 @@ function recordCases(ledgerRoot, cases, now, events) {
   const results = cases.map((c) => {
     const oldest = c.mentions[0]
     const at = Date.parse(oldest.at)
+    // The case's linked lesson is credited only when this ledger holds it; another worktree's id is never given to new wording.
+    const linked = caseState(events, c.id).rule
     return upsertLesson(rows, {
-      id: caseState(events, c.id).rule,
+      id: linked && rows.some((row) => row.id === linked) ? linked : null,
       rule: oldest.rule,
       scope: c.scope,
       cause: c.cause,

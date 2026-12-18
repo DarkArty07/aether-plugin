@@ -1052,6 +1052,20 @@ for (const [name, withManual] of [
   })
 }
 
+test('a keep whose linked lesson is not in this ledger takes a fresh id, never the other ledger\'s id', (t) => {
+  const repo = makeRepo(t)
+  const scope = ['src/a.js']
+  const rule = 'Guard the config lookup'
+  lessons.capturePending(repo.dir, { scope, rule, evidence: ['run:old'] }, { now: BASE })
+  const id = cli(repo.dir, ['ingest']).json.cases[0].id
+  lessonCases.appendCaseEvent(repo.dir, { event: 'rule', case: id, keys: [lessonCases.causeKey({ scope, rule })], lesson: 'les-elsewhere' })
+  assert.equal(cli(repo.dir, ['ingest', '--keep', id]).status, 0)
+  const rows = lessons.readLessons(repo.dir)
+  assert.equal(rows.length, 1)
+  assert.notEqual(rows[0].id, 'les-elsewhere')
+  assert.equal(rows[0].rule, rule)
+})
+
 test('kept merged paraphrase is flagged after delivery', (t) => {
   const repo = makeRepo(t)
   const rules = ['Missing null guard on config lookup', 'The config lookup has no null check']
