@@ -86,11 +86,11 @@ The `<dataDir>/router/` directory and `source: 'router'` keep that name, the sam
 
 ## The second plugin: `plugins/aether-ext/`
 
-`plugins/aether-ext/` is a second plugin of the same marketplace, aether-ext 0.5.0. It answers the Lead's main thread with another model over Anthropic Messages or, for a compatible Astra endpoint, Responses (the guide is [aether-ext](../guide/aether-ext.md)). `claude plugin test plugins/aether-ext` runs its own mod tests, `hooks/register.test.ts` among them, and `npm run validate` checks it.
+`plugins/aether-ext/` is a second plugin of the same marketplace, aether-ext 0.5.1. It answers the Lead's main thread with another model over Anthropic Messages or, for a compatible Astra endpoint, Responses (the guide is [aether-ext](../guide/aether-ext.md)). `claude plugin test plugins/aether-ext` runs its own mod tests, `hooks/register.test.ts` among them, and `npm run validate` checks it.
 
 | Folder | What it does |
 |---|---|
-| `launcher/aeth-ext` | The command that starts the session. It needs `AETH_EXT_URL` and `AETH_EXT_MODEL`; `AETH_EXT_KEY`, `AETH_EXT_CTX` (200000), `AETH_EXT_MAX_TOKENS` (16384) and `AETH_EXT_COMPACT_PCT` (80) are optional |
+| `launcher/aeth-ext` | The command that starts the session. It needs `AETH_EXT_URL` and `AETH_EXT_MODEL`; `AETH_EXT_KEY`, `AETH_EXT_CTX` and `AETH_EXT_MAX_TOKENS` (16384) are optional. Automatic compaction starts at 400000 tokens or the model's declared window, whichever is smaller |
 | `bin/aeth-ext-setup` | Installs the `aeth-ext` stub (`--dir`, `--check`); the work is in `lib/setup.mjs`, which writes only inside the directory it is given and never edits a shell file |
 | `lib/setup.mjs` | The stub: a POSIX sh script that starts the launcher of the newest installed release each time it runs, and replaces only its own stub |
 | `hooks/register.mjs` | The hooks, loaded by `hooks/hooks.json`. They act only in a session that the launcher marked with a URL and a model, and pass every other session through with no output |

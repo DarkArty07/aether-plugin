@@ -4,14 +4,14 @@
 // so every function that takes $ is declared here, and the state they read and write lives in one
 // object that register() creates and passes to them. A test can build several instances.
 
-import { compactUserMessage, NEUTRAL, neutralSystem, parseMcpServer, PICKER_NEXT_VALUE, PICKER_PREV_VALUE, paginatePickerModels, pickerInitialPage, responsesUrlFrom, selectTools } from './protocol.mjs'
+import { compactUserMessage, modelsUrlFrom, NEUTRAL, neutralSystem, parseMcpServer, PICKER_NEXT_VALUE, PICKER_PREV_VALUE, paginatePickerModels, pickerInitialPage, responsesUrlFrom, selectTools } from './protocol.mjs'
 import { isCompatibleRow, RESPONSES_MODEL } from './responses.mjs'
 import { createContinuity } from './continuity.mjs'
 import { normalizeToolInput } from './tool-input.mjs'
 
 const DEFAULT_CTX = 200000
 const DEFAULT_MAX_TOKENS = 16384
-const DEFAULT_COMPACT_PCT = 80
+const AUTO_COMPACT_LIMIT = 400000
 const OFF_TEXT = "Off: the session's Anthropic model answers."
 const CONTEXT_SUFFIX = ' The conversation is too long for this model. Compaction will be attempted when the turn ends with shortened tool outputs; if that fails, the notice will say what to do.'
 const PICKER_PANE_ID = 'aeth-ext-models'
@@ -21,7 +21,7 @@ const EFFORT_SELECT_KEY = 'aeth-ext-effort-select'
 const EFFORT_LEVELS = ['auto', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
 const ARGUMENT_HINT = 'on|off|status|models [text]|model <id>|effort [level]'
 const USAGE_TEXT = `Usage: /aeth-ext ${ARGUMENT_HINT}`
-// Context figures of known models: the conservative one that sizes compaction, and the one the server advertises.
+// The catalog sizes the summary request, not the point at which we ask for it.
 const MODEL_CONTEXT = { 'gpt-6.3-astra': { catalog: 272000, advertised: 872000 } }
 const MODEL_CMD_PREFIX = '<local-command-stdout>Set model to '
 
@@ -126,9 +126,8 @@ async function decide($) {
   const model = String((await $.env.get('AETH_EXT_MODEL')) ?? '').trim()
   const key = (await $.env.get('AETH_EXT_KEY')) || ''
   const rawCtx = Number(await $.env.get('AETH_EXT_CTX'))
-  const ctxExplicit = Number.isFinite(rawCtx) && rawCtx > 0 ? rawCtx : null
+  const ctxExplicit = Number.isSafeInteger(rawCtx) && rawCtx > 0 ? rawCtx : null
   const maxTokens = positiveNumber(await $.env.get('AETH_EXT_MAX_TOKENS'), DEFAULT_MAX_TOKENS)
-  const compactPct = positiveNumber(await $.env.get('AETH_EXT_COMPACT_PCT'), DEFAULT_COMPACT_PCT)
   if (session !== '1' || url === '' || model === '') return null
   // The mark and the key are for this process only: child claude processes must not inherit them.
   try {
@@ -141,27 +140,50 @@ async function decide($) {
   } catch {
     // Same as above.
   }
-  const ctx = ctxExplicit ?? MODEL_CONTEXT[model]?.catalog ?? DEFAULT_CTX
-  return { url, model, key, ctx, ctxExplicit, maxTokens, compactPct }
+  return { url, model, key, ctxExplicit, maxTokens }
 }
 
 function currentModel(state, cfg) {
-  return state.chosen ? state.chosen.model : cfg.model
+  return state.chosen ?? cfg.model
 }
 
+// La ventana que declara el modelo manda. El lanzador solo conoce el modelo inicial.
 function currentCtx(state, cfg) {
-  return state.chosen ? state.chosen.ctx : cfg.ctx
+  const model = currentModel(state, cfg)
+  const declared = state.windows?.get(model)
+  if (declared) return declared
+  const configured = model === cfg.model ? cfg.ctxExplicit : null
+  const advertised = MODEL_CONTEXT[model]?.advertised
+  return configured && advertised ? Math.min(configured, advertised) : configured ?? advertised ?? DEFAULT_CTX
 }
 
-// The caveat shown after the context of a model whose advertised window is larger than the one used.
-function advertisedNote(state, cfg) {
-  const known = MODEL_CONTEXT[currentModel(state, cfg)]
-  return known ? ` (advertised max ${formatK(known.advertised)}, effective window not verified)` : ''
+function compactAt(state, cfg) {
+  return Math.min(AUTO_COMPACT_LIMIT, currentCtx(state, cfg))
+}
+
+// El presupuesto del resumen es independiente del momento del corte.
+function summaryCtx(state, cfg) {
+  const model = currentModel(state, cfg)
+  const configured = model === cfg.model ? cfg.ctxExplicit : null
+  const ctx = currentCtx(state, cfg)
+  return Math.min(ctx, configured ?? MODEL_CONTEXT[model]?.catalog ?? ctx)
+}
+
+function contextText(state, cfg) {
+  const ctx = currentCtx(state, cfg)
+  const threshold = compactAt(state, cfg)
+  const limit = threshold < ctx ? `, compact at ${formatK(threshold)}` : ''
+  const model = currentModel(state, cfg)
+  const advertised = state.windows?.get(model) ?? MODEL_CONTEXT[model]?.advertised
+  const note = advertised && MODEL_CONTEXT[model] ? ` (advertised max ${formatK(advertised)}, effective window not verified)` : ''
+  return `${formatK(ctx)} ctx${limit}${note}`
 }
 
 function statusText(state, cfg) {
   const effort = state.effort ? ` · ${state.effort}` : ''
-  return `${currentModel(state, cfg)}${effort} · ${formatK(state.lastTokens)}/${formatK(currentCtx(state, cfg))}${advertisedNote(state, cfg)}`
+  const threshold = compactAt(state, cfg)
+  const label = threshold < currentCtx(state, cfg) ? ' to compact' : ''
+  return `${currentModel(state, cfg)}${effort} · ${formatK(state.lastTokens)}/${formatK(threshold)}${label}`
 }
 
 function effortPart(state) {
@@ -169,11 +191,11 @@ function effortPart(state) {
 }
 
 function activeText(state, cfg) {
-  return `External model ${currentModel(state, cfg)} active (${hostOf(cfg.url)}, ${formatK(currentCtx(state, cfg))} ctx${advertisedNote(state, cfg)}${effortPart(state)}).`
+  return `External model ${currentModel(state, cfg)} active (${hostOf(cfg.url)}, ${contextText(state, cfg)}${effortPart(state)}).`
 }
 
 function offStatusText(state, cfg) {
-  return `${OFF_TEXT} (Last external: ${currentModel(state, cfg)}, ${formatK(currentCtx(state, cfg))} ctx${advertisedNote(state, cfg)}${effortPart(state)}.)`
+  return `${OFF_TEXT} (Last external: ${currentModel(state, cfg)}, ${contextText(state, cfg)}${effortPart(state)}.)`
 }
 
 // null means auto: no effort is sent, so the endpoint's default applies.
@@ -230,25 +252,28 @@ function appendText(message) {
   return c.map((b) => (b && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('')
 }
 
-function applySwitch(state, $, cfg, id, listCtx) {
-  const known = MODEL_CONTEXT[id]
-  const ctx = known ? (cfg.ctxExplicit ?? known.catalog) : id === cfg.model ? cfg.ctx : positiveNumber(listCtx, DEFAULT_CTX)
-  state.chosen = { model: id, ctx }
+function applySwitch(state, $, cfg, id) {
+  state.chosen = id
   state.enabled = true
   state.continuity.clear()
-  setStatus($, statusText(state, cfg))
-  const threshold = Math.floor((ctx * cfg.compactPct) / 100)
-  const warning = state.lastTokens > 0 && state.lastTokens >= threshold
-    ? ` Conversation is already at ${formatK(state.lastTokens)}/${formatK(ctx)} tokens; consider running /compact.`
+  const threshold = compactAt(state, cfg)
+  const warning = state.lastTokens >= threshold
+    ? ` Conversation is already at ${formatK(state.lastTokens)}/${formatK(threshold)} tokens; consider running /compact.`
     : ''
-  // The measurement belongs to the model before the switch: it is no longer a proof of the margin.
+  // No arrastrar al nuevo modelo la medición, el corte pendiente o el fallo del anterior.
   state.lastTokens = 0
   state.usageCount = 0
+  state.needsCompact = false
+  state.compactGuard = null
+  setStatus($, statusText(state, cfg))
   return warning
 }
 
-async function fetchModelList($, cfg) {
-  const payload = { url: cfg.url }
+async function fetchModelList(state, $, cfg, timeoutMs) {
+  const payload = { url: cfg.url, timeoutMs }
+  // Una consulta fallida no debe retrasar cada paso de Messages. Astra reintenta
+  // el reconocimiento del protocolo por separado y el selector siempre puede actualizar la lista.
+  state.windows ??= new Map()
   if (cfg.key) payload.key = cfg.key
   let models = null
   let error = null
@@ -266,6 +291,10 @@ async function fetchModelList($, cfg) {
     return { ok: false, message: 'the model list reader failed' }
   }
   if (error || !models) return { ok: false, message: error || 'no response' }
+  // El lector solo conserva context_length si es un entero positivo seguro.
+  for (const model of models) {
+    if (model.context_length) state.windows.set(model.id, model.context_length)
+  }
   return { ok: true, models }
 }
 
@@ -276,7 +305,7 @@ async function wireFor(state, $, cfg, model) {
   if (model !== RESPONSES_MODEL || !responsesUrlFrom(cfg.url)) return 'messages'
   const key = `${new URL(cfg.url).origin}|${model}`
   if (state.wire.has(key)) return state.wire.get(key)
-  const listRes = await fetchModelList($, cfg)
+  const listRes = await fetchModelList(state, $, cfg)
   if (!listRes.ok) return 'messages'
   const wire = isCompatibleRow(listRes.models, model) ? 'responses' : 'messages'
   state.wire.set(key, wire)
@@ -296,14 +325,13 @@ function formatModelListText(models, host) {
 
 function recordUsage(state, $, cfg, usage) {
   if (!usage || typeof usage !== 'object') return
-  const ctx = currentCtx(state, cfg)
   state.lastTokens =
     (Number(usage.input_tokens) || 0) +
     (Number(usage.cache_read_input_tokens) || 0) +
     (Number(usage.cache_creation_input_tokens) || 0) +
     (Number(usage.output_tokens) || 0)
   setStatus($, statusText(state, cfg))
-  if (state.lastTokens >= Math.floor((ctx * cfg.compactPct) / 100)) state.needsCompact = true
+  state.needsCompact = state.lastTokens >= compactAt(state, cfg)
 }
 
 async function ensureMcpSchemas(state, $, tools, messages, home, configDir) {
@@ -368,6 +396,11 @@ async function payloadFor(state, $, cfg, e) {
     return discovered ? { ...t, input_schema: discovered } : t
   })
   const model = currentModel(state, cfg)
+  // Astra ya lee la lista en wireFor. En Messages basta una consulta breve en el
+  // primer paso externo si el selector aún no ha leído las ventanas de este destino.
+  if (model !== RESPONSES_MODEL && !state.windows && modelsUrlFrom(cfg.url)) {
+    await fetchModelList(state, $, cfg, 1500)
+  }
   const wire = await wireFor(state, $, cfg, model)
   // The opaque state lives in memory only, for one model and origin; a Messages step has none to give.
   if (wire === 'responses') state.continuity.bind({ model, origin: new URL(cfg.url).origin })
@@ -396,6 +429,7 @@ export function register(on) {
     active: false,
     enabled: true,
     chosen: null,
+    windows: null,
     picker: null,
     // The reasoning effort sent as output_config.effort; null (auto) sends none. Lives in the session only.
     effort: null,
@@ -456,7 +490,7 @@ export function register(on) {
 
     if (raw === 'models' || raw.startsWith('models ')) {
       const filter = raw.slice('models'.length).trim()
-      const listRes = await fetchModelList($, cfg)
+      const listRes = await fetchModelList(state, $, cfg)
       if (!listRes.ok) {
         return { text: `Model list of ${hostOf(cfg.url)} is not available (${listRes.message}). Use /aeth-ext model <id> to switch without it.` }
       }
@@ -492,10 +526,10 @@ export function register(on) {
     if (raw === 'model' || raw.startsWith('model ')) {
       const id = raw.slice('model'.length).trim()
       if (!id) return { text: USAGE_TEXT }
-      const listRes = await fetchModelList($, cfg)
+      const listRes = await fetchModelList(state, $, cfg)
       if (!listRes.ok) {
-        const warn = applySwitch(state, $, cfg, id, undefined)
-        return { text: `External model switched to ${id} (${formatK(currentCtx(state, cfg))} ctx${advertisedNote(state, cfg)}; list unavailable, id not checked).${warn}` }
+        const warn = applySwitch(state, $, cfg, id)
+        return { text: `External model switched to ${id} (${contextText(state, cfg)}; list unavailable, id not checked).${warn}` }
       }
       const found = listRes.models.find((m) => m.id === id)
       if (!found) {
@@ -506,8 +540,8 @@ export function register(on) {
             : `Model "${id}" is not in ${hostOf(cfg.url)}'s list.`,
         }
       }
-      const warn = applySwitch(state, $, cfg, found.id, found.context_length)
-      return { text: `External model switched to ${found.id} (${formatK(currentCtx(state, cfg))} ctx${advertisedNote(state, cfg)}).${warn}` }
+      const warn = applySwitch(state, $, cfg, found.id)
+      return { text: `External model switched to ${found.id} (${contextText(state, cfg)}).${warn}` }
     }
 
     if (raw === 'effort' || /^effort\s/.test(raw)) {
@@ -574,15 +608,14 @@ export function register(on) {
           invalidatePicker($)
           return
         }
-        const entry = picker.models.find((m) => m.id === value)
-        const warn = applySwitch(state, $, picker.cfg, value, entry ? entry.context_length : undefined)
+        const warn = applySwitch(state, $, picker.cfg, value)
         state.picker = null
         try {
           await $.ui.close({ id: PICKER_PANE_ID })
         } catch {
           // Pane may already be closing.
         }
-        logMessage($, `External model switched to ${value} (${formatK(currentCtx(state, picker.cfg))} ctx${advertisedNote(state, picker.cfg)}).${warn}`)
+        logMessage($, `External model switched to ${value} (${contextText(state, picker.cfg)}).${warn}`)
       },
     })
     if (typeof Box === 'function' && typeof Text === 'function') {
@@ -766,14 +799,14 @@ export function register(on) {
       return { skip: state.compactGuard.reason }
     }
     if (trigger === 'auto' && state.lastTokens > 0 && messages.length >= state.usageCount) {
-      const threshold = Math.floor((currentCtx(state, cfg) * cfg.compactPct) / 100)
+      const threshold = compactAt(state, cfg)
       if (state.lastTokens < threshold) {
         return { skip: `aether-ext: not compacting yet (${state.lastTokens} of ${threshold} tokens measured; below the integration threshold)` }
       }
     }
     const model = currentModel(state, cfg)
     const host = hostOf(cfg.url)
-    const { text: request, fits } = compactUserMessage(messages, e && e.instructions, currentCtx(state, cfg))
+    const { text: request, fits } = compactUserMessage(messages, e && e.instructions, summaryCtx(state, cfg))
     if (!fits) {
       const reason = contextExceededReason(host, model)
       state.compactGuard = { count: messages.length, reason }
@@ -839,7 +872,7 @@ export function register(on) {
     if (!cfg || !state.enabled || e.agentId !== undefined || !state.needsCompact) return res
     state.needsCompact = false
     try {
-      $.ui.log(`External model ${currentModel(state, cfg)} reached ${formatK(state.lastTokens)}/${formatK(currentCtx(state, cfg))} tokens; compacting the conversation...`)
+      logMessage($, `External model ${currentModel(state, cfg)} reached ${formatK(state.lastTokens)}/${formatK(compactAt(state, cfg))} tokens; compacting the conversation...`)
       await $.session.compact()
     } catch {
       // Compaction is refused when another turn has already started.

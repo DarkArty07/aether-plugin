@@ -24,7 +24,7 @@ test('the page explains the command, the variables with their defaults, /aeth-ex
   for (const name of ['aeth-ext', 'AETH_EXT_URL', 'AETH_EXT_MODEL', 'AETH_EXT_KEY', 'AETH_EXT_CTX', 'AETH_EXT_MAX_TOKENS', 'AETH_EXT_COMPACT_PCT', '/aeth-ext on', '/aeth-ext off', '/aeth-ext status', '/aeth-ext models', '/aeth-ext model', '/aeth-ext effort', 'authorization: Bearer', '/model', '/aether-ext:setup']) {
     assert.ok(text.includes(name), name)
   }
-  for (const value of ['200000', '16384', '80']) assert.ok(text.includes(value), value)
+  for (const value of ['200000', '16384', '400000']) assert.ok(text.includes(value), value)
   for (const kept of ['Remote Control', 'WebSearch', 'WebFetch', 'ANTHROPIC_BASE_URL']) assert.ok(text.includes(kept), kept)
 })
 
@@ -93,16 +93,18 @@ test('055 R7: guide and decision A148 document external compaction, disabled rec
 
 test('067 R11, R21: the guide tells the three context figures and the new behavior', () => {
   const guide = read('docs/guide/aether-ext.md')
-  for (const needle of ['872000', '272000', 'effective window', 'AETH_EXT_CTX', 'Authorization: Bearer', 'x-api-key', '[aether-ext reduced: N chars omitted]', 'gpt-6.3-astra', 'opaque', '200000', '16384', '80']) {
+  for (const needle of ['872000', '272000', 'effective window', 'AETH_EXT_CTX', 'Authorization: Bearer', 'x-api-key', '[aether-ext reduced: N chars omitted]', 'gpt-6.3-astra', 'opaque', '200000', '16384', '400000']) {
     assert.ok(guide.includes(needle), needle)
   }
   assert.match(guide, /memory of the (plugin )?process|process memory/i)
 })
 
 
-test('context window precedence distinguishes startup, Astra and other switches', () => {
+test('397: la guía distingue el corte automático, la ventana del modelo y el presupuesto del resumen', () => {
   const guide = read(PAGE)
-  assert.match(guide, /At startup and when returning to the starting model,.*AETH_EXT_CTX.*272000.*200000/)
-  assert.match(guide, /When selecting Astra.*AETH_EXT_CTX.*272000/)
-  assert.match(guide, /other non-starting models.*valid.*context_length.*200000.*not.*AETH_EXT_CTX/)
+  assert.match(guide, /400000 tokens or the active model's declared window, whichever is smaller/)
+  assert.match(guide, /`context_length`.*takes precedence/)
+  assert.match(guide, /`AETH_EXT_COMPACT_PCT` no longer changes the threshold/)
+  assert.match(guide, /picker.*`context_length`.*returning to the starting model/)
+  assert.match(guide, /272000 for this budget/)
 })

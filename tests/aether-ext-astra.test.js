@@ -112,12 +112,12 @@ const CALL_B = { type: 'function_call', id: 'fc_2', call_id: 'call_B', name: 'Re
 const FINAL = { type: 'message', id: 'msg_2', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'All done.' }] }
 
 // Un servidor que atiende /v1/models y /v1/responses; cada POST toma el siguiente turno de `turns` (lista de listas de eventos).
-async function astra(turns, { owner = 'aether-router' } = {}) {
+async function astra(turns, { owner = 'aether-router', window = 872000 } = {}) {
   const queue = [...turns]
   const s = await serve((req, res) => {
     if (req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ data: [{ id: MODEL, owned_by: owner, context_length: 872000 }, { id: 'ext-model' }] }))
+      res.end(JSON.stringify({ data: [{ id: MODEL, owned_by: owner, context_length: window }, { id: 'ext-model' }] }))
       return
     }
     res.writeHead(200, { 'content-type': 'text/event-stream' })
@@ -510,46 +510,49 @@ test('067 R4: una interrupción del paso tras su primer elemento no registra est
   assert.equal(JSON.stringify(inputOf(s.posts()[1])).includes('OPAQUE-ENC-1'), false)
 })
 
-test('067 R11, R12: Astra muestra 272k como cifra prudente, anuncia 872k sin prometerlo, y AETH_EXT_CTX tiene prioridad', async () => {
+test('397: la barra muestra el corte de Astra y status distingue el máximo anunciado', async (t) => {
   const s = await astra([])
-  const m = await mount(astraEnv(s))
-  await m.handlers['session.start'](m.$, {}, plainNext())
-  assert.match(m.calls.status[m.calls.status.length - 1], /272k/)
-  const text = (await m.handlers['command.run:aeth-ext'](m.$, { args: 'status' }, plainNext())).text
-  assert.match(text, /272k/)
-  assert.match(text, /advertised max 872k, effective window not verified/)
-  const switched = (await m.handlers['command.run:aeth-ext'](m.$, { args: `model ${MODEL}` }, plainNext())).text
-  assert.match(switched, /272k/)
-  assert.doesNotMatch(switched, /\(872k ctx\)/)
-  m.$.ui.open = async () => ({ isPlaced: false })
-  const listed = (await m.handlers['command.run:aeth-ext'](m.$, { args: 'models' }, plainNext())).text
-  assert.match(listed, /gpt-6\.3-astra \(872k\)/)
-  const fixed = await mount(astraEnv(s, { AETH_EXT_CTX: '300000' }))
-  await fixed.handlers['session.start'](fixed.$, {}, plainNext())
-  assert.match(fixed.calls.status[fixed.calls.status.length - 1], /300k/)
-  s.server.close()
+  t.after(() => s.server.close())
+  for (const env of [{}, { AETH_EXT_CTX: '1000000' }]) {
+    const m = await mount(astraEnv(s, env))
+    const run = (args) => m.handlers['command.run:aeth-ext'](m.$, { args }, plainNext())
+    await m.handlers['session.start'](m.$, {}, plainNext())
+    await run('effort max')
+    assert.match(m.calls.status.at(-1), /gpt-6\.3-astra · max · 0\/400k/)
+    const text = (await run('status')).text
+    assert.match(text, /compact at 400k/)
+    assert.match(text, /advertised max 872k, effective window not verified/)
+    assert.match((await run(`model ${MODEL}`)).text, /compact at 400k/)
+    m.$.ui.open = async () => ({ isPlaced: false })
+    assert.match((await run('models')).text, /gpt-6\.3-astra \(872k\)/)
+  }
 })
 
-test('067 R12, S6: con Astra (272000) el umbral es 217600 en auto y en el aviso propio', async () => {
-  const s = await astra([[item(0, FINAL), completed({ input_tokens: 201617, output_tokens: 0, input_tokens_details: { cached_tokens: 0 } })]])
-  const m = await mount(astraEnv(s))
-  await m.handlers['session.start'](m.$, {}, plainNext())
-  await step(m)
-  const before = s.posts().length
-  const res = await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: [USER] }, plainNext())
-  assert.match(res.skip, /^aether-ext: not compacting yet \(201617 of 217600 tokens measured; below the integration threshold\)/)
-  assert.equal(s.posts().length, before)
-  await m.handlers['turn.complete'](m.$, { turnId: 't1' }, plainNext())
-  assert.equal(m.calls.compacts, 0, 'el aviso propio de turn.complete no compactó: su umbral es 217600 y no 200000')
-  const over = await astra([[item(0, FINAL), completed({ input_tokens: 218000, output_tokens: 0, input_tokens_details: { cached_tokens: 0 } })]])
-  const n = await mount(astraEnv(over))
-  await n.handlers['session.start'](n.$, {}, plainNext())
-  await step(n)
-  await n.handlers['turn.complete'](n.$, { turnId: 't1' }, plainNext())
-  assert.equal(n.calls.compacts, 1, 'con 218000, por encima del umbral, sí compacta una vez')
-  s.server.close()
-  over.server.close()
-})
+for (const [window, limit] of [[872000, 400000], [128000, 128000]]) {
+  for (const trigger of ['auto', 'turn.complete']) {
+    test(`397: Astra con ${window} declarados y un millón heredado, ${trigger} corta en ${limit}`, async (t) => {
+      const reply = (used) => [item(0, FINAL), completed({ input_tokens: used - 10, output_tokens: 10, input_tokens_details: { cached_tokens: 40 } })]
+      const s = await astra([reply(limit - 1), reply(limit)], { window })
+      t.after(() => s.server.close())
+      const m = await mount(astraEnv(s, { AETH_EXT_CTX: '1000000', AETH_EXT_COMPACT_PCT: '80' }))
+      await m.handlers['session.start'](m.$, {}, plainNext())
+      for (const used of [limit - 1, limit]) {
+        await step(m)
+        const before = s.posts().length
+        if (trigger === 'auto') {
+          const result = await m.handlers['session.compact'](m.$, { trigger, messages: [USER] }, plainNext())
+          if (used < limit) assert.ok(result.skip.includes(`${used} of ${limit} tokens measured`))
+          else assert.ok(result.messages)
+        }
+        await m.handlers['turn.complete'](m.$, { turnId: 't1' }, plainNext())
+        assert.equal(s.posts().length - before, used === limit ? 1 : 0, 'sin resumen prematuro ni doble')
+      }
+      assert.equal(s.seen.filter((r) => r.method === 'GET').length, 1)
+      assert.equal(m.calls.compacts, trigger === 'auto' ? 0 : 1)
+      assert.match(m.calls.status.at(-1), new RegExp(`0/${limit / 1000}k`))
+    })
+  }
+}
 
 test('067 R14, R15, S8: la petición de compactación que llega al servidor lleva entero un resultado de 5000 caracteres', async () => {
   const s = await astra([[item(0, FINAL), completed()]])
@@ -622,7 +625,7 @@ test('067 R12, S6: con Astra y resultados de herramienta, el conteo en forma de 
   const before = s.posts().length
   const res = await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: SESSION_ROUND }, plainNext())
   s.server.close()
-  assert.match(res.skip, /^aether-ext: not compacting yet \(201617 of 217600 tokens measured/)
+  assert.match(res.skip, /^aether-ext: not compacting yet \(201617 of 400000 tokens measured/)
   assert.equal(s.posts().length, before)
 })
 

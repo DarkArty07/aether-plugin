@@ -143,21 +143,19 @@ test('/aeth-ext off sends the main thread back to Claude and /aeth-ext on to the
   expect(counts.claudeSteps).toBe(1)
 })
 
-test('a turn that ends above the percentage of the window compacts via the external model, with the step result at usage null', async ($, on) => {
-  const { counts } = stubs(on, { input: 170000 })
-  const { result } = await step($)
-  expect(result.usage).toBe(null)
-  await $.turn.complete({ turnId: 't', answer: 'ok', durationMs: 5, isAborted: false, usage: null })
-  expect(counts.spawns).toBe(2)
-  expect(counts.compacts).toBe(0)
-})
-
-test('a turn below the percentage does not compact', async ($, on) => {
-  const { counts } = stubs(on, { input: 1000 })
-  await step($)
-  await $.turn.complete({ turnId: 't', answer: 'ok', durationMs: 5, isAborted: false, usage: null })
-  expect(counts.compacts).toBe(0)
-})
+for (const [window, limit] of [[1000000, 400000], [128000, 128000]]) {
+  for (const used of [limit - 1, limit]) {
+    test(`397: ventana ${window}, uso ${used}, corte en ${limit}`, async ($, on) => {
+      const env = { ...ENV, AETH_EXT_CTX: String(window), AETH_EXT_COMPACT_PCT: '80' }
+      const { counts } = stubs(on, { env, input: used - 3 })
+      const { result } = await step($)
+      expect(result.usage).toBe(null)
+      await $.turn.complete({ turnId: 't', answer: 'ok', durationMs: 5, isAborted: false, usage: null })
+      expect(counts.spawns).toBe(used === limit ? 2 : 1)
+      expect(counts.compacts).toBe(0)
+    })
+  }
+}
 
 test('a dormant session whose step hook fails passes the step through to Claude: aether-ext answers for no step it does not own', async ($, on) => {
   // The mark is read first: a refused read fails the hook before it calls next.
@@ -334,6 +332,10 @@ test('MCP tool schemas are discovered via mcp.mjs once per server and forwarded 
     ],
   }))
   on('process.spawn', async function* ($, e) {
+    if (e.argv[1].endsWith('/models.mjs')) {
+      yield { stream: 'stdout', text: lines([{ kind: 'models', models: [{ id: 'ext-model' }] }]) }
+      return { value: { code: 0, signal: null } }
+    }
     if (e.argv[1].endsWith('/mcp.mjs')) {
       mcpSpawns++
       const req = JSON.parse(e.input)

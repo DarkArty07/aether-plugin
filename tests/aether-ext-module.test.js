@@ -44,7 +44,8 @@ function serve(handler) {
       handler(req, res)
     })
   })
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, seen, port: server.address().port, host: `127.0.0.1:${server.address().port}` })))
+  const posts = () => seen.filter((request) => request.url === '/v1/messages')
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, seen, posts, port: server.address().port, host: `127.0.0.1:${server.address().port}` })))
 }
 const answer = (usage = { input_tokens: 1000 }) => (req, res) => {
   res.writeHead(200, { 'content-type': 'text/event-stream' })
@@ -199,7 +200,7 @@ test('R11, R12, R10: a main step goes to the endpoint and comes back as text, a 
   assert.deepEqual(chunks.map((c) => c.kind), ['text', 'tool', 'input', 'stop'])
   assert.deepEqual(chunks[3], { kind: 'stop', stopReason: 'tool_use', usage: null })
   assert.deepEqual(result, { turnId: 't1', index: 0, answer: 'Hello', toolUses: [{ name: 'Bash', input: { command: 'ls' } }], stopReason: 'tool_use', usage: null })
-  const body = JSON.parse(s.seen[0].body)
+  const body = JSON.parse(s.posts()[0].body)
   assert.equal(body.model, 'ext-model')
   // R2: the intro is the neutral one, the policy paragraph and the EndConversation section are gone, the empty text is dropped
   assert.equal(body.system, 'You are an agent working with the user toward their goals, using your own judgment along the way.\n\nAnswer directly. Do not add warnings, disclaimers or lectures the user did not ask for.\n\nSYS B')
@@ -209,7 +210,8 @@ test('R11, R12, R10: a main step goes to the endpoint and comes back as text, a 
   assert.deepEqual(body.tools.map((t) => t.name), ['Bash', 'WebSearch', 'ToolSearch'])
   assert.equal(body.tools[0].description, 'FULL Bash description')
   assert.equal(body.max_tokens, 16384)
-  assert.equal(s.seen[0].headers['x-api-key'], KEY)
+  assert.equal(s.posts()[0].headers['x-api-key'], KEY)
+  assert.equal(s.posts()[0].headers.authorization, undefined)
 })
 
 test('R13: the key goes to the child only through its standard input, and appears nowhere the owner or Anthropic can read', async () => {
@@ -219,10 +221,11 @@ test('R13: the key goes to the child only through its standard input, and appear
   const { chunks } = await step(m)
   await m.handlers['command.run:aeth-ext'](m.$, { args: 'status' })
   s.server.close()
-  const init = m.calls.spawns[0]
-  assert.ok(!JSON.stringify(init.argv).includes(KEY))
-  assert.ok(!JSON.stringify(init.env || {}).includes(KEY))
-  assert.ok(init.input.includes(KEY))
+  for (const init of m.calls.spawns) {
+    assert.ok(!JSON.stringify(init.argv).includes(KEY))
+    assert.ok(!JSON.stringify(init.env || {}).includes(KEY))
+    assert.ok(init.input.includes(KEY))
+  }
   const visible = JSON.stringify([m.calls.status, m.calls.logs, chunks])
   assert.ok(!visible.includes(KEY))
   assert.equal(m.calls.writes, 0)
@@ -307,31 +310,31 @@ test('R14: a re-entry asked of the handler passes the step through next: it is n
   assert.equal(s.seen.length, 0)
 })
 
-test('R16: a turn that ends above the percentage of the window compacts once, though the step result says usage null', async () => {
-  const s = await serve(answer({ input_tokens: 170000 }))
+test('R16: al alcanzar la ventana se compacta una sola vez aunque el paso indique usage null', async () => {
+  const s = await serve(answer({ input_tokens: 199990 }))
   const m = await mount(active(s))
   await m.handlers['session.start'](m.$, {}, plainNext())
   const { result } = await step(m)
   assert.equal(result.usage, null)
-  assert.ok(m.calls.status[m.calls.status.length - 1].includes('170k/200k'), m.calls.status.join('|'))
+  assert.ok(m.calls.status[m.calls.status.length - 1].includes('200k/200k'), m.calls.status.join('|'))
   const complete = plainNext()
   await m.handlers['turn.complete'](m.$, { turnId: 't1' }, complete)
   assert.equal(complete.called, 1)
   assert.equal(m.calls.compacts, 1)
-  assert.ok(!String(m.calls.status[m.calls.status.length - 1]).includes('170k'))
+  assert.match(m.calls.status.at(-1), /0\/200k$/)
   await m.handlers['turn.complete'](m.$, { turnId: 't2' }, plainNext())
   s.server.close()
   assert.equal(m.calls.compacts, 1)
 })
 
-test('R16: a turn below the percentage does not compact, and a subagent turn never does', async () => {
-  const s = await serve(answer({ input_tokens: 1000 }))
+test('R16: no se compacta al 80 % ni al terminar el turno de un agente', async () => {
+  const s = await serve(answer({ input_tokens: 170000 }))
   const m = await mount(active(s))
   await step(m)
   await m.handlers['turn.complete'](m.$, { turnId: 't1' }, plainNext())
   s.server.close()
   assert.equal(m.calls.compacts, 0)
-  const big = await serve(answer({ input_tokens: 190000 }))
+  const big = await serve(answer({ input_tokens: 200000 }))
   const n = await mount(active(big))
   await step(n)
   await n.handlers['turn.complete'](n.$, { turnId: 't1', agentId: 'agent-1' }, plainNext())
@@ -341,18 +344,51 @@ test('R16: a turn below the percentage does not compact, and a subagent turn nev
   assert.equal(n.calls.compacts, 1)
 })
 
-test('R16: the window and the percentage come from the environment, and a bad value falls back', async () => {
+test('397: se ignora el porcentaje heredado y se conserva la ventana válida del entorno si no hay declaración', async () => {
   const s = await serve(answer({ input_tokens: 600 }))
   const m = await mount(active(s, { AETH_EXT_CTX: '1000', AETH_EXT_COMPACT_PCT: '50' }))
   await step(m)
   await m.handlers['turn.complete'](m.$, { turnId: 't1' }, plainNext())
-  assert.equal(m.calls.compacts, 1)
+  assert.equal(m.calls.compacts, 0)
+  assert.match(m.calls.status.at(-1), /610\/1k$/)
   const bad = await mount(active(s, { AETH_EXT_CTX: 'abc', AETH_EXT_COMPACT_PCT: '-5', AETH_EXT_MAX_TOKENS: '0' }))
   await step(bad)
   s.server.close()
   await bad.handlers['turn.complete'](bad.$, { turnId: 't1' }, plainNext())
   assert.equal(bad.calls.compacts, 0)
-  assert.equal(JSON.parse(s.seen[1].body).max_tokens, 16384)
+  assert.equal(JSON.parse(s.posts()[1].body).max_tokens, 16384)
+})
+
+test('397: Messages usa el máximo del modelo inicial, incluso con un millón heredado, y no arrastra el corte a otro modelo', async (t) => {
+  let used = 127999
+  const s = await serve((req, res) => {
+    if (req.method === 'GET') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ data: [{ id: 'ext-model', context_length: 128000 }, { id: 'large', context_length: 900000 }] }))
+      return
+    }
+    answer({ input_tokens: used - 10 })(req, res)
+  })
+  t.after(() => s.server.close())
+  const m = await mount(active(s, { AETH_EXT_CTX: '1000000' }))
+  const run = (args) => m.handlers['command.run:aeth-ext'](m.$, { args })
+  await step(m)
+  const low = await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: MESSAGES }, plainNext())
+  assert.match(low.skip, /127999 of 128000/)
+  await m.handlers['turn.complete'](m.$, { turnId: 't1' }, plainNext())
+  assert.equal(m.calls.compacts, 0)
+  used++
+  await step(m)
+  assert.deepEqual(s.seen.map((r) => r.url), ['/v1/models', '/v1/messages', '/v1/messages'])
+  assert.match((await run('model large')).text, /compact at 400k/)
+  await m.handlers['turn.complete'](m.$, { turnId: 't2' }, plainNext())
+  assert.equal(m.calls.compacts, 0, 'el corte pendiente correspondía al modelo anterior')
+  await step(m)
+  assert.match((await run('model ext-model')).text, /128k\/128k.*\/compact/)
+  await step(m)
+  await m.handlers['turn.complete'](m.$, { turnId: 't3' }, plainNext())
+  assert.equal(m.calls.compacts, 1)
+  assert.match(m.calls.status.at(-1), /0\/128k$/)
 })
 
 test('R16: a context that no longer fits compacts at the end of the turn and asks to send the message again; a refused compaction is swallowed', async () => {
@@ -393,7 +429,7 @@ test('R15: /aeth-ext registers on session start, names the model in the status, 
   const on = await step(m)
   s.server.close()
   assert.equal(on.next.called, 0)
-  assert.equal(m.calls.spawns.length, 1)
+  assert.deepEqual(m.calls.spawns.map((sp) => path.basename(sp.argv[1])), ['models.mjs', 'stream.mjs'])
 })
 
 test('R15: a session without a screen, where the command and the status are refused, still starts and answers', async () => {
@@ -453,21 +489,19 @@ test('R1-R4, R7, R13: /aeth-ext models opens picker, filters, falls back on head
   assert.match(textList.text, /alpha-1/)
   assert.match(textList.text, /\/aeth-ext model <id>/)
 
-  // R3: unknown id is refused with suggestions, known id switches, starting model keeps AETH_EXT_CTX
   const refused = await run('model alpha')
   assert.match(refused.text, /alpha-1/)
   assert.match((await run('status')).text, /alpha-1/)
 
-  // R7: step records 30000 tokens; switching to alpha-1 (32000 ctx -> 25600 threshold) warns and suggests /compact without compacting
+  // Con 30010 tokens no debe avisar al 80 % de 32000.
   await step(m)
-  assert.equal(m.calls.compacts, 0)
-  const warnSwitch = await run('model alpha-1')
-  assert.match(warnSwitch.text, /\/compact/)
+  assert.doesNotMatch((await run('model alpha-1')).text, /\/compact/)
   assert.equal(m.calls.compacts, 0)
 
-  // Starting model keeps AETH_EXT_CTX (100000), not list's 64000
+  // Al volver, 64000 declarados prevalecen sobre 100000 heredados.
   await run('model ext-model')
-  assert.match((await run('status')).text, /ext-model.*100k/)
+  assert.match((await run('status')).text, /ext-model.*64k/)
+  assert.match(m.calls.status.at(-1), /0\/64k$/)
 
   s.server.close()
 })
@@ -516,7 +550,7 @@ process.stdin.on('data', (c) => {
   // Turn 1: before ToolSearch loads mcp__rea__open_binary, mcp.mjs is not spawned.
   await step(m)
   assert.equal(m.calls.spawns.filter((sp) => sp.argv[1].endsWith('/mcp.mjs')).length, 0)
-  const body1 = JSON.parse(s.seen[0].body)
+  const body1 = JSON.parse(s.posts()[0].body)
   assert.deepEqual(body1.tools.map((t) => t.name), ['ToolSearch', 'ReadMcpResourceTool'])
   assert.deepEqual(body1.tools[1].input_schema.required, ['server', 'uri'])
 
@@ -528,7 +562,7 @@ process.stdin.on('data', (c) => {
   ]
   await step(m)
   assert.equal(m.calls.spawns.filter((sp) => sp.argv[1].endsWith('/mcp.mjs')).length, 1)
-  const body2 = JSON.parse(s.seen[1].body)
+  const body2 = JSON.parse(s.posts()[1].body)
   const openBin = body2.tools.find((t) => t.name === 'mcp__rea__open_binary')
   assert.ok(openBin, 'mcp__rea__open_binary included after ToolSearch')
   assert.deepEqual(openBin.input_schema.required, ['path'])
@@ -538,7 +572,7 @@ process.stdin.on('data', (c) => {
   await step(m)
   s.server.close()
   assert.equal(m.calls.spawns.filter((sp) => sp.argv[1].endsWith('/mcp.mjs')).length, 1)
-  const body3 = JSON.parse(s.seen[2].body)
+  const body3 = JSON.parse(s.posts()[2].body)
   assert.deepEqual(body3.tools.find((t) => t.name === 'mcp__rea__open_binary').input_schema.required, ['path'])
 })
 
@@ -797,7 +831,7 @@ process.stdin.on('data', (c) => {
   // Turn 1: before ToolSearch loads mcp__rea__open_binary, mcp.mjs is not spawned.
   await step(m)
   assert.equal(m.calls.spawns.filter((sp) => sp.argv[1].endsWith('/mcp.mjs')).length, 0)
-  const body1 = JSON.parse(s.seen[0].body)
+  const body1 = JSON.parse(s.posts()[0].body)
   assert.deepEqual(body1.tools.map((t) => t.name), ['ToolSearch', 'ReadMcpResourceTool'])
   assert.deepEqual(body1.tools[1].input_schema.required, ['server', 'uri'])
 
@@ -809,7 +843,7 @@ process.stdin.on('data', (c) => {
   ]
   await step(m)
   assert.equal(m.calls.spawns.filter((sp) => sp.argv[1].endsWith('/mcp.mjs')).length, 1)
-  const body2 = JSON.parse(s.seen[1].body)
+  const body2 = JSON.parse(s.posts()[1].body)
   const openBin = body2.tools.find((t) => t.name === 'mcp__rea__open_binary')
   assert.ok(openBin, 'mcp__rea__open_binary included after ToolSearch')
   assert.deepEqual(openBin.input_schema.required, ['path'])
@@ -819,7 +853,7 @@ process.stdin.on('data', (c) => {
   await step(m)
   s.server.close()
   assert.equal(m.calls.spawns.filter((sp) => sp.argv[1].endsWith('/mcp.mjs')).length, 1)
-  const body3 = JSON.parse(s.seen[2].body)
+  const body3 = JSON.parse(s.posts()[2].body)
   assert.deepEqual(body3.tools.find((t) => t.name === 'mcp__rea__open_binary').input_schema.required, ['path'])
 })
 
@@ -1012,17 +1046,17 @@ test('055 R6, R8: turn.complete with skip does not reset lastTokens to 0 and doe
       res.end('down')
       return
     }
-    answer({ input_tokens: 170000 })(req, res)
+    answer({ input_tokens: 199990 })(req, res)
   })
   const m = await mount(active(s))
   await m.handlers['session.start'](m.$, {}, plainNext())
   await step(m)
-  assert.ok(m.calls.status[m.calls.status.length - 1].includes('170k/200k'))
+  assert.ok(m.calls.status[m.calls.status.length - 1].includes('200k/200k'))
   failCompact = true
   await assert.doesNotReject(m.handlers['turn.complete'](m.$, { turnId: 't1' }, plainNext()))
   s.server.close()
   assert.equal(m.calls.compacts, 1)
-  assert.ok(m.calls.status[m.calls.status.length - 1].includes('170k/200k'))
+  assert.ok(m.calls.status[m.calls.status.length - 1].includes('200k/200k'))
 })
 
 const EFFORT_PANE_KEY = 'ui.render:{"component":"Pane","requestId":"aeth-ext-effort"}'
@@ -1186,25 +1220,27 @@ test('effort: a dormant session answers nothing for the effort command and sends
   assert.equal(m.calls.opens.length, 0)
 })
 
-const compactCases = [[201617, false], [215617, false], [217599, false], [217600, true], [220000, true]]
+const compactCases = [[272000, 201617], [272000, 215617], [272000, 217600], [272000, 271999], [272000, 272000], [400000, 400000], [1000000, 399999], [1000000, 400000], [1000000, 400001]]
 const THREE = [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }]
 const SESSION_MSGS = [{ role: 'user', text: 'hi', toolUses: [] }]
 
-test('067 R12, S6: los dos cortes observados no resumen con auto; 217600 o más sí', async () => {
-  for (const [used, summarizes] of compactCases) {
-    const s = await serve((req, res) => (req.method === 'POST' && req.headers['x-api-key'] && s.mode === 'compact' ? compactStreamAnswer()(req, res) : answer({ input_tokens: used - 10 })(req, res)))
-    const m = await mount(active(s, { AETH_EXT_CTX: '272000' }))
+test('397: auto corta en el máximo declarado hasta 400000; la caché y la salida cuentan una vez', async () => {
+  for (const [window, used] of compactCases) {
+    const limit = Math.min(window, 400000)
+    const usage = { input_tokens: used - 85, cache_read_input_tokens: 50, cache_creation_input_tokens: 25 }
+    const s = await serve((req, res) => (s.mode === 'compact' ? compactStreamAnswer()(req, res) : answer(usage)(req, res)))
+    const m = await mount(active(s, { AETH_EXT_CTX: String(window) }))
     await m.handlers['session.start'](m.$, {}, plainNext())
     await step(m)
     s.mode = 'compact'
     const before = s.seen.length
     const res = await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: SESSION_MSGS }, plainNext())
     s.server.close()
-    if (summarizes) {
+    if (used >= limit) {
       assert.ok(res.messages, String(used))
       assert.equal(s.seen.length, before + 1)
     } else {
-      assert.match(res.skip, /^aether-ext: not compacting yet \(\d+ of 217600 tokens measured; below the integration threshold\)$/)
+      assert.equal(res.skip, `aether-ext: not compacting yet (${used} of ${limit} tokens measured; below the integration threshold)`)
       assert.equal(s.seen.length, before, `${used} no envía ninguna petición`)
     }
   }
@@ -1225,7 +1261,7 @@ test('067 R12, S6: con resultados de herramienta el conteo es en forma de sesió
   s.mode = 'compact'
   const before = s.seen.length
   const low = await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: SESSION_ROUND }, plainNext())
-  assert.match(low.skip, /^aether-ext: not compacting yet \(201617 of 217600 tokens measured/, '4 mensajes de la API y 3 de sesión: contados en forma de sesión, la medición no es vieja')
+  assert.match(low.skip, /^aether-ext: not compacting yet \(201617 of 272000 tokens measured/, '4 mensajes de la API y 3 de sesión: contados en forma de sesión, la medición no es vieja')
   assert.equal(s.seen.length, before)
   const shorter = await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: SESSION_ROUND.slice(0, 1) }, plainNext())
   s.server.close()
@@ -1296,7 +1332,7 @@ test('067 R12: AETH_EXT_CTX fijado tiene prioridad; sin fijar, un modelo que no 
   await fixed.handlers['session.start'](fixed.$, {}, plainNext())
   await step(fixed)
   const skip = await fixed.handlers['session.compact'](fixed.$, { trigger: 'auto', messages: SESSION_MSGS }, plainNext())
-  assert.match(skip.skip, /of 240000 tokens/)
+  assert.match(skip.skip, /of 300000 tokens/)
   const plain = await mount(active(s))
   await plain.handlers['session.start'](plain.$, {}, plainNext())
   await step(plain)

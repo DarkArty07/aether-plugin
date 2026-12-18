@@ -28,7 +28,7 @@ Write the final screen in the owner's language, in short lines:
   - `AETH_EXT_URL`: the Messages URL of the endpoint, which ends in `/v1/messages`;
   - `AETH_EXT_MODEL`: the model name the endpoint serves;
   - `AETH_EXT_KEY`: the endpoint's key, optional;
-  - `AETH_EXT_CTX`: the model's context window in tokens; a value set here wins. Unset, `gpt-6.3-astra` uses its catalog figure, 272000 (it advertises 872000, and its effective window is not verified), and any other model uses 200000.
+  - `AETH_EXT_CTX`: fallback window in tokens for the starting model. Without a declared or configured window, `gpt-6.3-astra` advertises 872000 (catalog figure 272000 for summary sizing); other models use 200000. Automatic compaction starts at 400000 tokens or the model's declared window, whichever is smaller.
 - In bash and zsh: `export AETH_EXT_URL=...`. In fish: `set -Ux AETH_EXT_URL ...`, and the same for each variable.
 
 Do not write these variables to any file, and do not ask the owner to paste the key into the chat. Tell the owner the key stays in the environment only.

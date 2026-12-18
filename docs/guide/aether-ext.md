@@ -48,11 +48,10 @@ Set them in your shell before you run `aeth-ext`:
 - `AETH_EXT_URL` (required): the Messages URL of the endpoint, which ends in `/v1/messages`.
 - `AETH_EXT_MODEL` (required): the model name the endpoint serves.
 - `AETH_EXT_KEY` (optional): the endpoint's key.
-- `AETH_EXT_CTX`: the starting model's context window in tokens. At startup and when returning to the starting model, use explicit `AETH_EXT_CTX`, or 272000 for Astra and 200000 for other models.
+- `AETH_EXT_CTX`: fallback window in tokens for the starting model. A valid `context_length` from the endpoint takes precedence. Other models do not inherit this setting. The first external step checks the endpoint's model list for this value. Messages reuses the list from the picker if available, otherwise it checks once with a 1.5-second timeout. Astra uses its existing protocol check.
 - `AETH_EXT_MAX_TOKENS`: the most tokens of one answer. Default 16384.
-- `AETH_EXT_COMPACT_PCT`: the percentage of `AETH_EXT_CTX` at which the session is compacted after a turn. Default 80.
 
-A value that is not a positive number falls back to its default.
+`AETH_EXT_COMPACT_PCT` no longer changes the threshold. Automatic compaction uses a token count, not a percentage.
 
 In bash and zsh:
 
@@ -80,7 +79,7 @@ Every argument goes on to the Aether launcher, so `aeth-ext -p "<task>"` and `ae
 
 Inside the session, the command `/aeth-ext` takes these forms:
 
-- `/aeth-ext models [text]`: reads the endpoint's model list (`/models`, derived from `AETH_EXT_URL`) and opens a picker with the matching ids (case-insensitive). Lists of more than 64 models are shown in pages, opening on the page of the last external model chosen. Picking one switches the external model for the rest of the session, turns it on and updates the context window. When selecting Astra, use explicit `AETH_EXT_CTX` or 272000. For other non-starting models, use a valid list `context_length` or 200000, not the starting model's `AETH_EXT_CTX`. The same rules apply to `/aeth-ext model`. In a `-p` run or a surface that refuses panes, it prints the list as text instead.
+- `/aeth-ext models [text]`: reads the endpoint's model list (`/models`, derived from `AETH_EXT_URL`) and opens a picker with the matching ids (case-insensitive). Lists of more than 64 models are shown in pages, opening on the page of the last external model chosen. Picking one switches the external model for the rest of the session, turns it on and updates the context window. The picker and `/aeth-ext model` both use the selected model's `context_length` when available, even when returning to the starting model. In a `-p` run or a surface that refuses panes, it prints the list as text instead.
 - `/aeth-ext model <id>`: switches directly to `<id>` (verified against the list when available, or unchecked when the list cannot be read).
 - `/aeth-ext on` turns the external model on (returning to the last external model chosen in the session).
 - `/aeth-ext off` turns it off so the session answers as an ordinary Aether session does, and the `aether` mod acts as before.
@@ -95,9 +94,9 @@ When the model is `gpt-6.3-astra`, the URL ends in `/messages` and the `/v1/mode
 
 - **Continuity.** After successive or parallel tool calls the model gets its original encrypted items back in order, with their phases, identifiers, calls and results. This opaque state stays only in the memory of the process: it is never shown, logged, written to a file or put in an error, and it does not cross sessions, models, servers, branches, compactions or restarts.
 - **Credentials.** Messages requests carry `x-api-key`; Responses requests and the model list carry `Authorization: Bearer`. The key goes only to the configured origin.
-- **Three context figures.** 872000 is only what the model advertises (the status line shows it as a note), 272000 is the catalog figure, and the effective window is not verified. For Astra, explicit `AETH_EXT_CTX` or the catalog figure 272000 sizes the compaction threshold and budget; 872000 is never chosen automatically. Other models follow the startup and switching rules above.
-- **Threshold.** A session is compacted after a turn when its tokens reach `floor(ctx × compactPct / 100)` (`AETH_EXT_COMPACT_PCT`, default 80); `auto` does not summarize below it.
-- **Compaction budget.** The transcript sent to be summarized is limited to half of the window in tokens, at 3 characters per token. What is cut is marked `[aether-ext reduced: N chars omitted]`, and the last 6 pairs of calls and results are protected, as is any pair with an error.
+- **Automatic compaction.** The threshold is 400000 tokens or the active model's declared window, whichever is smaller. For example, an 872000-token model compacts at 400000; a 128000-token model compacts at 128000. With a current usage count, `auto` skips earlier requests. At the threshold, the plugin requests a summary at the end of the turn if one has not already run. Manual compaction and recovery from a context overflow do not wait for this threshold.
+- **Reading the counter.** The status line shows usage against the compaction threshold. `/aeth-ext status` gives the window separately. Without a valid declaration or configuration, Astra uses its advertised maximum of 872000; other models use 200000. The effective window is not verified by the plugin.
+- **Compaction budget.** The size of the summary request is separate from the threshold. Astra uses its catalog figure of 272000 for this budget unless configured otherwise. The transcript sent to be summarized is limited to half of the budget window in tokens, at 3 characters per token. What is cut is marked `[aether-ext reduced: N chars omitted]`, and the last 6 pairs of calls and results are protected, as is any pair with an error.
 - **Attachments.** Only text documents and png, jpeg, gif and webp images reach the model. Any other attachment is replaced by a notice that says it was not sent.
 - **Optional parameters.** Optional tool parameters are really optional: empty values are not filled in, and `false`, `0` and meaningful empty strings are kept.
 

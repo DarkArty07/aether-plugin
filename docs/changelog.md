@@ -8,6 +8,8 @@ order: 31
 
 ## Status
 
+aether-ext 0.5.1 (issue 397): automatic compaction now starts at 400,000 tokens or the active model's declared window, whichever is smaller. The status line shows progress toward that threshold. The old `AETH_EXT_COMPACT_PCT` setting no longer applies. Manual compaction and recovery from a context overflow still work below the threshold.
+
 aether-ext 0.5.0 (spec 067, issues 388–391): [Astra sessions](guide/aether-ext.md#the-compatible-target-responses-continuity-and-context) use Responses on compatible endpoints. Other targets keep using Messages.
 - **Continuity.** Astra gets its encrypted reasoning and message phases back across tool calls. This state stays in memory. The extension preserves the order of streamed replies and reports incomplete responses and omitted content.
 - **Context.** Astra defaults to 272,000 tokens and compacts at 217,600 unless configured otherwise. Compaction now shares a budget across tool inputs and results instead of cutting each at 2,000 characters. It protects errors and the six most recent tool pairs.
