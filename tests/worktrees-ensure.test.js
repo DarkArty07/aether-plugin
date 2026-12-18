@@ -6,6 +6,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { makeRepo, compile, commitIn } = require('./helpers.js')
 const { task, plan } = require('./plan-fixtures.js')
+const lessons = require('../plugins/aether/lib/lessons.js')
+const delivery = require('../plugins/aether/lib/lessons-delivery.js')
 const { ensure, diffPackage, finalPackage, merge } = require('../plugins/aether/lib/worktrees.js')
 
 test('ensure creates the unit worktree and branch from the integration branch', (t) => {
@@ -167,4 +169,17 @@ test('Aether hides only its own folders at the root, not a project folder of the
   const status = repo.git('status', '--porcelain', '--untracked-files=all')
   assert.match(status, /docs\/\.aether\/notes\.md/)
   assert.doesNotMatch(status, /^\?\? \.aether\//m)
+})
+
+test('ensure writes the swarm delivery of a worktree that already exists too (spec 066 R13)', (t) => {
+  const repo = makeRepo(t)
+  const lesson = lessons.recordLesson(repo.dir, { scope: ['src/a.js'], rule: 'Validate alpha checksum', now: Date.parse('2026-12-01T10:00:00Z') }).lesson
+  repo.git('add', '.agents')
+  repo.git('commit', '-q', '-m', 'add lessons')
+  const args = compile(repo, plan([task(1, { owns: 'src/a.js' })]))
+  assert.equal(ensure(repo.dir, args.runId, 'task-1').created, true)
+  assert.equal(ensure(repo.dir, args.runId, 'task-1').created, false)
+  const lines = delivery.readDeliveries(repo.dir).filter((l) => l.lesson === lesson.id)
+  assert.equal(lines.length, 2, 'the first ensure and the retry each write a line; the reader keeps the first per task')
+  assert.ok(lines.every((l) => l.state === 'delivered' && l.via === 'swarm' && l.job === `run:${args.runId}`))
 })

@@ -11,6 +11,8 @@ const path = require('node:path')
 const { git, repoPaths, currentBranch, head } = require('./git.js')
 const { ownsCover } = require('./globs.js')
 const run = require('./run.js')
+const { swarmJob } = require('./lessons-cases.js')
+const { recordDelivery } = require('./lessons-delivery.js')
 const { killGroup, killMarked } = require('./lanes.js')
 const { judge } = require('./baseline.js')
 const common = require('./common.js')
@@ -112,6 +114,24 @@ function uncommittedFiles(worktree) {
   return files
 }
 
+// spec 066 R14: the manifest of a unit, written at compile: the rules its brief carries (delivered) and the rules the limits left out.
+function lessonManifestPath(runDir, taskId) {
+  return path.join(runDir, 'lessons', `${taskId}.json`)
+}
+
+// spec 066 R13 to R15: the brief reaches the unit at ensure, and each of its rules is recorded as a delivery of the run's job. A run
+// compiled before the manifest existed has none, so nothing is recorded for it.
+function recordSwarmDelivery(mainRoot, runId, taskId) {
+  const manifest = common.parseJson(common.readTextOrEmpty(lessonManifestPath(run.runDir(mainRoot, runId), taskId)))
+  if (!manifest || typeof manifest !== 'object') return
+  const job = swarmJob(runId)
+  const lines = [
+    ...(Array.isArray(manifest.delivered) ? manifest.delivered : []).map((lesson) => ({ job, task: taskId, lesson, state: 'delivered', via: 'swarm' })),
+    ...(Array.isArray(manifest.omitted) ? manifest.omitted : []).map((lesson) => ({ job, task: taskId, lesson, state: 'omitted', via: 'swarm' })),
+  ]
+  recordDelivery(mainRoot, lines)
+}
+
 function ensure(cwd, runId, taskId) {
   run.assertRunId(runId)
   run.assertTaskId(taskId)
@@ -125,6 +145,7 @@ function ensure(cwd, runId, taskId) {
     if (registeredWorktrees(mainRoot).includes(worktree)) {
       // Work an earlier attempt left uncommitted is committed on the branch before the worktree is handed back.
       const { committed } = isWorktreeRoot(worktree) ? commitOwnedWork(worktree, graph.tasks[taskId], taskId) : { committed: [] }
+      recordSwarmDelivery(mainRoot, runId, taskId)
       return { path: worktree, branch, created: false, salvaged: committed.length > 0 }
     }
     if (exists(path.join(worktree, '.git'))) {
@@ -139,6 +160,7 @@ function ensure(cwd, runId, taskId) {
   if (branchExists(mainRoot, branch)) git(['worktree', 'add', '--force', worktree, branch], mainRoot)
   else git(['worktree', 'add', '--force', '-b', branch, worktree, graph.integration.branch], mainRoot)
   fs.mkdirSync(run.tmpDir(worktree), { recursive: true })
+  recordSwarmDelivery(mainRoot, runId, taskId)
   return { path: worktree, branch, created: true, salvaged: false }
 }
 
@@ -1514,6 +1536,7 @@ function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = null } = {}) 
 module.exports = {
   COMMIT_SHAPE,
   ensure,
+  lessonManifestPath,
   diffPackage,
   salvageUnit,
   adoptUnit,
