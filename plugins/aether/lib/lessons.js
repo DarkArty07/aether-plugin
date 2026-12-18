@@ -5,7 +5,7 @@
 // rulings into git-excluded .aether/lessons-pending.jsonl, injects matching rules by scope,
 // surfaces promotion candidates (skills at 2 hits, AGENTS.md/guard at 3 hits), and prunes stale
 // or dead-scope entries.
-// Family: none.
+// Family: lessons.
 
 const crypto = require('node:crypto')
 const fs = require('node:fs')
