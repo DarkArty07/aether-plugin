@@ -48,7 +48,7 @@ Set them in your shell before you run `aeth-ext`:
 - `AETH_EXT_URL` (required): the Messages URL of the endpoint, which ends in `/v1/messages`.
 - `AETH_EXT_MODEL` (required): the model name the endpoint serves.
 - `AETH_EXT_KEY` (optional): the endpoint's key.
-- `AETH_EXT_CTX`: the model's context window in tokens. Default 200000.
+- `AETH_EXT_CTX`: the starting model's context window in tokens. At startup and when returning to the starting model, use explicit `AETH_EXT_CTX`, or 272000 for Astra and 200000 for other models.
 - `AETH_EXT_MAX_TOKENS`: the most tokens of one answer. Default 16384.
 - `AETH_EXT_COMPACT_PCT`: the percentage of `AETH_EXT_CTX` at which the session is compacted after a turn. Default 80.
 
@@ -80,7 +80,7 @@ Every argument goes on to the Aether launcher, so `aeth-ext -p "<task>"` and `ae
 
 Inside the session, the command `/aeth-ext` takes these forms:
 
-- `/aeth-ext models [text]`: reads the endpoint's model list (`/models`, derived from `AETH_EXT_URL`) and opens a picker with the matching ids (case-insensitive). Lists of more than 64 models are shown in pages, opening on the page of the last external model chosen. Picking one switches the external model for the rest of the session, turns it on and updates the context window from the list's `context_length` (default 200000; the starting model keeps `AETH_EXT_CTX`). In a `-p` run or a surface that refuses panes, it prints the list as text instead.
+- `/aeth-ext models [text]`: reads the endpoint's model list (`/models`, derived from `AETH_EXT_URL`) and opens a picker with the matching ids (case-insensitive). Lists of more than 64 models are shown in pages, opening on the page of the last external model chosen. Picking one switches the external model for the rest of the session, turns it on and updates the context window. When selecting Astra, use explicit `AETH_EXT_CTX` or 272000. For other non-starting models, use a valid list `context_length` or 200000, not the starting model's `AETH_EXT_CTX`. The same rules apply to `/aeth-ext model`. In a `-p` run or a surface that refuses panes, it prints the list as text instead.
 - `/aeth-ext model <id>`: switches directly to `<id>` (verified against the list when available, or unchecked when the list cannot be read).
 - `/aeth-ext on` turns the external model on (returning to the last external model chosen in the session).
 - `/aeth-ext off` turns it off so the session answers as an ordinary Aether session does, and the `aether` mod acts as before.
@@ -88,6 +88,18 @@ Inside the session, the command `/aeth-ext` takes these forms:
 - `/aeth-ext effort [level]`: with no level, opens a picker of the reasoning effort the external model gets: `auto`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` and `persistent`. The level is sent as `output_config.effort` in every request of the main thread and of compaction. `auto`, the default, sends none, so the endpoint's default applies. With a level, `/aeth-ext effort <level>` sets it directly, and takes any level the endpoint accepts, such as `none`. The choice lasts for the session and is kept when the model changes. When the endpoint refuses a request that sends an effort (HTTP 400 or 422), the error names the effort and says that `/aeth-ext effort auto` stops sending it. Claude Code's `/effort` does not change the external model.
 
 Choosing a model with Claude Code's `/model` command or picker turns the external model off so your Claude account answers (including when you re-pick the Claude model already active; closing `/model` with Esc changes nothing). Claude Code's `/model` menu is not touched. Use `/aeth-ext models` or `/aeth-ext on` to return to the external model. The choice lives in the session's memory only.
+
+## The compatible target: Responses, continuity and context
+
+When the model is `gpt-6.3-astra`, the URL ends in `/messages` and the `/v1/models` list has a row for that model whose owner is the service, aether-ext sends the step over the Responses protocol instead of Messages. Every other target keeps the Messages flow unchanged.
+
+- **Continuity.** After successive or parallel tool calls the model gets its original encrypted items back in order, with their phases, identifiers, calls and results. This opaque state stays only in the memory of the process: it is never shown, logged, written to a file or put in an error, and it does not cross sessions, models, servers, branches, compactions or restarts.
+- **Credentials.** Messages requests carry `x-api-key`; Responses requests and the model list carry `Authorization: Bearer`. The key goes only to the configured origin.
+- **Three context figures.** 872000 is only what the model advertises (the status line shows it as a note), 272000 is the catalog figure, and the effective window is not verified. For Astra, explicit `AETH_EXT_CTX` or the catalog figure 272000 sizes the compaction threshold and budget; 872000 is never chosen automatically. Other models follow the startup and switching rules above.
+- **Threshold.** A session is compacted after a turn when its tokens reach `floor(ctx × compactPct / 100)` (`AETH_EXT_COMPACT_PCT`, default 80); `auto` does not summarize below it.
+- **Compaction budget.** The transcript sent to be summarized is limited to half of the window in tokens, at 3 characters per token. What is cut is marked `[aether-ext reduced: N chars omitted]`, and the last 6 pairs of calls and results are protected, as is any pair with an error.
+- **Attachments.** Only text documents and png, jpeg, gif and webp images reach the model. Any other attachment is replaced by a notice that says it was not sent.
+- **Optional parameters.** Optional tool parameters are really optional: empty values are not filled in, and `false`, `0` and meaningful empty strings are kept.
 
 ## Known limits
 

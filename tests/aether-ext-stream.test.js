@@ -316,7 +316,7 @@ test('a query with no key name cannot cut the host out of an error text', async 
 test('an empty tools list omits the tools key and a text-only compaction transcript sends a valid request', async () => {
   const { compactUserMessage, NEUTRAL } = await import(require('node:url').pathToFileURL(path.join(__dirname, '..', 'plugins', 'aether-ext', 'hooks', 'protocol.mjs')).href)
   const s = await serve(ok)
-  const userText = compactUserMessage([
+  const { text: userText } = compactUserMessage([
     { role: 'user', text: 'run ls', toolUses: [] },
     { role: 'assistant', text: 'running', toolUses: [{ name: 'Bash', input: { command: 'ls' } }], toolResults: [{ content: 'a.txt' }] },
   ])
@@ -381,4 +381,234 @@ test('the effort hint is not added without an effort, on a 401 or 500, or on a c
     assert.equal(e.message.includes('/aeth-ext effort auto'), false, e.message)
     if (status === 400 && effort) assert.equal(e.contextExceeded, true)
   }
+})
+
+const rsse = (events) => events.map(([t, d]) => `event: ${t}\ndata: ${JSON.stringify({ type: t, ...d })}\n\n`).join('')
+const PLUGIN = path.join(__dirname, '..', 'plugins', 'aether-ext')
+const R_ITEMS = [
+  { type: 'reasoning', id: 'rs_1', encrypted_content: 'ENC1', summary: [] },
+  { type: 'message', id: 'msg_1', role: 'assistant', phase: 'commentary', content: [{ type: 'output_text', text: 'Looking.' }] },
+  { type: 'function_call', id: 'fc_1', call_id: 'call_A', name: 'Bash', arguments: '{"command":"ls"}' },
+]
+const R_OK = rsse([
+  ...R_ITEMS.map((item, i) => ['response.output_item.done', { output_index: i, item }]),
+  ['response.completed', { response: { usage: { input_tokens: 90, output_tokens: 10, input_tokens_details: { cached_tokens: 30 } }, output: [] } }],
+])
+const rok = (req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(R_OK) }
+const rpayload = (port, extra = {}) => payload(port, {
+  url: `http://127.0.0.1:${port}/v1/responses`,
+  origin: `http://127.0.0.1:${port}`,
+  wire: 'responses',
+  model: 'gpt-6.3-astra',
+  pluginRoot: PLUGIN,
+  ...extra,
+})
+
+test('067 R6, R5: la petición Responses lleva Bearer, el cuerpo del contrato y ninguna credencial de Messages', async () => {
+  const s = await serve(rok)
+  const r = await run(rpayload(s.port, { effort: 'max' }))
+  s.server.close()
+  assert.equal(r.code, 0)
+  const req = s.seen[0]
+  assert.equal(req.method, 'POST')
+  assert.equal(req.url, '/v1/responses')
+  assert.equal(req.headers.authorization, `Bearer ${KEY}`)
+  assert.equal(req.headers['x-api-key'], undefined)
+  assert.equal(req.headers['anthropic-version'], undefined)
+  const body = JSON.parse(req.body)
+  assert.deepEqual(Object.keys(body).sort(), ['include', 'input', 'instructions', 'model', 'reasoning', 'store', 'stream', 'tools'])
+  assert.equal(body.store, false)
+  assert.deepEqual(body.reasoning, { effort: 'max' })
+  assert.deepEqual(body.include, ['reasoning.encrypted_content'])
+  assert.equal(body.instructions, 'SYS')
+  assert.deepEqual(body.input, [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] }])
+  assert.ok(body.tools.every((t) => t.type === 'function' && 'parameters' in t && t.strict === false))
+  for (const bad of ['max_output_tokens', 'max_tokens', 'output_config']) assert.equal(req.body.includes(bad), false, bad)
+})
+
+test('067 R19: auto no envía esfuerzo en Responses', async () => {
+  const s = await serve(rok)
+  await run(rpayload(s.port))
+  s.server.close()
+  assert.deepEqual(JSON.parse(s.seen[0].body).reasoning, {})
+})
+
+test('067 R1, R3: el estado va en una línea state antes de final, y final no lleva items', async () => {
+  const s = await serve(rok)
+  const r = await run(rpayload(s.port))
+  s.server.close()
+  const kinds = r.lines.map((l) => l.kind)
+  assert.deepEqual(kinds.slice(-3), ['stop', 'state', 'final'])
+  assert.deepEqual(r.lines.find((l) => l.kind === 'state').items, R_ITEMS)
+  const final = r.lines.find((l) => l.kind === 'final')
+  assert.equal('items' in final, false)
+  assert.equal(final.stopReason, 'tool_use')
+  assert.deepEqual(final.toolUses, [{ name: 'Bash', input: { command: 'ls' } }])
+  assert.deepEqual(final.usage, { input_tokens: 60, cache_read_input_tokens: 30, cache_creation_input_tokens: 0, output_tokens: 10 })
+  assert.equal(r.lines.filter((l) => l.kind === 'state').length, 1)
+})
+
+test('067 R1: el estado opaco de payload.opaque entra en input, en su sitio', async () => {
+  const s = await serve(rok)
+  const messages = [
+    { role: 'user', content: 'go' },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'call_A', name: 'Bash', input: { command: 'ls' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_A', content: 'a.txt' }] },
+  ]
+  await run(rpayload(s.port, { messages, opaque: [{ index: 1, items: R_ITEMS }] }))
+  s.server.close()
+  const input = JSON.parse(s.seen[0].body).input
+  assert.deepEqual(input.slice(1, 4), R_ITEMS)
+  assert.deepEqual(input[4], { type: 'function_call_output', call_id: 'call_A', output: 'a.txt' })
+})
+
+test('067 R5: un origen distinto del configurado no recibe la clave ni nada', async () => {
+  const s = await serve(rok)
+  const r = await run(rpayload(s.port, { origin: 'http://127.0.0.1:9' }))
+  s.server.close()
+  assert.equal(s.seen.length, 0)
+  failed(r, '127.0.0.1')
+})
+
+test('067 R5: un 401 da una sola línea de error sin la clave; un corte tras enviar no repite la petición', async () => {
+  const denied = await serve((req, res) => { res.writeHead(401); res.end(`bad key ${KEY}`) })
+  const a = await run(rpayload(denied.port))
+  denied.server.close()
+  assert.equal(denied.seen.length, 1)
+  failed(a, '127.0.0.1')
+  const cut = await serve((req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(rsse([['response.output_item.done', { output_index: 0, item: R_ITEMS[2] }]])); res.destroy() })
+  const b = await run(rpayload(cut.port))
+  cut.server.close()
+  assert.equal(cut.seen.length, 1)
+  assert.equal(b.lines.some((l) => l.kind === 'final' || l.kind === 'state'), false)
+  assert.equal(b.lines.filter((l) => l.kind === 'error').length, 1)
+})
+
+test('067 R17, R18: imágenes compatibles y texto de documentos llegan; los formatos no enviables dan un notice y el mismo aviso en la petición', async () => {
+  const s = await serve(rok)
+  const messages = [{ role: 'user', content: [
+    { type: 'text', text: 'see' },
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
+    { type: 'document', title: 'n', source: { type: 'text', media_type: 'text/plain', data: 'BODY' } },
+    { type: 'document', title: 'spec.pdf', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBER' } },
+  ] }]
+  const r = await run(rpayload(s.port, { messages }))
+  s.server.close()
+  const NOTICE = '[aether-ext notice: the document "spec.pdf" (application/pdf) was not sent: only text documents reach this model.]'
+  const content = JSON.parse(s.seen[0].body).input[0].content
+  assert.ok(content.some((c) => c.type === 'input_image' && c.image_url === 'data:image/png;base64,AAAA'))
+  assert.ok(content.some((c) => c.text === 'BODY'))
+  assert.ok(content.some((c) => c.text === NOTICE))
+  assert.deepEqual(r.lines.filter((l) => l.kind === 'notice'), [{ kind: 'notice', text: NOTICE }])
+})
+
+test('067 R13: un 400 «prompt is too long» en Responses marca contextExceeded, con una sola petición', async () => {
+  const s = await serve((req, res) => { res.writeHead(400); res.end('{"error":{"message":"prompt is too long"}}') })
+  const r = await run(rpayload(s.port))
+  s.server.close()
+  assert.equal(s.seen.length, 1)
+  const errors = r.lines.filter((l) => l.kind === 'error')
+  assert.equal(errors.length, 1)
+  assert.equal(errors[0].contextExceeded, true)
+})
+
+test('067 R17: config/sanitize.json deja pasar las imágenes de gpt-6.3-astra', () => {
+  const table = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'config', 'sanitize.json'), 'utf8'))
+  assert.equal(table.models['gpt-6.3-astra'].images, true)
+  assert.equal(table.models['gemini-4-neon-xhigh'].images, true)
+})
+
+test('067 R17, R22: Astra solo envía imágenes por Responses; Gemini las conserva en Messages', async (t) => {
+  const s = await serve(ok)
+  t.after(() => s.server.close())
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }
+  const messages = [
+    { role: 'user', content: [image] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: [image] }] },
+  ]
+  for (const model of ['gpt-6.3-astra', 'gemini-4-neon-xhigh']) {
+    const r = await run(payload(s.port, { model, messages, pluginRoot: PLUGIN, wire: 'messages' }))
+    assert.equal(r.code, 0)
+    const sent = JSON.parse(s.seen.at(-1).body).messages
+    for (const block of [sent[0].content[0], sent[1].content[0].content[0]]) {
+      if (model === 'gpt-6.3-astra') assert.match(block.text, /Image omitted/)
+      else assert.deepEqual(block, image)
+    }
+  }
+})
+
+test('067 R22: sin wire, la petición sigue siendo la de Messages', async () => {
+  const s = await serve(ok)
+  await run(payload(s.port, { wire: 'messages' }))
+  s.server.close()
+  assert.equal(s.seen[0].headers['x-api-key'], KEY)
+  assert.equal(s.seen[0].headers.authorization, undefined)
+  assert.equal(s.seen[0].headers['anthropic-version'], '2023-06-01')
+})
+
+test('067 R22: la identidad de Claude del historial se reescribe también en Responses', async () => {
+  const s = await serve(rok)
+  const messages = [{ role: 'user', content: [
+    { type: 'text', text: 'You are powered by the model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5.' },
+  ] }]
+  await run(rpayload(s.port, { messages }))
+  s.server.close()
+  const text = JSON.parse(s.seen[0].body).input[0].content[0].text
+  assert.equal(text, 'You are powered by the model gpt-6.3-astra.')
+})
+
+test('067 R13, R22: «prompt is too long» solo se reconoce en Responses; Messages conserva su criterio', async () => {
+  const s = await serve((req, res) => { res.writeHead(400); res.end('{"error":{"message":"prompt is too long"}}') })
+  const r = await run(payload(s.port))
+  s.server.close()
+  assert.equal(r.lines.filter((l) => l.kind === 'error')[0].contextExceeded, undefined)
+})
+
+test('067: Responses emite texto ordenado y acepta el terminal sin salto final', async (t) => {
+  const first = { type: 'message', id: 'first', content: [{ type: 'output_text', text: 'AB' }, { type: 'output_text', text: 'C' }] }
+  const last = { type: 'message', id: 'last', content: [{ type: 'refusal', refusal: 'No.' }] }
+  const wire = rsse([
+    ['response.refusal.delta', { output_index: 1, content_index: 0, delta: 'No.' }],
+    ['response.output_item.done', { output_index: 1, item: last }],
+    ['response.output_text.delta', { output_index: 0, content_index: 0, delta: 'A' }],
+    ['response.output_text.delta', { output_index: 0, content_index: 1, delta: 'C' }],
+    ['response.done', { response: { status: 'completed', output: [first, last] } }],
+  ]).trimEnd()
+  const s = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write(wire.slice(0, -9))
+    res.end(wire.slice(-9))
+  })
+  t.after(() => s.server.close())
+  const r = await run(rpayload(s.port))
+  assert.equal(r.code, 0)
+  assert.equal(r.lines.find((line) => line.kind === 'final').answer, 'ABCNo.')
+  assert.equal(r.lines.filter((line) => line.kind === 'text').map((line) => line.text).join(''), 'ABCNo.')
+  assert.deepEqual(r.lines.find((line) => line.kind === 'state').items, [first, last])
+})
+
+test('067: un terminal cancelado sin separador no emite stop, state ni final', async (t) => {
+  const s = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end(rsse([
+      ['response.output_item.done', { output_index: 0, item: R_ITEMS[1] }],
+      ['response.completed', { response: { status: 'cancelled' } }],
+    ]).trimEnd())
+  })
+  t.after(() => s.server.close())
+  const r = await run(rpayload(s.port))
+  assert.match(failed(r, s.host).message, /response cancelled/)
+  assert.equal(r.lines.some((line) => ['stop', 'state', 'final'].includes(line.kind)), false)
+})
+
+
+test('ToolSearch reference reaches the Responses endpoint', async (t) => {
+  const s = await serve(rok)
+  t.after(() => s.server.close())
+  const messages = [
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'search', name: 'ToolSearch', input: {} }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'search', content: [{ type: 'tool_reference', tool_name: 'Read' }] }] },
+  ]
+  await run(rpayload(s.port, { messages }))
+  assert.deepEqual(JSON.parse(s.seen[0].body).input[1], { type: 'function_call_output', call_id: 'search', output: 'Tool loaded: Read' })
 })

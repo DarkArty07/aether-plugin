@@ -8,6 +8,11 @@ order: 31
 
 ## Status
 
+aether-ext 0.5.0 (spec 067, issues 388–391): [Astra sessions](guide/aether-ext.md#the-compatible-target-responses-continuity-and-context) use Responses on compatible endpoints. Other targets keep using Messages.
+- **Continuity.** Astra gets its encrypted reasoning and message phases back across tool calls. This state stays in memory. The extension preserves the order of streamed replies and reports incomplete responses and omitted content.
+- **Context.** Astra defaults to 272,000 tokens and compacts at 217,600 unless configured otherwise. Compaction now shares a budget across tool inputs and results instead of cutting each at 2,000 characters. It protects errors and the six most recent tool pairs.
+- **Tools.** Optional arguments stay optional, and ToolSearch passes the names of the tools it loaded to the model.
+
 aether-ext 0.4.1 (issue 387): the external model now receives the nine-section summary instructions adapted from Claude Code 2.1.352. They ask for the user's requests and constraints, errors and fixes, check results, and where work stopped. Only the instructions changed. The model, compaction triggers and 2,000-character limit per tool input or result stay the same.
 
 Version 0.54.1: a maintenance refresh of the Codex catalog on 2026-12-18 (no new decision; A133 unchanged). What changed since 0.54.0:

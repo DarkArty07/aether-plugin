@@ -4,7 +4,10 @@
 // so every function that takes $ is declared here, and the state they read and write lives in one
 // object that register() creates and passes to them. A test can build several instances.
 
-import { compactUserMessage, NEUTRAL, neutralSystem, parseMcpServer, PICKER_NEXT_VALUE, PICKER_PREV_VALUE, paginatePickerModels, pickerInitialPage, selectTools } from './protocol.mjs'
+import { compactUserMessage, NEUTRAL, neutralSystem, parseMcpServer, PICKER_NEXT_VALUE, PICKER_PREV_VALUE, paginatePickerModels, pickerInitialPage, responsesUrlFrom, selectTools } from './protocol.mjs'
+import { isCompatibleRow, RESPONSES_MODEL } from './responses.mjs'
+import { createContinuity } from './continuity.mjs'
+import { normalizeToolInput } from './tool-input.mjs'
 
 const DEFAULT_CTX = 200000
 const DEFAULT_MAX_TOKENS = 16384
@@ -18,7 +21,37 @@ const EFFORT_SELECT_KEY = 'aeth-ext-effort-select'
 const EFFORT_LEVELS = ['auto', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
 const ARGUMENT_HINT = 'on|off|status|models [text]|model <id>|effort [level]'
 const USAGE_TEXT = `Usage: /aeth-ext ${ARGUMENT_HINT}`
+// Context figures of known models: the conservative one that sizes compaction, and the one the server advertises.
+const MODEL_CONTEXT = { 'gpt-6.3-astra': { catalog: 272000, advertised: 872000 } }
 const MODEL_CMD_PREFIX = '<local-command-stdout>Set model to '
+
+// The held tool events with the arguments that do not apply removed. The chunks of an index are joined, parsed and
+// normalized; only when something changed do they become one input event, after the tool event. Anything that does
+// not parse, or did not change, goes on as the child sent it.
+function normalizeHeld(held) {
+  const names = new Map()
+  const chunks = new Map()
+  for (const c of held) {
+    if (c.kind === 'tool') names.set(c.index, c.name)
+    else if (c.kind === 'input') chunks.set(c.index, (chunks.get(c.index) || '') + (typeof c.json === 'string' ? c.json : ''))
+  }
+  const replaced = new Map()
+  for (const [index, json] of chunks) {
+    let parsed
+    try { parsed = JSON.parse(json) } catch { continue }
+    const normalized = normalizeToolInput(names.get(index), parsed)
+    if (normalized !== parsed) replaced.set(index, { kind: 'input', index, json: JSON.stringify(normalized) })
+  }
+  if (replaced.size === 0) return held
+  const out = []
+  for (const c of held) {
+    if (c.kind === 'input' && replaced.has(c.index)) {
+      const r = replaced.get(c.index)
+      if (r) { out.push(r); replaced.set(c.index, null) }
+    } else out.push(c)
+  }
+  return out
+}
 
 function positiveNumber(raw, fallback) {
   const n = Number(raw)
@@ -31,6 +64,11 @@ function hostOf(url) {
   } catch {
     return 'the endpoint'
   }
+}
+
+// The reason of a compaction that does not fit the model window, even shortened (the same text for a refused request and a fit check).
+function contextExceededReason(host, model) {
+  return `aether-ext (${host}): the conversation does not fit in ${model}'s context window even in shortened form. Start fresh with /clear (context is lost), or use /aeth-ext off to continue the conversation in Claude (sent to Anthropic).`
 }
 
 function formatK(tokens) {
@@ -87,7 +125,8 @@ async function decide($) {
   const url = String((await $.env.get('AETH_EXT_URL')) ?? '').trim()
   const model = String((await $.env.get('AETH_EXT_MODEL')) ?? '').trim()
   const key = (await $.env.get('AETH_EXT_KEY')) || ''
-  const ctx = positiveNumber(await $.env.get('AETH_EXT_CTX'), DEFAULT_CTX)
+  const rawCtx = Number(await $.env.get('AETH_EXT_CTX'))
+  const ctxExplicit = Number.isFinite(rawCtx) && rawCtx > 0 ? rawCtx : null
   const maxTokens = positiveNumber(await $.env.get('AETH_EXT_MAX_TOKENS'), DEFAULT_MAX_TOKENS)
   const compactPct = positiveNumber(await $.env.get('AETH_EXT_COMPACT_PCT'), DEFAULT_COMPACT_PCT)
   if (session !== '1' || url === '' || model === '') return null
@@ -102,7 +141,8 @@ async function decide($) {
   } catch {
     // Same as above.
   }
-  return { url, model, key, ctx, maxTokens, compactPct }
+  const ctx = ctxExplicit ?? MODEL_CONTEXT[model]?.catalog ?? DEFAULT_CTX
+  return { url, model, key, ctx, ctxExplicit, maxTokens, compactPct }
 }
 
 function currentModel(state, cfg) {
@@ -113,9 +153,15 @@ function currentCtx(state, cfg) {
   return state.chosen ? state.chosen.ctx : cfg.ctx
 }
 
+// The caveat shown after the context of a model whose advertised window is larger than the one used.
+function advertisedNote(state, cfg) {
+  const known = MODEL_CONTEXT[currentModel(state, cfg)]
+  return known ? ` (advertised max ${formatK(known.advertised)}, effective window not verified)` : ''
+}
+
 function statusText(state, cfg) {
   const effort = state.effort ? ` · ${state.effort}` : ''
-  return `${currentModel(state, cfg)}${effort} · ${formatK(state.lastTokens)}/${formatK(currentCtx(state, cfg))}`
+  return `${currentModel(state, cfg)}${effort} · ${formatK(state.lastTokens)}/${formatK(currentCtx(state, cfg))}${advertisedNote(state, cfg)}`
 }
 
 function effortPart(state) {
@@ -123,11 +169,11 @@ function effortPart(state) {
 }
 
 function activeText(state, cfg) {
-  return `External model ${currentModel(state, cfg)} active (${hostOf(cfg.url)}, ${formatK(currentCtx(state, cfg))} ctx${effortPart(state)}).`
+  return `External model ${currentModel(state, cfg)} active (${hostOf(cfg.url)}, ${formatK(currentCtx(state, cfg))} ctx${advertisedNote(state, cfg)}${effortPart(state)}).`
 }
 
 function offStatusText(state, cfg) {
-  return `${OFF_TEXT} (Last external: ${currentModel(state, cfg)}, ${formatK(currentCtx(state, cfg))} ctx${effortPart(state)}.)`
+  return `${OFF_TEXT} (Last external: ${currentModel(state, cfg)}, ${formatK(currentCtx(state, cfg))} ctx${advertisedNote(state, cfg)}${effortPart(state)}.)`
 }
 
 // null means auto: no effort is sent, so the endpoint's default applies.
@@ -171,6 +217,7 @@ function invalidatePicker($) {
 function turnOffFromClaude(state, $) {
   if (!state.enabled) return
   state.enabled = false
+  state.continuity.clear()
   setStatus($, undefined)
   logMessage($, 'External model off (Claude model chosen). Use /aeth-ext models or /aeth-ext on to go back.')
 }
@@ -184,15 +231,20 @@ function appendText(message) {
 }
 
 function applySwitch(state, $, cfg, id, listCtx) {
-  const ctx = id === cfg.model ? cfg.ctx : positiveNumber(listCtx, DEFAULT_CTX)
+  const known = MODEL_CONTEXT[id]
+  const ctx = known ? (cfg.ctxExplicit ?? known.catalog) : id === cfg.model ? cfg.ctx : positiveNumber(listCtx, DEFAULT_CTX)
   state.chosen = { model: id, ctx }
   state.enabled = true
+  state.continuity.clear()
   setStatus($, statusText(state, cfg))
   const threshold = Math.floor((ctx * cfg.compactPct) / 100)
-  if (state.lastTokens > 0 && state.lastTokens >= threshold) {
-    return ` Conversation is already at ${formatK(state.lastTokens)}/${formatK(ctx)} tokens; consider running /compact.`
-  }
-  return ''
+  const warning = state.lastTokens > 0 && state.lastTokens >= threshold
+    ? ` Conversation is already at ${formatK(state.lastTokens)}/${formatK(ctx)} tokens; consider running /compact.`
+    : ''
+  // The measurement belongs to the model before the switch: it is no longer a proof of the margin.
+  state.lastTokens = 0
+  state.usageCount = 0
+  return warning
 }
 
 async function fetchModelList($, cfg) {
@@ -215,6 +267,26 @@ async function fetchModelList($, cfg) {
   }
   if (error || !models) return { ok: false, message: error || 'no response' }
   return { ok: true, models }
+}
+
+// The wire of a request. Responses is used only for the compatible destination of Astra: its model, a URL that ends in
+// /messages, and a valid model list that names the model as compatible. Only a valid list is kept (per origin and model);
+// a failed list means Messages for this step, and the next step asks again.
+async function wireFor(state, $, cfg, model) {
+  if (model !== RESPONSES_MODEL || !responsesUrlFrom(cfg.url)) return 'messages'
+  const key = `${new URL(cfg.url).origin}|${model}`
+  if (state.wire.has(key)) return state.wire.get(key)
+  const listRes = await fetchModelList($, cfg)
+  if (!listRes.ok) return 'messages'
+  const wire = isCompatibleRow(listRes.models, model) ? 'responses' : 'messages'
+  state.wire.set(key, wire)
+  return wire
+}
+
+// The fields a child payload takes for its wire. Messages payloads are returned as they are.
+function withWire(payload, wire, cfg) {
+  if (wire !== 'responses') return payload
+  return { ...payload, wire, url: responsesUrlFrom(cfg.url).href, origin: new URL(cfg.url).origin }
 }
 
 function formatModelListText(models, host) {
@@ -295,16 +367,22 @@ async function payloadFor(state, $, cfg, e) {
     const discovered = state.mcpSchemas.get(t.name)
     return discovered ? { ...t, input_schema: discovered } : t
   })
-  const payload = {
+  const model = currentModel(state, cfg)
+  const wire = await wireFor(state, $, cfg, model)
+  // The opaque state lives in memory only, for one model and origin; a Messages step has none to give.
+  if (wire === 'responses') state.continuity.bind({ model, origin: new URL(cfg.url).origin })
+  else state.continuity.clear()
+  const payload = withWire({
     url: cfg.url,
-    model: currentModel(state, cfg),
+    model,
     maxTokens: cfg.maxTokens,
     system: neutralSystem(composed && composed.sections),
     messages,
     tools,
     pluginRoot: $.plugin.root,
     configDir,
-  }
+  }, wire, cfg)
+  if (wire === 'responses') payload.opaque = state.continuity.match(messages)
   if (cfg.key) payload.key = cfg.key
   if (state.effort) payload.effort = state.effort
   return payload
@@ -325,16 +403,24 @@ export function register(on) {
     needsCompact: false,
     compactGuard: null,
     lastTokens: 0,
+    // Messages (session shape) of the request that produced lastTokens; 0 when there is no reliable measurement.
+    usageCount: 0,
     stepMaxIndex: -1,
     // Full descriptions observed via tool.describe ($.tool.list truncates at 300 chars).
     fullDescriptions: new Map(),
     // Live JSON Schemas discovered from configured MCP servers, cached per session.
     mcpSchemas: new Map(),
     mcpProbed: new Set(),
+    // The wire each origin and model was recognised with, from valid model lists only (key: origin|model).
+    wire: new Map(),
+    // The opaque state of the model's Responses turns, in memory only (see continuity.mjs).
+    continuity: createContinuity(),
   }
 
   on('session.start', async ($, e, next) => {
     const res = await next(e)
+    // A loaded or resumed session starts without the opaque state of the one before.
+    state.continuity.clear()
     const cfg = await config(state, $)
     if (!cfg) return res
     try {
@@ -362,6 +448,7 @@ export function register(on) {
     }
     if (raw === 'off') {
       state.enabled = false
+      state.continuity.clear()
       setStatus($, undefined)
       return { text: OFF_TEXT }
     }
@@ -408,7 +495,7 @@ export function register(on) {
       const listRes = await fetchModelList($, cfg)
       if (!listRes.ok) {
         const warn = applySwitch(state, $, cfg, id, undefined)
-        return { text: `External model switched to ${id} (${formatK(currentCtx(state, cfg))} ctx; list unavailable, id not checked).${warn}` }
+        return { text: `External model switched to ${id} (${formatK(currentCtx(state, cfg))} ctx${advertisedNote(state, cfg)}; list unavailable, id not checked).${warn}` }
       }
       const found = listRes.models.find((m) => m.id === id)
       if (!found) {
@@ -420,7 +507,7 @@ export function register(on) {
         }
       }
       const warn = applySwitch(state, $, cfg, found.id, found.context_length)
-      return { text: `External model switched to ${found.id} (${formatK(currentCtx(state, cfg))} ctx).${warn}` }
+      return { text: `External model switched to ${found.id} (${formatK(currentCtx(state, cfg))} ctx${advertisedNote(state, cfg)}).${warn}` }
     }
 
     if (raw === 'effort' || /^effort\s/.test(raw)) {
@@ -495,7 +582,7 @@ export function register(on) {
         } catch {
           // Pane may already be closing.
         }
-        logMessage($, `External model switched to ${value} (${formatK(currentCtx(state, picker.cfg))} ctx).${warn}`)
+        logMessage($, `External model switched to ${value} (${formatK(currentCtx(state, picker.cfg))} ctx${advertisedNote(state, picker.cfg)}).${warn}`)
       },
     })
     if (typeof Box === 'function' && typeof Text === 'function') {
@@ -581,53 +668,76 @@ export function register(on) {
     // Subagents, delegates and workflow agents keep going to Anthropic.
     if (!cfg || !state.enabled || e.agentId !== undefined) return yield* next(e)
 
-    const payload = await payloadFor(state, $, cfg, e)
-    const child = $.process.spawn({
-      argv: ['node', `${$.plugin.root}/hooks/stream.mjs`],
-      input: JSON.stringify(payload),
-    })
+    // The opaque state is recorded only by a step that ends with its final answer. Any other end of the step (an error,
+    // a cut stream, an interruption) leaves nothing behind: the finally clears what the step had matched.
+    let recorded = false
+    try {
+      const payload = await payloadFor(state, $, cfg, e)
+      // Session shape, the same as session.compact receives; never the API list of payloadFor.
+      const sessionCount = (await $.session.messages()).length
+      const child = $.process.spawn({
+        argv: ['node', `${$.plugin.root}/hooks/stream.mjs`],
+        input: JSON.stringify(payload),
+      })
 
-    // A tool call is delivered whole at the end of the step, or not at all.
-    const held = []
-    let final = null
-    let error = null
-    const noteIndex = (msg) => {
-      if (typeof msg.index === 'number' && msg.index > state.stepMaxIndex) state.stepMaxIndex = msg.index
-    }
-    for await (const msg of ndjson(child)) {
-      // The trim event (bytes removed) is not shown: it repeated on every request.
-      if (msg.kind === 'trim') continue
-      if (msg.kind === 'error') error = msg
-      else if (msg.kind === 'final') final = msg
-      else if (msg.kind === 'text') {
-        noteIndex(msg)
-        yield msg
-      } else if (msg.kind === 'tool' || msg.kind === 'input') {
-        noteIndex(msg)
-        held.push(msg)
+      // A tool call is delivered whole at the end of the step, or not at all.
+      const held = []
+      // The notices of documents and images that did not reach the model: one log line per distinct text and step.
+      const noticed = new Set()
+      let final = null
+      let error = null
+      let opaqueItems = null
+      const noteIndex = (msg) => {
+        if (typeof msg.index === 'number' && msg.index > state.stepMaxIndex) state.stepMaxIndex = msg.index
       }
-    }
+      for await (const msg of ndjson(child)) {
+        // The trim event (bytes removed) is not shown: it repeated on every request.
+        if (msg.kind === 'trim') continue
+        if (msg.kind === 'error') error = msg
+        else if (msg.kind === 'final') final = msg
+        else if (msg.kind === 'state') opaqueItems = msg.items
+        else if (msg.kind === 'notice') {
+          if (!noticed.has(msg.text)) {
+            noticed.add(msg.text)
+            logMessage($, msg.text)
+          }
+        } else if (msg.kind === 'text') {
+          noteIndex(msg)
+          yield msg
+        } else if (msg.kind === 'tool' || msg.kind === 'input') {
+          noteIndex(msg)
+          held.push(msg)
+        }
+      }
 
-    if (error || !final) {
-      const contextExceeded = Boolean(error && error.contextExceeded)
-      if (contextExceeded) state.needsCompact = true
-      let answer = error && error.message ? String(error.message) : `aether-ext: ${hostOf(cfg.url)} did not answer.`
-      if (contextExceeded) answer += CONTEXT_SUFFIX
-      yield { kind: 'text', index: state.stepMaxIndex + 1, text: answer }
-      yield { kind: 'stop', stopReason: 'end_turn', usage: null }
-      return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null }
-    }
+      if (error || !final) {
+        const contextExceeded = Boolean(error && error.contextExceeded)
+        if (contextExceeded) state.needsCompact = true
+        let answer = error && error.message ? String(error.message) : `aether-ext: ${hostOf(cfg.url)} did not answer.`
+        if (contextExceeded) answer += CONTEXT_SUFFIX
+        yield { kind: 'text', index: state.stepMaxIndex + 1, text: answer }
+        yield { kind: 'stop', stopReason: 'end_turn', usage: null }
+        return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null }
+      }
 
-    recordUsage(state, $, cfg, final.usage)
-    for (const c of held) yield c
-    yield { kind: 'stop', stopReason: final.stopReason, usage: null }
-    return {
-      turnId: e.turnId,
-      index: e.index,
-      answer: final.answer,
-      toolUses: Array.isArray(final.toolUses) ? final.toolUses : [],
-      stopReason: final.stopReason,
-      usage: null,
+      recordUsage(state, $, cfg, final.usage)
+      if (final.usage && typeof final.usage === 'object') state.usageCount = sessionCount
+      for (const c of normalizeHeld(held)) yield c
+      yield { kind: 'stop', stopReason: final.stopReason, usage: null }
+      if (Array.isArray(opaqueItems)) state.continuity.record(payload.messages, opaqueItems)
+      recorded = true
+      return {
+        turnId: e.turnId,
+        index: e.index,
+        answer: final.answer,
+        toolUses: Array.isArray(final.toolUses)
+          ? final.toolUses.map((u) => (u && typeof u === 'object' ? { ...u, input: normalizeToolInput(u.name, u.input) } : u))
+          : [],
+        stopReason: final.stopReason,
+        usage: null,
+      }
+    } finally {
+      if (!recorded) state.continuity.clear()
     }
   })
     // A failing hook must not hand a step of ours to Anthropic: close it here with a visible text. Any other step goes on
@@ -655,18 +765,31 @@ export function register(on) {
     if ((trigger === 'auto' || trigger === 'plugin') && state.compactGuard && state.compactGuard.count === messages.length) {
       return { skip: state.compactGuard.reason }
     }
+    if (trigger === 'auto' && state.lastTokens > 0 && messages.length >= state.usageCount) {
+      const threshold = Math.floor((currentCtx(state, cfg) * cfg.compactPct) / 100)
+      if (state.lastTokens < threshold) {
+        return { skip: `aether-ext: not compacting yet (${state.lastTokens} of ${threshold} tokens measured; below the integration threshold)` }
+      }
+    }
     const model = currentModel(state, cfg)
     const host = hostOf(cfg.url)
-    const payload = {
+    const { text: request, fits } = compactUserMessage(messages, e && e.instructions, currentCtx(state, cfg))
+    if (!fits) {
+      const reason = contextExceededReason(host, model)
+      state.compactGuard = { count: messages.length, reason }
+      return { skip: reason }
+    }
+    const wire = await wireFor(state, $, cfg, model)
+    const payload = withWire({
       url: cfg.url,
       model,
       maxTokens: cfg.maxTokens,
       system: NEUTRAL.intro.text,
-      messages: [{ role: 'user', content: compactUserMessage(messages, e && e.instructions) }],
+      messages: [{ role: 'user', content: request }],
       tools: [],
       pluginRoot: $.plugin.root,
       configDir: '',
-    }
+    }, wire, cfg)
     if (cfg.key) payload.key = cfg.key
     if (state.effort) payload.effort = state.effort
     let final = null
@@ -686,7 +809,7 @@ export function register(on) {
       return { skip: reason }
     }
     if (error && error.contextExceeded) {
-      const reason = `aether-ext (${host}): the conversation does not fit in ${model}'s context window even in shortened form. Start fresh with /clear (context is lost), or use /aeth-ext off to continue the conversation in Claude (sent to Anthropic).`
+      const reason = contextExceededReason(host, model)
       state.compactGuard = { count: messages.length, reason }
       return { skip: reason }
     }
@@ -702,7 +825,10 @@ export function register(on) {
     }
     state.compactGuard = null
     state.lastTokens = 0
+    state.usageCount = 0
     state.needsCompact = false
+    // The summary replaces the history the opaque state was produced on.
+    state.continuity.clear()
     setStatus($, statusText(state, cfg))
     return { messages: [{ role: 'user', text: summary, toolUses: [] }] }
   })

@@ -314,3 +314,11 @@ test('newestLauncher and the stub pick the same file when two launchers have the
   const r = spawnSync('/bin/sh', [path.join(dir, NAME), 'a'], { env: { PATH: '/usr/bin:/bin', HOME: h, CLAUDE_CONFIG_DIR: path.join(h, 'config') }, encoding: 'utf8' })
   assert.equal(r.stdout.trim(), 'alpha a')
 })
+
+test('067 R11: la línea de AETH_EXT_CTX de la habilidad nombra el 272000 de Astra sin quitar el 200000', () => {
+  const skill = fs.readFileSync(path.join(PLUGIN, 'skills', 'setup', 'SKILL.md'), 'utf8')
+  const line = skill.split('\n').find((l) => l.includes('`AETH_EXT_CTX`'))
+  assert.ok(line, 'la línea existe')
+  assert.ok(line.includes('272000'), line)
+  assert.ok(line.includes('200000'), line)
+})

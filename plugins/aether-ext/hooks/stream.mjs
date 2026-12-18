@@ -9,6 +9,7 @@ import path from 'node:path'
 
 import { createSseDecoder, isContextExceeded, neutralText, redact, sanitizeMessages, selectTools, trimSystem } from './protocol.mjs'
 import { loadToolSchemas } from './schemas.mjs'
+import { RESPONSES_MODEL, buildResponsesBody, createResponsesDecoder, toResponsesInput } from './responses.mjs'
 
 const DEFAULT_MAX_TOKENS = 16384
 const EXCERPT_CHARS = 300
@@ -47,9 +48,44 @@ function scrub(text, key, url) {
     .join(url.host)
 }
 
+// The Responses endpoint words a window overflow as "prompt is too long"; Messages keeps the check it has.
+function isResponsesContextExceeded(status, text) {
+  return isContextExceeded(status, text) || (status !== 503 && /prompt is too long/i.test(String(text || '')))
+}
+
+// The history of a Responses request names the external model, as sanitizeMessages does for Messages.
+function neutralHistory(messages, model) {
+  const neutralContent = (content) => {
+    if (typeof content === 'string') return neutralText(content, model)
+    if (!Array.isArray(content)) return content
+    return content.map((c) => {
+      if (!c || typeof c !== 'object') return c
+      if (c.type === 'text') return { ...c, text: neutralText(c.text, model) }
+      if (c.type === 'tool_result') return { ...c, content: neutralContent(c.content) }
+      return c
+    })
+  }
+  return messages.map((m) => (m && typeof m === 'object' ? { ...m, content: neutralContent(m.content) } : m))
+}
+
+// The headers of one request. Messages sends the key in x-api-key; Responses sends it as a Bearer token.
+function requestHeaders(wire, key, bodyStr) {
+  const headers = {
+    'Content-Type': 'application/json',
+    'Content-Length': Buffer.byteLength(bodyStr),
+  }
+  if (wire === 'responses') {
+    if (typeof key === 'string' && key.length > 0) headers.Authorization = `Bearer ${key}`
+    return headers
+  }
+  headers['anthropic-version'] = '2023-06-01'
+  if (typeof key === 'string' && key.length > 0) headers['x-api-key'] = key
+  return headers
+}
+
 // One POST of the request. Resolves once, with { ok: true, final } or { ok: false, message, contextExceeded }.
 // Every event of a 200 stream goes to emitLine as it arrives.
-function sendRequest(url, key, bodyStr, emitLine) {
+function sendRequest(url, key, bodyStr, emitLine, wire) {
   return new Promise((resolve) => {
     const host = url.host
     const clean = (text) => scrub(text, key, url)
@@ -60,12 +96,7 @@ function sendRequest(url, key, bodyStr, emitLine) {
       settled = true
       resolve(result)
     }
-    const headers = {
-      'Content-Type': 'application/json',
-      'Content-Length': Buffer.byteLength(bodyStr),
-      'anthropic-version': '2023-06-01',
-    }
-    if (typeof key === 'string' && key.length > 0) headers['x-api-key'] = key
+    const headers = requestHeaders(wire, key, bodyStr)
     const transport = url.protocol === 'https:' ? https : http
     // A fresh connection per request: nothing stays open after the answer.
     const req = transport.request(url, { method: 'POST', headers, agent: false }, (res) => {
@@ -80,13 +111,13 @@ function sendRequest(url, key, bodyStr, emitLine) {
           done({
             ok: false,
             message: clean(`${host} answered ${res.statusCode}: ${excerpt}`),
-            contextExceeded: isContextExceeded(res.statusCode, body),
+            contextExceeded: wire === 'responses' ? isResponsesContextExceeded(res.statusCode, body) : isContextExceeded(res.statusCode, body),
             status: res.statusCode,
           })
         })
         return
       }
-      const decoder = createSseDecoder(emitLine)
+      const decoder = wire === 'responses' ? createResponsesDecoder(emitLine) : createSseDecoder(emitLine)
       res.setEncoding('utf8')
       res.on('data', (chunk) => decoder.feed(chunk))
       res.on('end', () => {
@@ -156,22 +187,40 @@ async function main() {
   const rules = rulesFor(input.pluginRoot, input.model)
   const trimmed = trimSystem(input.system || '', rules)
   if (trimmed.removed > 0) emit({ kind: 'trim', model: input.model, bytes: trimmed.removed })
-  const body = {
-    model: input.model,
-    max_tokens: positiveInteger(input.maxTokens, DEFAULT_MAX_TOKENS),
-    stream: true,
-    system: trimmed.system,
-    messages: sanitizeMessages(input.messages, input.model, { images: Boolean(rules && rules.images) }),
-  }
-  if (tools.length > 0) body.tools = tools
-  // The reasoning effort of the Messages API. Without one the body has no output_config key at all.
-  if (typeof input.effort === 'string' && input.effort.length > 0) body.output_config = { effort: input.effort }
-  const bodyStr = JSON.stringify(body)
-
+  const wire = input.wire === 'responses' ? 'responses' : 'messages'
   const key = typeof input.key === 'string' && input.key.length > 0 ? input.key : undefined
-  const outcome = await sendRequest(url, key, bodyStr, emit)
+  let bodyStr
+  if (wire === 'responses') {
+    // The key goes only to the configured origin: a request to any other origin is never made.
+    if (typeof input.origin !== 'string' || url.origin !== input.origin) {
+      fail(`${url.host} is not the configured origin`)
+      return
+    }
+    const history = Array.isArray(input.messages) ? neutralHistory(input.messages, input.model) : []
+    const converted = toResponsesInput(history, { model: input.model, images: Boolean(rules && rules.images), opaque: input.opaque || [] })
+    for (const text of converted.notices) emit({ kind: 'notice', text })
+    bodyStr = JSON.stringify(buildResponsesBody({ model: input.model, instructions: trimmed.system, input: converted.input, tools, effort: input.effort }))
+  } else {
+    const body = {
+      model: input.model,
+      max_tokens: positiveInteger(input.maxTokens, DEFAULT_MAX_TOKENS),
+      stream: true,
+      system: trimmed.system,
+      // La capacidad de imágenes de Astra solo se confirmó para Responses, no para su ruta de respaldo.
+      messages: sanitizeMessages(input.messages, input.model, { images: input.model !== RESPONSES_MODEL && Boolean(rules?.images) }),
+    }
+    if (tools.length > 0) body.tools = tools
+    // The reasoning effort of the Messages API. Without one the body has no output_config key at all.
+    if (typeof input.effort === 'string' && input.effort.length > 0) body.output_config = { effort: input.effort }
+    bodyStr = JSON.stringify(body)
+  }
+
+  const outcome = await sendRequest(url, key, bodyStr, emit, wire)
   if (outcome.ok) {
-    emit({ kind: 'final', ...outcome.final })
+    // Responses: the opaque state goes out as its own line, before final, which then carries no items.
+    const { items, ...final } = outcome.final
+    if (wire === 'responses') emit({ kind: 'state', items })
+    emit({ kind: 'final', ...final })
     return
   }
   // An endpoint that refuses the effort (400 or 422) is told which effort was sent and how to stop sending it.

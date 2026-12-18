@@ -872,8 +872,43 @@ test('055 R2, R8: session.compact answers manual, auto and plugin with neutral s
   assert.equal(typeof reqBody.messages[0].content, 'string')
   assert.ok(reqBody.messages[0].content.includes('keep file paths'))
   assert.ok(reqBody.messages[0].content.includes('[tool Write]'))
-  assert.equal(reqBody.messages[0].content.includes('W'.repeat(2001)), false)
+  assert.ok(reqBody.messages[0].content.includes('W'.repeat(50000)))
   assert.equal(s.seen[2].body.includes(KEY), false)
+})
+
+// COMPACT_PROMPT mide 5654 caracteres y con AETH_EXT_CTX 2000 el presupuesto es 3000: ni la petición mínima cabe, y `fits` es false.
+test('067 R15: si lo protegido por sí solo no cabe, session.compact no envía nada y responde el motivo de contexto excedido, con freno', async () => {
+  const s = await serve(compactStreamAnswer())
+  const m = await mount(active(s, { AETH_EXT_CTX: '2000' }))
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  const before = s.seen.length
+  const messages = [{ role: 'user', text: 'go', toolUses: [] }]
+  const res = await m.handlers['session.compact'](m.$, { trigger: 'manual', messages }, plainNext())
+  assert.match(res.skip, /does not fit in ext-model's context window even in shortened form/)
+  assert.equal('messages' in res, false)
+  assert.equal(s.seen.length, before)
+  const again = await m.handlers['session.compact'](m.$, { trigger: 'auto', messages }, plainNext())
+  assert.equal(again.skip, res.skip)
+  assert.equal(s.seen.length, before)
+  s.server.close()
+})
+
+test('067 R14, S8: un resultado de 5000 caracteres con una decisión después del 2000 llega entero al servidor', async () => {
+  const s = await serve(compactStreamAnswer())
+  const m = await mount(active(s))
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  const result = 'a'.repeat(2500) + 'DECISION: keep the retry' + 'b'.repeat(2500)
+  const messages = [
+    { role: 'user', text: 'go', toolUses: [] },
+    { role: 'assistant', text: '', toolUses: [{ tool_use_id: 't1', tool: 'Bash', input: { command: 'ls' } }] },
+    { role: 'user', text: '', toolResults: [{ tool_use_id: 't1', text: result, isError: false }] },
+  ]
+  await m.handlers['session.compact'](m.$, { trigger: 'manual', messages }, plainNext())
+  s.server.close()
+  const sent = JSON.parse(s.seen[s.seen.length - 1].body).messages[0].content
+  assert.ok(sent.includes(result))
+  assert.equal(sent.includes('[truncated]'), false)
+  assert.equal(sent.split(result).length - 1, 1, 'el resultado va una sola vez')
 })
 
 test('055 R3: precompute is vetoed with skip and makes no server call', async () => {
@@ -1149,4 +1184,147 @@ test('effort: a dormant session answers nothing for the effort command and sends
   assert.deepEqual(await m.handlers['command.run:aeth-ext'](m.$, { args: 'effort high' }, cmd), { passed: true })
   assert.equal(cmd.called, 1)
   assert.equal(m.calls.opens.length, 0)
+})
+
+const compactCases = [[201617, false], [215617, false], [217599, false], [217600, true], [220000, true]]
+const THREE = [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }]
+const SESSION_MSGS = [{ role: 'user', text: 'hi', toolUses: [] }]
+
+test('067 R12, S6: los dos cortes observados no resumen con auto; 217600 o más sí', async () => {
+  for (const [used, summarizes] of compactCases) {
+    const s = await serve((req, res) => (req.method === 'POST' && req.headers['x-api-key'] && s.mode === 'compact' ? compactStreamAnswer()(req, res) : answer({ input_tokens: used - 10 })(req, res)))
+    const m = await mount(active(s, { AETH_EXT_CTX: '272000' }))
+    await m.handlers['session.start'](m.$, {}, plainNext())
+    await step(m)
+    s.mode = 'compact'
+    const before = s.seen.length
+    const res = await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: SESSION_MSGS }, plainNext())
+    s.server.close()
+    if (summarizes) {
+      assert.ok(res.messages, String(used))
+      assert.equal(s.seen.length, before + 1)
+    } else {
+      assert.match(res.skip, /^aether-ext: not compacting yet \(\d+ of 217600 tokens measured; below the integration threshold\)$/)
+      assert.equal(s.seen.length, before, `${used} no envía ninguna petición`)
+    }
+  }
+})
+
+test('067 R12, S6: con resultados de herramienta el conteo es en forma de sesión: la medición baja sigue sin resumir y el historial más corto sí', async () => {
+  const API_ROUND = [{ role: 'user', content: 'ctx' }, { role: 'user', content: 'go' }, { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'a.txt' }] }]
+  const SESSION_ROUND = [
+    { role: 'user', text: 'go', toolUses: [] },
+    { role: 'assistant', text: '', toolUses: [{ tool_use_id: 't1', tool: 'Bash', input: { command: 'ls' } }] },
+    { role: 'user', text: '', toolResults: [{ tool_use_id: 't1', text: 'a.txt', isError: false }] },
+  ]
+  const s = await serve((req, res) => (s.mode === 'compact' ? compactStreamAnswer()(req, res) : answer({ input_tokens: 201607 })(req, res)))
+  const m = await mount(active(s, { AETH_EXT_CTX: '272000' }))
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  m.$.session.messages = async (o) => (o && o.as === 'api' ? API_ROUND : SESSION_ROUND)
+  await step(m)
+  s.mode = 'compact'
+  const before = s.seen.length
+  const low = await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: SESSION_ROUND }, plainNext())
+  assert.match(low.skip, /^aether-ext: not compacting yet \(201617 of 217600 tokens measured/, '4 mensajes de la API y 3 de sesión: contados en forma de sesión, la medición no es vieja')
+  assert.equal(s.seen.length, before)
+  const shorter = await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: SESSION_ROUND.slice(0, 1) }, plainNext())
+  s.server.close()
+  assert.ok(shorter.messages, 'un historial de sesión más corto que el de la medición no tiene margen probado')
+})
+
+test('067 R12: manual y plugin no pasan por la regla de margen', async () => {
+  for (const trigger of ['manual', 'plugin']) {
+    const s = await serve((req, res) => (s.mode === 'compact' ? compactStreamAnswer()(req, res) : answer({ input_tokens: 201607 })(req, res)))
+    const m = await mount(active(s, { AETH_EXT_CTX: '272000' }))
+    await m.handlers['session.start'](m.$, {}, plainNext())
+    await step(m)
+    s.mode = 'compact'
+    const res = await m.handlers['session.compact'](m.$, { trigger, messages: SESSION_MSGS }, plainNext())
+    s.server.close()
+    assert.ok(res.messages, trigger)
+  }
+})
+
+test('067 R13, S7: sin medición confiable no hay skip por margen: uso ausente, tras compactar, tras cambio de modelo y con historial más corto', async () => {
+  const s = await serve((req, res) => (s.mode === 'compact' ? compactStreamAnswer()(req, res) : answer({ input_tokens: 1000 })(req, res)))
+  const m = await mount(active(s, { AETH_EXT_CTX: '272000' }))
+  await m.handlers['session.start'](m.$, {}, plainNext())
+  s.mode = 'compact'
+  assert.ok((await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: SESSION_MSGS }, plainNext())).messages, 'uso ausente')
+  s.mode = 'step'
+  await step(m)
+  s.mode = 'compact'
+  assert.ok((await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: SESSION_MSGS }, plainNext())).skip, 'con medición baja hay skip')
+  assert.ok((await m.handlers['session.compact'](m.$, { trigger: 'manual', messages: SESSION_MSGS }, plainNext())).messages)
+  assert.ok((await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: [...SESSION_MSGS, ...SESSION_MSGS] }, plainNext())).messages, 'tras compactar')
+  s.mode = 'step'
+  m.$.session.messages = async () => THREE
+  await step(m)
+  s.mode = 'compact'
+  assert.ok((await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: SESSION_MSGS }, plainNext())).messages, 'historial más corto que usageCount')
+  s.mode = 'step'
+  m.$.session.messages = async () => SESSION_MSGS
+  await step(m)
+  await m.handlers['command.run:aeth-ext'](m.$, { args: 'model other-ext' }, plainNext())
+  s.mode = 'compact'
+  assert.ok((await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: SESSION_MSGS }, plainNext())).messages, 'tras cambio de modelo')
+  s.server.close()
+})
+
+test('067 R13: un exceso real y un fallo activan el freno sin bucle ni pérdida de historial', async () => {
+  for (const status of [400, 500]) {
+    const s = await serve((req, res) => {
+      if (s.mode !== 'compact') return answer({ input_tokens: 1000 })(req, res)
+      res.writeHead(status); res.end(status === 400 ? '{"error":{"message":"prompt is too long"}}' : 'boom')
+    })
+    const m = await mount(active(s, { AETH_EXT_CTX: '272000' }))
+    await m.handlers['session.start'](m.$, {}, plainNext())
+    s.mode = 'compact'
+    const first = await m.handlers['session.compact'](m.$, { trigger: 'manual', messages: SESSION_MSGS }, plainNext())
+    assert.equal('messages' in first, false)
+    const before = s.seen.length
+    const again = await m.handlers['session.compact'](m.$, { trigger: 'auto', messages: SESSION_MSGS }, plainNext())
+    s.server.close()
+    assert.equal(again.skip, first.skip)
+    assert.equal(s.seen.length, before, 'el freno no repite la petición')
+  }
+})
+
+test('067 R12: AETH_EXT_CTX fijado tiene prioridad; sin fijar, un modelo que no es de la tabla usa 200000', async () => {
+  const s = await serve((req, res) => answer({ input_tokens: 215607 })(req, res))
+  const fixed = await mount(active(s, { AETH_EXT_CTX: '300000' }))
+  await fixed.handlers['session.start'](fixed.$, {}, plainNext())
+  await step(fixed)
+  const skip = await fixed.handlers['session.compact'](fixed.$, { trigger: 'auto', messages: SESSION_MSGS }, plainNext())
+  assert.match(skip.skip, /of 240000 tokens/)
+  const plain = await mount(active(s))
+  await plain.handlers['session.start'](plain.$, {}, plainNext())
+  await step(plain)
+  assert.match(plain.calls.status[plain.calls.status.length - 1], /\/200k$/)
+  s.server.close()
+})
+
+const BAD_AGENT = '{"description":"d","prompt":"p","isolation":""}'
+const BAD_BASH = '{"command":"ls","description":"","timeout":0,"run_in_background":false}'
+const KEEP_EDIT = '{"file_path":"f","old_string":"a","new_string":"","replace_all":false}'
+const MCP_ARGS = '{"query":"","limit":0,"flag":false}'
+
+test('067 R9, R22: lo mismo en Messages, con la entrada en trozos', async () => {
+  const toolStream = (name, json) => sse([
+    ['message_start', { message: { usage: { input_tokens: 10 } } }],
+    ['content_block_start', { index: 0, content_block: { type: 'tool_use', id: 'toolu_1', name } }],
+    ['content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: json.slice(0, 12) } }],
+    ['content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: json.slice(12) } }],
+    ['message_delta', { delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } }],
+  ])
+  for (const [name, args, expected] of [['Agent', BAD_AGENT, { description: 'd', prompt: 'p' }], ['Bash', BAD_BASH, { command: 'ls', timeout: 0, run_in_background: false }], ['mcp__a__b', MCP_ARGS, { query: '', limit: 0, flag: false }]]) {
+    const s = await serve((req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(toolStream(name, args)) })
+    const m = await mount(active(s))
+    await m.handlers['session.start'](m.$, {}, plainNext())
+    const { chunks, result } = await step(m)
+    s.server.close()
+    assert.deepEqual(result.toolUses[0].input, expected, name)
+    assert.deepEqual(JSON.parse(chunks.filter((c) => c.kind === 'input').map((c) => c.json).join('')), expected, name)
+    assert.equal(chunks.filter((c) => c.kind === 'input').length, name.startsWith('mcp__') ? 2 : 1, 'un input normalizado, los trozos originales si no cambió')
+  }
 })

@@ -155,3 +155,11 @@ test('components.md maps plugins/aether-ext: its launcher, bin, hooks, lib and s
     assert.ok(fs.existsSync(path.join(__dirname, '..', 'plugins', 'aether-ext', folder)), `${folder} exists`)
   }
 })
+
+test('067 R21: components.md names the new modules of plugins/aether-ext and they exist', () => {
+  const components = read('docs', 'reference', 'components.md')
+  for (const file of ['hooks/responses.mjs', 'hooks/continuity.mjs', 'hooks/tool-input.mjs']) {
+    assert.ok(components.includes(`\`${file}\``), file)
+    assert.ok(fs.existsSync(path.join(__dirname, '..', 'plugins', 'aether-ext', file)), file)
+  }
+})
