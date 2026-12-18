@@ -76,7 +76,7 @@ Every piece of the Aether plugin and what it does, and the footprint of Aether i
 | tidy | `tidy-` | `tidy-detect.js`, `tidy-report.js`, `tidy-guard.js` | `none` |
 | model | `model-` | `model-listing.js`, `model-watch.js` | `none` |
 | muse | `muse-` | `muse-models.js` | `none` |
-| lessons | `lessons-` | `lessons-cases.js` | `lessons.js` |
+| lessons | `lessons-` | `lessons-cases.js`, `lessons-delivery.js` | `lessons.js` |
 
 Loose modules (no family): `account-refusal.js`, `autonomy.js`, `autonomy-command.js`, `baseline.js`, `bash-parse.js`, `billing-refusal.js`, `common.js`, `doctor.js`, `exam.js`, `first-setup.js`, `git.js`, `git-hygiene.js`, `globs.js`, `guard.js`, `memory.js`, `pairs.js`, `pareto.js`, `pending.js`, `pick-data.js`, `prices.js`, `progress.js`, `quota-refusal.js`, `report.js`, `run.js`, `run-timings.js`, `superdelegation.js`, `voice.js` and `worktrees.js`; lane-command.js is a member of the lane family. (`autonomy-command.js` is declared loose: its prefix is not a family with more members.) (`git-hygiene.js` is declared loose: its prefix is not a family with more members.)
 
