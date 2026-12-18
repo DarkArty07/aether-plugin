@@ -27,3 +27,19 @@ test('R22: components.md names the verbs and the three members of the lessons fa
   const text = read('docs', 'reference', 'components.md')
   for (const w of ['case', 'restore', 'recurrences', 'lessons-cases.js', 'lessons-delivery.js']) assert.ok(text.includes(w), w)
 })
+
+test('closing checks recurrences before settling findings', () => {
+  const skill = read('plugins', 'aether', 'skills', 'using-aether', 'SKILL.md')
+  assert.ok(skill.indexOf('aether-lessons recurrences') < skill.indexOf('ingest --keep'))
+})
+
+test('rewording preserves the case and job in the skill and both guides', () => {
+  for (const rel of [
+    ['plugins', 'aether', 'skills', 'using-aether', 'SKILL.md'],
+    ['docs', 'guide', 'project-files-and-skills.md'],
+    ['docs', 'es', 'guias', 'archivos-skills-y-continuidad.md'],
+  ]) {
+    const text = read(...rel)
+    assert.ok(text.includes('record --case <cas-id> --job <job>'), rel.join('/'))
+  }
+})
