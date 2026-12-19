@@ -483,11 +483,13 @@ function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homed
         }
       }
       // Only a topic with no answer at all is unfound: no install, no failure, no candidate rejected by the code stage or the
-      // reviewer. A topic whose only answers were rejections on record (cache hits) is unfound too, so it is skipped for seven
-      // days and the topics after it are searched; a cache hit of another topic does not stop it (seventh review, finding 2).
+      // reviewer. A topic whose only answer is a rejection on record (a cache hit, `found.cached`) has an answer: it is not
+      // unfound, so the next automatic search looks at it again and reviews its content if it changed (spec 060 C6, R9).
+      // Every other topic with no result is unfound and skipped for seven days (seventh review, finding 2).
       if (dataDir) {
+        const cachedTopics = new Set((found.cached || []).map((entry) => entry.topic))
         for (const id of found.topics) {
-          if (installedTopics.has(id) || failedTopics.has(id) || rejectedTopics.has(id)) continue
+          if (installedTopics.has(id) || failedTopics.has(id) || rejectedTopics.has(id) || cachedTopics.has(id)) continue
           recordUnfoundTopic(dataDir, { repo: paths.mainRoot, topic: id, time: Date.now() })
         }
       }
