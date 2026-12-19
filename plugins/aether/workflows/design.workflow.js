@@ -310,6 +310,12 @@ const TASKS = `${feature}/tasks.md`
 const INTENT = `${feature}/intent.md`
 // Where the mod saves a seat round's message, for seat-start to read (lib/seat-calls.js).
 const MESSAGE_PATH = `${repoRoot}/.aether/tmp/seats/${session}/message.md`
+// Where the skills step's payloads go (ops-command.mjs names them): a short design's intent text, and a candidate's discard reasons.
+// The file is written at its absolute path (the marker), but the command names it relative to the checkout, so a path with a
+// space never splits the command line (spec 060 finding 14).
+const SKILLS_DIR = `${repoRoot}/.aether/tmp/skills/${session}`
+const SKILLS_REL = `.aether/tmp/skills/${session}`
+const INTENT_PAYLOAD = `${SKILLS_DIR}/intent.txt`
 
 // Every verdict of the Judge as it was given, and every round with who took it.
 const verdicts = []
@@ -1076,9 +1082,14 @@ function skillReviewMessage(candidate) {
   )
 }
 
-// Drops a candidate's folder. A failed discard is logged and its failure is added to the candidate's reasons.
-async function discardCandidate(candidate, name, reasons) {
-  const dropped = await ops(`aether-plan skills discard ${candidate.id}`, { phase: 'Plan', label: `skills: discard ${name}` })
+// Drops a candidate's folder. Only a valid reviewer rejection (`byPayload`) records its reasons in rejected.jsonl, through a
+// payload file (never free text on the command line); any other discard is bare, so a missing answer or a failed install
+// is never cached as a verdict on the skill (spec 060 finding 5 and 22). A failed discard is logged and its failure is
+// added to the candidate's reasons.
+async function discardCandidate(candidate, name, reasons, { byPayload = false } = {}) {
+  const payload = byPayload ? { path: `${SKILLS_DIR}/discard-${candidate.id}.json`, text: JSON.stringify({ reasons }) } : null
+  const command = byPayload ? `aether-plan skills discard ${candidate.id} --payload ${SKILLS_REL}/discard-${candidate.id}.json` : `aether-plan skills discard ${candidate.id}`
+  const dropped = await ops(command, { phase: 'Plan', label: `skills: discard ${name}`, payload })
   if (dropped.error || dropped.ok === false) {
     const reason = dropped.error || listOf(dropped.errors).join(' ') || 'the discard failed'
     log(`skills: the discard of ${name} failed: ${reason}; the design goes on`)
@@ -1086,27 +1097,48 @@ async function discardCandidate(candidate, name, reasons) {
   }
 }
 
-// The skills step (R22 to R25): after the spec is approved and before the
-// plan map, the flow searches the skills the design may reuse, has the
-// skill-reviewer review at most one candidate per topic and three per design,
+// The rule's skill topics for this design, from `aether-plan skills topics`. A full design passes its feature (the
+// intent card is read by the bin); a short one passes its document and its intent text by payload. A failed command
+// is logged and gives no topics.
+async function ruleTopics() {
+  const command = mode === 'short' ? `aether-plan skills topics --document ${input.document} --payload ${SKILLS_REL}/intent.txt` : `aether-plan skills topics ${feature}`
+  const payload = mode === 'short' ? { path: INTENT_PAYLOAD, text: input.intent } : null
+  const out = await ops(command, { phase: 'Plan', label: 'skills: topics', payload })
+  if (out.error) {
+    log(`skills: the rule gave no topics: ${out.error}; the design goes on`)
+    return []
+  }
+  // The bin answers { id, label, source } objects (lib/skill-topics.js); a bare string is accepted too.
+  const ids = Array.isArray(out.topics) ? out.topics.map((topic) => (typeof topic === 'string' ? topic : isObject(topic) && typeof topic.id === 'string' ? topic.id : null)) : []
+  return ids.filter((id) => id !== null)
+}
+
+// The skills step (R22 to R25): at the start of a short design and after
+// the spec is approved in a full one, before the plan map, the flow searches
+// the skills the design may reuse, has the skill-reviewer review at most one
+// candidate per topic and three per design,
 // and installs what it approves. A search that does not run is logged and
 // the design goes on with nothing; a search that printed its JSON is logged
 // for its errors and the design goes on with its candidates, rejected and
 // pending, never a failure. A
 // rejection of the search's own code stage is logged and listed with its
 // reason. A reviewer that ends without an answer, answers without an approved
-// verdict, or fails, drops the candidate's folder (fail closed). A failed
-// install or discard is logged and the candidate counts as rejected. The step
+// verdict, or fails, drops the candidate's folder (fail closed); only a valid
+// rejection records its reasons. A failed install or discard is logged and the candidate counts as rejected. The step
 // always sets `skills`, so every result after it carries the key.
 async function skillsStep() {
   const empty = () => {
     skills = { installed: [], rejected: [], pending: [] }
   }
-  // The scout names the search topics from the intent card. What does not fit
-  // the topic shape and repeats are dropped, and only the first 3 run. A
-  // scout that fails, ends without an answer, answers invalid data or leaves
-  // no valid topic is logged and find never runs: the design goes on with
-  // nothing, never a failure for this.
+  // The rule's topics come first and are never removed: they are what
+  // aether-plan skills topics derives from the files, the manifests and the
+  // text of the design (lib/skill-auto.js). A failed rule is logged and
+  // leaves no topics; the scout's topics then stand alone.
+  const ruled = await ruleTopics()
+  // The scout may add topics, never remove the rule's. What does not fit the
+  // topic shape and repeats are dropped, and only 3 topics in all run. A
+  // scout that fails, ends without an answer or answers invalid data is
+  // logged; the rule's topics still run.
   const scouted = await call('skill-scout', SKILL_SCOUT_PAIR.model, SKILL_SCOUT_PAIR.effort, skillScoutMessage(), {
     phase: 'Plan',
     label: 'skills: scout',
@@ -1114,18 +1146,18 @@ async function skillsStep() {
   })
   const topics = []
   const seen = new Set()
-  const listed = isObject(scouted) && Array.isArray(scouted.topics) ? scouted.topics : null
-  if (listed !== null) {
-    for (const topic of listed) {
-      if (topics.length >= 3) break
-      if (typeof topic !== 'string' || !SKILL_TOPIC.test(topic)) continue
-      if (seen.has(topic)) continue
-      seen.add(topic)
-      topics.push(topic)
-    }
+  const admit = (topic) => {
+    if (topics.length >= 3) return
+    if (typeof topic !== 'string' || !SKILL_TOPIC.test(topic)) return
+    if (seen.has(topic)) return
+    seen.add(topic)
+    topics.push(topic)
   }
+  ruled.forEach(admit)
+  const listed = isObject(scouted) && Array.isArray(scouted.topics) ? scouted.topics : null
+  if (listed !== null) listed.forEach(admit)
   if (topics.length === 0) {
-    log(`skills: ${scouted === null ? 'the scout ended without an answer' : 'the scout left no valid topic'}; the design goes on`)
+    log(`skills: ${scouted === null ? 'the scout ended without an answer' : 'no valid topic was found'}; the design goes on`)
     empty()
     return
   }
@@ -1180,11 +1212,9 @@ async function skillsStep() {
         rejected.push({ name, reasons })
       }
     } else {
-      const reasons =
-        answer !== null && fits(SKILL_REVIEW_SCHEMA, answer)
-          ? listOf(answer.reasons)
-          : [answer === null ? 'the reviewer ended without an answer' : 'the reviewer answered without an approved verdict']
-      await discardCandidate(candidate, name, reasons)
+      const verdicted = answer !== null && fits(SKILL_REVIEW_SCHEMA, answer)
+      const reasons = verdicted ? listOf(answer.reasons) : [answer === null ? 'the reviewer ended without an answer' : 'the reviewer answered without an approved verdict']
+      await discardCandidate(candidate, name, reasons, { byPayload: verdicted })
       rejected.push({ name, reasons })
       log(`skills: ${name} rejected: ${reasons.join(' ')}`)
     }
@@ -1413,6 +1443,8 @@ async function short() {
   const { document } = input
   const doc = SHORT_DOCS[document.slice(feature.length + 1)]
   const phase = doc === 'plan' ? 'Plan' : 'Spec'
+  // The skills step runs first, as in a full design, and never vetoed by a model.
+  await skillsStep()
   let check = null
   if (doc === 'plan') {
     const checked = await planCheck()

@@ -50,7 +50,7 @@ Who does what, in Aether mode ([Components](reference/components.md) has the mod
 - The hidden exam: the Examiner writes it after the design is approved and keeps it outside the repository. The swarm never sees it, so a mistake that the swarm's tests share with its code does not hide from it.
 - The quota brake: near the limit of your account's five-hour window, it warns you once, and in an autonomous run it stops in order, saves the work and resumes by itself when the window resets.
 - Continuity: session notes in `memory/continuity/` preserve session progress, cuts and closures without filling Claude's memory (`MEMORY.md`), and session start tells you in 3 to 5 lines where work was left off and what changed.
-- Skills and hygiene: skills are kept in standard locations, third-party skills installed via `npx skills` require trusted authors, and `/aether:tidy` reports disorder without modifying files without your consent.
+- Skills and hygiene: skills are kept in standard locations, third-party skills are installed in the project only when `aether:skill-reviewer` approves them, whatever their author, and global installs wait for your yes, and `/aether:tidy` reports disorder without modifying files without your consent.
 
 ## The options
 

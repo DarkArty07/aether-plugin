@@ -23,6 +23,7 @@ const NO_LANES_CONFIG = path.join(os.tmpdir(), 'aether-no-lanes', 'lanes.json')
 // tests/env-scrub.test.js fails when the code reads a name that is not listed here.
 const AETHER_VARIABLES = [
   'AETHER_AUTOISSUE',
+  'AETHER_AUTO_SKILLS',
   'AETHER_DATA_DIR',
   'AETHER_HARNESS',
   'AETHER_IRREVERSIBLE',
@@ -43,6 +44,9 @@ const AETHER_VARIABLES = [
 // variables the code does not read (the owner's own settings, a retired name), and a test must not inherit those either (the
 // scan in tests/env-scrub.test.js still compares the list with what the code reads).
 for (const name of Object.keys(process.env)) if (name.startsWith('AETHER_')) delete process.env[name]
+// The background skill search (spec 060) would reach the network from any delegate begin a test runs, in process or in a
+// child that inherits process.env. Off for every child of a test; a test that needs it on sets it itself, with a stub spawner.
+process.env.AETHER_AUTO_SKILLS = '0'
 delete process.env.CLAUDE_PLUGIN_OPTION_OBSERVEDEV
 delete process.env.CLAUDE_PLUGIN_OPTION_AUTOISSUE
 // npm test may run inside a live Lead or implementer session, and helpers.compile, finishedRun and the bins would
@@ -71,7 +75,7 @@ function run(command, args, cwd, env = {}) {
   const r = spawnSync(command, args, {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, AETHER_LANES_CONFIG: NO_LANES_CONFIG, AETHER_SUPERDELEGATION: 'on', ...env },
+    env: { ...process.env, AETHER_LANES_CONFIG: NO_LANES_CONFIG, AETHER_SUPERDELEGATION: 'on', AETHER_AUTO_SKILLS: '0', ...env },
   })
   if (r.error) throw r.error
   return r
@@ -167,7 +171,7 @@ function runSessionStart(cwd, env, input = LEAD_START, args = []) {
     cwd,
     encoding: 'utf8',
     input: typeof input === 'string' ? input : JSON.stringify(input),
-    env,
+    env: { AETHER_AUTO_SKILLS: '0', ...env },
   })
   if (r.error) throw r.error
   return r

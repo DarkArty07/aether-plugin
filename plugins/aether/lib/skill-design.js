@@ -13,13 +13,12 @@ const path = require('node:path')
 const { repoPaths } = require('./git.js')
 const runLib = require('./run.js')
 const { checkSkillFile } = require('./skill-brief.js')
-const { readInstalls, recordInstall } = require('./skill-registry.js')
+const { isHashRejected, loadSkillsConfig, recordInstall, recordRejection } = require('./skill-registry.js')
 const { authorOf, readTrusted } = require('./skill-rules.js')
-const { installedBlobs, topicCovered } = require('./skill-topics.js')
-const { appendPending, readPending } = require('./pending.js')
+const { installedBlobs, readProjectInstalls, removedInstalls, topicCovered, TOPIC_PATTERN } = require('./skill-topics.js')
 const installLib = require('./skill-install.js')
 
-const SKILLS_USAGE = 'usage: aether-plan skills find <feature> [--topic <t>]... | aether-plan skills install <feature> <id> | aether-plan skills discard <id>'
+const SKILLS_USAGE = 'usage: aether-plan skills find <feature> [--topic <t>]... | aether-plan skills install <feature> <id> | aether-plan skills discard <id> [--payload <path>]'
 const MAX_PER_DESIGN = 3
 // One topic first asks each trusted author, then the general search: at most
 // 5 authors per topic, in alphabetical order. The rest are not searched and
@@ -30,28 +29,16 @@ const MAX_PER_DESIGN = 3
 const OWNER_PATTERN = /^[a-z0-9][a-z0-9-]{0,38}$/
 const MAX_OWNERS_PER_TOPIC = 5
 const MAX_DOWNLOADS_PER_TOPIC = 3
+// A cache hit spends no attempt, but it is a download: a topic stops after this many of them (seventh review, finding 2).
+const MAX_CACHED_PER_TOPIC = 3
 const MAX_DOWNLOADS_PER_DESIGN = 3
 const SKILL_ID = installLib.ID_PATTERN
-// One search topic: a lowercase hyphenated id of 1 to 3 words, so a scout
-// answer never becomes a command or a huge query. Checked in three places:
-// the flow, the mod and main.
-const TOPIC_PATTERN = /^[a-z0-9]{1,24}(-[a-z0-9]{1,24}){0,2}$/
 
 function worktreeOf(cwd) {
   try {
     return repoPaths(cwd || '.').worktree
   } catch {
     return path.resolve(cwd || '.')
-  }
-}
-
-// The owner's list lives in the main checkout, even when the Lead designs
-// from a linked worktree.
-function pendingRootOf(cwd) {
-  try {
-    return repoPaths(cwd || '.').mainRoot
-  } catch {
-    return worktreeOf(cwd || '.')
   }
 }
 
@@ -112,17 +99,17 @@ function installedNames({ cwd, home, dataDir }) {
     for (const name of skillDirNames(home)) names.add(name)
   }
   if (dataDir) {
-    for (const entry of readInstalls(dataDir)) {
+    for (const entry of readProjectInstalls({ dataDir, cwd })) {
       if (entry && typeof entry.name === 'string' && entry.name) names.add(entry.name)
     }
   }
   return names
 }
 
-function installedPairs({ dataDir }) {
+function installedPairs({ dataDir, cwd }) {
   const pairs = new Set()
   if (dataDir) {
-    for (const entry of readInstalls(dataDir)) {
+    for (const entry of readProjectInstalls({ dataDir, cwd })) {
       if (entry && typeof entry.source === 'string' && entry.source && typeof entry.name === 'string' && entry.name) {
         pairs.add(`${entry.source}@${entry.name}`)
       }
@@ -186,8 +173,13 @@ function writeState(dataDir, feature, state) {
 
 // The deterministic code stage (R23 a, b, c): no model runs before it.
 // Reads every file of the folder; a failing skill is rejected, never installed.
+// `durable` lists the reasons that hold for the content alone (the file form and
+// the content and security checks): only those are cached by hash (spec 060
+// finding 3). A reason about the topic, the installed skills or the accepted
+// topics of this run is reported in `problems` and never cached.
 function codeReview(dir, { topic, installedNames = [], acceptedKeys = [] } = {}) {
   const problems = []
+  const dependent = []
   const folderName = path.basename(dir)
   const entries = installLib.listEntries(dir)
   // A skill that carries instruction files Claude Code could load, or more
@@ -260,14 +252,14 @@ function codeReview(dir, { topic, installedNames = [], acceptedKeys = [] } = {})
   }
   const front = parseSkillFront(skillText)
   if (!matchesKeys(front.name, front.description, topicKeys(topic))) {
-    problems.push(`SKILL.md does not match the topic "${topic && topic.id}"`)
+    dependent.push(`SKILL.md does not match the topic "${topic && topic.id}"`)
   }
   const claimed = front.name || folderName
-  if (claimed && installedNames.includes(claimed)) problems.push(`it duplicates the installed skill "${claimed}"`)
+  if (claimed && installedNames.includes(claimed)) dependent.push(`it duplicates the installed skill "${claimed}"`)
   if (acceptedKeys.length > 0 && matchesKeys(front.name, front.description, acceptedKeys)) {
-    problems.push(`SKILL.md duplicates an already accepted topic: "${front.name || folderName}" matches a covered topic of this run`)
+    dependent.push(`SKILL.md duplicates an already accepted topic: "${front.name || folderName}" matches a covered topic of this run`)
   }
-  return { ok: problems.length === 0, problems }
+  return { ok: problems.length === 0 && dependent.length === 0, problems: [...problems, ...dependent], durable: problems }
 }
 
 // The name and description of a SKILL.md front matter, read the same way the
@@ -339,43 +331,83 @@ function scoutTopic(id) {
   return { id: String(id), label, skillKeywords: [label] }
 }
 
-function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, timeoutMs } = {}) {
-  void now
-  const projectRoot = worktreeOf(cwd || '.')
-  const pendingRoot = pendingRootOf(cwd || '.')
-  const findTimeoutMs = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : installLib.FIND_TIMEOUT_MS
-  const empty = (errors) => ({ ok: false, topics: [], candidates: [], rejected: [], pending: [], errors, skipped: [] })
-  const emptyOk = () => ({ ok: true, topics: [], candidates: [], rejected: [], pending: [], errors: [], skipped: [] })
-  // The scout's topics, valid and distinct, at most 3: without one the search
-  // answers ok:true with empty lists and never calls the registry.
-  const seen = new Set()
-  const searched = []
-  for (const id of Array.isArray(topics) ? topics : []) {
-    if (typeof id !== 'string' || !TOPIC_PATTERN.test(id) || seen.has(id)) continue
-    seen.add(id)
-    searched.push(scoutTopic(id))
-    if (searched.length >= MAX_PER_DESIGN) break
+// The label and skillKeywords a config topic carries; a config entry without them keeps scoutTopic's.
+function topicFromConfig(configured) {
+  const out = {}
+  if (typeof configured.label === 'string' && configured.label.trim()) out.label = configured.label.trim()
+  if (Array.isArray(configured.skillKeywords) && configured.skillKeywords.some((key) => typeof key === 'string' && key.trim())) {
+    out.skillKeywords = configured.skillKeywords.filter((key) => typeof key === 'string' && key.trim())
   }
-  if (searched.length === 0) return emptyOk()
+  return out
+}
+
+// A config topic sent by its id (the design flow sends only ids) keeps its own label and skillKeywords,
+// as spec 060 eighth review findings 2 and 14 require; an id that is not in the config keeps scoutTopic's keys.
+function configTopic(id) {
+  let topics = []
+  try {
+    topics = loadSkillsConfig().topics
+  } catch {
+    return null
+  }
+  const found = topics.find((topic) => topic && topic.id === id)
+  return found && typeof found === 'object' ? found : null
+}
+
+function normalizeTopicEntry(entry) {
+  if (typeof entry === 'string') {
+    if (!TOPIC_PATTERN.test(entry)) return null
+    const configured = configTopic(entry)
+    return configured ? { ...scoutTopic(entry), ...topicFromConfig(configured) } : scoutTopic(entry)
+  }
+  if (entry && typeof entry === 'object' && typeof entry.id === 'string' && TOPIC_PATTERN.test(entry.id)) {
+    const base = scoutTopic(entry.id)
+    const configured = Array.isArray(entry.skillKeywords) && entry.skillKeywords.length > 0 ? null : configTopic(entry.id)
+    const fromConfig = configured ? topicFromConfig(configured) : {}
+    const label = typeof entry.label === 'string' && entry.label.trim() ? entry.label.trim() : (fromConfig.label || base.label)
+    const skillKeywords = Array.isArray(entry.skillKeywords) && entry.skillKeywords.length > 0 ? entry.skillKeywords : (fromConfig.skillKeywords || base.skillKeywords)
+    return { ...base, ...entry, id: entry.id, label, skillKeywords }
+  }
+  return null
+}
+
+function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleTopics, scoutTopics, now, timeoutMs } = {}) {
+  const projectRoot = worktreeOf(cwd || '.')
+  const findTimeoutMs = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : installLib.FIND_TIMEOUT_MS
+  const emptyOk = () => ({ ok: true, topics: [], candidates: [], rejected: [], pending: [], errors: [], skipped: [] })
+  // Combine ruleTopics (priority) + scoutTopics (or topics for compatibility),
+  // deduplicate, filter out covered topics, and limit to MAX_PER_DESIGN (3).
+  const extraTopics = Array.isArray(scoutTopics) ? scoutTopics : (Array.isArray(topics) ? topics : [])
+  const rawTopics = [...(Array.isArray(ruleTopics) ? ruleTopics : []), ...extraTopics]
+  const seen = new Set()
+  const combined = []
+  for (const entry of rawTopics) {
+    const topic = normalizeTopicEntry(entry)
+    if (!topic || seen.has(topic.id)) continue
+    seen.add(topic.id)
+    combined.push(topic)
+  }
+  if (combined.length === 0) return emptyOk()
   const blobs = installedBlobs({ cwd: projectRoot, home, dataDir })
-  const coveredIds = new Set(searched.filter((topic) => topicCovered(blobs, topic)).map((topic) => topic.id))
-  const wanted = searched.filter((topic) => !coveredIds.has(topic.id))
+  const coveredIds = new Set(combined.filter((topic) => topicCovered(blobs, topic)).map((topic) => topic.id))
+  const wanted = combined.filter((topic) => !coveredIds.has(topic.id)).slice(0, MAX_PER_DESIGN)
   const names = installedNames({ cwd: projectRoot, home, dataDir })
   const runNames = new Set(names)
-  const runPairs = installedPairs({ dataDir })
+  const runPairs = installedPairs({ dataDir, cwd: projectRoot })
+  // Skills the owner removed by hand: never searched again, downloaded or reviewed (spec 060, fourth review finding 2).
+  const removed = new Set(removedInstalls({ dataDir, cwd: projectRoot }).map((entry) => entry.name))
   const acceptedKeys = new Set()
-  for (const topic of searched) {
+  for (const topic of combined) {
     if (!coveredIds.has(topic.id)) continue
     for (const key of topicKeys(topic)) acceptedKeys.add(String(key).toLowerCase().normalize('NFD').replace(/\p{M}/gu, ''))
   }
-  const result = { ok: true, topics: [], candidates: [], rejected: [], pending: [], errors: [], skipped: [] }
+  // `cached` lists each cache hit with its topic, so the caller can tell which topic only had rejections on record.
+  const result = { ok: true, topics: [], candidates: [], rejected: [], pending: [], errors: [], skipped: [], cached: [] }
   const { cmd, prefix } = installLib.skillsBin(env)
   const run = runner || installLib.runSkillBin
-  // trusted.json is read once per call, not once per candidate: its authors
-  // drive every owner search below. Only a valid author is ever searched, in
-  // alphabetical order; any other entry is skipped, never an error.
+  // trusted.json is read once per call to prioritize owner searches first,
+  // never to block authors outside trusted.json.
   const trusted = readTrusted(dataDir)
-  const trustedSet = new Set(trusted)
   const validOwners = []
   for (const author of [...new Set(trusted)].sort()) {
     if (!OWNER_PATTERN.test(author)) {
@@ -404,10 +436,8 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
     let hadToken = false
     let searchFailed = false
     let attempted = 0
+    let cachedHits = 0
     let accepted = 0
-    // The single suggestion of another author of this topic, buffered while
-    // its searches run and queued only when the topic made no download attempt.
-    let suggestion = null
     const seenPairs = new Set()
     let done = false
     for (const search of searches) {
@@ -442,6 +472,12 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
         }
         if (!item.name || !item.source) continue
         if (!SKILL_ID.test(item.name)) continue
+        if (removed.has(item.name)) {
+          // Not an attempt nor a download: the topic goes on to its next result.
+          const note = `skill ${item.name} (${item.source}) skipped: removed by the owner`
+          if (!result.skipped.includes(note)) result.skipped.push(note)
+          continue
+        }
         if (!matchesKeys(item.name, item.description, keys)) continue
         if (runNames.has(item.name) || runPairs.has(`${item.source}@${item.name}`)) continue
         if (matchesKeys(item.name, item.description, [...acceptedKeys])) continue
@@ -452,33 +488,11 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
         if (seenPairs.has(pairKey)) continue
         const author = authorOf(item.source)
         if (search.owner !== null && author !== search.owner) continue
-        if (!author || !trustedSet.has(author)) {
-          // Only the general search buffers the owner's list, and only one
-          // suggestion per topic: an owner search counts only the skills of
-          // its own author, and a result past a download attempt never
-          // counts. The buffered entry is queued after the searches of the
-          // topic end, and only when the topic made no download attempt, so
-          // a later trusted result that downloads queues nothing. A pair an
-          // owner search skipped is not marked seen, so the general search
-          // may still buffer it; only a buffered pair or an errored source is.
-          if (search.owner !== null || attempted > 0 || accepted > 0) continue
-          if (suggestion === null && !seenPairs.has(pairKey)) {
-            if (!/^[A-Za-z0-9._~:/-]+$/.test(item.source)) {
-              result.errors.push(`topic ${topic.id}: invalid source "${item.source}": not queued`)
-              seenPairs.add(pairKey)
-              continue
-            }
-            const command = `npx skills@1.9.0 add ${item.source} --skill ${item.name}`
-            suggestion = { source: item.source, author, topic: topic.id, command, reason: 'author not in trusted.json' }
-            seenPairs.add(pairKey)
-          }
+        if (!/^[A-Za-z0-9._~:/-]+$/.test(item.source)) {
+          result.errors.push(`topic ${topic.id}: invalid source "${item.source}": not downloaded`)
+          seenPairs.add(pairKey)
           continue
         }
-        // Up to 3 download attempts per topic and 3 per design, accepted or
-        // not. A failed download ends the topic: no more results, no more
-        // searches, no pending suggestion. A rejected skill only moves on to
-        // the next result of the same search, and the pair is not fetched
-        // again; after a search that made an attempt no later search runs.
         if (downloads >= MAX_DOWNLOADS_PER_DESIGN) {
           done = true
           break
@@ -492,18 +506,54 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
           done = true
           break
         }
+        const cached = dataDir ? isHashRejected(dataDir, downloaded.hash) : null
+        if (cached) {
+          installLib.removeDir(downloaded.dir)
+          installLib.removeReviewRootIfEmpty(projectRoot)
+          result.skipped.push(`skill ${item.name} (${item.source}) skipped: hash ${downloaded.hash} previously rejected`)
+          result.cached.push({ topic: topic.id, name: item.name, source: item.source, hash: downloaded.hash })
+          // A cache hit spends no attempt and no design-wide download, and the topic goes on (spec 060 finding 4). It is a
+          // download all the same, so the topic's own count of cache hits stops it (seventh review, finding 2).
+          attempted -= 1
+          downloads -= 1
+          cachedHits += 1
+          if (cachedHits >= MAX_CACHED_PER_TOPIC) {
+            done = true
+            break
+          }
+          continue
+        }
         const skillDir = path.join(downloaded.dir, '.agents', 'skills', item.name)
         let review = null
+        let stageFailed = false
         try {
           review = codeReview(skillDir, { topic, installedNames: [...names], acceptedKeys: [...acceptedKeys] })
         } catch (err) {
-          review = { ok: false, problems: [`the code stage failed: ${String((err && err.message) || err)}`] }
+          stageFailed = true
+          review = { ok: false, problems: [`the code stage failed: ${String((err && err.message) || err)}`], durable: [] }
         }
         if (!review.ok) {
           installLib.removeDir(downloaded.dir)
           installLib.removeReviewRootIfEmpty(projectRoot)
-          result.rejected.push({ name: item.name, source: item.source, topic: topic.id, reasons: review.problems })
-          continue
+          // Only the content's own reasons are cached: a rejection for the topic or the run is not a verdict on the hash (spec 060 finding 3).
+          if (dataDir && review.durable && review.durable.length > 0) {
+            recordRejection(dataDir, {
+              hash: downloaded.hash,
+              name: item.name,
+              source: item.source,
+              topic: topic.id,
+              repo: projectRoot,
+              reasons: review.durable,
+              time: typeof now === 'number' ? now : Date.now(),
+            })
+          }
+          // `settles` says the rejection is an answer for the topic: a content verdict or a failed stage. A topic or run reason only
+          // skips this candidate (spec 060 ninth review, finding 2), so the topic goes on to its next result and is not ended here.
+          const settles = stageFailed || review.durable.length > 0
+          result.rejected.push({ name: item.name, source: item.source, topic: topic.id, reasons: review.problems, settles })
+          if (!settles) continue
+          done = true
+          break
         }
         fs.writeFileSync(path.join(downloaded.dir, 'review.json'), JSON.stringify({ feature, topic: topic.id, name: item.name, source: item.source, author, hash: downloaded.hash }, null, 2) + '\n')
         const files = installLib.listEntries(skillDir).filter((entry) => entry.kind === 'file').map((entry) => entry.rel).sort()
@@ -517,14 +567,6 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, now, 
       // A search that made a download attempt is the topic's last: the
       // candidate loop above holds the up-to-3 attempts, no later search runs.
       if (attempted > 0) done = true
-    }
-    // A suggestion of another author is queued only in a topic that made no
-    // download attempt: the single buffered entry is emitted here, once the
-    // searches of the topic have ended.
-    if (suggestion !== null && attempted === 0) {
-      result.pending.push(suggestion)
-      const already = readPending(pendingRoot).some((line) => line && line.class === 'skill-install' && line.source === suggestion.source && line.command === suggestion.command)
-      if (!already) appendPending(pendingRoot, { class: 'skill-install', source: suggestion.source, author: suggestion.author, command: suggestion.command, reason: 'author not in trusted.json' })
     }
     if (!hadToken && !searchFailed) {
       result.errors.push(`topic ${topic.id}: invalid response: no skill token`)
@@ -596,7 +638,10 @@ function installForDesign({ cwd, feature, id, home, dataDir, env, now } = {}) {
   return { ok: true, name: review.name, hash: copied.hash, path: target, committed: false, warnings }
 }
 
-function discardForDesign({ id, cwd, dataDir } = {}) {
+// The reasons of a rejection are recorded only when the caller passed them by payload (an array); a discard without one
+// (a reviewer that gave no valid verdict, a failed install) removes the folder and records nothing (spec 060 finding 5 and 22).
+function discardForDesign({ id, cwd, feature, dataDir, reasons } = {}) {
+  void feature
   if (!dataDir) return { ok: false, errors: ['no data directory: set AETHER_DATA_DIR'] }
   if (typeof id !== 'string' || !SKILL_ID.test(id)) return { ok: false, errors: [`unknown skill id "${id}"`] }
   const root = worktreeOf(cwd || '.')
@@ -608,6 +653,22 @@ function discardForDesign({ id, cwd, dataDir } = {}) {
     exists = false
   }
   if (!exists) return { ok: false, errors: [`unknown skill id "${id}"`] }
+  let review = null
+  try {
+    review = JSON.parse(fs.readFileSync(path.join(dir, 'review.json'), 'utf8'))
+  } catch {
+    review = null
+  }
+  if (review && typeof review.hash === 'string' && review.hash && Array.isArray(reasons)) {
+    recordRejection(dataDir, {
+      hash: review.hash,
+      name: typeof review.name === 'string' ? review.name : null,
+      source: typeof review.source === 'string' ? review.source : null,
+      topic: typeof review.topic === 'string' ? review.topic : null,
+      repo: root,
+      reasons,
+    })
+  }
   installLib.removeDir(dir)
   installLib.removeReviewRootIfEmpty(root)
   try {
@@ -653,19 +714,33 @@ function runSkills(argv, { cwd, stdout, env }) {
       topics.push(topic)
     }
     if (topics.length > 3 || new Set(topics).size !== topics.length) return fail()
-    const result = findForDesign({ cwd, feature: first, home, dataDir, env, topics })
-    stdout.write(JSON.stringify(result) + '\n')
+    // `cached` is data for the callers of findForDesign: the find command keeps its answer shape (seventh review, finding 2).
+    const { cached, ...answer } = findForDesign({ cwd, feature: first, home, dataDir, env, topics })
+    void cached
+    stdout.write(JSON.stringify(answer) + '\n')
     return 0
   }
-  const shape =
-    (sub === 'install' && rest.length === 3 && validFeature(first) && SKILL_ID.test(second || '')) ||
-    (sub === 'discard' && rest.length === 2 && SKILL_ID.test(first || ''))
-  if (!shape) return fail()
+  const isInstall = sub === 'install' && rest.length === 3 && validFeature(first) && SKILL_ID.test(second || '')
+  const isDiscard = sub === 'discard' && SKILL_ID.test(first || '') && (rest.length === 2 || (rest.length === 4 && rest[2] === '--payload' && typeof rest[3] === 'string' && rest[3].length > 0))
+  if (!isInstall && !isDiscard) return fail()
   let result = null
-  if (sub === 'install') {
+  if (isInstall) {
     result = installForDesign({ cwd, feature: first, id: second, home, dataDir, env })
   } else {
-    result = discardForDesign({ id: first, cwd, dataDir })
+    let reasons = null
+    if (rest.length === 4) {
+      const payloadPath = path.resolve(cwd || '.', rest[3])
+      try {
+        const payload = JSON.parse(fs.readFileSync(payloadPath, 'utf8'))
+        if (payload && Array.isArray(payload.reasons)) {
+          reasons = payload.reasons.filter((entry) => typeof entry === 'string')
+        }
+      } catch (err) {
+        stdout.write(JSON.stringify({ ok: false, errors: [`invalid payload "${rest[3]}": ${String((err && err.message) || err)}`], warnings: [] }) + '\n')
+        return 0
+      }
+    }
+    result = discardForDesign({ id: first, cwd, dataDir, reasons })
   }
   stdout.write(JSON.stringify(result) + '\n')
   return 0

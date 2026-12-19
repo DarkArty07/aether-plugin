@@ -4,7 +4,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { tempDir, makeRepo, useDataDir, PLUGIN } = require('./helpers.js')
-const { decide, decideBash, irreversibleClasses } = require('../plugins/aether/lib/guard.js')
+const { decide, decideBash, irreversibleClass, irreversibleClasses } = require('../plugins/aether/lib/guard.js')
 const { readPending } = require('../plugins/aether/lib/pending.js')
 const autonomy = require('../plugins/aether/lib/autonomy.js')
 
@@ -74,23 +74,23 @@ test('a permanent skill waits for the owner: held under enforce and recorded, an
   assert.equal(decide(w.file(target), w.enforce), null)
 })
 
-test('npx skills add with each launcher and source: trusted authors pass for the project; everything else is held (C9, R25, H3 scenarios 19 to 21)', (t) => {
+test('npx skills add with each launcher and source is held as skill-install even for trusted authors (R12, C9, R25)', (t) => {
   const w = world(t)
   const cwd = w.repo.dir
   const classes = (command) => irreversibleClasses(command, cwd, w.enforce)
   assert.deepEqual(classes('npx skills add anthropics/skills@pdf'), ['skill-install'], 'the list starts empty')
   w.trust('anthropics')
-  for (const launcher of ['npx', 'bunx', 'pnpm dlx', '']) assert.deepEqual(classes(`${launcher} skills add anthropics/skills@pdf`.trim()), [], launcher)
+  for (const launcher of ['npx', 'bunx', 'pnpm dlx', '']) assert.deepEqual(classes(`${launcher} skills add anthropics/skills@pdf`.trim()), ['skill-install'], launcher)
   assert.deepEqual(classes('npx skills add someone/skills'), ['skill-install'])
   assert.deepEqual(classes('npx skills add -g anthropics/skills@pdf'), ['skill-install'])
   assert.deepEqual(classes('npx skills add ./local/skills'), ['skill-install'])
   assert.deepEqual(classes('npx skills add https://example.com/skills.git'), ['skill-install'])
   assert.deepEqual(classes('npx skills find pdf'), [])
-  assert.equal(w.bash('npx skills add anthropics/skills@pdf'), null)
-  assert.equal(readPending(cwd).length, 0)
+  const trustedHeld = w.bash('npx skills add anthropics/skills@pdf')
+  assert.ok(trustedHeld && trustedHeld.reason.includes('skill-install'))
   const held = w.bash('npx skills add someone/skills')
   assert.ok(held && held.reason.includes('skill-install'))
-  assert.deepEqual(readPending(cwd).map((e) => e.class), ['skill-install'])
+  assert.deepEqual(readPending(cwd).map((e) => e.class), ['skill-install', 'skill-install'])
 })
 
 test('with the permission of the session an untrusted source passes, recorded as the owner said (R25)', (t) => {
@@ -139,8 +139,22 @@ test('a skill install behind a wrapper, an assignment or a path is classed as th
     assert.deepEqual(classes(command), ['skill-install'], command)
   }
   w.trust('anthropics')
-  for (const command of wrapped('anthropics/skills@pdf')) assert.deepEqual(classes(command), [], command)
+  for (const command of wrapped('anthropics/skills@pdf')) assert.deepEqual(classes(command), ['skill-install'], command)
   for (const command of ['CI=1 npx skills find pdf', 'env FOO=1 npx skills find pdf', 'sudo npx skills find pdf']) assert.deepEqual(classes(command), [], command)
+})
+
+test('guard-skills: manual npx skills add (even trusted author) and global installs stay skill-install, project write is allowed', (t) => {
+  const { dir: repo } = makeRepo(t)
+  const dataDir = tempDir(t)
+  put(path.join(dataDir, 'skills', 'trusted.json'), JSON.stringify({ authors: ['owner'] }))
+  assert.equal(irreversibleClass('npx skills add owner/repo --skill demo', repo, { AETHER_DATA_DIR: dataDir }), 'skill-install')
+  assert.equal(irreversibleClass('npx skills add owner/repo --skill demo --global', repo, { AETHER_DATA_DIR: dataDir }), 'skill-install')
+  const writeDecision = decide(
+    { tool_name: 'Write', tool_input: { file_path: path.join(repo, '.agents/skills/demo/SKILL.md'), content: 'ok' }, cwd: repo, agent_type: 'aether:lead' },
+    { AETHER_DATA_DIR: dataDir },
+  )
+  assert.equal(writeDecision, null)
+  assert.equal(readPending(repo).length, 0)
 })
 
 test('a wrapped install from an untrusted source is held and recorded in the owner\'s list (R25)', (t) => {

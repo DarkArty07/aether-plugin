@@ -9,6 +9,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { execFileSync } = require('node:child_process')
 const { tempDir, makeRepo, writePlan, NO_LANES_CONFIG } = require('./helpers.js')
 const { task, plan } = require('./plan-fixtures.js')
 const delegate = require('../plugins/aether/lib/delegate-task.js')
@@ -16,6 +17,9 @@ const log = require('../plugins/aether/lib/delegate-log.js')
 const reg = require('../plugins/aether/lib/skill-registry.js')
 const { compile } = require('../plugins/aether/lib/plan-compile.js')
 const sb = require('../plugins/aether/lib/skill-brief.js')
+const { skillsLine } = require('../plugins/aether/lib/report.js')
+
+const REPORT_BIN = path.join(__dirname, '..', 'plugins', 'aether', 'bin', 'aether-report')
 
 const NATIVE = { lanes: false, harnesses: [], deadlines: { quotaMs: 1 } }
 const EXTERNAL = { lanes: true, harnesses: ['grok'], deadlines: { quotaMs: 1 } }
@@ -222,4 +226,197 @@ test('R19: an install record whose folder is gone is ignored', async (t) => {
   const brief = fs.readFileSync(args.tasks['task-1'].brief, 'utf8')
   assert.equal(brief.includes('## Skills for this task'), false)
   assert.deepEqual(uses(data), [])
+})
+
+test('skillsLine: returns empty string when there is no auto-run activity', (t) => {
+  const dataDir = tempDir(t)
+  assert.equal(skillsLine({ dataDir, repo: '/tmp/my-app' }), '')
+  reg.recordAutoRun(dataDir, {
+    time: 100,
+    repo: '/tmp/my-app',
+    project: 'my-app',
+    trigger: 'startup',
+    installed: [],
+    rejected: [],
+    errors: [],
+  })
+  assert.equal(skillsLine({ dataDir, repo: '/tmp/my-app' }), '')
+})
+
+test('skillsLine: formats installed with project and uninstall command, rejected with reason, and errors in one line', (t) => {
+  const dataDir = tempDir(t)
+  reg.recordAutoRun(dataDir, {
+    time: 100,
+    repo: '/tmp/my-app',
+    project: 'my-app',
+    trigger: 'startup',
+    installed: [{ name: 'godot-ui', source: 'g/r', uninstallCmd: 'rm -rf .agents/skills/godot-ui' }],
+    rejected: [{ name: 'bad-skill', source: 'x/y', reasons: ['touches settings.json'] }],
+    errors: [],
+  })
+  const line = skillsLine({ dataDir, repo: '/tmp/my-app' })
+  assert.ok(!line.includes('\n'))
+  assert.ok(line.includes('godot-ui'))
+  assert.ok(line.includes('my-app'))
+  assert.ok(line.includes('rm -rf .agents/skills/godot-ui'))
+  assert.ok(line.includes('bad-skill'))
+  assert.ok(line.includes('touches settings.json'))
+})
+
+test('skillsLine: includes network/CLI errors and handles multiple runs or string items in one line', (t) => {
+  const dataDir = tempDir(t)
+  reg.recordAutoRun(dataDir, {
+    time: 100,
+    repo: '/tmp/my-app',
+    project: 'my-app',
+    trigger: 'design',
+    installed: ['pxl'],
+    rejected: [{ name: 'unsafe-one', reasons: ['line1\nline2'] }],
+    errors: ['network timeout', { topic: 'shaders', error: 'npx skills failed' }],
+  })
+  const line = skillsLine({ dataDir, repo: '/tmp/my-app' })
+  assert.ok(!line.includes('\n'))
+  assert.ok(line.includes('pxl'))
+  assert.ok(line.includes('my-app'))
+  assert.ok(line.includes('rm -rf .agents/skills/pxl'))
+  assert.ok(line.includes('unsafe-one'))
+  assert.ok(line.includes('line1'))
+  // Several different failures show the most recent one and how many more there were (finding 10).
+  assert.ok(line.includes('shaders: npx skills failed (+1 more)'), line)
+  assert.equal(line.includes('network timeout'), false, line)
+})
+
+test('aether-report --skills --line [--repo <path>] prints skillsLine output', (t) => {
+  const repo = makeRepo(t)
+  const other = makeRepo(t)
+  const dataDir = tempDir(t, 'aether-data-')
+  reg.recordAutoRun(dataDir, {
+    time: 100,
+    repo: repo.dir,
+    project: 'repo-one',
+    trigger: 'startup',
+    installed: [{ name: 'godot-ui', source: 'g/r', uninstallCmd: 'rm -rf .agents/skills/godot-ui' }],
+    rejected: [],
+    errors: [],
+  })
+  reg.recordAutoRun(dataDir, {
+    time: 200,
+    repo: other.dir,
+    project: 'repo-two',
+    trigger: 'delegate',
+    installed: [],
+    rejected: [],
+    errors: ['CLI missing'],
+  })
+  const out = execFileSync('node', [REPORT_BIN, '--skills', '--line', '--repo', repo.dir], {
+    cwd: repo.dir,
+    env: REPORT_ENV(dataDir),
+    encoding: 'utf8',
+  })
+  const trimmed = out.trim()
+  assert.ok(!trimmed.includes('\n'))
+  assert.ok(trimmed.includes('godot-ui'))
+  assert.ok(trimmed.includes('repo-one'))
+  assert.ok(trimmed.includes('rm -rf .agents/skills/godot-ui'))
+  assert.equal(trimmed.includes('CLI missing'), false)
+
+  // Without --repo the line is the working directory's project only (spec 060 R10, finding 11).
+  const ownOut = execFileSync('node', [REPORT_BIN, '--skills', '--line'], {
+    cwd: repo.dir,
+    env: REPORT_ENV(dataDir),
+    encoding: 'utf8',
+  })
+  assert.ok(ownOut.includes('godot-ui'))
+  assert.equal(ownOut.includes('CLI missing'), false)
+})
+
+// Spec 060 R10, findings 11, 14 and 15 of the final review: the brief's line is scoped to the session and the project,
+// names each skill's own project, and gives the full uninstall command. The runs are written as lines here, so the
+// session field does not depend on recordAutoRun.
+const autoRunsFile = (dataDir) => path.join(dataDir, 'skills', 'auto-runs.jsonl')
+function writeRun(dataDir, entry) {
+  fs.mkdirSync(path.dirname(autoRunsFile(dataDir)), { recursive: true })
+  fs.appendFileSync(autoRunsFile(dataDir), JSON.stringify({ time: 100, installed: [], rejected: [], errors: [], ...entry }) + '\n')
+}
+const REPORT_ENV = (dataDir, extra = {}) => ({ ...process.env, AETHER_DATA_DIR: dataDir, CLAUDE_CODE_SESSION_ID: '', ...extra })
+
+test('skillsLine keeps only the runs of the given session; a run without a session shows only with no session filter (finding 11)', (t) => {
+  const dataDir = tempDir(t)
+  writeRun(dataDir, { time: 100, repo: '/tmp/my-app', project: 'my-app', trigger: 'startup', session: 's1', installed: [{ name: 'alpha', source: 'a/b' }] })
+  writeRun(dataDir, { time: 200, repo: '/tmp/my-app', project: 'my-app', trigger: 'startup', session: 's2', installed: [{ name: 'beta', source: 'a/b' }] })
+  writeRun(dataDir, { time: 300, repo: '/tmp/my-app', project: 'my-app', trigger: 'startup', installed: [{ name: 'gamma', source: 'a/b' }] })
+  const one = skillsLine({ dataDir, repo: '/tmp/my-app', session: 's1' })
+  assert.ok(one.includes('alpha'), one)
+  assert.equal(one.includes('beta') || one.includes('gamma'), false, one)
+  const all = skillsLine({ dataDir, repo: '/tmp/my-app' })
+  assert.ok(all.includes('alpha') && all.includes('beta') && all.includes('gamma'), all)
+})
+
+test('skillsLine names the project of each installed skill from the item before the run (finding 14)', (t) => {
+  const dataDir = tempDir(t)
+  writeRun(dataDir, { repo: '/tmp/my-app', project: 'entry-project', trigger: 'startup', installed: [{ name: 'pxl', source: 'a/b', project: '/work/item-project' }] })
+  const line = skillsLine({ dataDir, repo: '/tmp/my-app' })
+  assert.ok(line.includes('(/work/item-project: '), line)
+  assert.equal(line.includes('entry-project'), false, line)
+})
+
+test('skillsLine gives the full uninstall command, project and skills folders alike (finding 15)', (t) => {
+  const dataDir = tempDir(t)
+  writeRun(dataDir, { repo: '/tmp/my-app', project: 'my-app', trigger: 'startup', installed: [{ name: 'pxl', source: 'a/b', uninstallCmd: 'rm -rf .agents/skills/pxl' }, { name: 'bare', source: 'a/b' }] })
+  const line = skillsLine({ dataDir, repo: '/tmp/my-app' })
+  assert.ok(line.includes('(my-app: rm -rf .agents/skills/pxl .claude/skills/pxl)'), line)
+  assert.ok(line.includes('(my-app: rm -rf .agents/skills/bare .claude/skills/bare)'), line)
+})
+
+test('aether-report --skills --line defaults to the repo of the working directory and to the session of CLAUDE_CODE_SESSION_ID (findings 11, 14)', (t) => {
+  const repo = makeRepo(t)
+  const other = makeRepo(t)
+  const dataDir = tempDir(t, 'aether-data-')
+  writeRun(dataDir, { repo: repo.dir, project: 'repo-one', trigger: 'startup', session: 's1', installed: [{ name: 'alpha', source: 'a/b' }] })
+  writeRun(dataDir, { repo: repo.dir, project: 'repo-one', trigger: 'startup', session: 's2', installed: [{ name: 'beta', source: 'a/b' }] })
+  writeRun(dataDir, { repo: other.dir, project: 'repo-two', trigger: 'delegate', session: 's1', errors: ['CLI missing'] })
+  const run = (args, env = {}) => execFileSync('node', [REPORT_BIN, '--skills', '--line', ...args], { cwd: repo.dir, env: REPORT_ENV(dataDir, env), encoding: 'utf8' }).trim()
+  const byDefault = run([])
+  assert.equal(byDefault.includes('CLI missing'), false, 'the other repo is not in the line')
+  assert.ok(byDefault.includes('alpha') && byDefault.includes('beta'), byDefault)
+  const bySession = run(['--session', 's2'])
+  assert.ok(bySession.includes('beta') && !bySession.includes('alpha'), bySession)
+  const byEnv = run([], { CLAUDE_CODE_SESSION_ID: 's1' })
+  assert.ok(byEnv.includes('alpha') && !byEnv.includes('beta'), byEnv)
+  const otherRepo = run(['--repo', other.dir])
+  assert.ok(otherRepo.includes('CLI missing') && !otherRepo.includes('alpha'), otherRepo)
+})
+
+// Spec 060 R10, finding 10 of the fourth review: the runs of one session repeat the same install, rejection and failure
+// when a topic is retried, so the line lists each one once; several different failures show the latest and how many more.
+test('skillsLine lists each installed skill, rejection and failure once across the runs of a session (finding 10)', (t) => {
+  const dataDir = tempDir(t)
+  const base = { repo: '/tmp/my-app', project: 'my-app', trigger: 'delegate', session: 's1' }
+  writeRun(dataDir, { ...base, time: 100, installed: [{ name: 'pxl', source: 'a/b', project: '/work/my-app' }], rejected: [{ name: 'bad-skill', reasons: ['touches settings.json'] }], errors: ['network timeout'] })
+  writeRun(dataDir, { ...base, time: 200, installed: [{ name: 'pxl', source: 'a/b', project: '/work/my-app' }], rejected: [{ name: 'bad-skill', reasons: ['touches settings.json'] }], errors: ['network timeout'] })
+  writeRun(dataDir, { ...base, time: 300, installed: [{ name: 'pxl', source: 'a/b', project: '/work/my-app' }, { name: 'pxl', source: 'a/b', project: '/work/other' }], rejected: [{ name: 'bad-skill', reasons: ['touches settings.json'] }], errors: ['network timeout', 'CLI missing'] })
+  const line = skillsLine({ dataDir, repo: '/tmp/my-app', session: 's1' })
+  const count = (text) => line.split(text).length - 1
+  assert.equal(count('pxl (/work/my-app: '), 1, line)
+  assert.equal(count('pxl (/work/other: '), 1, line)
+  assert.equal(count('bad-skill'), 1, line)
+  assert.equal(count('network timeout'), 0, line)
+  assert.equal(count('CLI missing'), 1, line)
+  assert.ok(line.includes('Fallos: CLI missing (+1 more)'), line)
+})
+
+// Seventh review, finding 9: a drain message is pending, never a failure. The search's failure is what `Fallos` shows.
+test('skillsLine shows a drain message as Pendientes and the search failure as Fallos, never a drain message as Fallos (seventh review, finding 9)', (t) => {
+  const drainText = "skill-install entry without a source: kept in the owner's list"
+  const failed = tempDir(t)
+  writeRun(failed, { repo: '/tmp/my-app', project: 'my-app', trigger: 'startup', errors: ['topic godot: search failed: ENOTFOUND registry'], drainErrors: [drainText] })
+  const withFailure = skillsLine({ dataDir: failed, repo: '/tmp/my-app' })
+  assert.ok(withFailure.includes('Fallos: topic godot: search failed: ENOTFOUND registry'), withFailure)
+  assert.ok(withFailure.includes('Pendientes: skill-install entry without a source'), withFailure)
+  const pendingOnly = tempDir(t)
+  writeRun(pendingOnly, { repo: '/tmp/my-app', project: 'my-app', trigger: 'startup', drainErrors: [drainText] })
+  const line = skillsLine({ dataDir: pendingOnly, repo: '/tmp/my-app' })
+  assert.ok(line.includes('Pendientes: skill-install entry without a source'), line)
+  assert.equal(line.includes('Fallos'), false, line)
+  assert.equal(line.includes('the search failed'), false, line)
 })

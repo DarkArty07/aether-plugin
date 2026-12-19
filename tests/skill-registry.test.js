@@ -283,3 +283,128 @@ test('recordUse returns false and does not throw when uses.jsonl cannot be writt
   fs.mkdirSync(reg.usesFile(data), { recursive: true })
   assert.equal(reg.recordUse(data, { session: 's1', kind: 'run', run: 'r1', task: 't1', skills: ['pxl'] }), false)
 })
+
+test('skill-registry: records and matches rejected skill hashes', (t) => {
+  const dataDir = tempDir(t)
+  assert.equal(reg.isHashRejected(dataDir, 'sha256-abc'), null)
+  assert.equal(
+    reg.recordRejection(dataDir, {
+      hash: 'sha256-abc',
+      name: 'bad-skill',
+      source: 'x/y',
+      topic: 'godot',
+      repo: '/repo',
+      reasons: ['unsafe'],
+      time: 1,
+    }),
+    true
+  )
+  const hit = reg.isHashRejected(dataDir, 'sha256-abc')
+  assert.equal(hit.name, 'bad-skill')
+  assert.deepEqual(hit.reasons, ['unsafe'])
+  assert.equal(hit.source, 'x/y')
+  assert.equal(hit.hash, 'sha256-abc')
+  assert.equal(reg.isHashRejected(dataDir, 'sha256-changed'), null)
+  const all = reg.readRejections(dataDir)
+  assert.equal(all.length, 1)
+  assert.equal(all[0].topic, 'godot')
+  assert.equal(all[0].repo, '/repo')
+  assert.equal(all[0].time, 1)
+})
+
+test('skill-registry: records and reads auto-runs with optional repo filter', (t) => {
+  const dataDir = tempDir(t)
+  assert.deepEqual(reg.readAutoRuns(dataDir), [])
+  assert.equal(
+    reg.recordAutoRun(dataDir, {
+      time: 100,
+      repo: '/repo-a',
+      project: 'proj-a',
+      trigger: 'session-start',
+      installed: ['godot'],
+      rejected: [],
+      errors: [],
+    }),
+    true
+  )
+  assert.equal(
+    reg.recordAutoRun(dataDir, {
+      time: 200,
+      repo: '/repo-b',
+      project: 'proj-b',
+      trigger: 'design',
+      installed: [],
+      rejected: ['bad-skill'],
+      errors: ['timeout'],
+    }),
+    true
+  )
+  assert.equal(reg.readAutoRuns(dataDir).length, 2)
+  const onlyA = reg.readAutoRuns(dataDir, { repo: '/repo-a' })
+  assert.equal(onlyA.length, 1)
+  assert.equal(onlyA[0].trigger, 'session-start')
+  assert.deepEqual(onlyA[0].installed, ['godot'])
+})
+
+test('skill-registry: an unfound topic is remembered per repository for seven days, and a repository never shares it (spec 060 finding 2)', (t) => {
+  const dataDir = tempDir(t, 'aether-unfound-')
+  const day = 24 * 60 * 60 * 1000
+  const now = Date.now()
+  reg.recordUnfoundTopic(dataDir, { repo: '/repo/a', topic: 'godot', time: now })
+  assert.ok(reg.unfoundTopics(dataDir, { repo: '/repo/a', now: now + 6 * day }).has('godot'))
+  assert.equal(reg.unfoundTopics(dataDir, { repo: '/repo/b', now: now + day }).has('godot'), false)
+  assert.equal(reg.unfoundTopics(dataDir, { repo: '/repo/a', now: now + 8 * day }).has('godot'), false, 'expired after seven days')
+})
+
+test('skill-registry: an auto-run records its session (spec 060 findings 11 and 25)', (t) => {
+  const dataDir = tempDir(t, 'aether-session-reg-')
+  reg.recordAutoRun(dataDir, { repo: '/repo/a', project: '/repo/a', trigger: 'delegate', session: 'sess-1' })
+  assert.equal(reg.readAutoRuns(dataDir)[0].session, 'sess-1')
+})
+
+// Finding 15 of the fourth review (spec 060): the startup notice cursor must not grow on every start, and reading it must
+// resolve each repository once, not once per line.
+test('recordNoticeShown adds a line only when the notice cursor moves forward (spec 060, finding 15)', (t) => {
+  const data = tempDir(t, 'aether-notice-cursor-')
+  const repo = makeRepo(t)
+  const file = path.join(reg.skillsDir(data), 'notice-shown.jsonl')
+  const lines = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0)
+  assert.equal(reg.recordNoticeShown(data, { repo: repo.dir, runs: 0 }), true)
+  assert.equal(lines(), 0)
+  assert.equal(reg.recordNoticeShown(data, { repo: repo.dir, runs: 3 }), true)
+  assert.equal(lines(), 1)
+  assert.equal(reg.recordNoticeShown(data, { repo: repo.dir, runs: 3 }), true)
+  assert.equal(reg.recordNoticeShown(data, { repo: repo.dir, runs: 1 }), true)
+  assert.equal(lines(), 1)
+  assert.equal(reg.noticeShownRuns(data, { repo: repo.dir }), 3)
+  assert.equal(reg.recordNoticeShown(data, { repo: repo.dir, runs: 5 }), true)
+  assert.equal(lines(), 2)
+  assert.equal(reg.noticeShownRuns(data, { repo: repo.dir }), 5)
+})
+
+test('noticeShownRuns reads many lines of one repository with one git resolution per path (spec 060, finding 15)', (t) => {
+  const data = tempDir(t, 'aether-notice-memo-')
+  const repo = makeRepo(t)
+  const variant = path.join(repo.dir, '.aether', 'work', 'unit-1')
+  const rows = []
+  for (let i = 1; i <= 300; i++) {
+    rows.push(JSON.stringify({ repo: i <= 150 ? repo.dir : variant, runs: i, time: i }))
+  }
+  fs.mkdirSync(reg.skillsDir(data), { recursive: true })
+  fs.writeFileSync(path.join(reg.skillsDir(data), 'notice-shown.jsonl'), rows.join('\n') + '\n')
+  const gitLib = require('../plugins/aether/lib/git.js')
+  const original = gitLib.repoPaths
+  let resolutions = 0
+  gitLib.repoPaths = (...args) => {
+    resolutions += 1
+    return original(...args)
+  }
+  let covered
+  try {
+    covered = reg.noticeShownRuns(data, { repo: repo.dir })
+  } finally {
+    gitLib.repoPaths = original
+  }
+  assert.equal(covered, 300)
+  assert.equal(resolutions, 2, 'one resolution for the wanted repo and one for the second raw path, not one per line')
+})

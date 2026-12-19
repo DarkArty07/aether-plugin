@@ -9,6 +9,7 @@
 const { spawnSync } = require('node:child_process')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { computedHash } = require('./skill-registry.js')
 const { authorOf } = require('./skill-rules.js')
@@ -253,12 +254,34 @@ function copyTree(from, to) {
   }
 }
 
+// Spec 060, eighth review, finding 8: a personal area is the home folder itself, or ~/.agents or ~/.claude and what is
+// inside them. A skill installed there loads in every session of the machine, so it is never a project's skill. The home
+// folder is `home`, or the owner's home when none is given. A project inside home (home/projects/x) is not a personal area.
+function isPersonalArea(root, home) {
+  // Both sides on the same spelling: the real path when it exists, the resolved one when it does not.
+  let base = path.resolve(home || os.homedir())
+  let target = path.resolve(root)
+  try {
+    base = fs.realpathSync(base)
+  } catch {}
+  try {
+    target = fs.realpathSync(target)
+  } catch {}
+  if (target === base) return true
+  return ['.agents', '.claude'].some((rel) => {
+    const area = path.join(base, rel)
+    return target === area || target.startsWith(area + path.sep)
+  })
+}
+
 // Copies the reviewed folder byte for byte to the project and links it from
 // .claude/skills: recomputes the SHA-256 of the copy and requires it equal to
 // the reviewed hash, else removes the copy and fails. Never overwrites, never
-// touches the index, never writes under home.
+// touches the index. Refuses a project root that is a personal area (finding 8).
 function copyReviewed({ from, name, hash, projectRoot, home } = {}) {
-  void home
+  if (isPersonalArea(projectRoot, home)) {
+    return { ok: false, errors: [`the project root ${projectRoot} is the home folder or a personal skills folder (~/.agents, ~/.claude): "${name}" not installed`] }
+  }
   if (typeof name !== 'string' || !ID_PATTERN.test(name)) {
     return { ok: false, errors: [`the skill name "${name}" is not a safe id: not installed`] }
   }
@@ -317,6 +340,7 @@ module.exports = {
   removeDir,
   fetchForReview,
   copyReviewed,
+  isPersonalArea,
   listEntries,
   installedHash: computedHash,
 }

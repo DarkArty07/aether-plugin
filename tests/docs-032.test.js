@@ -98,3 +98,15 @@ test('A142 names .aether/worktrees, .claude/worktrees/agent- and #351: the clean
   assert.ok(row.includes('`git reset --hard`') && row.includes('`git merge --ff-only`'), 'A142 names the two commands')
   assert.match(row, /when in doubt, `delete`/)
 })
+
+test('decision A151 is recorded with the owner\'s words and spec 060, and the index names it (C10, R14)', () => {
+  const decisions = read('docs/decisions.md')
+  assert.match(decisions, /\| A151 \|/)
+  const row = decisions.split('\n').find((line) => line.startsWith('| A151 |')) || ''
+  assert.ok(row.includes('lo que me molesta es que no las busque'), 'A151 quotes the owner words on searching')
+  assert.ok(row.includes('Que vaya por proyectos por todos los poryectos no me convence'), 'A151 quotes the owner words on project scope')
+  assert.ok(row.includes('Si exacti dejha de ser barrera'), 'A151 quotes the owner words on the trust list')
+  assert.ok(row.includes('spec 060'), 'A151 names spec 060')
+  assert.match(row, /Decided 2026-12-15; spec 060/)
+  assert.match(read('docs/index.md'), /A1–A151/)
+})

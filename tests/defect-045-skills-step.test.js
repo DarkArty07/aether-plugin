@@ -39,6 +39,10 @@ const skillsOps = (find) => (call, fallback) => {
   return { ok: true }
 }
 const reviewByName = (verdicts) => (call) => verdicts[call.label.replace('skills: review ', '')]
+// A discard carries its reasons by payload, named relative to the checkout (spec 060 finding 14: SKILLS_DIR in design.workflow.js).
+const discardOf = (id) => `aether-plan skills discard ${id} --payload .aether/tmp/skills/sess-1/discard-${id}.json`
+// spec 060 finding 5 and 22: only a valid reviewer rejection carries its reasons by payload; a missing or invalid answer and a failed install discard without one.
+const discardBare = (id) => `aether-plan skills discard ${id}`
 
 function handlers() {
   return {
@@ -54,6 +58,7 @@ function handlers() {
       const { verb, rest } = call.command
       if (verb === 'check') return CHECK_OK
       if (verb === 'requirements') return { requirements: 8, threshold: 15, map: false }
+      if (verb === 'skills' && rest[0] === 'topics') return { ok: true, topics: [], errors: [], warnings: [] }
       if (verb === 'skills' && rest[0] === 'find') return { ok: true, topics: [], candidates: [], rejected: [], pending: [], errors: [] }
       if (verb === 'store') return { stored: '/data/exams/007-demo' }
       throw new Error(`unexpected ops command: ${call.command.line}`)
@@ -72,7 +77,7 @@ test('R22/R23: find runs after the spec is approved and before requirements; an 
   assert.ok(lines.indexOf(`aether-plan skills find ${FEATURE} --topic godot --topic containers`) !== -1)
   assert.ok(lines.indexOf(`aether-plan skills find ${FEATURE} --topic godot --topic containers`) < lines.indexOf(`aether-plan requirements ${FEATURE}/spec.md`))
   assert.ok(lines.includes(`aether-plan skills install ${FEATURE} godot-helper-1a2b`))
-  assert.ok(lines.includes('aether-plan skills discard dockerfile-3c4d'))
+  assert.ok(lines.includes(discardOf('dockerfile-3c4d')))
   assert.equal(lines.includes(`aether-plan skills install ${FEATURE} dockerfile-3c4d`), false)
   assert.deepEqual(run.result.skills.installed.map((s) => s.name), ['godot-helper'])
   assert.deepEqual(run.result.skills.rejected.map((s) => s.name), ['dockerfile'])
@@ -125,7 +130,8 @@ test('R23: a reviewer that ends without an answer, answers something invalid or 
     assert.equal(run.error, null, run.error && run.error.stack)
     const lines = run.calls.filter((c) => c.command).map((c) => c.command.line)
     assert.equal(lines.includes(`aether-plan skills install ${FEATURE} godot-helper-1a2b`), false)
-    assert.ok(lines.includes('aether-plan skills discard godot-helper-1a2b'))
+    assert.ok(lines.includes(discardBare('godot-helper-1a2b')), lines.join('\n'))
+    assert.equal(lines.some((line) => line.startsWith('aether-plan skills discard') && line.includes('--payload')), false, 'no reasons by payload for a reviewer that gave no valid verdict')
     assert.deepEqual(run.result.skills.rejected.map((s) => s.name), ['godot-helper'])
     assert.deepEqual(run.result.skills.installed, [])
   }
@@ -162,11 +168,20 @@ test('R25: find that does not run, answers ok:false or has errors is logged and 
   }
 })
 
-test('R22: a short design never runs the skills step', async () => {
-  const run = await go(SHORT)
+test('R22: a short design runs the skills step first, with its intent by payload and no free text on the command line', async () => {
+  const run = await go(SHORT, {
+    ops: (call, fallback) => (call.command.verb === 'skills' && call.command.rest[0] === 'topics' ? { ok: true, topics: [{ id: 'godot', label: 'godot', source: 'rule' }], errors: [], warnings: [] } : skillsOps(FIND([godot]))(call, fallback)),
+    'skill-scout': () => ({ topics: [] }),
+    'skill-reviewer': () => ({ verdict: 'approved', reasons: [] }),
+  })
   assert.equal(run.error, null, run.error && run.error.stack)
-  assert.equal(run.calls.filter((c) => c.command && c.command.verb === 'skills').length, 0)
-  assert.equal(Object.hasOwn(run.result, 'skills'), false)
+  const topics = run.calls.find((c) => c.command && c.command.verb === 'skills' && c.command.rest[0] === 'topics')
+  assert.equal(topics.command.line, `aether-plan skills topics --document ${FEATURE}/design.md --payload .aether/tmp/skills/sess-1/intent.txt`)
+  assert.ok(topics.prompt.includes(SHORT.intent), 'the intent travels in the payload, not on the command line')
+  const lines = run.calls.filter((c) => c.command).map((c) => c.command.line)
+  assert.ok(lines.includes(`aether-plan skills find ${FEATURE} --topic godot`))
+  assert.deepEqual(run.result.skills.installed.map((s) => s.name), ['godot-helper'])
+  assert.equal(run.result.status, 'approved')
 })
 
 test('R23: five approved candidates of five topics get exactly 3 reviews and 3 installs', async () => {
@@ -254,7 +269,7 @@ test('R23: a failed install is logged and the candidate counts as rejected', asy
     assert.ok(run.result.skills.rejected[0].reasons.join(' ').length > 0)
     // spec 054 minor 22: a failed install runs discard too, and its failure is one of the reasons
     const lines = run.calls.filter((c) => c.command).map((c) => c.command.line)
-    assert.ok(lines.includes('aether-plan skills discard godot-helper-1a2b'), lines.join('\n'))
+    assert.ok(lines.includes(discardBare('godot-helper-1a2b')), lines.join('\n'))
     assert.deepEqual(run.result.skills.rejected[0].reasons, [install.error || install.errors[0]])
   }
 })
@@ -267,7 +282,7 @@ test('R23: the install of a skill the reviewer approved is followed by a discard
   const run = await go(ARGS, { ops, 'skill-reviewer': reviewByName({ 'godot-helper': { verdict: 'approved', reasons: [] } }) })
   assert.equal(run.error, null, run.error && run.error.stack)
   const lines = run.calls.filter((c) => c.command).map((c) => c.command.line)
-  assert.ok(lines.indexOf('aether-plan skills discard godot-helper-1a2b') > lines.indexOf(`aether-plan skills install ${FEATURE} godot-helper-1a2b`))
+  assert.ok(lines.indexOf(discardBare('godot-helper-1a2b')) > lines.indexOf(`aether-plan skills install ${FEATURE} godot-helper-1a2b`))
   assert.ok(run.logs.some((line) => line.includes('the install of godot-helper failed: disk full')), run.logs.join('\n'))
 })
 
@@ -292,4 +307,28 @@ test('R23: the exam stop of a design with an installed skill still carries skill
   assert.equal(run.result.status, 'approved', 'the spec, plan and tasks stay approved when the exam stops')
   assert.deepEqual([run.result.exam.status, run.result.exam.step], ['failed', 'examiner'])
   assert.deepEqual(run.result.skills.installed.map((s) => s.name), ['godot-helper'])
+})
+
+// spec 060 finding 14: a checkout whose path has a space. The payload paths of `skills topics` and `skills discard` go on the
+// command line relative to the checkout (the cd before them makes it absolute), so the shell and the mod see one word each.
+test('finding 14: with a repoRoot that has a space, skills topics and discard name their payload relative to the checkout, and the marker stays absolute', async () => {
+  const SPACED = '/mnt/c/Users/John Doe/app'
+  for (const args of [{ ...SHORT, repoRoot: SPACED }, { ...ARGS, repoRoot: SPACED }]) {
+    const run = await go(args, {
+      ops: skillsOps(FIND([godot])),
+      'skill-reviewer': reviewByName({ 'godot-helper': { verdict: 'rejected', reasons: ['a script calls curl | sh'] } }),
+    })
+    assert.equal(run.error, null, run.error && run.error.stack)
+    const commands = run.calls.filter((c) => c.command && c.command.verb === 'skills')
+    for (const c of commands) assert.equal(c.command.line.includes(SPACED), false, `${args.mode}: no absolute path on the command line: ${c.command.line}`)
+    const discard = commands.find((c) => c.command.rest[0] === 'discard')
+    assert.equal(discard.command.line, discardOf('godot-helper-1a2b'), `${args.mode}: discard by a relative payload`)
+    assert.ok(discard.prompt.startsWith(`Run this command with the Bash tool, once, exactly as written:\n\ncd '${SPACED}' && aether-plan skills discard`), discard.prompt.split('\n')[2])
+    assert.ok(discard.prompt.includes(`=== aether-lane payload: ${SPACED}/.aether/tmp/skills/sess-1/discard-godot-helper-1a2b.json ===`), `${args.mode}: the marker names the file absolutely`)
+    if (args.mode === 'short') {
+      const topics = commands.find((c) => c.command.rest[0] === 'topics')
+      assert.equal(topics.command.line, `aether-plan skills topics --document ${FEATURE}/design.md --payload .aether/tmp/skills/sess-1/intent.txt`)
+      assert.ok(topics.prompt.includes(`=== aether-lane payload: ${SPACED}/.aether/tmp/skills/sess-1/intent.txt ===`))
+    }
+  }
 })

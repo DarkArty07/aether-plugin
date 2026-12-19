@@ -12,7 +12,8 @@
 //   in the session's repository and prints "Aether mode is active." with its notes (an open autonomous run, the
 //   sweep, what it could not do). On startup only it also adds the hook's top-level systemMessage, a welcome
 //   line for the person with the plugin's version and /aether:help (spec 024 R9), and the notices of issues the
-//   worker opened (spec 020) that fit in the same output.
+//   worker opened (spec 020) that fit in the same output. On every startup of a project it also launches the background
+//   skill search (spec 060 R1) and says its one line, the last run and the launch, to the person and in the context.
 // - with --part k, on startup, clear and compact, it prints part k of the using-aether bootstrap and does
 //   nothing else; nothing when the bootstrap has fewer than k parts.
 // Claude Code delivers a hook's output whole only up to 10,000 characters and gives a longer one as a preview and
@@ -327,7 +328,7 @@ const OLD_MIGRATION_FOLDERS = [
   '.aether-exam',
 ]
 
-function main({ input = null, part = null, env = process.env, cwd = process.cwd(), stdout = process.stdout, procRoot = '/proc', from = process.ppid, now = Date.now() } = {}) {
+function main({ input = null, part = null, env = process.env, cwd = process.cwd(), stdout = process.stdout, procRoot = '/proc', from = process.ppid, now = Date.now(), spawner } = {}) {
   if (!input) return
   const { LEAD_AGENT } = require('./session.js')
   if (input.agent_id || input.agent_type !== LEAD_AGENT) return
@@ -586,10 +587,38 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     }
   }
 
+  // The background skill search (spec 060 R1, R10): every startup of a project launches it, the first session or not, and
+  // nothing waits for it. Its one line (the last recorded run and this launch) is built here, at once, for the context. The
+  // person gets only the results of the last run in systemMessage: the launch is said to the Lead, not on every start to
+  // the person (the welcome line is the person's line, spec 024 R9). Both are trimmed when the payload is too long.
+  // It runs before the topic notice, which is only for a search that did not launch (spec 060 finding 23).
+  let autoLine = ''
+  let autoNews = ''
+  let autoLaunched = false
+  // The runs this notice covers (spec 060 R10, finding 12): counted before the launch, and marked as shown once the notice
+  // is in the output. A notice trimmed away below keeps its runs for the next start.
+  let autoThrough = null
+  let autoData = null
+  if (source === 'startup' && mainRoot !== null) {
+    try {
+      const { spawnAutoSkills, startupAutoNotice, autoRunCount } = require('./skill-auto.js')
+      const { dataDir } = require('./run.js')
+      const data = dataDir(env)
+      const through = autoRunCount({ dataDir: data, repo: mainRoot })
+      const { launched } = spawnAutoSkills({ cwd: workRoot ?? cwd, trigger: 'startup', dataDir: data, env, spawner, session: input?.session_id ?? null })
+      autoLaunched = Boolean(launched)
+      autoLine = startupAutoNotice({ dataDir: data, repo: mainRoot, launched, through })
+      autoNews = startupAutoNotice({ dataDir: data, repo: mainRoot, launched: false, through })
+      autoData = data
+      autoThrough = through
+    } catch { /* A background search must never stop startup. */ }
+  }
+
   let topicLines = []
   let topicEntries = []
   let topicDataDir = null
-  if (source === 'startup' && firstSession && mainRoot !== null) {
+  // A launched background search replaces the manual notice: the Lead searches by hand only when it did not start.
+  if (source === 'startup' && firstSession && mainRoot !== null && !autoLaunched) {
     const runsPath = path.join(mainRoot, '.aether', 'runs')
     const autonomyPath = path.join(mainRoot, '.aether', 'autonomy')
     if (!fs.existsSync(runsPath) && !fs.existsSync(autonomyPath)) {
@@ -685,7 +714,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
   // The continuity notice that goes to the Lead's context (none for a project's first session), and the whole context.
   const contextOf = (lines) => {
     const contextNotice = firstSession ? '' : lines.join('\n')
-    const additionalContext = [baseContext, hygieneLine, contextNotice, tidyLines.join('\n'), idleLines.join('\n'), topicLines.join('\n'), calibrationNote, modelLine, billingLines.join('\n'), lessonsLine, memoryLine, runNote]
+    const additionalContext = [baseContext, hygieneLine, contextNotice, tidyLines.join('\n'), idleLines.join('\n'), topicLines.join('\n'), autoLine, calibrationNote, modelLine, billingLines.join('\n'), lessonsLine, memoryLine, runNote]
       .filter(Boolean)
       .join('\n\n')
     return { contextNotice, additionalContext }
@@ -696,7 +725,7 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     if (welcomeLine !== null) {
       // The new-models line goes to the person too: the context alone never reaches them. On clear and compact it
       // stays in the context only, and the trim below drops it there first.
-      const sysLines = [welcomeLine, hygieneLine, ...lines, modelLine, ...billingLines, lessonsLine, ...issueNotices.map((n) => noticeLine(n))].filter((s) => typeof s === 'string' && s !== '')
+      const sysLines = [welcomeLine, hygieneLine, ...lines, autoNews, modelLine, ...billingLines, lessonsLine, ...issueNotices.map((n) => noticeLine(n))].filter((s) => typeof s === 'string' && s !== '')
       output.systemMessage = sysLines.join('\n')
     } else if (source === 'clear' && contextNotice) {
       output.systemMessage = contextNotice
@@ -704,9 +733,17 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
     return JSON.stringify(output) + '\n'
   }
 
-  // The payload holds the whole context, so its length is the one to check: the model notice goes first, then the
-  // lessons and memory notices, disorder, idle and topic lines.
-  while ((modelLine !== '' || lessonsLine !== '' || memoryLine !== '' || hygieneLine !== '' || topicLines.length > 0 || idleLines.length > 0 || tidyLines.length > 0) && buildPayload(noticeLines).length > PART_LIMIT) {
+  // The length of the skill line alone, in a payload of its own: a line that fits alone and is left out here waits for the
+  // next start (finding 15), so the cursor below does not move past it.
+  const autoAloneLength = autoLine === '' ? 0 : JSON.stringify({
+    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: autoLine },
+    ...(autoNews ? { systemMessage: autoNews } : {}),
+  }).length + 1
+
+  // The payload holds the whole context, so its length is the one to check. The model notice goes first. Then the notices
+  // that come back at every start (lessons, memory, hygiene, topic, idle, tidy): the owner meets them again next time, so
+  // leaving one out costs least. The skill line goes last: it is said once, and a line left out waits for the next start.
+  while ((modelLine !== '' || autoLine !== '' || lessonsLine !== '' || memoryLine !== '' || hygieneLine !== '' || topicLines.length > 0 || idleLines.length > 0 || tidyLines.length > 0) && buildPayload(noticeLines).length > PART_LIMIT) {
     if (modelLine !== '') {
       modelLine = ''
     } else if (lessonsLine !== '') {
@@ -719,13 +756,27 @@ function main({ input = null, part = null, env = process.env, cwd = process.cwd(
       topicLines.pop()
     } else if (idleLines.length > 0) {
       idleLines.pop()
-    } else {
+    } else if (tidyLines.length > 0) {
       tidyLines.pop()
+    } else {
+      autoLine = ''
+      autoNews = ''
     }
   }
 
   while (noticeLines.length > 1 && buildPayload(noticeLines).length > PART_LIMIT) {
     noticeLines.pop()
+  }
+
+  // The background runs the notice covered are marked once, so the next start does not repeat them (finding 12). The mark
+  // moves on when the line is in the payload, and also when it was trimmed away but cannot fit even alone: such a line would
+  // otherwise grow the backlog without end (finding 14). A line trimmed only because the rest of the payload was too long
+  // keeps its mark back, so the next start shows it (finding 15). A note must never stop startup.
+  const autoHeld = autoLine === '' && autoAloneLength > 0 && autoAloneLength <= PART_LIMIT
+  if (autoThrough !== null && autoData && !autoHeld) {
+    try {
+      require('./skill-auto.js').markStartupNoticeShown({ dataDir: autoData, repo: mainRoot, through: autoThrough })
+    } catch { /* A note must never stop startup. */ }
   }
 
   if (idleLines.length > 0 && idleEntries.length > 0 && idleDataDir) {

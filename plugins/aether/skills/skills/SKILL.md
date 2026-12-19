@@ -24,7 +24,7 @@ Every skill belongs to one of four types, each with its designated location and 
 
 ## Finding and Downloading Skills
 
-Search for a skill when the visible-signals notice fires (on the first Aether startup in a new project, or when writing `specs/NNN-<topic>/intent.md`) or whenever the Lead enters a new practical topic where step-by-step operational procedures matter (such as Machine Learning or Google Colab).
+The system already searches the practical topics in the background at each Aether startup, each design and each delegate task that edits; its `Aether skills:` line says what it installed or rejected, and the uninstall command of each. Search for a skill by hand only when the visible-signals notice fires: on the first Aether startup in a new project (the notice appears there only when the background search did not start), or when writing `specs/NNN-<topic>/intent.md`. Also search by hand whenever the Lead enters a new practical topic where step-by-step operational procedures matter (such as Machine Learning or Google Colab).
 
 Skills are for practical processes and repeatable procedures. The API documentation of a library is looked up with Context7, not by installing a skill. When Context7 is not connected, read the library's own documentation.
 
@@ -44,14 +44,14 @@ Always read the whole skill before installing it. Inspect:
 ### Trust and the `skill-install` Class
 
 Installing skills is governed by the `skill-install` irreversible autonomy class:
-- The trusted authors list is stored at `<data dir>/skills/trusted.json`. It starts empty.
+- The trusted authors list is stored at `<data dir>/skills/trusted.json`. It starts empty and only orders the search: it blocks nothing.
 - To trust an author, the owner runs or authorizes:
   ```bash
   aether-autonomy trust --author <author> --quote "<their words>"
   ```
   Only `aether-autonomy trust` writes to `trusted.json`, verifying the owner's exact words.
-- When downloading from an author in `trusted.json` into a project, `npx skills add` proceeds without interactive confirmation.
-- Any installation using `-g` (global), or from an authorless source (a local directory path or an external URL), or when the author is not trusted, is classified as `skill-install` and requires the owner's explicit confirmation.
+- `trusted.json` is a priority only: the autonomous search asks its authors first, and an author outside it is reviewed the same way. It never blocks an install.
+- An autonomous install in the project, after the fixed blocks and `aether:skill-reviewer` approve it, needs no confirmation and is not committed. A global install (`-g`, all projects), a permanent one in `~/.agents/skills/` or `~/.claude/skills/`, and any manual `npx skills add` is classified as `skill-install`. Under `enforce`, a manual project install is refused and stays in `.aether/pending.jsonl` until the next background search (at session start or an editing delegate) or `aether-plan skills drain` reviews it and installs or rejects it, with no step of the owner (in `log` mode it runs unreviewed, and the drain only clears its entry); only a global or permanent install waits for the owner's explicit confirmation.
 - Each project installation is tracked in `skills-lock.json`. Every skill invocation and usage is recorded in `<data dir>/skills/uses.jsonl`.
 
 ## When to Create a Skill
@@ -76,7 +76,7 @@ Skills loaded into an agent context must stay focused:
 
 ### Automatic delivery
 
-The system hands the matching project skills to delegates and to the units of a plan by itself: up to 3 per task, the ones named by hand first. The `add AETHER-SKILLS:` notice is no longer needed for them: a manual `AETHER-SKILLS:` name still wins and stays strict, and the automatic matches fill the free places. In `/aether:design`, the read-only Haiku agent `skill-scout` reads the intent card and returns up to 3 search topics, on any subject. `/aether:design` installs the reviewed skills of trusted authors in the project only (never global, not committed) and leaves the rest on the owner's list.
+The system hands the matching project skills to delegates and to the units of a plan by itself: up to 3 per task, the ones named by hand first. The `add AETHER-SKILLS:` notice is no longer needed for them: a manual `AETHER-SKILLS:` name still wins and stays strict, and the automatic matches fill the free places. In `/aether:design`, the read-only Haiku agent `skill-scout` reads the intent card and returns up to 3 search topics, on any subject. The rule derives the topics from the project and the card, and the scout may only add to them. The search installs the best reviewed candidate of each topic, at most 3 topics, in the project only (never global, not committed); `trusted.json` only sets the order of the authors asked.
 
 ### In Plans (`tasks.md`)
 In `tasks.md`, specify skills using the `Skills:` field in the task's Aether metadata block:

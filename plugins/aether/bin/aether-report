@@ -10,12 +10,12 @@
 // aether-report --spend [--session <id>] [--line [--run]]
 // aether-report --trends [--days <n>] [--model <family>] [--long] [--json]
 // aether-report --progress [--session <id>]
-//   aether-report --skills [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]
+//   aether-report --skills [--line] [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]
 
 const path = require('node:path')
 const lib = path.join(__dirname, '..', 'lib')
 const { readJson } = require(path.join(lib, 'common.js'))
-const { report, finalize, recordFinding, seatsReport, skillsReport } = require(path.join(lib, 'report.js'))
+const { report, finalize, recordFinding, seatsReport, skillsReport, skillsLine } = require(path.join(lib, 'report.js'))
 const { dataDir } = require(path.join(lib, 'run.js'))
 const { delegatesReport } = require(path.join(lib, 'delegate-report.js'))
 const { loadPrices, priceModelUsage } = require(path.join(lib, 'prices.js'))
@@ -92,7 +92,7 @@ function spend(argv) {
   return line ? spendLine(result, { run }) : result
 }
 
-const SKILLS_USAGE = 'usage: aether-report --skills [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]'
+const SKILLS_USAGE = 'usage: aether-report --skills [--line] [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]'
 
 // A millisecond count, or an ISO time. A date-only --until covers the whole day (23:59:59.999Z).
 // Absent stays null so skillsReport applies no bound.
@@ -105,21 +105,20 @@ function timeBound(raw, { endOfDay = false } = {}) {
   throw new Error(SKILLS_USAGE)
 }
 
-// --skills reads only the resolved data directory. It takes --repo, --since, --until and --session.
+// --skills reads only the resolved data directory. It takes --repo, --since, --until and --session (or --line [--repo]
+// [--session]). The line is scoped to the working directory's project and to one session (spec 060 R10).
 function skills(argv) {
-  const rest = argv.filter((arg) => arg !== '--skills')
-  const allowed = new Set(['--repo', '--since', '--until', '--session'])
+  const line = argv.includes('--line')
+  if (argv.filter((a) => a === '--line').length > 1) throw new Error(SKILLS_USAGE)
+  const rest = argv.filter((a) => a !== '--skills' && a !== '--line')
+  const allowed = new Set(line ? ['--repo', '--session'] : ['--repo', '--since', '--until', '--session'])
   for (let i = 0; i < rest.length; i += 2) {
-    if (!allowed.has(rest[i])) throw new Error(SKILLS_USAGE)
-    if (rest[i + 1] === undefined || rest[i + 1].startsWith('--')) throw new Error(SKILLS_USAGE)
+    if (!allowed.has(rest[i]) || rest[i + 1] === undefined || rest[i + 1].startsWith('--')) throw new Error(SKILLS_USAGE)
   }
   const rawRepo = value(rest, '--repo')
-  return skillsReport(dataDir(), {
-    repo: rawRepo === null ? null : path.resolve(rawRepo),
-    since: timeBound(value(rest, '--since')),
-    until: timeBound(value(rest, '--until'), { endOfDay: true }),
-    session: value(rest, '--session'),
-  })
+  const repo = rawRepo === null ? null : path.resolve(rawRepo)
+  if (line) return skillsLine({ dataDir: dataDir(), repo, session: value(rest, '--session') || process.env.CLAUDE_CODE_SESSION_ID, cwd: process.cwd() })
+  return skillsReport(dataDir(), { repo, since: timeBound(value(rest, '--since')), until: timeBound(value(rest, '--until'), { endOfDay: true }), session: value(rest, '--session') })
 }
 
 function main(argv) {

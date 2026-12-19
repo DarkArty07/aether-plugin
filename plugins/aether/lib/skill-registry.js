@@ -368,6 +368,14 @@ function noticesFile(dataDir) {
   return path.join(skillsDir(dataDir), 'notices.jsonl')
 }
 
+function rejectedFile(dataDir) {
+  return path.join(skillsDir(dataDir), 'rejected.jsonl')
+}
+
+function autoRunsFile(dataDir) {
+  return path.join(skillsDir(dataDir), 'auto-runs.jsonl')
+}
+
 function readJsonl(file) {
   try {
     if (!fs.existsSync(file)) return []
@@ -459,6 +467,149 @@ function readNotices(dataDir) {
     kind: entry.kind,
     name: entry.name,
   }))
+}
+
+function recordRejection(dataDir, entry = {}) {
+  if (!dataDir || !entry || typeof entry !== 'object') return false
+  const record = {
+    hash: entry.hash != null ? entry.hash : null,
+    name: entry.name != null ? entry.name : null,
+    source: entry.source != null ? entry.source : null,
+    topic: entry.topic != null ? entry.topic : null,
+    repo: entry.repo != null ? entry.repo : null,
+    reasons: Array.isArray(entry.reasons) ? entry.reasons : [],
+    time: typeof entry.time === 'number' ? entry.time : Date.now(),
+  }
+  try {
+    appendJsonl(rejectedFile(dataDir), record)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function readRejections(dataDir) {
+  if (!dataDir) return []
+  return readJsonl(rejectedFile(dataDir))
+}
+
+function isHashRejected(dataDir, hash) {
+  if (!dataDir || !hash || typeof hash !== 'string') return null
+  const entries = readRejections(dataDir)
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]
+    if (entry && entry.hash === hash) {
+      return {
+        hash: entry.hash,
+        name: entry.name != null ? entry.name : null,
+        source: entry.source != null ? entry.source : null,
+        reasons: Array.isArray(entry.reasons) ? entry.reasons : [],
+      }
+    }
+  }
+  return null
+}
+
+function recordAutoRun(dataDir, entry = {}) {
+  if (!dataDir || !entry || typeof entry !== 'object') return false
+  const record = {
+    time: typeof entry.time === 'number' ? entry.time : Date.now(),
+    repo: entry.repo != null ? entry.repo : null,
+    project: entry.project != null ? entry.project : null,
+    trigger: entry.trigger != null ? entry.trigger : null,
+    session: entry.session != null ? entry.session : null,
+    installed: Array.isArray(entry.installed) ? entry.installed : [],
+    rejected: Array.isArray(entry.rejected) ? entry.rejected : [],
+    errors: Array.isArray(entry.errors) ? entry.errors : [],
+    // The owner's pending messages of the drain, apart from the search's errors (seventh review, finding 9).
+    drainErrors: Array.isArray(entry.drainErrors) ? entry.drainErrors : [],
+  }
+  try {
+    appendJsonl(autoRunsFile(dataDir), record)
+    return true
+  } catch {
+    return false
+  }
+}
+
+// A topic searched with no eligible candidate is not searched again for seven days (spec 060, finding 2). The file keeps
+// one line per search outcome, per repository; the newest line of a topic decides.
+const UNFOUND_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+function unfoundFile(dataDir) {
+  return path.join(skillsDir(dataDir), 'unfound-topics.jsonl')
+}
+
+function recordUnfoundTopic(dataDir, { repo, topic, time = Date.now() } = {}) {
+  if (!dataDir || typeof topic !== 'string' || !topic) return false
+  try {
+    appendJsonl(unfoundFile(dataDir), { repo: repo != null ? repo : null, topic, time })
+    return true
+  } catch {
+    return false
+  }
+}
+
+// The topics of one repository that were searched without an eligible candidate and are not yet expired.
+function unfoundTopics(dataDir, { repo = null, now = Date.now() } = {}) {
+  const live = new Set()
+  if (!dataDir) return live
+  const latest = new Map()
+  for (const entry of readJsonl(unfoundFile(dataDir))) {
+    if (!entry || entry.repo !== repo || typeof entry.topic !== 'string') continue
+    const at = typeof entry.time === 'number' ? entry.time : 0
+    if (!latest.has(entry.topic) || latest.get(entry.topic) <= at) latest.set(entry.topic, at)
+  }
+  for (const [topic, at] of latest) {
+    if (now - at < UNFOUND_TTL_MS) live.add(topic)
+  }
+  return live
+}
+
+// The startup notice shows each background run once (spec 060 R10, finding 12). The file keeps one line per notice shown,
+// per repository: `runs` is how many of the repository's runs (in auto-runs.jsonl order) that notice had covered. A count
+// is used rather than a time, so runs recorded in the same millisecond are never lost or shown twice.
+function noticeShownFile(dataDir) {
+  return path.join(skillsDir(dataDir), 'notice-shown.jsonl')
+}
+
+// A line is written only when the cursor moves forward: a start that shows nothing new adds nothing (finding 15).
+function recordNoticeShown(dataDir, { repo = null, runs = 0, time = Date.now() } = {}) {
+  if (!dataDir || typeof runs !== 'number' || !Number.isFinite(runs)) return false
+  try {
+    if (runs <= noticeShownRuns(dataDir, { repo })) return true
+    appendJsonl(noticeShownFile(dataDir), { repo: repo != null ? repo : null, runs, time })
+    return true
+  } catch {
+    return false
+  }
+}
+
+// How many of the repository's runs the last notice shown already covered; 0 when none was shown.
+// The file grows with each notice, so every line of one repository is read under one resolution memo (finding 15): a line
+// with the wanted path as written matches at once, and any other path is resolved to its repository once.
+function noticeShownRuns(dataDir, { repo = null } = {}) {
+  if (!dataDir) return 0
+  return withResolutionMemo(() => {
+    let covered = 0
+    const filter = repoFilter(repo)
+    for (const entry of readJsonl(noticeShownFile(dataDir))) {
+      if (!entry || typeof entry.runs !== 'number') continue
+      if (entry.repo !== repo && !sameRepo(entry, filter)) continue
+      covered = entry.runs
+    }
+    return covered
+  })
+}
+
+function readAutoRuns(dataDir, { repo } = {}) {
+  if (!dataDir) return []
+  const entries = readJsonl(autoRunsFile(dataDir))
+  if (repo == null) return entries
+  return withResolutionMemo(() => {
+    const filter = repoFilter(repo)
+    return entries.filter((entry) => sameRepo(entry, filter))
+  })
 }
 
 function slash(value) {
@@ -738,6 +889,8 @@ module.exports = {
   installsFile,
   usesFile,
   noticesFile,
+  rejectedFile,
+  autoRunsFile,
   loadSkillsConfig,
   recordCreated,
   readCreated,
@@ -747,6 +900,15 @@ module.exports = {
   readUses,
   recordNotice,
   readNotices,
+  recordRejection,
+  readRejections,
+  isHashRejected,
+  recordAutoRun,
+  readAutoRuns,
+  recordNoticeShown,
+  noticeShownRuns,
+  recordUnfoundTopic,
+  unfoundTopics,
   canonicalRepo,
   skillRelPath,
   alreadyInGitBefore,
