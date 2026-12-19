@@ -16,6 +16,7 @@ const { appendPending, readPending } = require('../plugins/aether/lib/pending.js
 const { computedHash, readAutoRuns, readInstalls, readRejections, unfoundTopics } = require('../plugins/aether/lib/skill-registry.js')
 const { deriveTopics } = require('../plugins/aether/lib/skill-topics.js')
 const design = require('../plugins/aether/lib/skill-design.js')
+const { skillsLine } = require('../plugins/aether/lib/report.js')
 
 const { drainPendingSkills, runAutoSkills, reviewSkillWithCli, spawnAutoSkills, startupAutoNotice, uninstallCommand, lockPath, autoRunCount, markStartupNoticeShown } = auto
 
@@ -868,4 +869,65 @@ test('runAutoSkills: a topic whose results only fail the topic is registered as 
   assert.equal(reviews, 0, 'a result that fails the topic never reaches the reviewer')
   assert.deepEqual(readRejections(dataDir), [], 'nothing is cached as rejected')
   assert.equal(unfoundTopics(dataDir, { repo, now: Date.now() }).has('godot'), true, 'godot is recorded as unfound')
+})
+
+// Spec 060, review of the reliability unit: a valid absence of results is an answer that is kept for seven days, and a search
+// that fails or answers something unreadable is a failure that is reported and tried again.
+function mixedRunner(failQuery, failure) {
+  const queries = []
+  const runner = (cmd, args) => {
+    if (!args.includes('find')) return { status: 0, stdout: '', stderr: '', timedOut: false, error: null }
+    const query = args[args.indexOf('find') + 1]
+    queries.push(query)
+    if (failQuery.test(query)) return failure()
+    return { status: 0, stdout: '', stderr: '', timedOut: false, error: null }
+  }
+  return { runner, queries }
+}
+
+test('runAutoSkills: a topic with no results and a topic that failed in one run: only the failure is reported, and only it is searched again', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  fs.writeFileSync(path.join(repo, 'requirements.txt'), 'flask\n')
+  const topics = deriveTopics({ cwd: repo, text: '', home, dataDir }).map((topic) => topic.id)
+  const godot = topics.find((id) => /godot/i.test(id))
+  const flask = topics.find((id) => /flask|python/i.test(id))
+  assert.ok(godot && flask, JSON.stringify(topics))
+  const failQuery = new RegExp(flask.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/-/g, '.'), 'i')
+  const first = mixedRunner(failQuery, () => ({ status: 1, stdout: '', stderr: 'ENOTFOUND registry', timedOut: false, error: null }))
+  const run = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: first.runner, reviewer: () => approve() })
+  assert.ok(first.queries.some((query) => failQuery.test(query)), 'the failing topic is searched')
+  assert.ok(first.queries.some((query) => /godot/i.test(query)), 'the empty topic is searched')
+  assert.equal(run.errors.length, 1, JSON.stringify(run.errors))
+  assert.match(run.errors[0], new RegExp(`^topic ${flask}: search failed: ENOTFOUND registry`))
+  assert.equal(run.errors.some((message) => message.includes(godot)), false, 'the topic with no results is not an error')
+  // The session start line and the closing brief say the real failure and nothing about the empty topic.
+  const notice = startupAutoNotice({ dataDir, repo, launched: false })
+  assert.match(notice, new RegExp(`the search failed: topic ${flask}: search failed: ENOTFOUND registry`))
+  assert.equal(notice.includes(`topic ${godot}`), false, notice)
+  const line = skillsLine({ dataDir, repo })
+  assert.match(line, new RegExp(`Fallos: topic ${flask}: search failed`))
+  assert.equal(line.includes('+1 more'), false, line)
+  assert.equal(line.includes(`topic ${godot}`), false, line)
+  // Only the empty topic is kept as unfound; the failed one is tried again, alone.
+  const unfound = unfoundTopics(dataDir, { repo, now: Date.now() })
+  assert.equal(unfound.has(godot), true, 'no results is an answer')
+  assert.equal(unfound.has(flask), false, 'a failure is not an answer')
+  const second = mixedRunner(/^$/, () => null)
+  runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: second.runner, reviewer: () => approve() })
+  assert.equal(second.queries.some((query) => /godot/i.test(query)), false, 'the topic with no results is not searched again')
+  assert.ok(second.queries.some((query) => failQuery.test(query)), 'the failed topic is searched again')
+})
+
+test('runAutoSkills: an unreadable answer is a failure that is retried, never kept as a topic without results', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const first = mixedRunner(/./, () => ({ status: 0, stdout: 'unexpected registry output\n', stderr: '', timedOut: false, error: null }))
+  const run = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: first.runner, reviewer: () => approve() })
+  assert.equal(run.errors.length, 1, JSON.stringify(run.errors))
+  assert.match(run.errors[0], /^topic godot.*: invalid response: no skill token$/)
+  assert.equal(unfoundTopics(dataDir, { repo, now: Date.now() }).has('godot'), false, 'the unreadable answer is not cached')
+  const second = mixedRunner(/./, () => ({ status: 0, stdout: 'No skills found\n', stderr: '', timedOut: false, error: null }))
+  const again = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: second.runner, reviewer: () => approve() })
+  assert.ok(second.queries.length >= 1, 'the topic is searched again')
+  assert.deepEqual(again.errors, [])
+  assert.equal(unfoundTopics(dataDir, { repo, now: Date.now() }).has('godot'), true, 'a valid absence of results is kept')
 })

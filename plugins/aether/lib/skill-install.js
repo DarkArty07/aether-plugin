@@ -18,6 +18,7 @@ const FIND_TIMEOUT_MS = 15000
 const ADD_TIMEOUT_MS = 60000
 const ID_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const MAX_SKILL_FILES = 200
+const MAX_RESERVE_ATTEMPTS = 10
 
 function skillsBin(env) {
   const raw = (env && env.AETHER_SKILLS_BIN) || process.env.AETHER_SKILLS_BIN || 'npx skills@1.9.0'
@@ -88,8 +89,8 @@ function fetchForReview({ source, name, env, runner, root } = {}) {
   if (typeof root !== 'string' || root === '') {
     return { ok: false, errors: [`no review root: fetchForReview needs the worktree root for ${source} --skill ${name}`] }
   }
-  const id = skillId(name)
-  const dir = reviewDir(root, id)
+  let id
+  let dir
   // The review waits inside the project, so the folder stays out of git
   // through .git/info/exclude, never through .gitignore. Outside a git
   // repository there is nothing to exclude.
@@ -98,11 +99,25 @@ function fetchForReview({ source, name, env, runner, root } = {}) {
     const { ensureExcluded } = require('./run.js')
     ensureExcluded(repoPaths(root).gitCommonDir)
   } catch {}
-  removeDir(dir)
-  try {
-    fs.mkdirSync(dir, { recursive: true })
-  } catch (err) {
-    return { ok: false, errors: [`the review folder cannot be created: ${String((err && err.message) || err)}`] }
+  // A new folder under a random name for this download alone: an existing one is never reused or removed, so another
+  // review of the same skill keeps its own bytes. A name taken (or a root removed meanwhile by an empty cleanup) is
+  // tried again, a few times, never without end.
+  let reserved = false
+  let lastError = null
+  for (let attempt = 0; attempt < MAX_RESERVE_ATTEMPTS && !reserved; attempt++) {
+    try {
+      fs.mkdirSync(reviewRoot(root), { recursive: true })
+      id = `${skillId(name)}-${crypto.randomBytes(8).toString('hex')}`
+      dir = reviewDir(root, id)
+      fs.mkdirSync(dir)
+      reserved = true
+    } catch (err) {
+      lastError = err
+      if (err.code !== 'ENOENT' && err.code !== 'EEXIST') break
+    }
+  }
+  if (!reserved) {
+    return { ok: false, errors: [`the review folder cannot be created: ${String((lastError && lastError.message) || lastError)}`] }
   }
   const fail = (message) => {
     removeDir(dir)

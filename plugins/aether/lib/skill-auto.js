@@ -453,10 +453,11 @@ function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homed
         // Only a rejection that answers the topic counts; a topic or run reason skips one result, and the topic may still have no answer.
         if (entry.topic && entry.settles) rejectedTopics.add(entry.topic)
       }
-      // A topic whose search failed is retried next time; a topic with no skill token is an answer: no candidate.
+      // Every search error, an unreadable answer too, is retried next time: only a valid absence of results is an answer
+      // that the unfound record keeps for seven days.
       for (const message of found.errors) {
         const id = topicOfError(message)
-        if (id && !/: invalid response: no skill token$/.test(message)) failedTopics.add(id)
+        if (id) failedTopics.add(id)
       }
       for (const candidate of found.candidates) {
         const review = reviewWith(reviewFn, candidate)

@@ -260,7 +260,7 @@ test('R23: a valid skill of a trusted author is downloaded once, hashed, reviewe
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.equal(r.candidates.length, 1)
   const [candidate] = r.candidates
-  assert.equal(candidate.id, 'godot-helper')
+  assert.match(candidate.id, /^godot-helper-[a-f0-9]{16}$/)
   assert.deepEqual(candidate.code, { ok: true })
   assert.ok(candidate.dir.startsWith(path.join(w.repo.dir, '.aether', 'tmp', 'skill-review') + path.sep), candidate.dir)
   assert.ok(!path.resolve(candidate.dir).startsWith(path.join(w.repo.dir, '.agents', 'skills') + path.sep), candidate.dir)
@@ -479,9 +479,9 @@ test('skills find resolves the data dir without AETHER_DATA_DIR, from CLAUDE_CON
   assert.equal(r.json.ok, true, r.stdout)
   assert.equal(r.json.candidates.length, 1)
   const reviewRoot = path.join(repo.dir, '.aether', 'tmp', 'skill-review')
-  assert.ok(fs.existsSync(path.join(reviewRoot, 'godot-helper', 'review.json')), 'the review waits under .aether/tmp/skill-review/ of the worktree')
+  assert.ok(fs.existsSync(path.join(reviewRoot, r.json.candidates[0].id, 'review.json')), 'the review waits under .aether/tmp/skill-review/ of the worktree')
   assert.ok(fs.existsSync(path.join(dataDir, 'skills', 'design-state', 'specs-001-quest.json')), 'the state file lands under the CLAUDE_CONFIG_DIR data dir')
-  assert.deepEqual(fs.readdirSync(reviewRoot), ['godot-helper'], 'the review folder holds only the temporary download')
+  assert.deepEqual(fs.readdirSync(reviewRoot), [r.json.candidates[0].id], 'the review folder holds only the temporary download')
 })
 
 test('R23: a registry name that is not a safe id is never downloaded and writes nothing', async (t) => {
@@ -768,7 +768,7 @@ test('the skills verb prints one JSON line per call and exits 0; a bad skills ca
   assert.equal(found.status, 0, found.stdout + found.stderr)
   assert.equal(found.json.ok, true, found.stdout)
   assert.equal(found.json.candidates.length, 1)
-  const install = runBin(PLAN_BIN, ['skills', 'install', w.feature, 'godot-helper'], w.repo.dir, env)
+  const install = runBin(PLAN_BIN, ['skills', 'install', w.feature, found.json.candidates[0].id], w.repo.dir, env)
   assert.equal(install.status, 0, install.stdout + install.stderr)
   assert.equal(install.json.ok, true, install.stdout)
   assert.equal(install.json.committed, false)
