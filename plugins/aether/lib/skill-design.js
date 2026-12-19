@@ -12,6 +12,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { repoPaths } = require('./git.js')
 const runLib = require('./run.js')
+const { withLock, writeAtomic } = require('./common.js')
 const { checkSkillFile } = require('./skill-brief.js')
 const { isHashRejected, loadSkillsConfig, recordInstall, recordRejection } = require('./skill-registry.js')
 const { authorOf, readTrusted } = require('./skill-rules.js')
@@ -167,8 +168,41 @@ function readState(dataDir, feature) {
 }
 
 function writeState(dataDir, feature, state) {
-  fs.mkdirSync(stateRoot(dataDir), { recursive: true })
-  fs.writeFileSync(stateFile(dataDir, feature), JSON.stringify({ feature, produced: state.produced, installed: state.installed }, null, 2) + '\n')
+  writeAtomic(stateFile(dataDir, feature), JSON.stringify({ feature, produced: state.produced, installed: state.installed }, null, 2) + '\n')
+}
+
+// A state update reads, changes and writes under the lock of its state file, so two processes never lose each other's
+// update. The lock covers only that critical section: never a search or a call to the reviewer. An install holds it for
+// its copy, which keeps the cap of MAX_PER_DESIGN installs exact. `fn(state, save)` calls `save()` to write.
+const STATE_LOCK = { waitMs: 30000, staleMs: 60000 }
+function withState(dataDir, feature, fn) {
+  return withLock(stateFile(dataDir, feature), () => {
+    const state = readState(dataDir, feature) || { produced: [], installed: [] }
+    return fn(state, () => writeState(dataDir, feature, state))
+  }, STATE_LOCK)
+}
+
+// The state files that list `id`, in a fixed order so that nested locks never wait on each other.
+function stateFilesWith(dataDir, id) {
+  const files = []
+  try {
+    for (const file of fs.readdirSync(stateRoot(dataDir)).sort()) {
+      if (!file.endsWith('.json')) continue
+      const full = path.join(stateRoot(dataDir), file)
+      try {
+        const state = JSON.parse(fs.readFileSync(full, 'utf8'))
+        if (!state || !Array.isArray(state.produced)) continue
+        if (state.produced.includes(id) || (Array.isArray(state.installed) && state.installed.includes(id))) files.push(full)
+      } catch {}
+    }
+  } catch {}
+  return files
+}
+
+function holdingAll(files, fn) {
+  if (files.length === 0) return fn()
+  const [first, ...rest] = files
+  return withLock(first, () => holdingAll(rest, fn), STATE_LOCK)
 }
 
 // The deterministic code stage (R23 a, b, c): no model runs before it.
@@ -428,13 +462,11 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
     result.topics.push(topic.id)
     const query = topicQuery(topic)
     // One search per trusted author first, then the general one. A search
-    // with no `owner/repo@skill` token counts as no results; the topic
-    // records an invalid response only when none of its searches brought one.
+    // with empty output or an explicit no-results message is not an error.
+    // Other output without a skill token is an invalid response.
     // A failed or timed-out search records its error and ends the topic.
     const searches = [...validOwners.slice(0, MAX_OWNERS_PER_TOPIC).map((owner) => ({ owner })), { owner: null }]
     const keys = topicKeys(topic)
-    let hadToken = false
-    let searchFailed = false
     let attempted = 0
     let cachedHits = 0
     let accepted = 0
@@ -448,23 +480,26 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
         response = run(cmd, [...prefix, ...args], { cwd: projectRoot, timeoutMs: findTimeoutMs, env })
       } catch (err) {
         result.errors.push(`topic ${topic.id}: search failed: ${String((err && err.message) || err)}`)
-        searchFailed = true
         break
       }
       if (!response || response.timedOut) {
         result.errors.push(`topic ${topic.id}: search timed out`)
-        searchFailed = true
         break
       }
       if (response.error || response.status !== 0) {
         const detail = String(response.stderr || response.error || `exit ${response.status}`).trim().split('\n')[0]
         result.errors.push(`topic ${topic.id}: search failed: ${detail}`)
-        searchFailed = true
         break
       }
       const parsed = parseFindOutput(response.stdout)
-      if (parsed.length === 0) continue
-      hadToken = true
+      if (parsed.length === 0) {
+        const output = String(response.stdout || '').trim()
+        if (output && !/^(?:no (?:skills|results|matches)(?: found)?(?: for "[^"\n]+"(?: from owner "[^"\n]+")?)?[.!]?|0 (?:skills|results|matches)(?: found)?[.!]?)$/i.test(output)) {
+          result.errors.push(`topic ${topic.id}: invalid response: no skill token`)
+          break
+        }
+        continue
+      }
       for (const item of parsed) {
         if (accepted >= 1 || result.candidates.length >= MAX_PER_DESIGN || attempted >= MAX_DOWNLOADS_PER_TOPIC) {
           done = true
@@ -519,7 +554,7 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
           cachedHits += 1
           if (cachedHits >= MAX_CACHED_PER_TOPIC) {
             done = true
-            break
+          break
           }
           continue
         }
@@ -568,13 +603,24 @@ function findForDesign({ cwd, feature, home, dataDir, env, runner, topics, ruleT
       // candidate loop above holds the up-to-3 attempts, no later search runs.
       if (attempted > 0) done = true
     }
-    if (!hadToken && !searchFailed) {
-      result.errors.push(`topic ${topic.id}: invalid response: no skill token`)
-    }
   }
   result.ok = result.errors.length === 0
-  const previous = dataDir ? readState(dataDir, feature) : null
-  if (dataDir) writeState(dataDir, feature, { produced: result.candidates.map((c) => c.id), installed: previous ? previous.installed : [] })
+  if (dataDir) {
+    // The review folders of earlier finds of this design stay, so their ids stay too: the state adds this find's
+    // candidates to the produced ids, whatever this find brought, and never replaces them. Only a candidate whose
+    // folder still exists is added.
+    const ids = result.candidates.map((c) => c.id).filter((id) => {
+      try {
+        return fs.statSync(installLib.reviewDir(projectRoot, id)).isDirectory()
+      } catch {
+        return false
+      }
+    })
+    withState(dataDir, feature, (state, save) => {
+      for (const id of ids) if (!state.produced.includes(id)) state.produced.push(id)
+      save()
+    })
+  }
   return result
 }
 
@@ -582,60 +628,62 @@ function installForDesign({ cwd, feature, id, home, dataDir, env, now } = {}) {
   const projectRoot = worktreeOf(cwd || '.')
   if (!dataDir) return { ok: false, errors: ['no data directory: set AETHER_DATA_DIR'] }
   if (typeof id !== 'string' || !SKILL_ID.test(id)) return { ok: false, errors: [`unknown skill id "${id}"`] }
-  const state = readState(dataDir, feature)
-  if (!state || !state.produced.includes(id)) {
-    return { ok: false, errors: [`unknown skill id "${id}" for feature "${feature}": find did not produce it`] }
-  }
-  if (state.installed.length >= MAX_PER_DESIGN) {
-    return { ok: false, errors: [`at most ${MAX_PER_DESIGN} skills per design: "${id}" is not installed`] }
-  }
-  const dir = installLib.reviewDir(worktreeOf(cwd || '.'), id)
-  let review = null
-  try {
-    review = JSON.parse(fs.readFileSync(path.join(dir, 'review.json'), 'utf8'))
-  } catch {
-    review = null
-  }
-  if (!review || review.feature !== feature || typeof review.name !== 'string' || typeof review.hash !== 'string') {
-    return { ok: false, errors: [`unknown skill id "${id}" for feature "${feature}": no review for it`] }
-  }
-  if (!SKILL_ID.test(review.name)) {
-    return { ok: false, errors: [`the review of "${id}" names an invalid skill "${review.name}": not installed`] }
-  }
-  const from = path.join(dir, '.agents', 'skills', review.name)
-  let stat = null
-  try {
-    stat = fs.statSync(from)
-  } catch {
-    stat = null
-  }
-  if (!stat || !stat.isDirectory()) return { ok: false, errors: [`the review of "${id}" has no skill folder`] }
-  const copied = installLib.copyReviewed({ from, name: review.name, hash: review.hash, projectRoot, home })
-  if (!copied.ok) {
-    installLib.removeDir(dir)
-    installLib.removeReviewRootIfEmpty(worktreeOf(cwd || '.'))
-    return copied
-  }
-  const target = path.join(projectRoot, '.agents', 'skills', review.name)
-  recordInstall(dataDir, { time: typeof now === 'number' ? now : Date.now(), session: null, source: review.source, scope: 'project', repo: projectRoot, name: review.name, path: target, hash: copied.hash })
-  const warnings = []
-  const lockFile = path.join(projectRoot, 'skills-lock.json')
-  if (fs.existsSync(lockFile)) {
-    try {
-      const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'))
-      lock.skills = (lock.skills && typeof lock.skills === 'object') ? lock.skills : {}
-      lock.skills[review.name] = { ...(lock.skills[review.name] || {}), source: review.source, computedHash: copied.hash }
-      if (typeof lock.version !== 'number') lock.version = 1
-      fs.writeFileSync(lockFile, JSON.stringify(lock, null, 2) + '\n')
-    } catch (err) {
-      warnings.push(`skills-lock.json was not updated: ${String((err && err.message) || err)}`)
+  // The membership check, the cap, the copy and the record of the install are one critical section of the design's state.
+  return withState(dataDir, feature, (state, save) => {
+    if (!state.produced.includes(id)) {
+      return { ok: false, errors: [`unknown skill id "${id}" for feature "${feature}": find did not produce it`] }
     }
-  }
-  installLib.removeDir(dir)
-  installLib.removeReviewRootIfEmpty(worktreeOf(cwd || '.'))
-  state.installed.push(id)
-  writeState(dataDir, feature, state)
-  return { ok: true, name: review.name, hash: copied.hash, path: target, committed: false, warnings }
+    if (state.installed.length >= MAX_PER_DESIGN) {
+      return { ok: false, errors: [`at most ${MAX_PER_DESIGN} skills per design: "${id}" is not installed`] }
+    }
+    const dir = installLib.reviewDir(projectRoot, id)
+    let review = null
+    try {
+      review = JSON.parse(fs.readFileSync(path.join(dir, 'review.json'), 'utf8'))
+    } catch {
+      review = null
+    }
+    if (!review || review.feature !== feature || typeof review.name !== 'string' || typeof review.hash !== 'string') {
+      return { ok: false, errors: [`unknown skill id "${id}" for feature "${feature}": no review for it`] }
+    }
+    if (!SKILL_ID.test(review.name)) {
+      return { ok: false, errors: [`the review of "${id}" names an invalid skill "${review.name}": not installed`] }
+    }
+    const from = path.join(dir, '.agents', 'skills', review.name)
+    let stat = null
+    try {
+      stat = fs.statSync(from)
+    } catch {
+      stat = null
+    }
+    if (!stat || !stat.isDirectory()) return { ok: false, errors: [`the review of "${id}" has no skill folder`] }
+    const copied = installLib.copyReviewed({ from, name: review.name, hash: review.hash, projectRoot, home })
+    if (!copied.ok) {
+      installLib.removeDir(dir)
+      installLib.removeReviewRootIfEmpty(projectRoot)
+      return copied
+    }
+    const target = path.join(projectRoot, '.agents', 'skills', review.name)
+    recordInstall(dataDir, { time: typeof now === 'number' ? now : Date.now(), session: null, source: review.source, scope: 'project', repo: projectRoot, name: review.name, path: target, hash: copied.hash })
+    const warnings = []
+    const lockFile = path.join(projectRoot, 'skills-lock.json')
+    if (fs.existsSync(lockFile)) {
+      try {
+        const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'))
+        lock.skills = (lock.skills && typeof lock.skills === 'object') ? lock.skills : {}
+        lock.skills[review.name] = { ...(lock.skills[review.name] || {}), source: review.source, computedHash: copied.hash }
+        if (typeof lock.version !== 'number') lock.version = 1
+        fs.writeFileSync(lockFile, JSON.stringify(lock, null, 2) + '\n')
+      } catch (err) {
+        warnings.push(`skills-lock.json was not updated: ${String((err && err.message) || err)}`)
+      }
+    }
+    installLib.removeDir(dir)
+    installLib.removeReviewRootIfEmpty(projectRoot)
+    state.installed.push(id)
+    save()
+    return { ok: true, name: review.name, hash: copied.hash, path: target, committed: false, warnings }
+  })
 }
 
 // The reasons of a rejection are recorded only when the caller passed them by payload (an array); a discard without one
@@ -646,45 +694,47 @@ function discardForDesign({ id, cwd, feature, dataDir, reasons } = {}) {
   if (typeof id !== 'string' || !SKILL_ID.test(id)) return { ok: false, errors: [`unknown skill id "${id}"`] }
   const root = worktreeOf(cwd || '.')
   const dir = installLib.reviewDir(root, id)
-  let exists = false
-  try {
-    exists = fs.statSync(dir).isDirectory()
-  } catch {
-    exists = false
-  }
-  if (!exists) return { ok: false, errors: [`unknown skill id "${id}"`] }
-  let review = null
-  try {
-    review = JSON.parse(fs.readFileSync(path.join(dir, 'review.json'), 'utf8'))
-  } catch {
-    review = null
-  }
-  if (review && typeof review.hash === 'string' && review.hash && Array.isArray(reasons)) {
-    recordRejection(dataDir, {
-      hash: review.hash,
-      name: typeof review.name === 'string' ? review.name : null,
-      source: typeof review.source === 'string' ? review.source : null,
-      topic: typeof review.topic === 'string' ? review.topic : null,
-      repo: root,
-      reasons,
-    })
-  }
-  installLib.removeDir(dir)
-  installLib.removeReviewRootIfEmpty(root)
-  try {
-    for (const file of fs.readdirSync(stateRoot(dataDir))) {
-      if (!file.endsWith('.json')) continue
-      const full = path.join(stateRoot(dataDir), file)
+  // The folder is checked, recorded and removed while holding the lock of every state that lists it, so a discard that
+  // meets an install of the same id waits for it and then finds the folder gone, and never records an installed skill as
+  // rejected. Only this id's folder is removed: another review of the same skill has its own.
+  const states = stateFilesWith(dataDir, id)
+  return holdingAll(states, () => {
+    let exists = false
+    try {
+      exists = fs.statSync(dir).isDirectory()
+    } catch {
+      exists = false
+    }
+    if (!exists) return { ok: false, errors: [`unknown skill id "${id}"`] }
+    let review = null
+    try {
+      review = JSON.parse(fs.readFileSync(path.join(dir, 'review.json'), 'utf8'))
+    } catch {
+      review = null
+    }
+    if (review && typeof review.hash === 'string' && review.hash && Array.isArray(reasons)) {
+      recordRejection(dataDir, {
+        hash: review.hash,
+        name: typeof review.name === 'string' ? review.name : null,
+        source: typeof review.source === 'string' ? review.source : null,
+        topic: typeof review.topic === 'string' ? review.topic : null,
+        repo: root,
+        reasons,
+      })
+    }
+    installLib.removeDir(dir)
+    installLib.removeReviewRootIfEmpty(root)
+    for (const full of states) {
       try {
         const state = JSON.parse(fs.readFileSync(full, 'utf8'))
         if (!state || !Array.isArray(state.produced)) continue
         state.produced = state.produced.filter((entry) => entry !== id)
         if (Array.isArray(state.installed)) state.installed = state.installed.filter((entry) => entry !== id)
-        fs.writeFileSync(full, JSON.stringify(state, null, 2) + '\n')
+        writeAtomic(full, JSON.stringify(state, null, 2) + '\n')
       } catch {}
     }
-  } catch {}
-  return { ok: true, id }
+    return { ok: true, id }
+  })
 }
 
 function validFeature(feature) {

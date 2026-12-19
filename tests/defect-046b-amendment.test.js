@@ -183,10 +183,10 @@ test('searches run in order: one per trusted author in alphabetical order, then 
   } finally {
     fs.readFileSync = original
   }
-  assert.equal(r.ok, false, JSON.stringify(r))
+  assert.equal(r.ok, true, JSON.stringify(r))
   assert.deepEqual(fake.counts().queries, ['alpha --owner alpha', 'alpha --owner bravo', 'alpha'])
   assert.equal(trustedReads, 1, 'trusted.json is read once per call, not once per candidate')
-  assert.deepEqual(r.errors, ['topic alpha: invalid response: no skill token'])
+  assert.deepEqual(r.errors, [])
 })
 
 test('in an owner search a skill of another author does not count', (t) => {
@@ -230,8 +230,8 @@ test('a trusted.json author outside the pattern is never searched and lands in s
   putTrusted(w.data, ['anthropics', 'bad owner!', 'upper?x'])
   const fake = fakeRegistry(t, { find: '' })
   const r = callFind(w, fake)
-  assert.equal(r.ok, false, JSON.stringify(r))
-  assert.deepEqual(r.errors, ['topic pdf: invalid response: no skill token'])
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(r.errors, [])
   assert.equal(r.skipped.length, 2, JSON.stringify(r.skipped))
   for (const author of ['bad owner!', 'upper?x']) {
     assert.ok(r.skipped.some((entry) => entry.includes(author)), JSON.stringify(r.skipped))
@@ -255,8 +255,8 @@ test('a topic with empty searches and one with results records no error; a topic
   assert.deepEqual(r.errors, [])
   const empty = fakeRegistry(t, { find: '' })
   const r2 = design.findForDesign({ cwd: w.repo.dir, feature: w.feature, home: empty.home, dataDir: w.data, env: empty.env, topics: ['pdf'] })
-  assert.equal(r2.ok, false)
-  assert.deepEqual(r2.errors, ['topic pdf: invalid response: no skill token'])
+  assert.equal(r2.ok, true)
+  assert.deepEqual(r2.errors, [])
 })
 
 test('a search that times out ends its topic, and the next topic is still searched', (t) => {
@@ -765,4 +765,148 @@ test('after the download the review folder keeps only .agents/skills/<name>/', (
   assert.equal(fs.existsSync(path.join(r.dir, '.agents', 'other')), false, '.agents/other/ is pruned')
   assert.equal(fs.existsSync(path.join(r.dir, '.agents', 'skills', 'CLAUDE.md')), false, '.agents/skills/CLAUDE.md is pruned')
   assert.ok(fs.existsSync(path.join(r.dir, '.agents', 'skills', 'pdf', 'SKILL.md')), 'the skill folder is intact')
+})
+
+test('overlapping reviews of the same skill keep distinct bytes until discarded or installed', (t) => {
+  const w = setup(t)
+  const first = fakeRegistry(t, { find: 'anthropics/skills@pdf  5 installs\n', skills: { pdf: { description: 'PDF reports and text extraction first version.' } } })
+  const second = fakeRegistry(t, { find: 'anthropics/skills@pdf  5 installs\n', skills: { pdf: { description: 'PDF reports and text extraction second version.' } } })
+  const a = callFind(w, first).candidates[0]
+  const b = callFind(w, second).candidates[0]
+  assert.ok(a && b)
+  assert.notEqual(a.id, b.id)
+  assert.notEqual(a.hash, b.hash)
+  const bytes = fs.readFileSync(path.join(b.dir, '.agents', 'skills', 'pdf', 'SKILL.md'))
+  assert.equal(design.discardForDesign({ id: a.id, cwd: w.repo.dir, dataDir: w.data }).ok, true)
+  assert.equal(fs.existsSync(a.dir), false)
+  assert.deepEqual(fs.readFileSync(path.join(b.dir, '.agents', 'skills', 'pdf', 'SKILL.md')), bytes)
+  const installed = design.installForDesign({ cwd: w.repo.dir, feature: w.feature, id: b.id, home: second.home, dataDir: w.data, env: second.env })
+  assert.equal(installed.ok, true, JSON.stringify(installed))
+  assert.deepEqual(fs.readFileSync(path.join(w.repo.dir, '.agents', 'skills', 'pdf', 'SKILL.md')), bytes)
+  assert.equal(fs.existsSync(b.dir), false)
+  assert.equal(fs.existsSync(installLib.reviewRoot(w.repo.dir)), false)
+})
+
+test('empty results do not hide unreadable output from another search', (t) => {
+  const w = setup(t)
+  const fake = fakeRegistry(t, { find: { bySearch: { 'pdf --owner anthropics': '', pdf: 'unexpected registry output' } } })
+  const result = callFind(w, fake)
+  assert.equal(result.ok, false)
+  assert.deepEqual(result.errors, ['topic pdf: invalid response: no skill token'])
+})
+
+// Two reviews of the same design and the same skill name, with different bytes, and an empty search in between: the state
+// keeps both ids, and each order of discard and install uses only its own bytes.
+function twoReviews(t) {
+  const w = setup(t)
+  const first = fakeRegistry(t, { find: 'anthropics/skills@pdf  5 installs\n', skills: { pdf: { description: 'PDF reports and text extraction first version.' } } })
+  const second = fakeRegistry(t, { find: 'anthropics/skills@pdf  5 installs\n', skills: { pdf: { description: 'PDF reports and text extraction second version.' } } })
+  const empty = fakeRegistry(t, { find: '' })
+  const a = callFind(w, first).candidates[0]
+  const b = callFind(w, second).candidates[0]
+  const none = callFind(w, empty)
+  assert.ok(a && b)
+  assert.equal(none.ok, true, JSON.stringify(none))
+  assert.deepEqual(none.candidates, [])
+  const state = JSON.parse(fs.readFileSync(path.join(w.data, 'skills', 'design-state', 'specs-001-quest.json'), 'utf8'))
+  assert.deepEqual(state.produced, [a.id, b.id], 'a later find, even an empty one, keeps the ids of the active reviews')
+  const bytesOf = (c) => fs.readFileSync(path.join(c.dir, '.agents', 'skills', 'pdf', 'SKILL.md'))
+  return { w, a, b, bytesA: bytesOf(a), bytesB: bytesOf(b), home: first.home, env: first.env }
+}
+
+test('discarding the SECOND review and then installing the first installs the first bytes only', (t) => {
+  const { w, a, b, bytesA, bytesB, home, env } = twoReviews(t)
+  assert.notDeepEqual(bytesA, bytesB)
+  assert.equal(design.discardForDesign({ id: b.id, cwd: w.repo.dir, feature: w.feature, dataDir: w.data }).ok, true)
+  assert.equal(fs.existsSync(b.dir), false)
+  assert.equal(fs.existsSync(a.dir), true, 'the other review is not removed')
+  const installed = design.installForDesign({ cwd: w.repo.dir, feature: w.feature, id: a.id, home, dataDir: w.data, env })
+  assert.equal(installed.ok, true, JSON.stringify(installed))
+  assert.deepEqual(fs.readFileSync(path.join(w.repo.dir, '.agents', 'skills', 'pdf', 'SKILL.md')), bytesA)
+  const state = JSON.parse(fs.readFileSync(path.join(w.data, 'skills', 'design-state', 'specs-001-quest.json'), 'utf8'))
+  assert.deepEqual(state.produced, [a.id])
+  assert.deepEqual(state.installed, [a.id])
+  assert.equal(fs.existsSync(installLib.reviewRoot(w.repo.dir)), false)
+})
+
+test('discarding the FIRST review and then installing the second installs the second bytes only', (t) => {
+  const { w, a, b, bytesA, bytesB, home, env } = twoReviews(t)
+  assert.notDeepEqual(bytesA, bytesB)
+  assert.equal(design.discardForDesign({ id: a.id, cwd: w.repo.dir, feature: w.feature, dataDir: w.data }).ok, true)
+  assert.equal(fs.existsSync(a.dir), false)
+  assert.equal(fs.existsSync(b.dir), true)
+  const installed = design.installForDesign({ cwd: w.repo.dir, feature: w.feature, id: b.id, home, dataDir: w.data, env })
+  assert.equal(installed.ok, true, JSON.stringify(installed))
+  assert.deepEqual(fs.readFileSync(path.join(w.repo.dir, '.agents', 'skills', 'pdf', 'SKILL.md')), bytesB)
+  const state = JSON.parse(fs.readFileSync(path.join(w.data, 'skills', 'design-state', 'specs-001-quest.json'), 'utf8'))
+  assert.deepEqual(state.installed, [b.id])
+})
+
+test('a review that was installed is never discarded as a rejection, and installing a discarded id is refused', (t) => {
+  const { w, a, b, home, env } = twoReviews(t)
+  assert.equal(design.installForDesign({ cwd: w.repo.dir, feature: w.feature, id: a.id, home, dataDir: w.data, env }).ok, true)
+  const late = design.discardForDesign({ id: a.id, cwd: w.repo.dir, feature: w.feature, dataDir: w.data, reasons: ['too late'] })
+  assert.equal(late.ok, false)
+  assert.deepEqual(readRejectionsOf(w.data), [], 'no rejection of the installed hash')
+  assert.equal(design.discardForDesign({ id: b.id, cwd: w.repo.dir, feature: w.feature, dataDir: w.data }).ok, true)
+  const again = design.installForDesign({ cwd: w.repo.dir, feature: w.feature, id: b.id, home, dataDir: w.data, env })
+  assert.equal(again.ok, false)
+})
+
+function readRejectionsOf(dataDir) {
+  try {
+    return fs.readFileSync(path.join(dataDir, 'skills', 'rejected.jsonl'), 'utf8').split('\n').filter(Boolean)
+  } catch {
+    return []
+  }
+}
+
+// Four reviews of one design installed by four processes at once: the cap of three holds and no update is lost.
+test('installs of one design from several processes keep the cap of three and every update', async (t) => {
+  const { spawn } = require('node:child_process')
+  const w = setup(t)
+  const names = ['alpha', 'bravo', 'charlie', 'delta']
+  const ids = []
+  let env = null
+  let home = null
+  for (const name of names) {
+    const fake = fakeRegistry(t, { find: `anthropics/skills@${name}  5 installs\n`, skills: { [name]: { description: `${name} helper for the quest.` } } })
+    const found = callFind(w, fake, { topics: [name] })
+    assert.equal(found.ok, true, JSON.stringify(found))
+    ids.push(found.candidates[0].id)
+    env = fake.env
+    home = fake.home
+  }
+  const script = `
+    const design = require(${JSON.stringify(path.join(__dirname, '..', 'plugins', 'aether', 'lib', 'skill-design.js'))})
+    const [cwd, feature, id, home, dataDir] = process.argv.slice(1)
+    process.stdout.write(JSON.stringify(design.installForDesign({ cwd, feature, id, home, dataDir, env: process.env })))
+  `
+  const runs = ids.map((id) => new Promise((resolve) => {
+    const child = spawn(process.execPath, ['-e', script, w.repo.dir, w.feature, id, home, w.data], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    child.stdout.on('data', (chunk) => { out += chunk })
+    child.on('close', () => resolve(JSON.parse(out)))
+  }))
+  const results = await Promise.all(runs)
+  assert.equal(results.filter((r) => r.ok).length, 3, JSON.stringify(results))
+  const refused = results.filter((r) => !r.ok)
+  assert.equal(refused.length, 1)
+  assert.match(refused[0].errors[0], /at most 3 skills per design/)
+  const state = JSON.parse(fs.readFileSync(path.join(w.data, 'skills', 'design-state', 'specs-001-quest.json'), 'utf8'))
+  assert.equal(state.installed.length, 3, 'no installed id was lost')
+  assert.equal(new Set(state.installed).size, 3)
+  assert.equal(state.produced.length, 4, 'every produced id stays')
+})
+
+test('reserving a review folder gives up after a few tries instead of looping', (t) => {
+  const repo = makeRepo(t)
+  // `.aether/tmp/skill-review` is a file: the folder can never be made.
+  fs.mkdirSync(path.join(repo.dir, '.aether', 'tmp'), { recursive: true })
+  fs.writeFileSync(path.join(repo.dir, '.aether', 'tmp', 'skill-review'), 'not a folder')
+  const fake = fakeRegistry(t, { find: '', skills: { pdf: {} } })
+  const r = installLib.fetchForReview({ source: 'anthropics/skills', name: 'pdf', env: fake.env, root: repo.dir })
+  assert.equal(r.ok, false)
+  assert.match(r.errors[0], /the review folder cannot be created/)
+  assert.deepEqual(fake.counts().adds, [], 'nothing was downloaded')
 })
