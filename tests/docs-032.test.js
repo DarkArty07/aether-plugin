@@ -20,7 +20,7 @@ test('decision A121 is recorded with the owner\'s words, and the index names the
   assert.match(decisions, /^\| A121 \|/m)
   assert.match(decisions, /como lo trasladamos como ley o puntaje o regla o benchmark/)
   assert.match(decisions, /Decided 2026-11-10; spec 032/)
-  assert.match(read('docs/index.md'), /A1–A156/)
+  assert.match(read('docs/index.md'), /A1–A157/)
 })
 
 test('the changelog has the Pareto ladder entry for version 0.37.0 (R16)', () => {
@@ -87,7 +87,7 @@ test('the decisions table has A142 and the range is A1–A144 in docs/index.md (
   assert.ok(row, 'A142 is recorded')
   assert.ok(row.includes('si a las dos recomendaciones'), 'A142 quotes the owner words')
   assert.match(row, /Decided 2026-12-10/)
-  assert.match(read('docs/index.md'), /A1–A156/)
+  assert.match(read('docs/index.md'), /A1–A157/)
 })
 
 test('A142 names .aether/worktrees, .claude/worktrees/agent- and #351: the cleanup of a worktree of Aether is not delete', () => {
@@ -99,14 +99,14 @@ test('A142 names .aether/worktrees, .claude/worktrees/agent- and #351: the clean
   assert.match(row, /when in doubt, `delete`/)
 })
 
-test('decision A151 is recorded with the owner\'s words and spec 060, and the index names it (C10, R14)', () => {
+test('decision A157 is recorded with the owner\'s words and spec 060, and the index names it (C10, R14)', () => {
   const decisions = read('docs/decisions.md')
-  assert.match(decisions, /\| A151 \|/)
-  const row = decisions.split('\n').find((line) => line.startsWith('| A151 |')) || ''
-  assert.ok(row.includes('lo que me molesta es que no las busque'), 'A151 quotes the owner words on searching')
-  assert.ok(row.includes('Que vaya por proyectos por todos los poryectos no me convence'), 'A151 quotes the owner words on project scope')
-  assert.ok(row.includes('Si exacti dejha de ser barrera'), 'A151 quotes the owner words on the trust list')
-  assert.ok(row.includes('spec 060'), 'A151 names spec 060')
+  assert.match(decisions, /\| A157 \|/)
+  const row = decisions.split('\n').find((line) => line.startsWith('| A157 |')) || ''
+  assert.ok(row.includes('lo que me molesta es que no las busque'), 'A157 quotes the owner words on searching')
+  assert.ok(row.includes('Que vaya por proyectos por todos los poryectos no me convence'), 'A157 quotes the owner words on project scope')
+  assert.ok(row.includes('Si exacti dejha de ser barrera'), 'A157 quotes the owner words on the trust list')
+  assert.ok(row.includes('spec 060'), 'A157 names spec 060')
   assert.match(row, /Decided 2026-12-15; spec 060/)
-  assert.match(read('docs/index.md'), /A1–A151/)
+  assert.match(read('docs/index.md'), /A1–A157/)
 })

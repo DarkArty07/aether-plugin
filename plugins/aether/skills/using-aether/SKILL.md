@@ -163,6 +163,8 @@ Before deleting worktrees and temporary files, and before any push, the closing 
 
 Run `aether-report --spend --session "$CLAUDE_CODE_SESSION_ID" --line` and write the line it prints (without `--session` it reports the last session that wrote, possibly another).
 
+Include `aether-report --skills --line` in the closing report.
+
 Before closing, in the worktree: `aether-lessons ingest` previews cases; `aether-lessons recurrences` checks pending findings: silence is not success; `case merge|split`; `ingest --keep <id>` keeps a rule; to reword, one `aether-lessons record --rule '<rule>' --case <cas-id> --job <job>... --scope <scope>`, then `ingest --drop <cas-id>`; `case link <cas-id> --issue <n>` links an issue; `case close <cas-id>` closes it. Commit `.agents/lessons.jsonl`; promote lessons (`aether-lessons candidates`, `aether-lessons promote`) to a project skill or `AGENTS.md`. Unify memory with `aether-memory`.
 
 After taking work to `main`, `cd` out and run `aether-wt hygiene`; report it.
