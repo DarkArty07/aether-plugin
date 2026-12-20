@@ -79,6 +79,12 @@ test('compile refuses main unless --allow-main, and refuses a detached HEAD', (t
   assert.match(r.json.errors[0], /detached HEAD/)
 })
 
+test('compile --only lists the whole plan in planTasks', (t) => {
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1), task(2), task(3)]), ['--only', 'task-1,task-2'])
+  assert.deepEqual(args.planTasks, ['task-1', 'task-2', 'task-3'])
+})
+
 test('compile --run reuses a run id and --only narrows the tasks', (t) => {
   const repo = makeRepo(t)
   const file = writePlan(repo.dir, plan([task(1), task(2, { depends: 'Task 1 — uses it' }), task(3)]))

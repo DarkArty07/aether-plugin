@@ -119,7 +119,7 @@ test('a launch with no unit left reviews only when review is true', async (t) =>
   commitIn(repo, repo.dir, 'src/by-hand.js', 'by hand\n', 'integrated by hand')
   const relaunch = compile(repo, plan([task(1), task(2)]), ['--run', first.runId, '--only', 'task-2'])
   // What compile prints when every unit of the run is already merged.
-  const empty = { ...relaunch, waves: [], tasks: {} }
+  const empty = { ...relaunch, waves: [], tasks: {}, alreadyMerged: ['task-1', 'task-2'] }
   assert.deepEqual(empty.waves, [])
 
   const held = await runWorkflow(empty)

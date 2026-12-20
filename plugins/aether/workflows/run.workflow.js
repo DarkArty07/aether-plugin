@@ -2077,7 +2077,7 @@ function deferredReview() {
   const counts = `${blocked} blocked, ${skipped} skipped, ${notRun} not run`
   const unlaunched = missingPlanTasks().filter((id) => !units[id])
   const head = list.length === 0 ? `This launch ran no unit (${counts}).` : `${counts}.`
-  const remaining = unlaunched.length && list.length ? ` Plan tasks remaining: ${unlaunched.join(', ')}.` : ''
+  const remaining = unlaunched.length > 0 ? ` Plan tasks remaining: ${unlaunched.join(', ')}.` : ''
   const when = remaining
     ? 'The final review runs when a launch ends with all its units merged and every plan task is merged.'
     : 'The final review runs when a launch ends with all its units merged.'
