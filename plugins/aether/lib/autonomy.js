@@ -16,7 +16,7 @@ const { isObject } = require('./common.js')
 const { trustedFile, readTrusted } = require('./skill-rules.js')
 const { report: reportRun, runStartOf, finalizedRecords, readUsage } = require('./report.js')
 const { loadPrices, priceEntry } = require('./prices.js')
-const { delegateAttemptWindows, attemptBriefText } = require('./delegate-log.js')
+const { delegateAttemptWindows, attemptBriefText, readAllEntries, isLaunch } = require('./delegate-log.js')
 const { leadSpendIn } = require('./spend.js')
 
 const CLASSES = ['merge-main', 'push', 'publish', 'deploy', 'delete', 'credentials', 'paid-call', 'skill-install']
@@ -847,6 +847,61 @@ function lastActivity(run, paths) {
 // interval is kept in awake.json so that pausedMsOf discounts it from the hours of the run. A beat is not activity.
 const AWAKE_BEAT_MS = 60 * 1000
 const AWAKE_GAP_MS = 10 * 60 * 1000
+// Entre dos marcas de trabajo se toleran más de diez minutos de silencio del Lead (#394).
+// Un intervalo largo sin actividad, incluso en mitad de un swarm, sigue siendo una pausa (#357).
+const WORK_GAP_MS = 60 * 60 * 1000
+
+function workedGaps(mainRoot, run, dataDir, last, now) {
+  const sessions = runSessions(run)
+  const marks = []
+  function credit(time) {
+    if (Number.isFinite(time) && time > last && time < now) marks.push(time)
+  }
+  for (const entry of readAllEntries(dataDir, { since: last })) {
+    if (sessions.has(entry.session) && (isLaunch(entry) || entry.kind === 'result')) credit(entry.time)
+  }
+
+  // Un cierre puede retirar el árbol mientras lo leemos. No seguir enlaces ni contar la
+  // contabilidad de un delegado como actividad del swarm: para eso está el registro anterior.
+  function entries(dir) {
+    try { return fs.readdirSync(dir, { withFileTypes: true }) } catch { return [] }
+  }
+  function visit(dir) {
+    for (const entry of entries(dir)) {
+      const file = path.join(dir, entry.name)
+      if (entry.isDirectory()) visit(file)
+      else if (entry.isFile()) {
+        try { credit(fs.statSync(file).mtimeMs) } catch { /* el archivo ya se retiró */ }
+      }
+    }
+  }
+  const root = path.join(aetherDir(mainRoot), 'runs')
+  for (const dir of entries(root)) {
+    if (!dir.isDirectory()) continue
+    const location = path.join(root, dir.name)
+    try {
+      if (isDelegateRunGraph(JSON.parse(fs.readFileSync(path.join(location, 'graph.json'), 'utf8')))) continue
+    } catch (error) {
+      if (error.code !== 'ENOENT') continue
+    }
+    let session = null
+    try {
+      session = JSON.parse(fs.readFileSync(path.join(location, 'state.json'), 'utf8')).session
+    } catch (error) {
+      if (error.code !== 'ENOENT') continue
+    }
+    if (!session || sessions.has(session)) visit(location)
+  }
+  if (!marks.length) return [[last, now]]
+  const gaps = []
+  let previous = last
+  for (const mark of marks.sort((a, b) => a - b)) {
+    if (mark - previous > WORK_GAP_MS) gaps.push([previous, mark])
+    previous = mark
+  }
+  if (now - previous > AWAKE_GAP_MS) gaps.push([previous, now])
+  return gaps
+}
 
 function awakeFileOf(paths) {
   return path.join(paths.dir, 'awake.json')
@@ -870,7 +925,7 @@ function readAwake(paths) {
 
 // The suspensions of a run as read at `now` (spec 056 R2, issue #357): the closed gaps in awake.json, plus
 // a provisional [last, now] while `staleSince` is within 2 * AWAKE_BEAT_MS of first being noticed after waking.
-function awakeGapsAt(paths, now = Date.now()) {
+function awakeGapsAt(paths, now = Date.now(), mainRoot, run, dataDir) {
   const awake = readAwake(paths)
   if (!awake) return []
   const gaps = awake.gaps.slice()
@@ -881,7 +936,7 @@ function awakeGapsAt(paths, now = Date.now()) {
     now >= awake.staleSince &&
     now - awake.staleSince <= 2 * AWAKE_BEAT_MS
   ) {
-    gaps.push([awake.last, now])
+    gaps.push(...workedGaps(mainRoot, run, dataDir, awake.last, now))
   }
   return gaps
 }
@@ -899,12 +954,12 @@ function noteStaleAwake(paths, now) {
 // Records a beat of `session` for its open run (R2). The first beat writes { last, gaps: [] }; a beat more than
 // AWAKE_GAP_MS after the last one also records the gap [last, now], even when the last beat came from an earlier
 // session of the run (the closed time between sessions is discounted too, plan question 8a).
-function recordBeat(mainRoot, session, now) {
+function recordBeat(mainRoot, session, now, { dataDir = runDataDir() } = {}) {
   const own = openRuns(mainRoot).find((item) => item.run.session === session)
   if (!own) return { beat: false }
   const { run, paths } = own
   const awake = readAwake(paths) || { last: now, gaps: [] }
-  if (now - awake.last > AWAKE_GAP_MS) awake.gaps.push([awake.last, now])
+  if (now - awake.last > AWAKE_GAP_MS) awake.gaps.push(...workedGaps(mainRoot, run, dataDir, awake.last, now))
   awake.last = now
   delete awake.staleSince
   writeJsonFile(awakeFileOf(paths), awake)
@@ -1381,7 +1436,7 @@ function spendOfRun(run, now, { mainRoot = null, dataDir = runDataDir() } = {}) 
 
 function statusOfRun(run, paths, now, { mainRoot = null, dataDir = runDataDir() } = {}) {
   ensureBrakeFields(run)
-  const pausedMs = pausedMsOf(run, now, awakeGapsAt(paths, now))
+  const pausedMs = pausedMsOf(run, now, awakeGapsAt(paths, now, mainRoot, run, dataDir))
   const elapsed = round2((now - Date.parse(run.started) - pausedMs) / 3600000)
   const paused = round2(pausedMs / 3600000)
   const { swarms, spent } = spendOfRun(run, now, { mainRoot, dataDir })
@@ -1532,7 +1587,7 @@ function ceilingDiaryLine(iso, st, split, cut) {
 }
 
 // Hands an open run to a new session after a restart without reading a transcript or asking for a quote.
-function continueRun(mainRoot, id, { session = null, now = Date.now() } = {}) {
+function continueRun(mainRoot, id, { session = null, now = Date.now(), dataDir = runDataDir() } = {}) {
   if (!session) {
     return { ok: false, reason: 'continue needs the session id of the caller; pass --session <id> or set CLAUDE_CODE_SESSION_ID' }
   }
@@ -1556,7 +1611,7 @@ function continueRun(mainRoot, id, { session = null, now = Date.now() } = {}) {
   resumeByOwner(run, iso)
   writeJsonFile(paths.runFile, run)
   // The closed time since the last beat of the old session is a suspension or a wait between sessions: discount it now.
-  recordBeat(mainRoot, session, now)
+  recordBeat(mainRoot, session, now, { dataDir })
   fs.appendFileSync(
     paths.diary,
     `\n## Continuación ${iso}\n\n- La corrida pasa de la sesión ${from || 'sin sesión'} a la sesión ${session}.\n`,

@@ -1,0 +1,76 @@
+'use strict'
+
+// #396 real. Un bloqueo explícito del ejecutor conserva el parche pero detiene la validación automática.
+// Evidencia: Codex simulado y delegado real; se comprueban la parada y la validación de entregas en el anfitrión, no la decisión de un proveedor real al encontrar la restricción.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { makeRepo, tempDir, runBin } = require('./helpers.js')
+const { laneEnv, LANE_BIN } = require('./lane-fixtures.js')
+const { createCodex } = require('../plugins/aether/lib/harness/codex.js')
+
+const restriction = "fatal: transport 'file' not allowed"
+
+function attempt(t, status, question, expected) {
+  const repo = makeRepo(t)
+  const dir = tempDir(t)
+  const brief = path.join(dir, 'brief.md')
+  fs.writeFileSync(brief, 'Write src/new.js. Leave the patch for the host to check.')
+  const command = path.join(__dirname, 'fixtures', 'fake-codex.js')
+  const env = laneEnv(t, { mutate: config => { config.harnesses.codex.command = command } })
+  const response = { status, head: '', summary: 'Patch ready', tests: restriction, concerns: 'Sandbox', question }
+  const review = { verdict: 'ready', findings: [], declined: [], summary: 'Reviewed' }
+  const log = path.join(dir, 'calls.jsonl')
+  const tests = `"${process.execPath}" -e "const fs=require('node:fs');process.exit(fs.readFileSync('src/new.js','utf8')==='${expected}'?0:1)"`
+  const result = runBin(LANE_BIN, [
+    'delegate', '--brief', brief, '--model', 'haiku', '--effort', 'high', '--owns', 'src/new.js',
+    '--tests', tests, '--session', 'c5-codex',
+  ], repo.dir, {
+    ...env,
+    AETHER_LANE_HARNESSES: 'codex',
+    AETHER_FAKE_CODEX_LOG: log,
+    AETHER_FAKE_CODEX_STATE: path.join(dir, 'state'),
+    AETHER_FAKE_CODEX_RATE_LIMITS: path.join(__dirname, 'fixtures', 'codex', 'rate-limits.json'),
+    AETHER_FAKE_CODEX_SCRIPT: JSON.stringify([
+      { answer: JSON.stringify(response), files: { 'src/new.js': 'patch' } },
+      { answer: JSON.stringify(review) },
+    ]),
+  })
+  assert.equal(result.status, 0, result.stderr + result.stdout)
+  const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  return { outcome: result.json, calls: calls.filter(c => c.kind === 'exec') }
+}
+
+for (const question of [restriction, 'Need to edit a file outside the allowed paths']) {
+  test(`#396: un bloqueo no reintenta, no cambia de ejecutor y conserva el parche: ${question}`, t => {
+    const { outcome, calls } = attempt(t, 'BLOCKED', question, 'patch')
+    assert.equal(outcome.status, 'blocked')
+    assert.equal(outcome.cause, 'blocked')
+    assert.equal(outcome.question, question)
+    assert.equal(calls.length, 1)
+    assert.equal(outcome.tried.length, 1)
+    assert.equal(outcome.tried[0].cause, 'blocked')
+    assert.match(fs.readFileSync(outcome.tried[0].patch, 'utf8'), /\+patch/)
+  })
+}
+
+for (const expected of ['patch', 'other']) {
+  test(`#396: la misma reserva de sandbox no sustituye la prueba del anfitrión (${expected})`, t => {
+    const { outcome } = attempt(t, 'DONE_WITH_CONCERNS', '', expected)
+    assert.equal(outcome.status, 'done')
+    assert.equal(outcome.implementer.tests, restriction)
+    assert.equal(outcome.tests.passed, expected === 'patch')
+  })
+}
+
+test('#396: red opcional solo en edición, sin cambiar el aislamiento ni pedir permisos', () => {
+  const codex = createCodex()
+  for (const editsCode of [false, true]) {
+    const args = codex.argv({ model: 'fake', level: 'low', prompt: 'task', editsCode })
+    assert.equal(args[args.indexOf('--sandbox') + 1], 'workspace-write')
+    assert.equal(args.includes('sandbox_workspace_write.network_access=true'), editsCode)
+    assert.ok(args.includes('approval_policy=never'))
+    assert.ok(!args.includes('--dangerously-bypass-approvals-and-sandbox'))
+  }
+})
