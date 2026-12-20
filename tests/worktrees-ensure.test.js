@@ -195,17 +195,21 @@ test('ensure advances a reused unit branch to the integration tip', (t) => {
   assert.ok(fs.existsSync(path.join(first.path, 'other.txt')))
 })
 
-test('ensure keeps unit commits when advancing and reports merge conflicts', (t) => {
+test('ensure reports a conflict, aborts the merge and leaves the branch intact', (t) => {
   const repo = makeRepo(t)
   commitIn(repo, repo.dir, 'clash.txt', 'base\n', 'base')
   const args = compile(repo, plan([task(1), task(2)]))
   const unit = ensure(repo.dir, args.runId, 'task-1')
   commitIn(repo, unit.path, 'clash.txt', 'unit\n', 'unit')
   const tip = repo.git('-C', unit.path, 'rev-parse', 'HEAD')
+  const patch = path.join(args.repoRoot, '.aether', 'runs', args.runId, 'patches', 'task-1.patch')
+  fs.mkdirSync(path.dirname(patch), { recursive: true })
+  fs.writeFileSync(patch, 'saved patch\n')
   commitIn(repo, repo.dir, 'clash.txt', 'integration\n', 'integration')
   assert.deepEqual(ensure(repo.dir, args.runId, 'task-1').conflict, ['clash.txt'])
   assert.equal(repo.git('-C', unit.path, 'rev-parse', 'HEAD'), tip)
   assert.equal(repo.git('-C', unit.path, 'status', '--porcelain'), '')
+  assert.equal(fs.readFileSync(patch, 'utf8'), 'saved patch\n')
 })
 
 test('a recreated worktree advances its stored branch', (t) => {
@@ -254,4 +258,27 @@ test('ensure reports an untracked directory blocking an integration file', (t) =
   commitIn(repo, repo.dir, 'obstacle', 'integration\n', 'integration')
   assert.deepEqual(ensure(repo.dir, args.runId, 'task-1').conflict, ['obstacle/local.txt'])
   assert.equal(fs.readFileSync(path.join(unit.path, 'obstacle', 'local.txt'), 'utf8'), 'keep\n')
+})
+
+test('ensure advances with a local edit to a file changed only by the unit', (t) => {
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1)]))
+  const unit = ensure(repo.dir, args.runId, 'task-1')
+  commitIn(repo, unit.path, 'unit.txt', 'unit\n', 'unit')
+  fs.writeFileSync(path.join(unit.path, 'unit.txt'), 'local\n')
+  commitIn(repo, repo.dir, 'other.txt', 'integration\n', 'integration')
+  assert.equal(ensure(repo.dir, args.runId, 'task-1').advanced, true)
+  assert.equal(fs.readFileSync(path.join(unit.path, 'unit.txt'), 'utf8'), 'local\n')
+})
+
+test('ensure reports a staged local change that blocks a divergent merge', (t) => {
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1)]))
+  const unit = ensure(repo.dir, args.runId, 'task-1')
+  commitIn(repo, unit.path, 'src/t1/own.txt', 'unit\n', 'unit')
+  fs.writeFileSync(path.join(unit.path, 'staged.txt'), 'local\n')
+  repo.git('-C', unit.path, 'add', 'staged.txt')
+  commitIn(repo, repo.dir, 'other.txt', 'integration\n', 'integration')
+  assert.deepEqual(ensure(repo.dir, args.runId, 'task-1').conflict, ['staged.txt'])
+  assert.equal(repo.git('-C', unit.path, 'status', '--porcelain'), 'A  staged.txt')
 })

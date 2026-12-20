@@ -8,6 +8,7 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
+const { spawnSync } = require('node:child_process')
 const { git, repoPaths, currentBranch, head } = require('./git.js')
 const { ownsCover } = require('./globs.js')
 const run = require('./run.js')
@@ -134,15 +135,28 @@ function recordSwarmDelivery(mainRoot, runId, taskId) {
 
 function advanceUnit(worktree, integration) {
   if (git(['merge-base', '--is-ancestor', integration, 'HEAD'], worktree, { allowFail: true }).status === 0) return {}
-  const changed = nulEntries(git(['diff', '--name-only', '-z', 'HEAD', integration], worktree, { raw: true }).stdout)
-  const blocked = uncommittedFiles(worktree).filter((file) => changed.some((name) => name === file || name.startsWith(`${file}/`) || file.startsWith(`${name}/`)))
-  if (blocked.length) return { conflict: blocked.sort() }
-  const result = git(['merge', '--no-edit', integration], worktree, { allowFail: true })
+  const merging = () => git(['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], worktree, { allowFail: true }).status === 0
+  if (merging()) throw new Error('cannot advance unit branch: a merge is already in progress')
+
+  // Let Git decide which local edits block the merge, including renames and directory collisions.
+  const result = spawnSync('git', ['-c', 'merge.autostash=false', 'merge', '--no-edit', '--no-overwrite-ignore', integration], {
+    cwd: worktree, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, maxBuffer: 64 * 1024 * 1024,
+  })
+  if (result.error) throw result.error
   if (result.status === 0) return { advanced: true }
   const conflicts = nulEntries(git(['diff', '--name-only', '--diff-filter=U', '-z'], worktree, { raw: true }).stdout)
-  if (conflicts.length) {
+  if (merging()) {
     git(['merge', '--abort'], worktree)
-    return { conflict: conflicts.sort() }
+    if (conflicts.length) return { conflict: conflicts.sort() }
+  }
+  const blockers = [...result.stderr.matchAll(/^(?:\t| {2})(.+)$/gm)].map((match) => match[1])
+  if (blockers.length) {
+    const local = uncommittedFiles(worktree)
+    const files = blockers.flatMap((blocker) => {
+      const matches = local.filter((file) => file === blocker || file.startsWith(`${blocker}/`))
+      return matches.length ? matches : [blocker]
+    })
+    return { conflict: [...new Set(files)].sort() }
   }
   throw new Error(`cannot advance unit branch: ${result.stderr || result.stdout}`)
 }
@@ -159,9 +173,10 @@ function ensure(cwd, runId, taskId) {
   if (exists(worktree)) {
     if (registeredWorktrees(mainRoot).includes(worktree)) {
       // Work an earlier attempt left uncommitted is committed on the branch before the worktree is handed back.
-      const { committed } = isWorktreeRoot(worktree) ? commitOwnedWork(worktree, graph.tasks[taskId], taskId) : { committed: [] }
+      const validRoot = isWorktreeRoot(worktree)
+      const { committed } = validRoot ? commitOwnedWork(worktree, graph.tasks[taskId], taskId) : { committed: [] }
       recordSwarmDelivery(mainRoot, runId, taskId)
-      return { path: worktree, branch, created: false, salvaged: committed.length > 0, ...advanceUnit(worktree, graph.integration.branch) }
+      return { path: worktree, branch, created: false, salvaged: committed.length > 0, ...(validRoot ? advanceUnit(worktree, graph.integration.branch) : {}) }
     }
     if (exists(path.join(worktree, '.git'))) {
       throw new Error(`refusing to remove ${worktree}: it has a .git entry but git does not list it as a worktree`)
