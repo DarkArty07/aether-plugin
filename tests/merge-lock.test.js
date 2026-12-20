@@ -318,3 +318,55 @@ test('a merge that fails its tests in the middle of a lane call does not block t
   assert.equal(done.status, 'ok', done.detail)
   assert.equal(tipOf(args), tip)
 })
+
+for (const exitCode of [0, 1]) {
+  test(`units start on the verified base during a merge (test exit ${exitCode})`, { timeout: 30000 }, async (t) => {
+    const { repo, args } = fx.laneRun(t, [task(1), task(2), task(3)])
+    const resumed = ensure(repo.dir, args.runId, 'task-1')
+    commitIn(repo, repo.dir, 'verified.txt', 'verified\n', 'advance verified integration')
+    unitWithWork(repo, args, 2)
+    const base = tipOf(args)
+    const ready = path.join(args.runDir, 'tests-ready')
+    const release = path.join(args.runDir, 'tests-release')
+    setTestCommand(args, `touch '${ready}'; n=0; until test -f '${release}'; do
+      n=$((n + 1)); test "$n" -lt 200 || exit 2; sleep 0.05
+    done; exit ${exitCode}`)
+    const child = spawn(process.execPath, [WT_BIN, 'merge', args.runId, 'task-2'], {
+      cwd: repo.dir,
+      env: { ...process.env, AETHER_LANES_CONFIG: NO_LANES_CONFIG },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    let output = ''
+    child.stdout.on('data', (chunk) => (output += chunk))
+    const closed = new Promise((resolve) => child.once('close', resolve))
+    let provisional
+    try {
+      const deadline = Date.now() + 5000
+      while (!fs.existsSync(ready) && Date.now() < deadline) await pause(20)
+      assert.ok(fs.existsSync(ready), 'merge tests did not reach the barrier')
+      provisional = tipOf(args)
+      assert.notEqual(provisional, base)
+      const marker = path.join(args.runDir, 'unverified', 'task-2.json')
+      assert.deepEqual(JSON.parse(fs.readFileSync(marker, 'utf8')), { before: base, commit: provisional })
+      assert.equal(ensure(repo.dir, args.runId, 'task-1').path, resumed.path)
+      const created = work.prepareImplementer(repo.dir, args.runId, 'task-3')
+      for (const workdir of [resumed.path, created.workdir]) {
+        assert.equal(repo.git('-C', workdir, 'rev-parse', 'HEAD'), base)
+      }
+      assert.ok(fs.existsSync(lockOf(args)))
+      assert.equal(tipOf(args), provisional)
+    } finally {
+      fs.writeFileSync(release, '')
+      await closed
+    }
+    const result = JSON.parse(output)
+    assert.equal(result.merged, exitCode === 0)
+    if (exitCode !== 0) assert.equal(result.reverted, true)
+    const expected = exitCode === 0 ? provisional : base
+    assert.equal(tipOf(args), expected)
+    for (const id of ['task-1', 'task-3']) {
+      const unit = ensure(repo.dir, args.runId, id)
+      assert.equal(repo.git('-C', unit.path, 'rev-parse', 'HEAD'), expected)
+    }
+  })
+}

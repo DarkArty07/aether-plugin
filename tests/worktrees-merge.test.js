@@ -657,15 +657,17 @@ test('a buried unverified commit is refused and nothing is reset (issue #2)', as
   assert.equal(fs.readFileSync(path.join(repo.dir, 'src', 't2', 'note.js'), 'utf8'), 'note\n')
 })
 
-test('ensure refuses a new unit after a merge dies with a pending marker', async (t) => {
+test('ensure starts a new unit at the verified parent after a merge dies', async (t) => {
   const { repo, args, unit } = setup(t)
   commitIn(repo, unit.path, 'src/t1/a.js', 'one\n', 'add a')
   await cutDuringTests(t, repo, args)
   const tip = repo.git('rev-parse', 'HEAD')
 
-  assert.throws(() => ensure(repo.dir, args.runId, 'task-2'), /unverified.*retry/i)
+  // Exercise the legacy marker format left by older versions.
+  writeUnverifiedMarker(repo.dir, args.runId, 'task-1', tip)
+  const created = ensure(repo.dir, args.runId, 'task-2')
+  assert.equal(repo.git('-C', created.path, 'rev-parse', 'HEAD'), args.integration.base)
   assert.equal(repo.git('rev-parse', 'HEAD'), tip)
-  assert.equal(repo.git('branch', '--list', `aether/${args.runId}/task-2`), '')
   assert.equal(readMarker(args.runDir, 'task-1').commit, tip)
   assert.equal(fs.existsSync(path.join(args.runDir, 'merging')), false)
 })
@@ -676,7 +678,7 @@ test("another unit's merge is refused with unverified-other and runs no tests (i
   const other = ensure(repo.dir, args.runId, 'task-2')
   await cutDuringTests(t, repo, args)
   const mergeCommit = repo.git('rev-parse', 'HEAD')
-  assert.throws(() => ensure(repo.dir, args.runId, 'task-2'), /unverified.*retry/i)
+  assert.equal(ensure(repo.dir, args.runId, 'task-2').path, other.path)
   assert.equal(repo.git('-C', other.path, 'rev-parse', 'HEAD'), args.integration.base)
   const signal = path.join(args.runDir, 'tests-ran')
   setTestCommand(args.runDir, `touch ${shQuote(signal)}; true`)
@@ -794,7 +796,8 @@ test("a marker of a task left out of the graph still refuses another unit's merg
   assert.equal(narrowed.tasks['task-1'], undefined)
   assert.ok(narrowed.tasks['task-2'])
   assert.equal(readMarker(args.runDir, 'task-1').commit, mergeCommit)
-  assert.throws(() => ensure(repo.dir, args.runId, 'task-2'), /unverified.*retry/i)
+  assert.equal(ensure(repo.dir, args.runId, 'task-2').path, other.path)
+  assert.equal(repo.git('-C', other.path, 'rev-parse', 'HEAD'), args.integration.base)
   const signal = path.join(args.runDir, 'tests-ran')
   setTestCommand(args.runDir, `touch ${shQuote(signal)}; true`)
   commitIn(repo, other.path, 'src/t2/a.js', 'two\n', 'add b')
