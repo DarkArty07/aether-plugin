@@ -1,3 +1,5 @@
+// #362 no real. Normal test completion removes its temporary directory and scratch HOME.
+// Evidencia: child processes run a test using tempDir and load the helper, then their paths are absent after exit.
 'use strict'
 
 const test = require('node:test')
@@ -13,8 +15,6 @@ function child(source, extra = {}) {
   return result.stdout.trim()
 }
 
-// #362 no real. Normal test completion removes its temporary directory and scratch HOME.
-// Evidencia: child processes run a test using tempDir and load the helper, then their paths are absent after exit.
 test('#362: a test that uses tempDir leaves no directory behind after its run', () => {
   const output = child(`const test = require('node:test'); const { tempDir } = require('./tests/helpers'); test('fixture', t => console.log('DIR=' + tempDir(t)))`)
   const dir = /^DIR=(.+)$/m.exec(output)?.[1]
@@ -36,7 +36,7 @@ for (const name of names) {
 }
 test('#385: with the three variables set in the parent, the session-dependent lib of the helper behaves as with none', () => {
   const source = `require('./tests/helpers'); console.log(require('./plugins/aether/lib/run').currentHarness())`
-  const clean = Object.fromEntries(names.map(name => [name, '']))
-  const set = Object.fromEntries(names.map(name => [name, 'synthetic-id']))
+  const clean = Object.fromEntries([...names, 'ANTIGRAVITY_CLI_ALIAS', 'GEMINI_CLI'].map(name => [name, undefined]))
+  const set = { ...clean, ...Object.fromEntries(names.map(name => [name, 'synthetic-id'])) }
   assert.equal(child(source, set), child(source, clean))
 })
