@@ -340,6 +340,46 @@ test('provisional gap is trimmed without rewriting awake state', (t) => {
   const awake = { last: T0, gaps: [], staleSince: now }
   fs.writeFileSync(awakeFile(s.repo, a.run.id), JSON.stringify(awake))
   integrations(s, 'swarm', [T0 + 20 * MIN, T0 + 40 * MIN, T0 + HOUR])
+  const peek = autonomy.statusPeek(s.repo.dir, { session: A, dataDir: s.dataDir, now })
+  assert.deepEqual([peek.hours.paused, peek.hours.elapsed], [2, 1])
+  assert.deepEqual(readAwake(s.repo, a.run.id), awake)
   assert.equal(statusAt(s, A, now).hours.paused, 2)
   assert.deepEqual(readAwake(s.repo, a.run.id), awake)
+})
+
+test('dos pausas de cuota y la cola de una suspensión solapadas descuentan cada minuto una vez', t => {
+  const s = setupRuns(t)
+  const a = s.open(A, {}, T0)
+  const at = minutes => new Date(T0 + minutes * MIN).toISOString()
+  s.patch(a.run.id, run => {
+    run.quotaPauses = [
+      { started: at(60), resumed: at(100) },
+      { started: at(90), resumed: at(120) },
+    ]
+  })
+  autonomy.recordBeat(s.repo.dir, A, T0, { dataDir: s.dataDir })
+  integrations(s, 'swarm', [T0 + 45 * MIN, T0 + 90 * MIN])
+  autonomy.recordBeat(s.repo.dir, A, T0 + 3 * HOUR, { dataDir: s.dataDir })
+  assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [[T0 + 90 * MIN, T0 + 3 * HOUR]])
+  const st = statusAt(s, A, T0 + 3 * HOUR)
+  assert.deepEqual([st.hours.paused, st.hours.elapsed], [2, 1])
+})
+
+test('al continuar se usa el registro elegido y la sesión anterior, no señales ajenas o rechazadas', t => {
+  const s = setupRuns(t)
+  const a = s.open(A, {}, T0)
+  const dataDir = path.join(s.dataDir, 'separate')
+  const dir = path.join(dataDir, 'delegates')
+  fs.mkdirSync(dir, { recursive: true })
+  const entries = [
+    { kind: 'launch', session: A, time: T0 + 30 * MIN },
+    { kind: 'result', session: 'unrelated', time: T0 + 75 * MIN },
+    { kind: 'launch', session: A, time: T0 + 90 * MIN, launchKind: 'refused' },
+    { kind: 'result', session: A, time: T0 + 120 * MIN },
+  ]
+  fs.writeFileSync(path.join(dir, 'log.jsonl'), entries.map(e => JSON.stringify(e)).join('\n') + '\n')
+  autonomy.recordBeat(s.repo.dir, A, T0, { dataDir })
+  const result = autonomy.continueRun(s.repo.dir, a.run.id, { session: B, dataDir, now: T0 + 125 * MIN })
+  assert.equal(result.ok, true)
+  assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [[T0 + 30 * MIN, T0 + 120 * MIN]])
 })

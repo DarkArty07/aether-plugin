@@ -847,37 +847,55 @@ function lastActivity(run, paths) {
 // interval is kept in awake.json so that pausedMsOf discounts it from the hours of the run. A beat is not activity.
 const AWAKE_BEAT_MS = 60 * 1000
 const AWAKE_GAP_MS = 10 * 60 * 1000
+// Entre dos marcas de trabajo se toleran más de diez minutos de silencio del Lead (#394).
+// Un intervalo largo sin actividad, incluso en mitad de un swarm, sigue siendo una pausa (#357).
 const WORK_GAP_MS = 60 * 60 * 1000
 
 function workedGaps(mainRoot, run, dataDir, last, now) {
   const sessions = runSessions(run)
-  const marks = readAllEntries(dataDir).filter((e) => sessions.has(e.session) && (isLaunch(e) || e.kind === 'result') && Number.isFinite(e.time)).map((e) => e.time)
-  const root = path.join(mainRoot, '.aether', 'runs')
-  let dirs = []
-  try { dirs = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()) } catch {}
+  const marks = []
+  function credit(time) {
+    if (Number.isFinite(time) && time > last && time < now) marks.push(time)
+  }
+  for (const entry of readAllEntries(dataDir, { since: last })) {
+    if (sessions.has(entry.session) && (isLaunch(entry) || entry.kind === 'result')) credit(entry.time)
+  }
+
+  // Un cierre puede retirar el árbol mientras lo leemos. No seguir enlaces ni contar la
+  // contabilidad de un delegado como actividad del swarm: para eso está el registro anterior.
+  function entries(dir) {
+    try { return fs.readdirSync(dir, { withFileTypes: true }) } catch { return [] }
+  }
   function visit(dir) {
-    let entries
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
-    for (const entry of entries) {
+    for (const entry of entries(dir)) {
       const file = path.join(dir, entry.name)
       if (entry.isDirectory()) visit(file)
-      else if (entry.isFile()) { try { marks.push(fs.statSync(file).mtimeMs) } catch {} }
+      else if (entry.isFile()) {
+        try { credit(fs.statSync(file).mtimeMs) } catch { /* el archivo ya se retiró */ }
+      }
     }
   }
-  for (const dir of dirs) {
+  const root = path.join(aetherDir(mainRoot), 'runs')
+  for (const dir of entries(root)) {
+    if (!dir.isDirectory()) continue
     const location = path.join(root, dir.name)
     try {
       if (isDelegateRunGraph(JSON.parse(fs.readFileSync(path.join(location, 'graph.json'), 'utf8')))) continue
-    } catch {}
+    } catch (error) {
+      if (error.code !== 'ENOENT') continue
+    }
     let session = null
-    try { session = JSON.parse(fs.readFileSync(path.join(location, 'state.json'), 'utf8')).session } catch {}
+    try {
+      session = JSON.parse(fs.readFileSync(path.join(location, 'state.json'), 'utf8')).session
+    } catch (error) {
+      if (error.code !== 'ENOENT') continue
+    }
     if (!session || sessions.has(session)) visit(location)
   }
-  const inside = marks.filter((m) => m > last && m < now).sort((a, b) => a - b)
-  if (!inside.length) return [[last, now]]
+  if (!marks.length) return [[last, now]]
   const gaps = []
   let previous = last
-  for (const mark of inside) {
+  for (const mark of marks.sort((a, b) => a - b)) {
     if (mark - previous > WORK_GAP_MS) gaps.push([previous, mark])
     previous = mark
   }
