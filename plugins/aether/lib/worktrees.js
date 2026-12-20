@@ -168,18 +168,96 @@ function ensure(cwd, runId, taskId) {
   const { mainRoot, gitCommonDir } = repoPaths(cwd)
   const graph = loadGraph(mainRoot, runId)
   if (!graph.tasks[taskId]) throw new Error(`${taskId} is not in run ${runId}`)
-  // A unit must never inherit an integration commit that may still be rolled back by its tests.
-  const file = mergeLockFile(mainRoot, runId)
-  const integrationTip = withMergeLock(file, () => {
-    const pending = markerTaskIds(mainRoot, runId)
-    if (pending.length) {
-      throw new Error(`integration has unverified markers for ${pending.join(', ')}; retry ensure after recovery`)
-    }
-    const tip = git(['rev-parse', '--verify', `refs/heads/${graph.integration.branch}^{commit}`], mainRoot, { allowFail: true })
-    if (tip.status !== 0) throw new Error('integration tip could not be verified; retry ensure after recovery')
-    return tip.stdout.trim()
-  }, { retries: 2, requireRelease: true })
+  const integrationTip = verifiedUnitBase(mainRoot, graph, runId)
   return ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId, integrationTip)
+}
+
+function verifiedUnitBase(mainRoot, graph, runId) {
+  const file = mergeLockFile(mainRoot, runId)
+  const read = (exclusive) => readUnitBase(mainRoot, graph, runId, exclusive)
+  const markedBase = read(false)
+  if (markedBase) return markedBase
+
+  let acquired = false
+  try {
+    return withMergeLock(file, () => {
+      acquired = true
+      return read(true)
+    }, { retries: 2, requireRelease: true })
+  } catch (err) {
+    if (acquired || err.message !== MERGE_LOCK_BUSY) throw err
+    // A merge may have published its marker while ensure was waiting for the lock.
+    const base = read(false)
+    if (base) return base
+    throw err
+  }
+}
+
+function readUnitBase(mainRoot, graph, runId, exclusive) {
+  const markers = () => markerTaskIds(mainRoot, runId)
+    .map((id) => [id, markerRecord(mainRoot, runId, id, { raw: true })])
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const pending = markers()
+      if (!exclusive && (pending.length === 0 || !isFreshLock(readMergeLock(mergeLockFile(mainRoot, runId))))) return null
+      const ref = `refs/heads/${graph.integration.branch}`
+      const integration = git(['show-ref', '--verify', '--hash', ref], mainRoot, { allowFail: true })
+      const tip = integration.status === 0 ? integration.stdout : null
+      if (JSON.stringify(pending) !== JSON.stringify(markers())) continue
+      if (tip && pending.length === 0) return tip
+      if (tip && pending.length === 1) {
+        const [id, raw] = pending[0]
+        const base = markerUnitBase(mainRoot, runId, id, raw, tip)
+        if (base) return base
+      }
+      break
+    } catch (err) {
+      // The marker directory or an entry can vanish while the merge clears it.
+      if (err.code !== 'ENOENT') throw err
+    }
+  }
+  throw new Error('integration has unverified state without a proven base; retry ensure after recovery')
+}
+
+function markerUnitBase(mainRoot, runId, taskId, raw, tip) {
+  let marker
+  try { marker = JSON.parse(raw) } catch { return null }
+  if (!marker) return null
+  const { before, commit } = marker
+  const isSha = (value) => typeof value === 'string' && value.length === tip.length && /^[0-9a-f]+$/.test(value)
+  if (before != null && !isSha(before)) return null
+  if (commit != null && !isSha(commit)) return null
+  if (!before && !commit) return null
+
+  const branch = run.unitBranch(runId, taskId)
+  const ref = `refs/heads/${branch}`
+  const subject = `Merge ${branch}`
+  const mergeParent = (sha) => {
+    const result = git(['show', '-s', '--format=%P%n%s', sha], mainRoot, { allowFail: true })
+    if (result.status !== 0) return null
+    const [parents, actualSubject] = result.stdout.split('\n')
+    const [first, second, extra] = parents.split(' ')
+    if (!second || extra || actualSubject !== subject) return null
+    const unitTip = git(['show-ref', '--verify', '--hash', ref], mainRoot, { allowFail: true })
+    if (unitTip.status !== 0) return null
+    if (unitTip.stdout === second) return first
+    // A relaunch can move the unit's tip. Its branch reflog can still identify
+    // the exact merged tip, even when the current tip includes other branches.
+    const tips = git(['reflog', 'show', '--format=%H', ref], mainRoot, { allowFail: true })
+    return tips.status === 0 && tips.stdout.split('\n').includes(second) ? first : null
+  }
+
+  const base = commit ? mergeParent(commit) : before
+  if (!base || (before && base !== before)) return null
+  // Before the merge commit, or just after rollback, the branch is at the recorded base.
+  if (tip === base) return before ? base : null
+
+  // The first commit after the base on the captured first-parent chain must be this unit's merge.
+  const history = git(['rev-list', '--first-parent', '--reverse', `${base}..${tip}`], mainRoot, { allowFail: true })
+  if (history.status !== 0 || !history.stdout) return null
+  const first = history.stdout.split('\n')[0]
+  if (commit) return first === commit ? base : null
+  return mergeParent(first) === base ? base : null
 }
 
 function ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId, integrationTip) {
@@ -373,15 +451,15 @@ function unverifiedMarker(mainRoot, runId, taskId) {
   return path.join(run.runDir(mainRoot, runId), 'unverified', `${taskId}.json`)
 }
 
-// `before` is the integration tip the merge is about to be made on. It is recorded only on the
-// first write, which has no commit yet: a later fallback may take a merge only when that tip is
-// its first parent, so an older verified merge of the same unit is not that commit (issue #2).
+// `before` is the integration tip the merge is about to be made on. It is recorded on the
+// first write and preserved when the commit is filled in. A fallback matches only a merge
+// with that first parent, so it cannot take an older verified merge of the unit (issue #2).
 function writeUnverifiedMarker(mainRoot, runId, taskId, commit, before = null) {
   const file = unverifiedMarker(mainRoot, runId, taskId)
   const dir = path.dirname(file)
   fs.mkdirSync(dir, { recursive: true })
   const body = { commit: commit || null }
-  if (!commit && before) body.before = before
+  if (before) body.before = before
   const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`)
   fs.writeFileSync(tmp, `${JSON.stringify(body)}\n`)
   fs.renameSync(tmp, file)
@@ -400,8 +478,9 @@ function clearUnverifiedMarker(mainRoot, runId, taskId) {
 
 // The marker's record, or null when there is no file. A kill can leave a half-written file;
 // that still counts as a marker, with no commit of its own.
-function markerRecord(mainRoot, runId, taskId) {
+function markerRecord(mainRoot, runId, taskId, { raw = false } = {}) {
   const file = unverifiedMarker(mainRoot, runId, taskId)
+  if (raw) return fs.readFileSync(file, 'utf8')
   if (!exists(file)) return null
   try {
     const marker = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -1113,7 +1192,7 @@ function mergeUnit(mainRoot, graph, runId, taskId, { timeoutMs = 15 * 60 * 1000 
   }
 
   const mergedCommit = head(integration)
-  writeUnverifiedMarker(mainRoot, runId, taskId, mergedCommit)
+  writeUnverifiedMarker(mainRoot, runId, taskId, mergedCommit, before)
   return settleMerge(mainRoot, graph, runId, taskId, integration, before, { timeoutMs, commit: mergedCommit })
 }
 

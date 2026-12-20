@@ -454,3 +454,132 @@ test('ensure reports a staged local change that blocks a divergent merge', (t) =
   assert.deepEqual(ensure(repo.dir, args.runId, 'task-1').conflict, ['staged.txt'])
   assert.equal(repo.git('-C', unit.path, 'status', '--porcelain'), 'A  staged.txt')
 })
+
+test('ensure refuses ambiguous markers before saving staged or local work', (t) => {
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1), task(2), task(3)]))
+  const unit = ensure(repo.dir, args.runId, 'task-1')
+  const head = repo.git('-C', unit.path, 'rev-parse', 'HEAD')
+  const owned = path.join(unit.path, 'src/t1/a.js')
+  fs.mkdirSync(path.dirname(owned), { recursive: true })
+  fs.writeFileSync(owned, 'staged')
+  repo.git('-C', unit.path, 'add', 'src/t1/a.js')
+  fs.writeFileSync(owned, 'local')
+
+  const dir = path.join(args.runDir, 'unverified')
+  fs.mkdirSync(dir)
+  const marker = path.join(dir, 'task-2.json')
+  for (const records of [
+    ['{'],
+    [JSON.stringify({ commit: head })],
+    [JSON.stringify({ before: head }), JSON.stringify({ before: head })],
+  ]) {
+    fs.writeFileSync(marker, records[0])
+    if (records[1]) fs.writeFileSync(path.join(dir, 'task-3.json'), records[1])
+    assert.throws(() => ensure(repo.dir, args.runId, 'task-1'), /unverified.*retry/i)
+    assert.equal(repo.git('-C', unit.path, 'rev-parse', 'HEAD'), head)
+    assert.equal(repo.git('-C', unit.path, 'show', ':src/t1/a.js'), 'staged')
+    assert.equal(fs.readFileSync(owned, 'utf8'), 'local')
+  }
+})
+
+test('ensure rejects a foreign second parent even when the merge subject names the unit', (t) => {
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1), task(2)]))
+  const unit = ensure(repo.dir, args.runId, 'task-1')
+  commitIn(repo, unit.path, 'src/t1/a.js', 'one\n', 'unit work')
+  const before = repo.git('rev-parse', 'HEAD')
+  repo.git('switch', '-c', 'foreign')
+  commitIn(repo, repo.dir, 'foreign.txt', 'foreign\n', 'foreign work')
+  repo.git('switch', 'feature/x')
+  repo.git('merge', '--no-ff', '-m', `Merge ${unit.branch}`, 'foreign')
+  const commit = repo.git('rev-parse', 'HEAD')
+  assert.equal(repo.git('rev-parse', 'HEAD^2'), repo.git('rev-parse', 'foreign'))
+  assert.notEqual(repo.git('rev-parse', 'HEAD^2'), repo.git('rev-parse', unit.branch))
+
+  const marker = path.join(args.runDir, 'unverified', 'task-1.json')
+  fs.mkdirSync(path.dirname(marker))
+  const next = path.join(path.dirname(unit.path), 'task-2')
+  for (const record of [{ before, commit: null }, { before, commit }, { commit }]) {
+    const raw = JSON.stringify(record)
+    fs.writeFileSync(marker, raw)
+    assert.throws(() => ensure(repo.dir, args.runId, 'task-2'), /unverified.*retry/i)
+    assert.equal(fs.existsSync(next), false)
+    assert.equal(repo.git('for-each-ref', '--format=%(refname)', `refs/heads/aether/${args.runId}/task-2`), '')
+    assert.equal(repo.git('rev-parse', 'HEAD'), commit)
+    assert.equal(fs.readFileSync(marker, 'utf8'), raw)
+  }
+})
+
+test('ensure rejects a tag that imitates a missing unit branch', (t) => {
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1), task(2)]))
+  const branch = `aether/${args.runId}/task-1`
+  const before = repo.git('rev-parse', 'HEAD')
+  repo.git('switch', '-c', 'foreign')
+  commitIn(repo, repo.dir, 'foreign.txt', 'foreign\n', 'foreign work')
+  repo.git('switch', 'feature/x')
+  repo.git('merge', '--no-ff', '-m', `Merge ${branch}`, 'foreign')
+  repo.git('tag', `refs/heads/${branch}`, 'foreign')
+
+  const commit = repo.git('rev-parse', 'HEAD')
+  const marker = path.join(args.runDir, 'unverified', 'task-1.json')
+  fs.mkdirSync(path.dirname(marker))
+  fs.writeFileSync(marker, JSON.stringify({ before, commit }))
+  assert.throws(() => ensure(repo.dir, args.runId, 'task-2'), /unverified.*retry/i)
+  assert.equal(repo.git('for-each-ref', '--format=%(refname)', `refs/heads/aether/${args.runId}/task-2`), '')
+})
+
+test('ensure accepts valid markers after the merge unit advances', (t) => {
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1), task(2), task(3), task(4)]))
+  const unit = ensure(repo.dir, args.runId, 'task-1')
+  const before = repo.git('rev-parse', 'HEAD')
+  commitIn(repo, unit.path, 'src/t1/a.js', 'one\n', 'unit work')
+  const { merged, commit } = merge(repo.dir, args.runId, 'task-1')
+  assert.equal(merged, true)
+  // The merged tip is now recorded in the unit ref's reflog.
+  commitIn(repo, unit.path, 'src/t1/a.js', 'two\n', 'more unit work')
+
+  const marker = path.join(args.runDir, 'unverified', 'task-1.json')
+  fs.mkdirSync(path.dirname(marker))
+  const records = [{ commit }, { before, commit: null }, { before, commit }]
+  for (const [index, record] of records.entries()) {
+    fs.writeFileSync(marker, JSON.stringify(record))
+    const created = ensure(repo.dir, args.runId, `task-${index + 2}`)
+    assert.equal(created.created, true)
+    assert.equal(repo.git('-C', created.path, 'rev-parse', 'HEAD'), before)
+  }
+})
+
+test('ensure retries when the marker is filled in during the snapshot', (t) => {
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1), task(2)]))
+  const unit = ensure(repo.dir, args.runId, 'task-1')
+  const before = repo.git('rev-parse', 'HEAD')
+  commitIn(repo, unit.path, 'src/t1/a.js', 'one\n', 'unit work')
+  const result = merge(repo.dir, args.runId, 'task-1')
+  assert.equal(result.merged, true)
+
+  const marker = path.join(args.runDir, 'unverified', 'task-1.json')
+  fs.mkdirSync(path.dirname(marker))
+  fs.writeFileSync(marker, JSON.stringify({ before, commit: null }))
+  const lock = path.join(args.runDir, 'merging')
+  const holder = JSON.stringify({ pid: process.pid, time: Date.now() })
+  fs.writeFileSync(lock, holder)
+  const read = fs.readFileSync
+  let reads = 0
+  t.mock.method(fs, 'readFileSync', (file, ...args) => {
+    const contents = read(file, ...args)
+    if (file === marker && ++reads === 1) {
+      fs.writeFileSync(marker, JSON.stringify({ before, commit: result.commit }))
+    }
+    return contents
+  })
+
+  const created = ensure(repo.dir, args.runId, 'task-2')
+  assert.equal(reads, 4)
+  assert.equal(read(lock, 'utf8'), holder)
+  assert.equal(repo.git('-C', created.path, 'rev-parse', 'HEAD'), before)
+  assert.equal(repo.git('rev-parse', 'HEAD'), result.commit)
+})
