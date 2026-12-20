@@ -215,9 +215,10 @@ function commitOwnedWork(worktree, task, taskId) {
   const left = pending.filter((file) => !committed.includes(file))
   if (committed.length > 0) {
     // -A with paths also stages a deletion. Without an identity of its own, the repository's commit would fail.
-    git(['add', '-A', '--', ...committed], worktree)
+    git(['--literal-pathspecs', 'add', '-A', '--', ...committed], worktree)
     const identity = git(['config', 'user.email'], worktree, { allowFail: true }).stdout === '' ? ['-c', 'user.name=Aether', '-c', 'user.email=aether@localhost'] : []
-    git([...identity, 'commit', '--no-verify', '-q', '-m', `aether: ${taskId} work saved without its report`], worktree)
+    // Conservar en el índice los cambios ya preparados que no pertenecen a esta unidad.
+    git([...identity, '--literal-pathspecs', 'commit', '--only', '--no-verify', '-q', '-m', `aether: ${taskId} work saved without its report`, '--', ...committed], worktree)
   }
   return { committed, left }
 }

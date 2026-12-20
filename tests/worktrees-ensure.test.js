@@ -259,6 +259,28 @@ test('ensure keeps unit commits when the integration advances without conflict',
   assert.equal(fs.readFileSync(path.join(unit.path, 'src/t1/own.txt'), 'utf8'), 'own\n')
 })
 
+test('ensure saves only owned work when an unrelated staged edit blocks the advance (#363)', (t) => {
+  const repo = makeRepo(t)
+  commitIn(repo, repo.dir, 'clash.txt', 'base\n', 'base')
+  const args = compile(repo, plan([task(1)]))
+  const unit = ensure(repo.dir, args.runId, 'task-1')
+  const git = (...argv) => repo.git('-C', unit.path, ...argv)
+  fs.mkdirSync(path.join(unit.path, 'src/t1'), { recursive: true })
+  fs.writeFileSync(path.join(unit.path, 'src/t1/own.txt'), 'own\n')
+  fs.writeFileSync(path.join(unit.path, 'clash.txt'), 'staged\n')
+  git('add', 'clash.txt')
+  fs.writeFileSync(path.join(unit.path, 'clash.txt'), 'local\n')
+  commitIn(repo, repo.dir, 'clash.txt', 'integration\n', 'integrate other work')
+
+  const result = ensure(repo.dir, args.runId, 'task-1')
+  assert.equal(result.salvaged, true)
+  assert.deepEqual(result.conflict, ['clash.txt'])
+  assert.equal(git('show', 'HEAD:src/t1/own.txt'), 'own')
+  assert.equal(git('show', 'HEAD:clash.txt'), 'base')
+  assert.equal(git('show', ':clash.txt'), 'staged')
+  assert.equal(fs.readFileSync(path.join(unit.path, 'clash.txt'), 'utf8'), 'local\n')
+})
+
 test('ensure reports a local change blocking integration without losing it', (t) => {
   const repo = makeRepo(t)
   commitIn(repo, repo.dir, 'clash.txt', 'base\n', 'base')
