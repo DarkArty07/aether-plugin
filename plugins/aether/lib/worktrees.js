@@ -167,6 +167,17 @@ function ensure(cwd, runId, taskId) {
   const { mainRoot, gitCommonDir } = repoPaths(cwd)
   const graph = loadGraph(mainRoot, runId)
   if (!graph.tasks[taskId]) throw new Error(`${taskId} is not in run ${runId}`)
+  // A unit must never inherit an integration commit that may still be rolled back by its tests.
+  const file = mergeLockFile(mainRoot, runId)
+  const lock = takeMergeLock(file)
+  try {
+    return ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId)
+  } finally {
+    dropMergeLock(file, lock)
+  }
+}
+
+function ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId) {
   run.ensureExcluded(gitCommonDir)
   const worktree = run.unitWorktree(mainRoot, runId, taskId)
   const branch = run.unitBranch(runId, taskId)
@@ -630,9 +641,9 @@ function changedFiles(mainRoot, base, branch) {
 
 // ---- The merge lock ----
 // A merge commits on the integration branch before it runs the tests, and resets the branch when they
-// fail. For its whole duration it holds <runDir>/merging, {pid, time}, so that the checks of a lane
-// call read the branch and the integration worktree only between merges. A lock whose process is
-// gone, or that is older than 30 minutes, is stale.
+// fail. For its whole duration it holds <runDir>/merging, {pid, time}. Unit setup takes the same
+// lock before using the integration tip, and lane checks read only between merges. A lock whose
+// process is gone, or that is older than 30 minutes, is stale.
 
 const MERGE_LOCK_STALE_MS = 30 * 60 * 1000
 const MERGE_WAIT_MS = 30 * 60 * 1000

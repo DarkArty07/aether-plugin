@@ -195,6 +195,29 @@ test('ensure advances a reused unit branch to the integration tip', (t) => {
   assert.ok(fs.existsSync(path.join(first.path, 'other.txt')))
 })
 
+test('ensure advances a reused branch only after a failing integration merge rolls back', (t) => {
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1), task(2)]))
+  const unit = ensure(repo.dir, args.runId, 'task-1')
+  commitIn(repo, repo.dir, 'verified.txt', 'verified\n', 'integrate verified work')
+  const verified = repo.git('rev-parse', 'HEAD')
+  const lock = path.join(args.runDir, 'merging')
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, time: Date.now() }))
+  commitIn(repo, repo.dir, 'unverified.txt', 'unverified\n', 'integrate unverified work')
+
+  // Roll back when ensure waits for the lock, without sleeping or racing another process.
+  t.mock.method(Atomics, 'wait', () => {
+    repo.git('reset', '--hard', verified)
+    fs.unlinkSync(lock)
+    return 'timed-out'
+  })
+
+  assert.equal(ensure(repo.dir, args.runId, 'task-1').advanced, true)
+  assert.equal(repo.git('-C', unit.path, 'rev-parse', 'HEAD'), verified)
+  assert.equal(fs.existsSync(path.join(unit.path, 'unverified.txt')), false)
+  assert.equal(fs.existsSync(lock), false)
+})
+
 test('ensure reports a conflict, aborts the merge and leaves the branch intact', (t) => {
   const repo = makeRepo(t)
   commitIn(repo, repo.dir, 'clash.txt', 'base\n', 'base')
