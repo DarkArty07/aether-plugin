@@ -60,12 +60,17 @@ test('known failures are named in the evidence', async (t) => {
   assert.match(supervisions(run)[0].prompt, /Known failures: tests\/old\.test\.js/)
 })
 
-test('a test run cut at the limit is a gate failure with the finding npm test: superó el tiempo límite', async (t) => {
+test('a test run cut at the limit stays unverified without supervision or a rise (#360)', async (t) => {
   const cut = { ...failing('npm test', 'superó el tiempo límite'), timedOut: true }
   const run = await runWorkflow(one(t), { ops: gateOn(1, cut) })
-  assert.match(attempts(run)[1].prompt, /npm test/)
-  assert.match(attempts(run)[1].prompt, /superó el tiempo límite/)
-  assert.equal(unitOf(run).ladder.rises.failed, 1)
+  assert.ifError(run.error)
+  assert.equal(attempts(run).length, 1)
+  assert.equal(supervisions(run).length, 0)
+  const u = unitOf(run)
+  assert.equal(u.status, 'blocked')
+  assert.match(u.reason, /gate-cut: .*unverified/)
+  assert.equal(u.ladder.gateRejections, 1)
+  assert.deepEqual(u.ladder.rises, { failed: 0, infeasible: 0 })
 })
 
 test('the same gate finding twice rises two rungs without blocking', async (t) => {
