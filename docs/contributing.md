@@ -115,14 +115,16 @@ This repository also declares project plan rules in `.specify/plan-rules.json`. 
 
 ### Release
 
-While the major version is 0, a minor version (`0.Y.0`) may break compatibility, and the changelog says so explicitly.
+From 1.0.0, a minor version (`1.Y.0`) does not break the compatible contract and only a major version (`X.0.0`) may; support for other hosts arrives in major versions, not in minor ones.
+
+The contract covers the Aether bins, spec, plan and tasks formats, userConfig options, and the formats of `~/.aether/` and `.agents/`. For updating from 0.56.0 and rollback to 0.56.0, see [Maintenance](guide/maintenance.md#update-pin-roll-back-and-uninstall).
 
 1. bump `"version"` in `plugins/aether/.claude-plugin/plugin.json`, the version that `tests/launcher.test.js` pins, the `Version X.Y.Z` line of the README, the first `Version X.Y.Z:` line of the [changelog](changelog.md) and both version labels in `site/index.html` (header and footer). Include any `## Unreleased` entry in that changelog entry. The documentation and site tests check these values.
-2. run `npm run check`;
-3. merge to `main`;
-4. in the main checkout, run `claude plugin tag plugins/aether`, which creates the tag `aether--v<version>`;
-5. push `main` and the tag;
-6. users update with `claude plugin update aether@aether-plugin`.
+3. run `npm run check`;
+4. merge to `main`;
+5. in the main checkout, run `claude plugin tag plugins/aether`, which creates the tag `aether--v<version>`;
+6. push `main` and the tag;
+7. users update with `claude plugin update aether@aether-plugin`.
 
 ## The website
 

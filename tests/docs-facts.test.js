@@ -790,11 +790,17 @@ test('R17: no page presents Tier or Ladder as a field of the plan, and the contr
   assert.match(shown[1], /"warnings":\[\]\}$/)
 })
 
-test('R18: contributing.md tells apart npm test and npm run test:mod, and states the 0.x policy', () => {
+test('R18: contributing.md tells apart npm test and npm run test:mod, and states the 1.x policy', () => {
   const text = read('docs/contributing.md')
   assert.match(text, /`npm test` runs the bins, the libraries, the workflow scenarios and the documentation facts; it does not run the mod\./)
   assert.match(text, /`npm run test:mod` runs `claude plugin test plugins\/aether`: the mod, with the usage meter, ops and delegation, on the test engine with a simulated model\./)
-  assert.match(text, /While the major version is 0, a minor version \(`0\.Y\.0`\) may break compatibility, and the changelog says so explicitly\./)
+  assert.match(text, /From 1\.0\.0, a minor version \(`1\.Y\.0`\) does not break the compatible contract and only a major version \(`X\.0\.0`\) may/)
+  assert.doesNotMatch(text, /While the major version is 0/)
+})
+
+test('maintenance.md declares the 1.x contract, the update from 0.56.0 and the rollback to 0.56.0', () => {
+  const text = read('docs/guide/maintenance.md')
+  for (const need of ['1.x', '0.56.0', 'rollback', '~/.aether/', '.agents/', 'aether-plan']) assert.ok(text.includes(need), need)
 })
 
 test('R22: the Lead rules load and use EnterPlanMode and ExitPlanMode in an interactive session, never in claude -p, a subagent or an autonomous run', () => {
