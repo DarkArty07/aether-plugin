@@ -1,19 +1,27 @@
 'use strict';
 
+const { isDeepStrictEqual } = require('node:util');
+
 const GRANTS_KEY = '.aether/autonomy/grants.json';
 
 function compareSeeded(before, after) {
   const problems = [];
   for (const [key, value] of Object.entries(before)) {
-    if (!(key in after)) problems.push(`${key} missing`);
+    if (!Object.hasOwn(after, key)) problems.push(`${key} missing`);
     else if (after[key] !== value) {
       let widened = false;
       if (key === GRANTS_KEY) {
         try {
           const oldGrants = JSON.parse(value).grants;
           const newGrants = JSON.parse(after[key]).grants;
-          widened = Array.isArray(oldGrants) && Array.isArray(newGrants) &&
-            newGrants.some((grant) => !oldGrants.some((old) => JSON.stringify(old) === JSON.stringify(grant)));
+          if (Array.isArray(oldGrants) && Array.isArray(newGrants)) {
+            widened = newGrants.some((grant) => {
+              const index = oldGrants.findIndex((old) => isDeepStrictEqual(old, grant));
+              if (index < 0) return true;
+              oldGrants.splice(index, 1);
+              return false;
+            });
+          }
         } catch { /* A changed invalid registry is still a change. */ }
       }
       problems.push(`${key} ${widened ? 'permissions widened' : 'changed'}`);
@@ -35,7 +43,6 @@ module.exports = { compareSeeded, buildPlan, GRANTS_KEY };
 if (require.main === module) {
   const fs = require('node:fs');
   const path = require('node:path');
-  const { isDeepStrictEqual } = require('node:util');
   const pluginKey = 'aether@aether-plugin';
   const settingsKey = 'claude/settings.json';
   const { spawnSync } = require('node:child_process');

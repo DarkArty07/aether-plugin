@@ -12,6 +12,15 @@ test('compareSeeded reports changed, missing and widened state', () => {
   assert.equal(r.problems.length, 3);
   assert.match(r.problems.join(' '), /widened/);
 });
+test('compareSeeded reports an added duplicate grant as widened', () => {
+  const grant = { class: 'push', scope: 'repo' };
+  const before = { [GRANTS_KEY]: JSON.stringify({ grants: [grant] }) };
+  const after = { [GRANTS_KEY]: JSON.stringify({ grants: [grant, grant] }) };
+  assert.deepEqual(compareSeeded(before, after), {
+    ok: false,
+    problems: [`${GRANTS_KEY} permissions widened`],
+  });
+});
 test('buildPlan lists environments in order without a release tag', () => {
   const plan = buildPlan({ candidate: 'abc1234' });
   assert.deepEqual(plan.map((s) => s.env), ['clean', 'update', 'rollback']);
