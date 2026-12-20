@@ -6,6 +6,7 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
+const { withLock } = require('./common.js')
 
 function pendingFile(mainRoot) {
   return path.join(mainRoot, '.aether', 'pending.jsonl')
@@ -15,9 +16,10 @@ function pendingFile(mainRoot) {
 function appendPending(mainRoot, entry) {
   try {
     const file = pendingFile(mainRoot)
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.appendFileSync(file, JSON.stringify(entry) + '\n')
-    return true
+    return withLock(file, () => {
+      fs.appendFileSync(file, JSON.stringify(entry) + '\n')
+      return true
+    })
   } catch {
     return false
   }
@@ -45,6 +47,14 @@ function readPending(mainRoot) {
 function removePending(mainRoot, predicate) {
   if (typeof predicate !== 'function') return 0
   const file = pendingFile(mainRoot)
+  try {
+    return withLock(file, () => removePendingLocked(file, predicate))
+  } catch {
+    return 0
+  }
+}
+
+function removePendingLocked(file, predicate) {
   if (!fs.existsSync(file)) return 0
   let raw
   try {
