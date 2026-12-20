@@ -81,3 +81,21 @@ test('aether-wt usage names the hygiene verb, and hygiene sweeps the repository 
   assert.equal(r.json.reference.fetched, false)
   assert.deepEqual(r.json.removed, { worktrees: [], branches: [], remote: [] })
 })
+
+test('aether-wt ensure prints advanced and conflict as JSON fields', (t) => {
+  const repo = makeRepo(t)
+  commitIn(repo, repo.dir, 'clash.txt', 'base\n', 'base')
+  const args = compile(repo, plan([task(1), task(2)]))
+  const call = (id) => runBin(WT_BIN, ['ensure', args.runId, id], repo.dir)
+  const first = call('task-1').json
+  const second = call('task-2').json
+  commitIn(repo, second.path, 'clash.txt', 'unit\n', 'unit')
+  commitIn(repo, repo.dir, 'clash.txt', 'integration\n', 'integration')
+  const advanced = call('task-1')
+  assert.equal(advanced.status, 0, advanced.stdout)
+  assert.equal(advanced.json.advanced, true)
+  assert.equal(advanced.json.path, first.path)
+  const conflict = call('task-2')
+  assert.equal(conflict.status, 0, conflict.stdout)
+  assert.deepEqual(conflict.json.conflict, ['clash.txt'])
+})

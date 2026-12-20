@@ -8,6 +8,7 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
+const { spawnSync } = require('node:child_process')
 const { git, repoPaths, currentBranch, head } = require('./git.js')
 const { ownsCover } = require('./globs.js')
 const run = require('./run.js')
@@ -132,21 +133,61 @@ function recordSwarmDelivery(mainRoot, runId, taskId) {
   recordDelivery(mainRoot, lines)
 }
 
+function advanceUnit(worktree, integration) {
+  if (git(['merge-base', '--is-ancestor', integration, 'HEAD'], worktree, { allowFail: true }).status === 0) return {}
+  const merging = () => git(['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], worktree, { allowFail: true }).status === 0
+  if (merging()) throw new Error('cannot advance unit branch: a merge is already in progress')
+
+  // Let Git decide which local edits block the merge, including renames and directory collisions.
+  const result = spawnSync('git', ['-c', 'merge.autostash=false', 'merge', '--no-edit', '--no-overwrite-ignore', integration], {
+    cwd: worktree, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, maxBuffer: 64 * 1024 * 1024,
+  })
+  if (result.error) throw result.error
+  if (result.status === 0) return { advanced: true }
+  const conflicts = nulEntries(git(['diff', '--name-only', '--diff-filter=U', '-z'], worktree, { raw: true }).stdout)
+  if (merging()) {
+    git(['merge', '--abort'], worktree)
+    if (conflicts.length) return { conflict: conflicts.sort() }
+  }
+  const blockers = [...result.stderr.matchAll(/^(?:\t| {2})(.+)$/gm)].map((match) => match[1])
+  if (blockers.length) {
+    const local = uncommittedFiles(worktree)
+    const files = blockers.flatMap((blocker) => {
+      const matches = local.filter((file) => file === blocker || file.startsWith(`${blocker}/`))
+      return matches.length ? matches : [blocker]
+    })
+    return { conflict: [...new Set(files)].sort() }
+  }
+  throw new Error(`cannot advance unit branch: ${result.stderr || result.stdout}`)
+}
+
 function ensure(cwd, runId, taskId) {
   run.assertRunId(runId)
   run.assertTaskId(taskId)
   const { mainRoot, gitCommonDir } = repoPaths(cwd)
   const graph = loadGraph(mainRoot, runId)
   if (!graph.tasks[taskId]) throw new Error(`${taskId} is not in run ${runId}`)
+  // A unit must never inherit an integration commit that may still be rolled back by its tests.
+  const file = mergeLockFile(mainRoot, runId)
+  const lock = takeMergeLock(file)
+  try {
+    return ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId)
+  } finally {
+    dropMergeLock(file, lock)
+  }
+}
+
+function ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId) {
   run.ensureExcluded(gitCommonDir)
   const worktree = run.unitWorktree(mainRoot, runId, taskId)
   const branch = run.unitBranch(runId, taskId)
   if (exists(worktree)) {
     if (registeredWorktrees(mainRoot).includes(worktree)) {
       // Work an earlier attempt left uncommitted is committed on the branch before the worktree is handed back.
-      const { committed } = isWorktreeRoot(worktree) ? commitOwnedWork(worktree, graph.tasks[taskId], taskId) : { committed: [] }
+      const validRoot = isWorktreeRoot(worktree)
+      const { committed } = validRoot ? commitOwnedWork(worktree, graph.tasks[taskId], taskId) : { committed: [] }
       recordSwarmDelivery(mainRoot, runId, taskId)
-      return { path: worktree, branch, created: false, salvaged: committed.length > 0 }
+      return { path: worktree, branch, created: false, salvaged: committed.length > 0, ...(validRoot ? advanceUnit(worktree, graph.integration.branch) : {}) }
     }
     if (exists(path.join(worktree, '.git'))) {
       throw new Error(`refusing to remove ${worktree}: it has a .git entry but git does not list it as a worktree`)
@@ -157,11 +198,12 @@ function ensure(cwd, runId, taskId) {
   }
   fs.mkdirSync(path.dirname(worktree), { recursive: true })
   // --force also reuses a registry entry of this path whose directory was deleted by hand.
-  if (branchExists(mainRoot, branch)) git(['worktree', 'add', '--force', worktree, branch], mainRoot)
+  const reused = branchExists(mainRoot, branch)
+  if (reused) git(['worktree', 'add', '--force', worktree, branch], mainRoot)
   else git(['worktree', 'add', '--force', '-b', branch, worktree, graph.integration.branch], mainRoot)
   fs.mkdirSync(run.tmpDir(worktree), { recursive: true })
   recordSwarmDelivery(mainRoot, runId, taskId)
-  return { path: worktree, branch, created: true, salvaged: false }
+  return { path: worktree, branch, created: true, salvaged: false, ...(reused ? advanceUnit(worktree, graph.integration.branch) : {}) }
 }
 
 // Commits on the unit's branch what the task owns among the worktree's uncommitted files, and names the
@@ -173,9 +215,10 @@ function commitOwnedWork(worktree, task, taskId) {
   const left = pending.filter((file) => !committed.includes(file))
   if (committed.length > 0) {
     // -A with paths also stages a deletion. Without an identity of its own, the repository's commit would fail.
-    git(['add', '-A', '--', ...committed], worktree)
+    git(['--literal-pathspecs', 'add', '-A', '--', ...committed], worktree)
     const identity = git(['config', 'user.email'], worktree, { allowFail: true }).stdout === '' ? ['-c', 'user.name=Aether', '-c', 'user.email=aether@localhost'] : []
-    git([...identity, 'commit', '--no-verify', '-q', '-m', `aether: ${taskId} work saved without its report`], worktree)
+    // Conservar en el índice los cambios ya preparados que no pertenecen a esta unidad.
+    git([...identity, '--literal-pathspecs', 'commit', '--only', '--no-verify', '-q', '-m', `aether: ${taskId} work saved without its report`, '--', ...committed], worktree)
   }
   return { committed, left }
 }
@@ -599,9 +642,9 @@ function changedFiles(mainRoot, base, branch) {
 
 // ---- The merge lock ----
 // A merge commits on the integration branch before it runs the tests, and resets the branch when they
-// fail. For its whole duration it holds <runDir>/merging, {pid, time}, so that the checks of a lane
-// call read the branch and the integration worktree only between merges. A lock whose process is
-// gone, or that is older than 30 minutes, is stale.
+// fail. For its whole duration it holds <runDir>/merging, {pid, time}. Unit setup takes the same
+// lock before using the integration tip, and lane checks read only between merges. A lock whose
+// process is gone, or that is older than 30 minutes, is stale.
 
 const MERGE_LOCK_STALE_MS = 30 * 60 * 1000
 const MERGE_WAIT_MS = 30 * 60 * 1000
