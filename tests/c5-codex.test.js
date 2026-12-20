@@ -1,6 +1,6 @@
 'use strict'
 
-// #396 real. Un bloqueo explícito del ejecutor conserva el parche pero detiene la validación automática.
+// #396 no real. Un bloqueo explícito del ejecutor conserva el parche pero detiene la validación automática.
 // Evidencia: Codex simulado y delegado real; se comprueban la parada y la validación de entregas en el anfitrión, no la decisión de un proveedor real al encontrar la restricción.
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -51,6 +51,9 @@ for (const question of [restriction, 'Need to edit a file outside the allowed pa
     assert.equal(calls.length, 1)
     assert.equal(outcome.tried.length, 1)
     assert.equal(outcome.tried[0].cause, 'blocked')
+    const model = calls[0].argv[calls[0].argv.indexOf('--model') + 1]
+    assert.ok(model)
+    assert.ok(outcome.tried[0].pair.startsWith(`codex/${model}@`))
     assert.match(fs.readFileSync(outcome.tried[0].patch, 'utf8'), /\+patch/)
   })
 }
@@ -73,4 +76,29 @@ test('#396: red opcional solo en edición, sin cambiar el aislamiento ni pedir p
     assert.ok(args.includes('approval_policy=never'))
     assert.ok(!args.includes('--dangerously-bypass-approvals-and-sandbox'))
   }
+})
+
+test('#396: el bloqueo registrado conserva el escalón y no produce ascenso ni veredicto automático', async t => {
+  const repo = makeRepo(t)
+  const dataDir = tempDir(t)
+  const log = require('../plugins/aether/lib/delegate-log.js')
+  const dr = require('../plugins/aether/lib/delegate-run.js')
+  const ladder = require('../plugins/aether/lib/ladder.js')
+  const config = ladder.loadLadder()
+  const initial = ladder.newState(config, 'haiku-high')
+  assert.equal(initial.step, 'haiku-high')
+  const brief = path.join(dataDir, 'brief.md')
+  fs.writeFileSync(brief, 'Write src/new.js.')
+  const file = path.join(dataDir, 'delegates', 'external', `${log.fileKey('s1', 't1')}.json`)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({ id: 't1', session: 's1', cwd: repo.dir, attempt: 1, step: initial.step, effort: ladder.effortFor(config, initial.step), launchKind: 'first', edits: true, owns: ['src/**'], tests: 'npm test', brief, base: repo.git('rev-parse', 'HEAD'), task: { description: 'd', prompt: 'P' }, alternates: [] }))
+  log.appendEntry(dataDir, { kind: 'launch', task: 't1', session: 's1', attempt: 1, step: initial.step, edits: true })
+  const result = await dr.runTask({ id: 't1', session: 's1', cwd: repo.dir, dataDir }, { delegateCommand: async () => attempt(t, 'BLOCKED', restriction, 'patch').outcome })
+  const entries = log.readEntries(dataDir, { task: 't1', session: 's1' })
+  assert.equal(result.status, 'blocked')
+  assert.equal(entries.find(e => e.kind === 'result').status, 'blocked')
+  assert.equal(entries.filter(e => e.kind === 'verdict').length, 0)
+  const state = ladder.stateOf(entries.filter(e => e.kind === 'verdict').map(e => e.input), config, initial.step)
+  assert.equal(state.step, initial.step)
+  assert.deepEqual(entries.filter(e => e.kind === 'launch').map(e => e.step), ['haiku-high'])
 })
