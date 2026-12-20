@@ -176,6 +176,15 @@ for (const answer of ['timeout', 'timeout-clock', 'timeout-message'] as Answer[]
   })
 }
 
+test("an ops agent's ensure runs in the mod with its run and task, with no model request", async ($, on) => {
+  const { runs, counts } = stubs(on, { answer: { exitCode: 0, stdout: '{"created":false,"salvaged":false}\n' } })
+  await spawn($, opsPrompt(`aether-wt ensure ${RUN} task-1`))
+  await step($)
+  expect(runs.length).toBe(1)
+  expect(runs[0].argv.slice(2)).toEqual(['ensure', RUN, 'task-1'])
+  expect(counts.modelSteps).toBe(0)
+})
+
 test("a merge stopped at its timeout says that its merge commit may be on the integration branch, untested", async ($, on) => {
   stubs(on, { answer: 'timeout' })
   await spawn($, opsPrompt(`aether-wt merge ${RUN} task-1`))
@@ -407,7 +416,7 @@ test('a first step with another index, or of another agent, goes to the model', 
 
 test('a prompt off the list, another agent type, an agent no workflow spawned, or a session that is not Aether goes to the model', async ($, on) => {
   const { runs, counts } = stubs(on)
-  for (const prompt of [opsPrompt(`aether-wt ensure ${RUN} task-1`), opsPrompt(`aether-wt merge ${RUN} task-1; rm -rf /`), `cd '/repo' && aether-wt merge ${RUN} task-1`]) {
+  for (const prompt of [opsPrompt(`aether-wt settle ${RUN} task-1`), opsPrompt(`aether-wt merge ${RUN} task-1; rm -rf /`), `cd '/repo' && aether-wt merge ${RUN} task-1`]) {
     await spawn($, prompt)
     await step($)
   }

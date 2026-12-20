@@ -1434,6 +1434,17 @@ async function work(unit, task) {
   if (view.status === 'blocked' && view.cause === 'blocked-same-cause') return finish(unit, 'blocked', `${view.cause}: ${view.reason}`)
   if (view.status !== 'open' || !view.model) return finish(unit, 'blocked', `the ladder is not open (${view.status})`)
 
+  // A resumed unit (its ladder already holds an attempt) advances its branch to the integration base first, through the
+  // same ensure the implementer runs. A conflict blocks it here, before any attempt: no attempt counted, no ladder step,
+  // and the branch and patch stay for recovery. A unit with no recorded attempt has no earlier work to advance.
+  if (view.attempts > 0) {
+    const base = await ops(`aether-wt ensure ${runId} ${unit.id}`, { phase: 'Implement', label: `${unit.id}: ensure` })
+    if (base.error) return finish(unit, 'blocked', `the unit's base could not be advanced: ${base.error}`)
+    if (base.conflict) {
+      return finish(unit, 'blocked', `blocked-base-conflict: ${base.conflict.join(', ')}. The unit's branch is aether/${runId}/${unit.id}. ${workLocationHint(unit)}`)
+    }
+  }
+
   const wasCleanStart = view.attempts === 0
   cleanStarts[unit.id] = wasCleanStart
   let model = view.model

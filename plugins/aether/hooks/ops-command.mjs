@@ -115,6 +115,7 @@ const COMMANDS = {
   'aether-wt': [
     { checks: [word('merge'), is(RUN), is(TASK)] },
     { checks: [word('status'), is(RUN), is(TASK)] },
+    { checks: [word('ensure'), is(RUN), is(TASK)] },
     { checks: [word('salvage'), is(RUN), is(TASK)] },
     { checks: [word('remove'), is(RUN), is(TASK)] },
     { checks: [word('diff'), is(RUN), word('--final')] },
