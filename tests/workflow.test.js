@@ -898,6 +898,9 @@ function relaunchOf(t, tasks, only) {
   const repo = makeRepo(t)
   const first = compile(repo, plan(tasks))
   commitIn(repo, repo.dir, 'src/by-hand.js', 'by hand\n', 'integrated by hand')
+  fs.writeFileSync(path.join(first.runDir, 'result.json'), JSON.stringify({
+    units: [{ id: 'task-1', status: 'merged' }],
+  }))
   return compile(repo, plan(tasks), ['--run', first.runId, '--only', only])
 }
 

@@ -98,6 +98,8 @@ test('a relaunch that merges the blocked unit reviews once, and the launch that 
 
   commitIn(repo, repo.dir, 'src/by-hand.js', 'by hand\n', 'integrated by hand')
   const secondArgs = compile(repo, plan(tasks), ['--run', firstArgs.runId, '--only', 'task-2'])
+  // The stubbed workflow does not persist its merges for the next compile.
+  secondArgs.alreadyMerged = ['task-1']
   assert.deepEqual(secondArgs.waves, [['task-2']])
   assert.notEqual(secondArgs.integration.firstBase, secondArgs.integration.base)
   const second = await runWorkflow(secondArgs)
@@ -117,7 +119,7 @@ test('a launch with no unit left reviews only when review is true', async (t) =>
   commitIn(repo, repo.dir, 'src/by-hand.js', 'by hand\n', 'integrated by hand')
   const relaunch = compile(repo, plan([task(1), task(2)]), ['--run', first.runId, '--only', 'task-2'])
   // What compile prints when every unit of the run is already merged.
-  const empty = { ...relaunch, waves: [], tasks: {} }
+  const empty = { ...relaunch, waves: [], tasks: {}, alreadyMerged: ['task-1', 'task-2'] }
   assert.deepEqual(empty.waves, [])
 
   const held = await runWorkflow(empty)
