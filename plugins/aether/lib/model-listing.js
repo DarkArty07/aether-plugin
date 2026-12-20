@@ -9,7 +9,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { readJsonOrNull } = require('./common.js')
-const { commandInstalled } = require('./lane-process.js')
+const { commandInstalled, laneEnv } = require('./lane-process.js')
 
 const DEFAULT_CONFIG_PATH = path.join(__dirname, '..', 'config', 'model-watch.json')
 const DEFAULT_LANES_PATH = path.join(__dirname, '..', 'config', 'lanes.json')
@@ -210,7 +210,8 @@ async function listModels(harnessName, options = {}) {
   if (Array.isArray(entry.args)) {
     const defaultTimeout = (typeof config.perHarnessSeconds === 'number' ? config.perHarnessSeconds : 10) * 1000
     const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : defaultTimeout
-    return runCommandList(command, entry.args, { env, timeoutMs, spawn })
+    // The listing child gets the lane's allowlisted environment, never the owner's keys and tokens (#321).
+    return runCommandList(command, entry.args, { env: laneEnv(env, 'model-listing'), timeoutMs, spawn })
   }
 
   return { status: 'no-capture', reason: `invalid capture config for ${harnessName}` }
