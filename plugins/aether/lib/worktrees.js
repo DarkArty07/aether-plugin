@@ -8,6 +8,7 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
+const { randomBytes } = require('node:crypto')
 const { spawnSync } = require('node:child_process')
 const { git, repoPaths, currentBranch, head } = require('./git.js')
 const { ownsCover } = require('./globs.js')
@@ -169,15 +170,19 @@ function ensure(cwd, runId, taskId) {
   if (!graph.tasks[taskId]) throw new Error(`${taskId} is not in run ${runId}`)
   // A unit must never inherit an integration commit that may still be rolled back by its tests.
   const file = mergeLockFile(mainRoot, runId)
-  const lock = takeMergeLock(file)
-  try {
-    return ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId)
-  } finally {
-    dropMergeLock(file, lock)
-  }
+  const integrationTip = withMergeLock(file, () => {
+    const pending = markerTaskIds(mainRoot, runId)
+    if (pending.length) {
+      throw new Error(`integration has unverified markers for ${pending.join(', ')}; retry ensure after recovery`)
+    }
+    const tip = git(['rev-parse', '--verify', `refs/heads/${graph.integration.branch}^{commit}`], mainRoot, { allowFail: true })
+    if (tip.status !== 0) throw new Error('integration tip could not be verified; retry ensure after recovery')
+    return tip.stdout.trim()
+  }, { retries: 2, requireRelease: true })
+  return ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId, integrationTip)
 }
 
-function ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId) {
+function ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId, integrationTip) {
   run.ensureExcluded(gitCommonDir)
   const worktree = run.unitWorktree(mainRoot, runId, taskId)
   const branch = run.unitBranch(runId, taskId)
@@ -187,7 +192,7 @@ function ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId) {
       const validRoot = isWorktreeRoot(worktree)
       const { committed } = validRoot ? commitOwnedWork(worktree, graph.tasks[taskId], taskId) : { committed: [] }
       recordSwarmDelivery(mainRoot, runId, taskId)
-      return { path: worktree, branch, created: false, salvaged: committed.length > 0, ...(validRoot ? advanceUnit(worktree, graph.integration.branch) : {}) }
+      return { path: worktree, branch, created: false, salvaged: committed.length > 0, ...(validRoot ? advanceUnit(worktree, integrationTip) : {}) }
     }
     if (exists(path.join(worktree, '.git'))) {
       throw new Error(`refusing to remove ${worktree}: it has a .git entry but git does not list it as a worktree`)
@@ -200,10 +205,10 @@ function ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId) {
   // --force also reuses a registry entry of this path whose directory was deleted by hand.
   const reused = branchExists(mainRoot, branch)
   if (reused) git(['worktree', 'add', '--force', worktree, branch], mainRoot)
-  else git(['worktree', 'add', '--force', '-b', branch, worktree, graph.integration.branch], mainRoot)
+  else git(['worktree', 'add', '--force', '-b', branch, worktree, integrationTip], mainRoot)
   fs.mkdirSync(run.tmpDir(worktree), { recursive: true })
   recordSwarmDelivery(mainRoot, runId, taskId)
-  return { path: worktree, branch, created: true, salvaged: false, ...(reused ? advanceUnit(worktree, graph.integration.branch) : {}) }
+  return { path: worktree, branch, created: true, salvaged: false, ...(reused ? advanceUnit(worktree, integrationTip) : {}) }
 }
 
 // Commits on the unit's branch what the task owns among the worktree's uncommitted files, and names the
@@ -649,6 +654,8 @@ function changedFiles(mainRoot, base, branch) {
 const MERGE_LOCK_STALE_MS = 30 * 60 * 1000
 const MERGE_WAIT_MS = 30 * 60 * 1000
 const MERGE_POLL_MS = 200
+const MERGE_GUARD_RETRIES = 2
+const MERGE_LOCK_BUSY = 'integration merge lock is busy; retry the operation'
 
 function mergeLockFile(mainRoot, runId) {
   return path.join(run.runDir(mainRoot, runId), 'merging')
@@ -680,25 +687,134 @@ function isFreshLock(lock) {
   return lock !== null && Date.now() - lock.time < MERGE_LOCK_STALE_MS && (lock.pid === null || processAlive(lock.pid))
 }
 
-// Takes the lock for this process, once no fresh lock is held. A stale lock is replaced.
-function takeMergeLock(file) {
-  for (;;) {
-    const mine = { pid: process.pid, time: Date.now() }
-    try {
-      fs.writeFileSync(file, JSON.stringify(mine), { flag: 'wx' })
-      return mine
-    } catch (err) {
-      if (err.code !== 'EEXIST') throw err
+// A delayed cleanup can remove only its marker. A successor is published with its own
+// marker already inside, so rmdir cannot remove the successor's directory.
+function removeMergeGuardMarker(dir, marker) {
+  try { fs.unlinkSync(path.join(dir, marker)) } catch (err) {
+    if (err.code !== 'ENOENT') throw err
+  }
+  try { fs.rmdirSync(dir) } catch (err) {
+    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(err.code)) throw err
+  }
+}
+
+// Field 22 after counting from the state field. The command name can contain spaces and parentheses.
+function mergeGuardStart(pid) {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const prefix = `${pid} (`
+    const close = stat.lastIndexOf(') ')
+    if (!stat.startsWith(prefix) || close < prefix.length) return null
+    const start = stat.slice(close + 2).trim().split(/\s+/)[19]
+    return /^(0|[1-9][0-9]*)$/.test(start) ? start : null
+  } catch {
+    return null
+  }
+}
+
+// Without both start times, only ESRCH establishes that the owner is gone.
+function mergeGuardOwnerGone(pid, start) {
+  if (start !== undefined) {
+    const current = mergeGuardStart(pid)
+    if (current !== null && current !== start) return true
+  }
+  try { process.kill(pid, 0) } catch (err) { return err.code === 'ESRCH' }
+  return false
+}
+
+function recoverMergeGuard(dir) {
+  let entries
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch (err) {
+    if (err.code === 'ENOENT') return true
+    if (err.code === 'ENOTDIR') return false
+    throw err
+  }
+  if (entries.length === 0) return true
+  if (entries.length !== 1 || !entries[0].isFile()) return false
+  const marker = entries[0].name
+  const owner = /^([1-9][0-9]*)(?:-(0|[1-9][0-9]*))?-[0-9a-f]{32}$/.exec(marker)
+  if (!owner || Number(owner[1]) > 0x7fffffff) return false
+  if (!mergeGuardOwnerGone(Number(owner[1]), owner[2])) return false
+  removeMergeGuardMarker(dir, marker)
+  return true
+}
+
+// Serialize changes to merging. A live guard protects only the lock file transition.
+// Contenders wait outside the guard, and lane readers still use only merging.
+function tryWithMergeGuard(file, action) {
+  const dir = file + '.guard'
+  const start = mergeGuardStart(process.pid)
+  const owner = start === null ? String(process.pid) : `${process.pid}-${start}`
+  const marker = `${owner}-${randomBytes(16).toString('hex')}`
+  const staging = fs.mkdtempSync(dir + '-')
+  try {
+    fs.writeFileSync(path.join(staging, marker), '')
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try { fs.renameSync(staging, dir) } catch (err) {
+        if (['ENOTDIR', 'EISDIR'].includes(err.code)) return undefined
+        if (!['ENOTEMPTY', 'EEXIST'].includes(err.code)) throw err
+        if (attempt === 0 && recoverMergeGuard(dir)) continue
+        return undefined
+      }
+      try { return action() } finally { removeMergeGuardMarker(dir, marker) }
     }
-    if (isFreshLock(readMergeLock(file))) sleepSync(MERGE_POLL_MS)
-    else fs.rmSync(file, { force: true })
+  } finally {
+    removeMergeGuardMarker(staging, marker)
+  }
+}
+
+function takeMergeLock(file, retries = Infinity) {
+  let guardBusy = 0
+  for (let attempt = 0; ; attempt++) {
+    const lock = tryWithMergeGuard(file, () => {
+      const previous = readMergeLock(file)
+      if (isFreshLock(previous)) return null
+      if (previous !== null) fs.rmSync(file, { force: true })
+      const mine = { pid: process.pid, time: Date.now() }
+      try { fs.writeFileSync(file, JSON.stringify(mine), { flag: 'wx' }) } catch (err) {
+        if (err.code === 'EEXIST') return null
+        throw err
+      }
+      return mine
+    })
+    if (lock) return lock
+    guardBusy = lock === undefined ? guardBusy + 1 : 0
+    if (attempt >= retries || guardBusy > MERGE_GUARD_RETRIES) throw new Error(MERGE_LOCK_BUSY)
+    sleepSync(MERGE_POLL_MS)
   }
 }
 
 // Drops the lock while it is still this one: a lock replaced as stale belongs to its new holder.
 function dropMergeLock(file, mine) {
-  const lock = readMergeLock(file)
-  if (lock && lock.pid === mine.pid && lock.time === mine.time) fs.rmSync(file, { force: true })
+  for (let attempt = 0; ; attempt++) {
+    const dropped = tryWithMergeGuard(file, () => {
+      const lock = readMergeLock(file)
+      if (lock && lock.pid === mine.pid && lock.time === mine.time) fs.rmSync(file, { force: true })
+      return true
+    })
+    if (dropped) return
+    if (attempt >= MERGE_GUARD_RETRIES) throw new Error(MERGE_LOCK_BUSY)
+    sleepSync(MERGE_POLL_MS)
+  }
+}
+
+// A failed release must leave the operation's outcome intact. Ensure also requires a confirmed
+// release before using its snapshot to create or advance a unit.
+function withMergeLock(file, action, { retries, requireRelease = false } = {}) {
+  const lock = takeMergeLock(file, retries)
+  let completed = false
+  try {
+    const result = action()
+    completed = true
+    return result
+  } finally {
+    try {
+      dropMergeLock(file, lock)
+    } catch (err) {
+      if (requireRelease && completed) throw err
+      console.warn(`aether-wt: merge lock cleanup pending at ${file} (${err.message})`)
+    }
+  }
 }
 
 // Returns what read() reads while no merge of the run holds the lock. A read that a merge began
@@ -720,12 +836,7 @@ function merge(cwd, runId, taskId, options = {}) {
   const { mainRoot } = repoPaths(cwd)
   const graph = loadGraph(mainRoot, runId)
   const file = mergeLockFile(mainRoot, runId)
-  const lock = takeMergeLock(file)
-  try {
-    return mergeUnit(mainRoot, graph, runId, taskId, options)
-  } finally {
-    dropMergeLock(file, lock)
-  }
+  return withMergeLock(file, () => mergeUnit(mainRoot, graph, runId, taskId, options))
 }
 
 // The Lead's exit for a marker whose commit is on the integration branch but that merge will not
@@ -737,12 +848,7 @@ function settleUnit(cwd, runId, taskId, options = {}) {
   const { mainRoot } = repoPaths(cwd)
   const graph = loadGraph(mainRoot, runId)
   const file = mergeLockFile(mainRoot, runId)
-  const lock = takeMergeLock(file)
-  try {
-    return settleMarked(mainRoot, graph, runId, taskId, options)
-  } finally {
-    dropMergeLock(file, lock)
-  }
+  return withMergeLock(file, () => settleMarked(mainRoot, graph, runId, taskId, options))
 }
 
 // Refusals come before any judgment of the marker. A dirty worktree, a half merge or an index.lock
