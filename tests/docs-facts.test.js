@@ -31,7 +31,7 @@
 //     aether-mode           the 0.6 launcher, named as retired in "Upgrading from 0.6"
 //     (the retired decider command)  named as history by docs/changelog.md; the key is built from parts in EXCEPTIONS
 //   Paths that do not exist (PATH_EXCEPTIONS):
-//     scripts/aether-install.js  the 0.6 installer, named as retired in "Upgrading from 0.6"
+//     scripts/aether-install.js  the 0.6 installer, named in decision A26
 //     scripts/lane-cupo.js       the script that measured a harness's parallel limit, removed with the limit (decision A74);
 //                                the changelog keeps the words of the release that shipped it
 //     plugins/aether/config/router/criterion.json  the decider's criterion, removed in spec 013; the changelog keeps the
@@ -86,7 +86,7 @@ const EXCEPTIONS = {          // commands that are not files of plugins/aether/b
   ['aether-' + 'route']: 'the retired decider command, named as history by docs/changelog.md',
 }
 const PATH_EXCEPTIONS = {
-  'scripts/aether-install.js': 'the 0.6 installer, named as retired in "Upgrading from 0.6"',
+  'scripts/aether-install.js': 'the 0.6 installer, named in decision A26',
   'scripts/lane-cupo.js': 'the parallel-limit script, removed in decision A74; the changelog keeps the words of its release',
   'plugins/aether/config/router/criterion.json': "the decider's criterion, removed in spec 013; the changelog keeps the words of the release that shipped it",
 }
@@ -790,11 +790,24 @@ test('R17: no page presents Tier or Ladder as a field of the plan, and the contr
   assert.match(shown[1], /"warnings":\[\]\}$/)
 })
 
-test('R18: contributing.md tells apart npm test and npm run test:mod, and states the 0.x policy', () => {
+test('R18: contributing.md tells apart npm test and npm run test:mod, and states the 1.x policy', () => {
   const text = read('docs/contributing.md')
   assert.match(text, /`npm test` runs the bins, the libraries, the workflow scenarios and the documentation facts; it does not run the mod\./)
   assert.match(text, /`npm run test:mod` runs `claude plugin test plugins\/aether`: the mod, with the usage meter, ops and delegation, on the test engine with a simulated model\./)
-  assert.match(text, /While the major version is 0, a minor version \(`0\.Y\.0`\) may break compatibility, and the changelog says so explicitly\./)
+  assert.match(text, /From 1\.0\.0, a minor version \(`1\.Y\.0`\) does not break the compatible contract and only a major version \(`X\.0\.0`\) may; support for other hosts arrives in major versions, not in minor ones\./)
+  assert.doesNotMatch(text, /While the major version is 0/)
+  assert.match(text, /update from 0\.56\.0 to 1\.0\.0/)
+  assert.match(text, /reinstall 0\.56\.0/)
+})
+
+test('the release checklist checks 1.x compatibility before the version bump', () => {
+  const release = read('docs/contributing.md').split('### Release\n')[1].split('\n## ')[0]
+  assert.match(release, /^1\. Before a minor release, confirm that it preserves the 1\.x contract and that support for new hosts is reserved for major releases\.\n2\. bump /m)
+})
+
+test('maintenance.md declares the 1.x contract, the update from 0.56.0 and the rollback to 0.56.0', () => {
+  const text = read('docs/guide/maintenance.md')
+  for (const need of ['1.x', '0.56.0', 'rollback', '~/.aether/', '.agents/', 'aether-plan']) assert.ok(text.includes(need), need)
 })
 
 test('R22: the Lead rules load and use EnterPlanMode and ExitPlanMode in an interactive session, never in claude -p, a subagent or an autonomous run', () => {

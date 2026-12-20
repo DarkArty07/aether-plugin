@@ -115,14 +115,19 @@ This repository also declares project plan rules in `.specify/plan-rules.json`. 
 
 ### Release
 
-While the major version is 0, a minor version (`0.Y.0`) may break compatibility, and the changelog says so explicitly.
+From 1.0.0, a minor version (`1.Y.0`) does not break the compatible contract and only a major version (`X.0.0`) may; support for other hosts arrives in major versions, not in minor ones.
 
-1. bump `"version"` in `plugins/aether/.claude-plugin/plugin.json`, the version that `tests/launcher.test.js` pins, the `Version X.Y.Z` line of the README, the first `Version X.Y.Z:` line of the [changelog](changelog.md) and both version labels in `site/index.html` (header and footer). Include any `## Unreleased` entry in that changelog entry. The documentation and site tests check these values.
-2. run `npm run check`;
-3. merge to `main`;
-4. in the main checkout, run `claude plugin tag plugins/aether`, which creates the tag `aether--v<version>`;
-5. push `main` and the tag;
-6. users update with `claude plugin update aether@aether-plugin`.
+The 1.x contract covers the `aether-*` bins, the spec, plan and tasks formats, the `userConfig` options, and the formats of `~/.aether/` and `.agents/`.
+
+To update from 0.56.0 to 1.0.0, run `claude plugin update aether@aether-plugin`. If the marketplace is pinned, first change its `ref` to `aether--v1.0.0` or remove it, then start a session to refresh the marketplace before running the command. To roll back, pin `aether--v0.56.0` and reinstall 0.56.0. Start a new session after either operation to load the selected version. Data written by 1.0.0 is only guaranteed readable to the extent that 0.56.0 already reads its format. See the [maintenance guide for the pin procedure](guide/maintenance.md#update-pin-roll-back-and-uninstall).
+
+1. Before a minor release, confirm that it preserves the 1.x contract and that support for new hosts is reserved for major releases.
+2. bump `"version"` in `plugins/aether/.claude-plugin/plugin.json`, the version that `tests/launcher.test.js` pins, the `Version X.Y.Z` line of the README, the first `Version X.Y.Z:` line of the [changelog](changelog.md) and both version labels in `site/index.html` (header and footer). Include any `## Unreleased` entry in that changelog entry. The documentation and site tests check these values.
+3. run `npm run check`;
+4. merge to `main`;
+5. in the main checkout, run `claude plugin tag plugins/aether`, which creates the tag `aether--v<version>`;
+6. push `main` and the tag;
+7. users update with `claude plugin update aether@aether-plugin`.
 
 ## The website
 

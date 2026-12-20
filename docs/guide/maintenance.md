@@ -20,6 +20,10 @@ This page covers what keeping an installed Aether running involves: where it run
 
 ### Update, pin, roll back and uninstall
 
+The 1.x compatible contract covers the `aether-*` bins (including `aether-plan`), the formats of spec, plan and tasks, the `userConfig` options, and the formats of `~/.aether/` and `.agents/`. Minor releases preserve this contract. Only a major release may break it or add support for another host.
+
+To update from 0.56.0 to 1.0.0, run the update command below. If the marketplace is pinned, first change its `ref` to `aether--v1.0.0` or remove it, then start a session to refresh the marketplace before running the command. For rollback to 0.56.0, set the marketplace ref to `aether--v0.56.0` and reinstall 0.56.0 using the pin procedure below. Start a new session after either operation to load the selected version. Data written by 1.0.0 is only guaranteed readable to the extent that 0.56.0 already reads its format.
+
 - **Update:** `claude plugin update aether@aether-plugin`, then start a new session. To update on its own, turn on auto-update for the `aether-plugin` marketplace in `/plugin` → Marketplaces.
 - **Pin a release, or roll back:** in `~/.claude/settings.json`, give the marketplace's source a `ref`, a release tag:
 
@@ -64,7 +68,7 @@ Per-project cleaning and migration:
 
 ### Upgrading from 0.6
 
-Version 0.6 ran from `aether-mode`, a fish function that loaded a copy installed by `scripts/aether-install.js` under `~/.local/share/aether-plugin/installed/`. Both are gone from the repository, and your installed 0.6 copy keeps working until you remove it.
+Version 0.6 ran from `aether-mode`, a fish function that loaded a copy installed by the retired 0.6 installer under `~/.local/share/aether-plugin/installed/`. Both are gone from the repository, and your installed 0.6 copy keeps working until you remove it.
 
 - **Installing from your clone's path works, but is not a release:** `claude plugin marketplace add <clone>` loads the working tree in place. Every edit or branch switch changes Aether at the next session, and a path cannot be pinned to a tag.
 - **A pinned copy from your clone, with no push:** once the release is merged and tagged locally (`claude plugin tag plugins/aether`), add to `~/.claude/settings.json`:
