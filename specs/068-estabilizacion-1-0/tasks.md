@@ -419,7 +419,7 @@ Write the comment-bodied tests in full.
 
 **Aether:**
 - Area: workflow
-- Owns: `plugins/aether/lib/plan-compile.js`, `plugins/aether/workflows/run.workflow.js`, `tests/aether-plan.test.js`, `tests/compile-run-launches.test.js`, `tests/plan-relaunch.test.js`, `tests/workflow-review-once.test.js`, `tests/workflow-review-scope.test.js`, `tests/workflow-final-review-cycle.test.js`, `tests/workflow-final-slices.test.js`, `tests/workflow-plan-tasks.test.js`
+- Owns: `plugins/aether/lib/plan-compile.js`, `plugins/aether/workflows/run.workflow.js`, `tests/aether-plan.test.js`, `tests/compile-run-launches.test.js`, `tests/plan-relaunch.test.js`, `tests/workflow-review-once.test.js`, `tests/workflow-review-scope.test.js`, `tests/workflow-final-review-cycle.test.js`, `tests/workflow-final-slices.test.js`, `tests/workflow-plan-tasks.test.js`, `tests/workflow.test.js`
 - Depends on: none
 - Serves: R10
 
@@ -450,6 +450,8 @@ test('a planTasks entry that is not a task id is rejected', async (t) => {})
 ```
 
 Write the comment-bodied tests in full, following the fixtures of `tests/workflow-review-once.test.js` and `tests/workflow-review-scope.test.js`.
+
+In `tests/workflow.test.js`, change only the `relaunchOf` fixture used by the two relaunch cases («a relaunch of one haiku task never reviews on Sonnet…» and «a relaunch that merges a task whose review is xhigh runs Opus at xhigh»): the relaunch must carry the evidence that task-1 of the first launch was integrated (as `earlierUnits` or `alreadyMerged` do in a real relaunch), because with `planTasks` those cases would otherwise defer the review. Do not force `review` and keep every assertion of both cases as it is.
 
 **Acceptance:**
 - A `--only` batch with plan tasks still undone defers the final review with a reason that names them; the batch that completes the plan reviews the integrated set once; an explicit `review: true` is respected; an old argument set behaves as before.
