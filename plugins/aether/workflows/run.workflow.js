@@ -1438,7 +1438,14 @@ async function work(unit, task) {
   // same ensure the implementer runs. A conflict blocks it here, before any attempt: no attempt counted, no ladder step,
   // and the branch and patch stay for recovery. A unit with no recorded attempt has no earlier work to advance.
   if (view.attempts > 0) {
-    const base = await ops(`aether-wt ensure ${runId} ${unit.id}`, { phase: 'Implement', label: `${unit.id}: ensure` })
+    let base
+    for (let i = 0; i < 3; i++) {
+      base = await ops(`aether-wt ensure ${runId} ${unit.id}`, { phase: 'Implement', label: `${unit.id}: ensure` })
+      if (base.conflict || ![
+        'integration merge lock is busy; retry the operation',
+        'integration has unverified state without a proven base; retry ensure after recovery',
+      ].includes(base.error)) break
+    }
     if (base.error) return finish(unit, 'blocked', `the unit's base could not be advanced: ${base.error}`)
     if (base.conflict) {
       return finish(unit, 'blocked', `blocked-base-conflict: ${base.conflict.join(', ')}. The unit's branch is aether/${runId}/${unit.id}. ${workLocationHint(unit)}`)

@@ -99,3 +99,45 @@ test('the unit branch and patch are named in the block message for recovery', as
   assert.ok(reason.includes(`aether/${args.runId}/task-1`), reason)
   assert.ok(reason.includes(`${args.runDir}/patches/task-1.patch`), reason)
 })
+
+for (const error of ['integration merge lock is busy; retry the operation', 'integration has unverified state without a proven base; retry ensure after recovery']) {
+  test(`retries a transient ensure error: ${error}`, async (t) => {
+    const args = await resumable(t)
+    let reads = 0
+    const run = await runWorkflow(args, { ensure: { get 'task-1'() { return ++reads === 1 ? { error } : { advanced: true } } } })
+    assert.equal(unitOf(run).status, 'merged')
+    assert.equal(ensureCalls(run).length, 2)
+    assert.equal(ladderAttempts(args), 2)
+  })
+}
+
+test('persistent transient ensure errors stop before an attempt', async (t) => {
+  const args = await resumable(t)
+  const error = 'integration merge lock is busy; retry the operation'
+  const run = await runWorkflow(args, { ensure: { 'task-1': { error } } })
+  assert.equal(ensureCalls(run).length, 3)
+  assert.equal(unitOf(run).status, 'blocked')
+  assert.match(unitOf(run).reason, /integration merge lock is busy/)
+  assert.equal(unitOf(run).attempts, 0)
+  assert.equal(ladderAttempts(args), 1)
+  assert.equal(implementerCalls(run).length, 0)
+})
+
+test('a conflict after a transient error blocks without an attempt', async (t) => {
+  const args = await resumable(t)
+  let reads = 0
+  const run = await runWorkflow(args, { ensure: { get 'task-1'() { return ++reads === 1 ? { error: 'integration merge lock is busy; retry the operation' } : { conflict: ['src/t1/a.js'] } } } })
+  assert.equal(ensureCalls(run).length, 2)
+  assert.match(unitOf(run).reason, /^blocked-base-conflict:/)
+  assert.equal(ladderAttempts(args), 1)
+  assert.equal(implementerCalls(run).length, 0)
+})
+
+test('a non-transient ensure error is not retried', async (t) => {
+  const args = await resumable(t)
+  const run = await runWorkflow(args, { ensure: { 'task-1': { error: 'unexpected failure' } } })
+  assert.equal(ensureCalls(run).length, 1)
+  assert.equal(unitOf(run).status, 'blocked')
+  assert.equal(ladderAttempts(args), 1)
+  assert.equal(implementerCalls(run).length, 0)
+})
