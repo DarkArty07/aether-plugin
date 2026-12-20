@@ -7,6 +7,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const { spawnSync } = require('node:child_process')
 const { makeRepo, useDataDir } = require('./helpers.js')
 const { T0, MIN, OPUS, AGY_SONNET, writeUsage } = require('./report-fixtures.js')
 const { A, B, QUOTE, HOUR, human, setupRuns } = require('./run-session-fixture.js')
@@ -125,8 +126,111 @@ test('#344: background spend of another session is not added', (t) => {
   assert.equal(forB.usd.spent, cents(figure))
 })
 
-// #223 no verificable con sustitutos. Dos sesiones que escriben grants.json a la vez pueden perder una escritura (gana la última), y una revocación perdida deja vigente un permiso.
-// Evidencia: las dos pruebas de abajo fijan el contrato de alcance y revocación de hoy, sin cambios de producto: un permiso de sesión cubre solo su sesión, uno de repositorio cualquier sesión de su repositorio, y revoke sin all quita solo los de sesión de esa clase y sesión. La escritura concurrente no se reproduce con sustitutos: hacen falta dos procesos reales que escriban a la vez, y eso queda abierto para el Lead.
+// #223 real. Una revocación concurrente confirmada podía perderse al guardar un alta.
+// Evidencia: dos procesos sintéticos fuerzan la contención; el rechazo no escribe y el reintento conserva la auditoría.
+test('#223: concurrent revoke cannot be lost during a grant', (t) => {
+  const { repo, configDir } = setupRuns(t, { ids: [A, B] })
+  const args = { quote: QUOTE, session: A }
+  assert.equal(autonomy.grant(repo.dir, { ...args, class: 'push' }, { configDir }).ok, true)
+  const file = path.join(repo.dir, '.aether', 'autonomy', 'grants.json')
+  const lock = file + '.lock'
+  const rename = fs.renameSync
+  let attempted = false
+  fs.renameSync = function (from, to) {
+    if (to === file && !attempted) {
+      attempted = true
+      const before = fs.readFileSync(file, 'utf8')
+      const script = `const a = require(${JSON.stringify(require.resolve('../plugins/aether/lib/autonomy.js'))});
+        try { const r = a.revoke(${JSON.stringify(repo.dir)}, {class:'push',quote:${JSON.stringify(QUOTE)},session:${JSON.stringify(B)},all:true}, {configDir:${JSON.stringify(configDir)}}); console.log(JSON.stringify(r)) } catch (e) { console.log(JSON.stringify({error:e.message})) }`
+      const child = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 5000 })
+      assert.equal(child.status, 0, child.stderr)
+      const result = JSON.parse(child.stdout)
+      assert.deepEqual(result, { error: 'grants registry is locked; retry the operation' })
+      assert.equal(fs.readFileSync(file, 'utf8'), before)
+      assert.ok(fs.existsSync(lock), 'contender must not remove the owner lock')
+    }
+    return rename.apply(this, arguments)
+  }
+  try { assert.equal(autonomy.grant(repo.dir, { ...args, class: 'deploy' }, { configDir }).ok, true) } finally { fs.renameSync = rename }
+  assert.ok(attempted)
+  assert.equal(autonomy.revoke(repo.dir, { class: 'push', quote: QUOTE, session: B, all: true }, { configDir }).ok, true)
+  assert.equal(autonomy.check(repo.dir, 'push', { session: A, configDir }), null)
+  const state = autonomy.list(repo.dir, { configDir })
+  assert.equal(state.revoked.length, 1)
+  assert.equal(state.revoked[0].removed, 1)
+  assert.equal(state.grants.length, 1)
+})
+
+test('#223: revoke recovers after a writer dies before publishing its grant', (t) => {
+  const { repo, configDir } = setupRuns(t, { ids: [A, B] })
+  const file = path.join(repo.dir, '.aether', 'autonomy', 'grants.json')
+  const args = { quote: QUOTE, session: A }
+  assert.equal(autonomy.grant(repo.dir, { ...args, class: 'push' }, { configDir }).ok, true)
+  const before = fs.readFileSync(file, 'utf8')
+  const script = `const fs = require('node:fs');
+    const a = require(${JSON.stringify(require.resolve('../plugins/aether/lib/autonomy.js'))});
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (to === ${JSON.stringify(file)}) process.kill(process.pid, 'SIGKILL');
+      return rename(from, to);
+    };
+    a.grant(${JSON.stringify(repo.dir)}, ${JSON.stringify({ ...args, class: 'deploy' })}, ${JSON.stringify({ configDir })});`
+  const child = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 5000 })
+  assert.ifError(child.error)
+  assert.equal(child.signal, 'SIGKILL', child.stderr)
+  assert.equal(fs.readFileSync(file, 'utf8'), before)
+  assert.ok(fs.existsSync(file + '.lock'), 'the dead writer left its lock')
+  const result = autonomy.revoke(repo.dir, { class: 'push', quote: QUOTE, session: B, all: true }, { configDir })
+  assert.equal(result.ok, true)
+  assert.equal(result.revocation.removed, 1)
+  const state = autonomy.list(repo.dir, { configDir })
+  assert.deepEqual(state.grants, [])
+  assert.deepEqual(state.revoked, [result.revocation])
+  assert.equal(fs.existsSync(file + '.lock'), false)
+})
+
+test('#223: a delayed recoverer preserves the live successor lock and the grants registry', (t) => {
+  const { repo, configDir } = setupRuns(t, { ids: [A, B] })
+  assert.equal(autonomy.grant(repo.dir, { class: 'push', quote: QUOTE, session: A }, { configDir }).ok, true)
+  const file = path.join(repo.dir, '.aether', 'autonomy', 'grants.json')
+  const before = fs.readFileSync(file)
+  const lock = file + '.lock'
+  const deadPid = 0x7fffffff
+  assert.throws(() => process.kill(deadPid, 0), { code: 'ESRCH' })
+  const deadMarker = path.join(lock, `${deadPid}-${'a'.repeat(32)}`)
+  fs.mkdirSync(lock)
+  fs.writeFileSync(deadMarker, '')
+
+  const successorMarker = `${process.pid}-${'b'.repeat(32)}`
+  const staging = fs.mkdtempSync(lock + '-')
+  fs.writeFileSync(path.join(staging, successorMarker), '')
+  const markerBefore = fs.readFileSync(path.join(staging, successorMarker))
+  const unlink = fs.unlinkSync
+  let interleaved = false
+  fs.unlinkSync = function (target) {
+    if (target === deadMarker && !interleaved) {
+      interleaved = true
+      // The other recoverer removes the dead owner's lock and publishes its own.
+      unlink(deadMarker)
+      fs.rmdirSync(lock)
+      fs.renameSync(staging, lock)
+    }
+    return unlink.apply(this, arguments)
+  }
+  try {
+    assert.throws(
+      () => autonomy.revoke(repo.dir, { class: 'push', quote: QUOTE, session: B, all: true }, { configDir }),
+      { name: 'Error', message: 'grants registry is locked; retry the operation' },
+    )
+  } finally {
+    fs.unlinkSync = unlink
+  }
+  assert.ok(interleaved, 'the successor acquired the lock before the delayed unlink')
+  assert.deepEqual(fs.readdirSync(lock), [successorMarker])
+  assert.deepEqual(fs.readFileSync(path.join(lock, successorMarker)), markerBefore)
+  assert.deepEqual(fs.readFileSync(file), before)
+})
+
 test('#223: a session-scoped grant covers only its session; a repo-scoped grant covers the repository for any session; neither covers another class or another repository', (t) => {
   const { repo, configDir } = setupRuns(t, { ids: [A, B] })
   const other = makeRepo(t)
