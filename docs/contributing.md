@@ -119,7 +119,8 @@ From 1.0.0, a minor version (`1.Y.0`) does not break the compatible contract and
 
 The contract covers the Aether bins, spec, plan and tasks formats, userConfig options, and the formats of `~/.aether/` and `.agents/`. For updating from 0.56.0 and rollback to 0.56.0, see [Maintenance](guide/maintenance.md#update-pin-roll-back-and-uninstall).
 
-1. bump `"version"` in `plugins/aether/.claude-plugin/plugin.json`, the version that `tests/launcher.test.js` pins, the `Version X.Y.Z` line of the README, the first `Version X.Y.Z:` line of the [changelog](changelog.md) and both version labels in `site/index.html` (header and footer). Include any `## Unreleased` entry in that changelog entry. The documentation and site tests check these values.
+1. Before a minor release, confirm that it preserves the 1.x contract and that support for new hosts is reserved for major releases.
+2. bump `"version"` in `plugins/aether/.claude-plugin/plugin.json`, the version that `tests/launcher.test.js` pins, the `Version X.Y.Z` line of the README, the first `Version X.Y.Z:` line of the [changelog](changelog.md) and both version labels in `site/index.html` (header and footer). Include any `## Unreleased` entry in that changelog entry. The documentation and site tests check these values.
 3. run `npm run check`;
 4. merge to `main`;
 5. in the main checkout, run `claude plugin tag plugins/aether`, which creates the tag `aether--v<version>`;

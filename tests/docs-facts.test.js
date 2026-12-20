@@ -798,6 +798,11 @@ test('R18: contributing.md tells apart npm test and npm run test:mod, and states
   assert.doesNotMatch(text, /While the major version is 0/)
 })
 
+test('the release checklist checks 1.x compatibility before the version bump', () => {
+  const release = read('docs/contributing.md').split('### Release\n')[1].split('\n## ')[0]
+  assert.match(release, /^1\. Before a minor release, confirm that it preserves the 1\.x contract and that support for new hosts is reserved for major releases\.\n2\. bump /m)
+})
+
 test('maintenance.md declares the 1.x contract, the update from 0.56.0 and the rollback to 0.56.0', () => {
   const text = read('docs/guide/maintenance.md')
   for (const need of ['1.x', '0.56.0', 'rollback', '~/.aether/', '.agents/', 'aether-plan']) assert.ok(text.includes(need), need)
