@@ -145,7 +145,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     // The mark of life of a session's open run (R2); --session is required, the environment is not read.
     const session = value(rest, '--session')
     if (!session) throw new Error(USAGE)
-    return { code: 0, out: autonomy.recordBeat(mainRoot, session, Date.now()) }
+    return { code: 0, out: autonomy.recordBeat(mainRoot, session, Date.now(), { dataDir }) }
   }
 
   if (sub === 'quarantine') {

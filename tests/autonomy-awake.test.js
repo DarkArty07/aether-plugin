@@ -237,3 +237,20 @@ test('the open interval is not counted while the last beat is within the gap lim
   const st = statusAt(s, A, T0 + 9 * MIN)
   assert.deepEqual([st.hours.elapsed, st.hours.paused], [0.15, 0])
 })
+
+test('13 integrations inside a long gap are worked time, not a suspension (#394)', (t) => {
+  const s = setupRuns(t)
+  const a = s.open(A, {}, T0)
+  autonomy.recordBeat(s.repo.dir, A, T0, { dataDir: s.dataDir })
+  const dir = path.join(s.repo.dir, '.aether', 'runs', 'swarm-synthetic-1', 'units')
+  fs.mkdirSync(dir, { recursive: true })
+  for (let i = 0; i < 13; i++) {
+    const file = path.join(dir, `task-${i}.json`)
+    fs.writeFileSync(file, '{}\n')
+    const at = new Date(T0 + 30 * MIN + Math.round(175 * MIN * i / 12))
+    fs.utimesSync(file, at, at)
+  }
+  autonomy.recordBeat(s.repo.dir, A, T0 + 3 * HOUR + 30 * MIN, { dataDir: s.dataDir })
+  assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [])
+  assert.equal(statusAt(s, A, T0 + 3 * HOUR + 30 * MIN).hours.paused, 0)
+})
