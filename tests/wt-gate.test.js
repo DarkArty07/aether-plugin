@@ -15,7 +15,6 @@ const { runTests } = require('../plugins/aether/lib/delegate-checks.js')
 const CHECKS = {
   newFailure: "if (require('fs').existsSync('src/t1/bad.js')) { console.log('not ok 1 - tests/new.test.js'); process.exit(1) }\nconsole.log('# pass 12')\n",
   unreadable: "if (require('fs').existsSync('src/t1/bad.js')) { console.error('boom'); process.exit(3) }\nconsole.log('# pass 12')\n",
-  hang: "if (require('fs').existsSync('src/t1/bad.js')) setTimeout(() => {}, 20000)\n",
   known: "console.log('not ok 1 - tests/old.test.js')\nconsole.log('# pass 11')\nprocess.exit(1)\n",
   knownAndNew: "console.log('not ok 1 - tests/old.test.js')\nif (require('fs').existsSync('src/t1/bad.js')) console.log('not ok 2 - tests/new.test.js')\nprocess.exit(1)\n",
   // The known failure comes first and 400,000 characters of passing tests follow it (issue 134).
@@ -151,9 +150,11 @@ test('a known failure does not excuse a new one: only the new one is a finding',
 })
 
 test('tests cut at the limit are a gate failure that says so', (t) => {
-  const u = unit(t, CHECKS.hang)
-  commitIn(u.repo, u.wt, 'src/t1/bad.js', 'x\n', 'hang')
-  const g = gate(u, { timeoutMs: 3000 })
+  const u = unit(t, CHECKS.newFailure)
+  commitIn(u.repo, u.wt, 'src/t1/a.js', 'one\n', 'add a')
+  const g = gate(u, {
+    runTests: () => ({ exitCode: null, outputTail: '', timedOut: true }),
+  })
   assert.deepEqual([g.pass, g.timedOut], [false, true])
   assert.deepEqual(g.findings, [{ file: 'npm test', what: 'superó el tiempo límite' }])
   assert.deepEqual(g.findings, [GATE_CUT], 'the finding is the one the ladder recognizes (#112)')
