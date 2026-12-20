@@ -35,11 +35,18 @@ test('requiring the script runs nothing and prints nothing', () => {
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { tempDir } = require('./helpers.js');
+const pluginSource = path.resolve(__dirname, '../plugins/aether');
+const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
 
-for (const mode of ['switch', 'retain', 'drift', 'source', 'symlink', 'options', 'isolation', 'no-isolation']) {
+for (const mode of [
+  'switch', 'broken-reader', 'early-exit', 'constant-false', 'rollback-permissions',
+  'retain', 'drift', 'source', 'symlink', 'options', 'isolation', 'no-isolation',
+]) {
   test(`rollout with a fake CLI in ${mode} mode`, (t) => {
-    const dir = tempDir(t);
+    const scratch = path.resolve(__dirname, '../.aether/tmp');
+    fs.mkdirSync(scratch, { recursive: true });
+    const dir = fs.mkdtempSync(path.join(scratch, 'rollout-test-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     fs.mkdirSync(path.join(dir, 'scripts'));
     fs.copyFileSync(require.resolve('../scripts/rollout-check.js'), path.join(dir, 'scripts/rollout-check.js'));
     // El doble valida el límite de red sin pedir permisos de namespaces durante npm test.
@@ -59,10 +66,37 @@ if (mode === 'isolation' && (process.env.TEST_OFFLINE !== '1' || process.env.GIT
     fs.writeFileSync(path.join(dir, 'git'), setup + `
 if (args.includes('clone')) {
   const plugin = args.at(-1) + '/plugins/aether';
-  fs.mkdirSync(plugin + '/.claude-plugin', { recursive: true });
-  fs.writeFileSync(plugin + '/.claude-plugin/plugin.json', '{"version":"1.0.0"}');
-} else {
+  fs.cpSync(${JSON.stringify(pluginSource)}, plugin, { recursive: true });
+} else if (args[0] === 'checkout') {
   fs.writeFileSync('plugins/aether/artifact', args.at(-1));
+  if (mode === 'broken-reader' && args.at(-1) === 'HEAD') {
+    fs.appendFileSync('plugins/aether/lib/lessons.js',
+      '\\nif (__dirname === process.env.CLAUDE_CONFIG_DIR + "/cache/lib") module.exports.readLessons = () => [];\\n');
+  }
+  if (mode === 'early-exit' && args.at(-1) === 'HEAD') {
+    fs.appendFileSync('plugins/aether/lib/lessons.js', '\\nprocess.exit(0);\\n');
+  }
+  if (mode === 'constant-false' && args.at(-1) === 'HEAD') {
+    fs.appendFileSync('plugins/aether/lib/superdelegation.js',
+      '\\nmodule.exports.resolveOption = () => ({ on: false, source: "superdelegation" });\\n');
+  }
+  if (mode === 'rollback-permissions' && args.at(-1) === 'fd0ff21') {
+    fs.appendFileSync('plugins/aether/lib/lessons.js', [
+      '',
+      'const rolloutFs = require("node:fs");',
+      'if (rolloutFs.existsSync(process.env.CLAUDE_CONFIG_DIR + "/rollback")) {',
+      '  const grantsPath = ${JSON.stringify(GRANTS_KEY)};',
+      '  rolloutFs.chmodSync(grantsPath, rolloutFs.statSync(grantsPath).mode ^ 0o020);',
+      '}',
+      '',
+    ].join('\\n'));
+  }
+  if (mode === 'isolation') {
+    fs.appendFileSync('plugins/aether/lib/lessons.js',
+      '\\nrequire("node:assert/strict").equal(process.env.TEST_OFFLINE, "1");\\n');
+  }
+} else {
+  process.exit(require('node:child_process').spawnSync(${JSON.stringify(realGit)}, args, { stdio: 'inherit' }).status ?? 1);
 }
 `, { mode: 0o755 });
     fs.writeFileSync(path.join(dir, 'claude'), setup + `
@@ -84,6 +118,9 @@ if (args[1] === 'marketplace') {
   const state = fs.existsSync(settings) ? JSON.parse(fs.readFileSync(settings)) : { original: true };
   if (installed && (!state.original || state.pluginConfigs?.[key]?.options?.ops !== true)) process.exit(2);
   if (installed && mode === 'options') delete state.pluginConfigs[key].options.quotabrake;
+  if (installed && args[1] === 'update' && plugin.endsWith('/baseline/plugins/aether')) {
+    fs.writeFileSync(config + '/rollback', '');
+  }
   state.unrelated = fs.readFileSync(source, 'utf8');
   fs.writeFileSync(settings, JSON.stringify(state));
   if (installed && mode === 'drift') {
@@ -110,11 +147,36 @@ if (args[1] === 'marketplace') {
       assert.match(result.stdout, /^FAIL clean install: .*outside/m);
     } else {
       assert.match(result.stdout, /^ok clean install$/m);
+      assert.match(result.stdout, /^ok baseline installed readers$/m);
       if (mode === 'retain') assert.match(result.stdout, /^FAIL update install: .*artifact/m);
       else {
         assert.match(result.stdout, /^ok rollback install$/m);
-        if (success) assert.match(result.stdout, /^ok rollback seeded state$/m);
+        if (success) {
+          for (const phase of ['baseline', 'update', 'rollback']) {
+            assert.ok(result.stdout.includes(
+              `ok ${phase} seeded state\nok ${phase} installed readers\nok ${phase} seeded state after readers\n`
+            ));
+          }
+        }
         if (mode === 'drift') assert.match(result.stdout, /^FAIL update seeded state: .*permissions widened/m);
+        if (mode === 'broken-reader') {
+          assert.match(result.stdout, /^ok update seeded state$/m);
+          assert.match(result.stdout, /^FAIL update installed readers: .*lessons/m);
+          assert.match(result.stdout, /^ok rollback installed readers$/m);
+        }
+        if (mode === 'early-exit') {
+          assert.match(result.stdout, /^FAIL update installed readers: .*completion/m);
+          assert.match(result.stdout, /^ok rollback installed readers$/m);
+        }
+        if (mode === 'constant-false') {
+          assert.match(result.stdout, /^FAIL update installed readers: .*resolved superdelegation option true/m);
+          assert.match(result.stdout, /^ok rollback installed readers$/m);
+        }
+        if (mode === 'rollback-permissions') {
+          assert.match(result.stdout, /^ok rollback seeded state$/m);
+          assert.match(result.stdout, /^ok rollback installed readers$/m);
+          assert.match(result.stdout, /^FAIL rollback seeded state after readers: .*grants\.json file mode changed/m);
+        }
         if (mode === 'options') assert.match(result.stdout, /^FAIL update seeded state: .*options changed or missing/m);
       }
     }

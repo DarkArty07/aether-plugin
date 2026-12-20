@@ -6,7 +6,9 @@ order: 32
 
 # Roadmap
 
-**Now:** version 1.0.0 is the first stable release for Claude Code, under the 1.x contract (spec 068). It keeps the automatic search and reviewed installation of project skills from 0.56.0 (spec 060, A157; [the changelog](changelog.md)).
+**Now:** version 1.0.0 is the first stable release for Claude Code, under the 1.x contract (spec 068).
+
+Version 0.56.0 introduced automatic search and reviewed installation of project skills (spec 060, A157). See the [changelog](changelog.md).
 
 The RADAR roadmap: version 0.8 builds its phases 1, 2a and 2b. What remains waits for the owner: a real call per harness and role on Cursor, and turning each one on (Grok's one role was checked on 2026-10-13, and Codex's models on 2026-10-30; turning them on is in Now above); a measured design session with the Writer and the Judge against the 0.7 Designer; and a rerun of trial 2 in Aether mode with its techniques.
 

@@ -8,7 +8,7 @@ function compareSeeded(before, after) {
   const problems = [];
   for (const [key, value] of Object.entries(before)) {
     if (!Object.hasOwn(after, key)) problems.push(`${key} missing`);
-    else if (after[key] !== value) {
+    else if (!isDeepStrictEqual(after[key], value)) {
       let widened = false;
       if (key === GRANTS_KEY) {
         try {
@@ -38,6 +38,45 @@ function buildPlan({ candidate, baseline = 'fd0ff21' }) {
   ];
 }
 
+// Se ejecuta en otro proceso, con el directorio y el perfil del proyecto sintético.
+function checkInstalledReaders() {
+  const assert = require('node:assert/strict');
+  const path = require('node:path');
+  const [installPath, payload, completion] = process.argv.slice(1);
+  const expected = JSON.parse(payload);
+  const fromInstall = (name) => require(path.join(installPath, 'lib', name + '.js'));
+  const cwd = process.cwd();
+
+  assert.deepEqual(fromInstall('autonomy').readGrants(cwd), expected.grants, 'autonomy grants');
+  assert.deepEqual(fromInstall('lessons').readLessons(cwd), [expected.lesson], 'project lessons');
+  assert.equal(fromInstall('memory').readSharedMemory().owner.content, expected.memory, 'shared owner memory');
+  const continuity = fromInstall('continuity-store');
+  const noteDir = continuity.continuityDir({ cwd });
+  assert.equal(noteDir, path.join(cwd, '.aether', 'continuity'), 'continuity directory');
+  assert.deepEqual(continuity.readNote(noteDir, expected.note.session), expected.note, 'continuity note');
+
+  const plan = fromInstall('plan-compile');
+  let output = '';
+  const stdout = { write: (chunk) => { output += chunk; } };
+  const planPath = 'specs/rollout/tasks.md';
+  assert.equal(plan.load(planPath, stdout).parsed.tasks[0]?.title, 'Read rollout witness', 'loaded plan task');
+  plan.check(planPath, { cwd, stdout });
+  const checked = JSON.parse(output);
+  assert.equal(checked.ok, true, 'plan check');
+  assert.equal(checked.tasks, 1, 'checked plan task count');
+  assert.deepEqual(checked.waves, [['task-1']], 'checked plan waves');
+
+  const settings = fromInstall('common').readJson(path.join(process.env.CLAUDE_CONFIG_DIR, 'settings.json'));
+  const options = settings.pluginConfigs?.['aether@aether-plugin']?.options;
+  assert.deepEqual(options, expected.options, 'installed Aether options');
+  const { resolveOption } = fromInstall('superdelegation');
+  for (const on of [options.superdelegation, !options.superdelegation]) {
+    const resolved = resolveOption({ CLAUDE_PLUGIN_OPTION_SUPERDELEGATION: String(on) });
+    assert.deepEqual(resolved, { on, source: 'superdelegation' }, `resolved superdelegation option ${on}`);
+  }
+  process.stdout.write(completion + '\n');
+}
+
 module.exports = { compareSeeded, buildPlan, GRANTS_KEY };
 
 if (require.main === module) {
@@ -46,6 +85,7 @@ if (require.main === module) {
   const pluginKey = 'aether@aether-plugin';
   const settingsKey = 'claude/settings.json';
   const { spawnSync } = require('node:child_process');
+  const { randomUUID } = require('node:crypto');
   const root = path.resolve(__dirname, '..');
   const args = process.argv.slice(2);
   const candidate = args.length === 0 ? 'HEAD' : args.length === 2 && args[0] === '--candidate' ? args[1] : null;
@@ -63,6 +103,7 @@ if (require.main === module) {
       cwd, env, encoding: 'utf8', timeout: 30000,
     });
     if (r.error || r.status !== 0) throw new Error(r.error?.message || (r.stderr || r.stdout || `exit ${r.status}`).trim());
+    return r.stdout;
   }
   function clone(name, revision) {
     const dest = path.join(tmp, name);
@@ -134,6 +175,7 @@ if (require.main === module) {
     const config = path.join(fs.realpathSync(e.dir), 'claude');
     if (!actual.startsWith(config + path.sep)) throw new Error('installed artifact outside the disposable profile');
     verifyArtifact(path.join(source, 'plugins', 'aether'), actual);
+    return actual;
   }
   function seed(e) {
     const settingsPath = path.join(e.dir, settingsKey);
@@ -143,27 +185,66 @@ if (require.main === module) {
     const options = (plugin.options ??= {});
     Object.assign(options, { ops: true, superdelegation: false, quotabrake: '93' });
     fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+    run('git', ['init', '--quiet'], e.dir, e.env);
+    const time = '2026-10-09T19:32:31.611Z';
+    const grants = {
+      grants: [{
+        class: 'push', scope: 'session', quote: 'Approve the synthetic rollout push',
+        harness: 'claude', session: 'rollout-witness', time, added: time,
+      }],
+      revoked: [],
+    };
+    const lesson = { id: 'les-95db8c14', rule: 'Preserve the rollout reader witness', scope: ['*'] };
+    const memory = 'Rollout owner memory witness';
+    const note = {
+      version: 1, session: 'rollout-witness', lastMessage: 'Rollout continuity witness',
+      compactSummary: '', updatedAt: Date.parse(time),
+    };
     const files = {
-      [GRANTS_KEY]: '{"grants":[],"revoked":[]}\n',
-      'home/.aether/memory/OWNER.md': 'rollout memory\n',
-      '.agents/lessons.jsonl': '{"lesson":"rollout"}\n',
-      'specs/rollout/tasks.md': '# rollout plan\n',
-      '.aether/continuity/state.json': '{"rollout":true}\n',
+      [GRANTS_KEY]: JSON.stringify(grants) + '\n',
+      'data/memory/OWNER.md': memory + '\n',
+      '.agents/lessons.jsonl': JSON.stringify(lesson) + '\n',
+      'specs/rollout/tasks.md': [
+        '# Rollout plan',
+        '',
+        '## Aether Execution',
+        '',
+        '- Test command: `true`',
+        '',
+        '### Task 1: Read rollout witness',
+        '',
+        '**Aether:**',
+        '- Area: core',
+        '- Owns: `witness.txt`',
+        '- Depends on: none',
+        '',
+        '- [ ] **Step 1: Read the witness**',
+        '',
+      ].join('\n'),
+      [`.aether/continuity/${note.session}.json`]: JSON.stringify(note) + '\n',
     };
     for (const [key, value] of Object.entries(files)) {
       const file = path.join(e.dir, key);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, value);
+      files[key] = Buffer.from(value);
     }
-    return { files, options };
+    const modes = Object.fromEntries([settingsKey, ...Object.keys(files)].map((key) => [
+      key, fs.statSync(path.join(e.dir, key)).mode & 0o7777,
+    ]));
+    return { files, modes, options, witnesses: { grants, lesson, memory, note, options } };
   }
-  function verify(e, { files, options }) {
+  function verify(e, { files, modes, options }) {
     const after = {};
     for (const key of Object.keys(files)) {
-      try { after[key] = fs.readFileSync(path.join(e.dir, key), 'utf8'); }
+      try { after[key] = fs.readFileSync(path.join(e.dir, key)); }
       catch (err) { if (err.code !== 'ENOENT') throw err; }
     }
     const result = compareSeeded(files, after);
+    for (const [key, mode] of Object.entries(modes)) {
+      const stat = fs.statSync(path.join(e.dir, key), { throwIfNoEntry: false });
+      if (stat && (stat.mode & 0o7777) !== mode) result.problems.push(`${key} file mode changed`);
+    }
     const settings = readJson(path.join(e.dir, settingsKey), {});
     if (!isDeepStrictEqual(settings.pluginConfigs?.[pluginKey]?.options, options)) {
       result.problems.push(`${settingsKey} Aether options changed or missing`);
@@ -178,13 +259,26 @@ if (require.main === module) {
       const clean = environment('clean');
       const update = environment('update');
       check('clean install', () => install(clean, current));
-      if (check('baseline install', () => install(update, baseline))) {
+      let installPath;
+      if (check('baseline install', () => { installPath = install(update, baseline); })) {
         const before = seed(update);
-        if (check('update install', () => install(update, current, { switchSource: true }))) {
-          check('update seeded state', () => verify(update, before));
-          if (check('rollback install', () => install(update, baseline, { switchSource: true }))) {
-            check('rollback seeded state', () => verify(update, before));
-          }
+        const verifyReaders = (phase) => {
+          check(`${phase} seeded state`, () => verify(update, before));
+          check(`${phase} installed readers`, () => {
+            const completion = `rollout readers complete ${randomUUID()}`;
+            const stdout = run(process.execPath, [
+              '-e', `(${checkInstalledReaders.toString()})()`, installPath, JSON.stringify(before.witnesses), completion,
+            ], update.dir, update.env);
+            if (!stdout.split('\n').includes(completion)) throw new Error('missing reader completion confirmation');
+          });
+          check(`${phase} seeded state after readers`, () => verify(update, before));
+        };
+        verifyReaders('baseline');
+        for (const [transition, source] of [['update', current], ['rollback', baseline]]) {
+          if (!check(`${transition} install`, () => {
+            installPath = install(update, source, { switchSource: true });
+          })) break;
+          verifyReaders(transition);
         }
       }
     }
