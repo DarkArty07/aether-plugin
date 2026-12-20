@@ -102,5 +102,5 @@ test('PAYLOAD_PATH takes the verdict file of a unit and still takes the lane fil
 
 test('the forms that existed are unchanged', () => {
   assert.notEqual(parseOpsPrompt(prompt(`aether-wt merge ${RUN} task-1`, { long: true })), null)
-  assert.equal(parseOpsPrompt(prompt(`aether-wt ensure ${RUN} task-1`)), null)
+  assert.equal(parseOpsPrompt(prompt(`aether-wt settle ${RUN} task-1`)), null)
 })
