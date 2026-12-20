@@ -4,6 +4,8 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const { spawn } = require('node:child_process')
+const { sleepSync } = require('../plugins/aether/lib/common.js')
 const { makeRepo, compile, commitIn } = require('./helpers.js')
 const { task, plan } = require('./plan-fixtures.js')
 const lessons = require('../plugins/aether/lib/lessons.js')
@@ -206,17 +208,142 @@ test('ensure advances a reused branch only after a failing integration merge rol
   commitIn(repo, repo.dir, 'unverified.txt', 'unverified\n', 'integrate unverified work')
 
   // Roll back when ensure waits for the lock, without sleeping or racing another process.
-  t.mock.method(Atomics, 'wait', () => {
+  const wait = t.mock.method(Atomics, 'wait', () => {
     repo.git('reset', '--hard', verified)
     fs.unlinkSync(lock)
     return 'timed-out'
   })
 
   assert.equal(ensure(repo.dir, args.runId, 'task-1').advanced, true)
+  assert.equal(wait.mock.callCount(), 1)
   assert.equal(repo.git('-C', unit.path, 'rev-parse', 'HEAD'), verified)
   assert.equal(fs.existsSync(path.join(unit.path, 'unverified.txt')), false)
   assert.equal(fs.existsSync(lock), false)
 })
+
+test('ensure and merge cannot both recover the same stale lock', async (t) => {
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1), task(2)]))
+  const unit = ensure(repo.dir, args.runId, 'task-1')
+  commitIn(repo, unit.path, 'src/t1/provisional.txt', 'provisional', 'add provisional work')
+  const verified = repo.git('rev-parse', 'HEAD')
+  const lock = path.join(args.runDir, 'merging')
+  const stale = JSON.stringify({ pid: process.pid, time: Date.now() - 31 * 60 * 1000 })
+  fs.writeFileSync(lock, stale)
+  const signal = path.join(args.runDir, 'contender-ready')
+  const release = path.join(args.runDir, 'contender-release')
+  const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'"
+  const graphFile = path.join(args.runDir, 'graph.json')
+  const graph = JSON.parse(fs.readFileSync(graphFile, 'utf8'))
+  graph.testCommand = `echo testing > ${quote(signal + '.tmp')}; mv ${quote(signal + '.tmp')} ${quote(signal)}; while [ ! -f ${quote(release)} ]; do sleep 0.02; done; exit 3`
+  fs.writeFileSync(graphFile, JSON.stringify(graph))
+
+  const script = `
+    const fs = require('node:fs')
+    const { merge } = require(process.argv[1])
+    const [runId, signal] = process.argv.slice(2)
+    try {
+      merge(process.cwd(), runId, 'task-1', { timeoutMs: 15000 })
+    } catch (err) {
+      fs.writeFileSync(signal + '.tmp', err.message)
+      fs.renameSync(signal + '.tmp', signal)
+    }
+  `
+  const read = fs.readFileSync
+  let exited
+  let contender
+  // Suspend ensure after it observes the stale file until merge tries to acquire it.
+  t.mock.method(fs, 'readFileSync', (file, ...options) => {
+    const value = read(file, ...options)
+    if (file === lock && value === stale && !exited) {
+      const child = spawn(process.execPath, ['-e', script, require.resolve('../plugins/aether/lib/worktrees.js'),
+        args.runId, signal], { cwd: repo.dir, stdio: 'ignore' })
+      exited = new Promise((resolve) => child.once('close', resolve))
+      const deadline = Date.now() + 10000
+      while (!fs.existsSync(signal) && Date.now() < deadline) {
+        sleepSync(20)
+      }
+      contender = read(signal, 'utf8').trim()
+    }
+    return value
+  })
+
+  try {
+    const result = ensure(repo.dir, args.runId, 'task-2')
+    assert.match(contender, /merge lock.*retry/i)
+    assert.equal(repo.git('-C', result.path, 'rev-parse', 'HEAD'), verified)
+    assert.equal(fs.existsSync(path.join(result.path, 'src/t1/provisional.txt')), false)
+    assert.equal(fs.existsSync(lock), false)
+  } finally {
+    fs.writeFileSync(release, '')
+    await exited
+  }
+})
+
+test('ensure refuses prolonged contention before creating or salvaging a unit', (t) => {
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1), task(2)]))
+  const unit = ensure(repo.dir, args.runId, 'task-1')
+  const own = path.join(unit.path, 'src/t1/own.txt')
+  fs.mkdirSync(path.dirname(own), { recursive: true })
+  fs.writeFileSync(own, 'pending')
+  const git = (...argv) => repo.git('-C', unit.path, ...argv)
+  git('add', 'src/t1/own.txt')
+  fs.writeFileSync(own, 'local')
+  const head = git('rev-parse', 'HEAD')
+  const lock = path.join(args.runDir, 'merging')
+  const holder = JSON.stringify({ pid: process.pid, time: Date.now() })
+  fs.writeFileSync(lock, holder)
+  const wait = t.mock.method(Atomics, 'wait', () => {
+    if (wait.mock.callCount() > 4) throw new Error('ensure waited too long')
+    return 'timed-out'
+  })
+
+  for (const id of ['task-2', 'task-1']) {
+    assert.throws(() => ensure(repo.dir, args.runId, id), /merge lock.*retry/i)
+  }
+  assert.equal(wait.mock.callCount(), 4)
+  assert.equal(fs.readFileSync(lock, 'utf8'), holder)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(git('show', ':src/t1/own.txt'), 'pending')
+  assert.equal(fs.readFileSync(own, 'utf8'), 'local')
+  assert.equal(repo.git('branch', '--list', `aether/${args.runId}/task-2`), '')
+  assert.equal(fs.existsSync(path.join(path.dirname(unit.path), 'task-2')), false)
+})
+
+for (const state of ['new', 'existing', 'recreated']) {
+  test(`ensure uses the verified snapshot after releasing the lock for a ${state} unit`, (t) => {
+    const repo = makeRepo(t)
+    const args = compile(repo, plan([task(1)]))
+    const unit = state === 'new' ? null : ensure(repo.dir, args.runId, 'task-1')
+    if (state === 'recreated') repo.git('worktree', 'remove', unit.path)
+    const lock = path.join(args.runDir, 'merging')
+    fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, time: Date.now() }))
+    commitIn(repo, repo.dir, 'verified.txt', 'verified', 'integration succeeds')
+    const verified = repo.git('rev-parse', 'HEAD')
+    const wait = t.mock.method(Atomics, 'wait', () => {
+      fs.unlinkSync(lock)
+      return 'timed-out'
+    })
+    const remove = fs.rmSync
+    const target = path.join(args.repoRoot, '.aether', 'worktrees', args.runId, 'task-1')
+    t.mock.method(fs, 'rmSync', (file, options) => {
+      remove(file, options)
+      if (file === lock) {
+        assert.equal(fs.existsSync(target), state === 'existing')
+        if (state === 'existing') {
+          assert.equal(repo.git('-C', target, 'rev-parse', 'HEAD'), args.integration.base)
+        }
+        commitIn(repo, repo.dir, 'later.txt', 'later', 'move integration after release')
+      }
+    })
+
+    const result = ensure(repo.dir, args.runId, 'task-1')
+    assert.equal(wait.mock.callCount(), 1)
+    assert.equal(repo.git('-C', result.path, 'rev-parse', 'HEAD'), verified)
+    assert.equal(fs.existsSync(path.join(result.path, 'later.txt')), false)
+  })
+}
 
 test('ensure reports a conflict, aborts the merge and leaves the branch intact', (t) => {
   const repo = makeRepo(t)

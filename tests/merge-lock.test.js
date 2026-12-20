@@ -10,7 +10,7 @@ const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
 const { WT_BIN, NO_LANES_CONFIG, commitIn } = require('./helpers.js')
 const { task } = require('./plan-fixtures.js')
-const { ensure, merge } = require('../plugins/aether/lib/worktrees.js')
+const { ensure, merge, settleUnit, writeUnverifiedMarker } = require('../plugins/aether/lib/worktrees.js')
 const work = require('../plugins/aether/lib/lane-work.js')
 const fx = require('./lane-fixtures.js')
 
@@ -92,6 +92,168 @@ test('merge replaces a stale lock, whether its process is gone or it is older th
   assert.equal(fs.existsSync(lockOf(args)), false)
 })
 
+test('a delayed guard recovery leaves a successor intact and a dead guard can be reclaimed', (t) => {
+  const { repo, args } = fx.laneRun(t)
+  const lock = lockOf(args)
+  const guard = lock + '.guard'
+  const stale = `${deadPid()}-${'a'.repeat(32)}`
+  const live = `${process.pid}-${'b'.repeat(32)}`
+  const successor = guard + '-successor'
+  fs.mkdirSync(guard)
+  fs.writeFileSync(path.join(guard, stale), '')
+  fs.mkdirSync(successor)
+  fs.writeFileSync(path.join(successor, live), '')
+  const unlink = fs.unlinkSync
+  const interleave = t.mock.method(fs, 'unlinkSync', (file) => {
+    if (file === path.join(guard, stale)) {
+      // Another contender removes the old guard and publishes its own before this unlink.
+      unlink(file)
+      fs.rmdirSync(guard)
+      fs.renameSync(successor, guard)
+    }
+    unlink(file)
+  })
+
+  assert.throws(() => ensure(repo.dir, args.runId, 'task-1'), /merge lock.*retry/i)
+  assert.deepEqual(fs.readdirSync(guard), [live])
+  assert.equal(fs.existsSync(lock), false)
+  assert.equal(repo.git('branch', '--list', `aether/${args.runId}/task-1`), '')
+
+  interleave.mock.restore()
+  fs.renameSync(path.join(guard, live), path.join(guard, stale))
+  assert.equal(ensure(repo.dir, args.runId, 'task-1').created, true)
+  assert.equal(fs.existsSync(guard), false)
+  assert.equal(fs.existsSync(lock), false)
+})
+
+test('ensure recovers a reused guard PID only with a different start time', (t) => {
+  const { repo, args } = fx.laneRun(t)
+  const lock = lockOf(args)
+  const guard = lock + '.guard'
+  const pid = process.pid
+  const statFile = `/proc/${pid}/stat`
+  // Field 22 follows 18 numeric fields after the state. The command can contain a closing parenthesis.
+  const statPrefix = `${pid} (guard ) holder) S ${'0 '.repeat(18)}`
+  let stat
+  const read = fs.readFileSync
+  t.mock.method(fs, 'readFileSync', (file, ...options) => {
+    if (file !== statFile) return read(file, ...options)
+    if (stat === null) throw Object.assign(new Error('stat unavailable'), { code: 'EACCES' })
+    return stat
+  })
+  const marker = `${pid}-100-${'a'.repeat(32)}`
+  fs.mkdirSync(guard)
+  fs.writeFileSync(path.join(guard, marker), '')
+  const wait = t.mock.method(Atomics, 'wait', () => {
+    assert.ok(wait.mock.callCount() <= 8, 'ensure exceeded its retry limit')
+    return 'timed-out'
+  })
+
+  for (const contents of [statPrefix + '100', statPrefix + 'invalid', null]) {
+    stat = contents
+    assert.throws(() => ensure(repo.dir, args.runId, 'task-1'), /merge lock.*retry/i)
+    assert.deepEqual(fs.readdirSync(guard), [marker])
+    assert.equal(fs.existsSync(lock), false)
+  }
+  assert.equal(wait.mock.callCount(), 6)
+
+  // Signal 0 still succeeds for this PID, but it now has a different start time.
+  stat = statPrefix + '200'
+  const published = []
+  const rename = fs.renameSync
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    rename(from, to)
+    if (to === guard) published.push(...fs.readdirSync(guard))
+  })
+  assert.equal(ensure(repo.dir, args.runId, 'task-1').created, true)
+  assert.equal(published.length, 2)
+  for (const name of published) assert.match(name, new RegExp(`^${pid}-200-[0-9a-f]{32}$`))
+  assert.equal(fs.existsSync(guard), false)
+  assert.equal(fs.existsSync(lock), false)
+})
+
+// The first publication takes the lock. A successor wins the guard before the release attempt.
+function contendOnRelease(t, args) {
+  const lock = lockOf(args)
+  const guard = lock + '.guard'
+  const marker = `${process.pid}-${'a'.repeat(32)}`
+  let publications = 0
+  let successor
+  const rename = fs.renameSync
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === guard && ++publications === 2) {
+      const previous = JSON.parse(fs.readFileSync(lock, 'utf8'))
+      successor = JSON.stringify({ pid: process.pid, time: previous.time + 1 })
+      fs.mkdirSync(guard)
+      fs.writeFileSync(path.join(guard, marker), '')
+      fs.writeFileSync(lock, successor)
+    }
+    rename(from, to)
+  })
+  const wait = t.mock.method(Atomics, 'wait', () => {
+    assert.ok(wait.mock.callCount() <= 2, 'release exceeded its retry limit')
+    return 'timed-out'
+  })
+  const warn = t.mock.method(console, 'warn', () => {})
+
+  return ({ warning = true } = {}) => {
+    assert.equal(wait.mock.callCount(), 2)
+    assert.deepEqual(fs.readdirSync(guard), [marker])
+    assert.equal(fs.readFileSync(lock, 'utf8'), successor)
+    if (warning) {
+      assert.equal(warn.mock.callCount(), 1)
+      const message = warn.mock.calls[0].arguments.join(' ')
+      assert.match(message, /merge lock cleanup pending/i)
+      assert.ok(message.includes(lock))
+    }
+  }
+}
+
+test('merge preserves the tested result when merge lock release is contended', (t) => {
+  const { repo, args } = fx.laneRun(t)
+  unitWithWork(repo, args, 1)
+  const before = tipOf(args)
+  const assertPending = contendOnRelease(t, args)
+
+  const result = merge(repo.dir, args.runId, 'task-1')
+  const tip = tipOf(args)
+  assert.notEqual(tip, before)
+  assert.deepEqual(result, { merged: true, commit: tip })
+  assert.equal(fs.existsSync(path.join(args.runDir, 'unverified', 'task-1.json')), false)
+  assertPending()
+})
+
+test('settle preserves the tested result when merge lock release is contended', (t) => {
+  const { repo, args } = fx.laneRun(t)
+  unitWithWork(repo, args, 1)
+  const { commit } = merge(repo.dir, args.runId, 'task-1')
+  assert.equal(commit, tipOf(args))
+  writeUnverifiedMarker(repo.dir, args.runId, 'task-1', commit)
+  const assertPending = contendOnRelease(t, args)
+
+  assert.deepEqual(settleUnit(repo.dir, args.runId, 'task-1'), { settled: true, task: 'task-1', commit, tip: commit })
+  assert.equal(fs.existsSync(path.join(args.runDir, 'unverified', 'task-1.json')), false)
+  assertPending()
+})
+
+test('merge preserves the original exception when merge lock release is contended', (t) => {
+  const { repo, args } = fx.laneRun(t)
+  const assertPending = contendOnRelease(t, args)
+
+  assert.throws(() => merge(repo.dir, args.runId, 'task-2'), /task-2 is not in run/)
+  assertPending()
+})
+
+test('ensure refuses to create a unit when merge lock release is contended', (t) => {
+  const { repo, args } = fx.laneRun(t)
+  const assertPending = contendOnRelease(t, args)
+
+  assert.throws(() => ensure(repo.dir, args.runId, 'task-1'), /merge lock.*retry/i)
+  assert.equal(repo.git('branch', '--list', `aether/${args.runId}/task-1`), '')
+  assert.equal(fs.existsSync(path.join(repo.dir, '.aether', 'worktrees', args.runId, 'task-1')), false)
+  assertPending({ warning: false })
+})
+
 test('a snapshot and a check taken during a merge that fails its tests wait for it, and see no change', { timeout: 60000 }, async (t) => {
   const { repo, args } = fx.laneRun(t)
   work.prepareImplementer(repo.dir, args.runId, 'task-1')
@@ -132,6 +294,12 @@ test('a merge that fails its tests in the middle of a lane call does not block t
   unitWithWork(repo, args, 2)
   setTestCommand(args, 'sleep 2; exit 1')
   const tip = tipOf(args)
+  // Lane setup uses ensure, which requires a verified integration tip before starting.
+  const message = ['You are implementing task-1: Task 1 title.', 'FAKE-AGY: sleep 3', 'FAKE-AGY: write src/t1/a.js one', 'FAKE-AGY: commit add a', `FAKE-AGY: answer ${DONE}`].join('\n')
+  const digest = fx.writePrompt(args, IMPLEMENT, message)
+  const flags = ['--role', 'implementer', '--task', 'task-1', '--model', 'gemini-4-hydrogen', '--effort', 'xhigh', '--digest', digest]
+  assert.equal(fx.lane(args, 'start', [IMPLEMENT, ...flags], env).json.started, true)
+
   const merging = spawn(process.execPath, [WT_BIN, 'merge', args.runId, 'task-2'], {
     cwd: repo.dir,
     env: { ...process.env, AETHER_LANES_CONFIG: NO_LANES_CONFIG },
@@ -144,10 +312,6 @@ test('a merge that fails its tests in the middle of a lane call does not block t
   while (tipOf(args) === tip && Date.now() < deadline) await pause(20)
   assert.notEqual(tipOf(args), tip, 'the merge commit did not appear')
 
-  const message = ['You are implementing task-1: Task 1 title.', 'FAKE-AGY: sleep 3', 'FAKE-AGY: write src/t1/a.js one', 'FAKE-AGY: commit add a', `FAKE-AGY: answer ${DONE}`].join('\n')
-  const digest = fx.writePrompt(args, IMPLEMENT, message)
-  const flags = ['--role', 'implementer', '--task', 'task-1', '--model', 'gemini-4-hydrogen', '--effort', 'xhigh', '--digest', digest]
-  assert.equal(fx.lane(args, 'start', [IMPLEMENT, ...flags], env).json.started, true)
   const done = fx.waitDone(args, IMPLEMENT, env)
   await merged
   assert.deepEqual([JSON.parse(mergeOut).reason, JSON.parse(mergeOut).reverted], ['tests', true])
