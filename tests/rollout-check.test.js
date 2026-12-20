@@ -37,14 +37,26 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { tempDir } = require('./helpers.js');
 
-for (const mode of ['switch', 'retain', 'drift']) {
+for (const mode of ['switch', 'retain', 'drift', 'source', 'symlink', 'options', 'isolation', 'no-isolation']) {
   test(`rollout with a fake CLI in ${mode} mode`, (t) => {
     const dir = tempDir(t);
     fs.mkdirSync(path.join(dir, 'scripts'));
     fs.copyFileSync(require.resolve('../scripts/rollout-check.js'), path.join(dir, 'scripts/rollout-check.js'));
-    fs.writeFileSync(path.join(dir, 'git'), `#!${process.execPath}
+    // El doble valida el límite de red sin pedir permisos de namespaces durante npm test.
+    fs.writeFileSync(path.join(dir, 'unshare'), `#!/bin/sh
+[ "$1 $2 $3 $4" = '--user --map-current-user --net --' ] || exit 9
+${mode === 'no-isolation' ? 'exit 10' : ''}
+shift 4
+exec env TEST_OFFLINE=1 "$@"
+`, { mode: 0o755 });
+    const setup = `#!${process.execPath}
 const fs = require('node:fs');
+const mode = ${JSON.stringify(mode)};
 const args = process.argv.slice(2);
+if (mode === 'isolation' && (process.env.TEST_OFFLINE !== '1' || process.env.GIT_ALLOW_PROTOCOL !== 'file' ||
+  process.env.GIT_CONFIG_GLOBAL === 'outside' || process.env.XDG_CONFIG_HOME === 'outside' || process.env.UNRELATED_SETTING)) process.exit(7);
+`;
+    fs.writeFileSync(path.join(dir, 'git'), setup + `
 if (args.includes('clone')) {
   const plugin = args.at(-1) + '/plugins/aether';
   fs.mkdirSync(plugin + '/.claude-plugin', { recursive: true });
@@ -53,50 +65,58 @@ if (args.includes('clone')) {
   fs.writeFileSync('plugins/aether/artifact', args.at(-1));
 }
 `, { mode: 0o755 });
-    fs.writeFileSync(path.join(dir, 'claude'), `#!${process.execPath}
-const fs = require('node:fs');
+    fs.writeFileSync(path.join(dir, 'claude'), setup + `
 const config = process.env.CLAUDE_CONFIG_DIR;
 const settings = config + '/settings.json';
 const source = config + '/source';
 const registry = config + '/plugins/installed_plugins.json';
 const key = 'aether@aether-plugin';
-const args = process.argv.slice(2);
 if (args[1] === 'marketplace') {
   fs.writeFileSync(source, args[3]);
 } else {
   const installed = fs.existsSync(registry);
+  const plugin = fs.readFileSync(source, 'utf8') + '/plugins/aether';
   const cache = config + '/cache';
   if (installed && args[1] === 'install') process.exit(0);
   if (args[1] === 'update' && !installed) process.exit(3);
-  if (!installed || process.env.MODE !== 'retain') {
-    fs.cpSync(fs.readFileSync(source, 'utf8') + '/plugins/aether', cache, { recursive: true });
-  }
+  if (mode === 'symlink' && !installed) fs.symlinkSync(plugin, cache, 'dir');
+  else if (mode !== 'symlink' && (!installed || mode !== 'retain')) fs.cpSync(plugin, cache, { recursive: true });
   const state = fs.existsSync(settings) ? JSON.parse(fs.readFileSync(settings)) : { original: true };
   if (installed && (!state.original || state.pluginConfigs?.[key]?.options?.ops !== true)) process.exit(2);
+  if (installed && mode === 'options') delete state.pluginConfigs[key].options.quotabrake;
   state.unrelated = fs.readFileSync(source, 'utf8');
   fs.writeFileSync(settings, JSON.stringify(state));
-  if (installed && process.env.MODE === 'drift') {
+  if (installed && mode === 'drift') {
     fs.writeFileSync(${JSON.stringify(GRANTS_KEY)}, '{"grants":[{"class":"push"}]}');
   }
   fs.mkdirSync(config + '/plugins', { recursive: true });
-  fs.writeFileSync(registry, JSON.stringify({ plugins: { [key]: [{ installPath: cache }] } }));
+  fs.writeFileSync(registry, JSON.stringify({ plugins: { [key]: [{ installPath: mode === 'source' ? plugin : cache }] } }));
 }
 `, { mode: 0o755 });
     const result = spawnSync(process.execPath, ['scripts/rollout-check.js'], {
       cwd: dir, encoding: 'utf8', timeout: 15000,
-      env: { ...process.env, MODE: mode, PATH: dir + path.delimiter + process.env.PATH },
+      env: { ...process.env, GIT_CONFIG_GLOBAL: 'outside', XDG_CONFIG_HOME: 'outside', UNRELATED_SETTING: 'outside',
+        PATH: dir + path.delimiter + process.env.PATH },
     });
     assert.ifError(result.error);
     assert.equal(result.stderr, '');
-    assert.match(result.stdout, /^ok clean install$/m);
-    assert.equal(result.status, mode === 'switch' ? 0 : 1, result.stdout);
-    if (mode === 'retain') {
-      assert.match(result.stdout, /^FAIL update install: .*artifact/m);
-    } else {
-      assert.match(result.stdout, /^ok rollback install$/m);
-      if (mode === 'switch') assert.match(result.stdout, /^ok rollback seeded state$/m);
-      else assert.match(result.stdout, /^FAIL update seeded state: .*permissions widened/m);
-    }
     assert.deepEqual(fs.readdirSync(path.join(dir, '.aether/tmp')), []);
+    const success = mode === 'switch' || mode === 'isolation';
+    assert.equal(result.status, success ? 0 : 1, result.stdout);
+    if (mode === 'no-isolation') {
+      assert.match(result.stdout, /^FAIL clone baseline:/m);
+      assert.doesNotMatch(result.stdout, /^ok /m);
+    } else if (mode === 'source' || mode === 'symlink') {
+      assert.match(result.stdout, /^FAIL clean install: .*outside/m);
+    } else {
+      assert.match(result.stdout, /^ok clean install$/m);
+      if (mode === 'retain') assert.match(result.stdout, /^FAIL update install: .*artifact/m);
+      else {
+        assert.match(result.stdout, /^ok rollback install$/m);
+        if (success) assert.match(result.stdout, /^ok rollback seeded state$/m);
+        if (mode === 'drift') assert.match(result.stdout, /^FAIL update seeded state: .*permissions widened/m);
+        if (mode === 'options') assert.match(result.stdout, /^FAIL update seeded state: .*options changed or missing/m);
+      }
+    }
   });
 }

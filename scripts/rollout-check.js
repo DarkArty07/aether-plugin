@@ -57,14 +57,18 @@ if (require.main === module) {
     try { fn(); console.log(`ok ${name}`); return true; }
     catch (e) { failed = true; console.log(`FAIL ${name}: ${e.message.replace(/\s+/g, ' ')}`); return false; }
   }
-  function run(cmd, argv, cwd, environment = process.env) {
-    const r = spawnSync(cmd, argv, { cwd, env: environment, encoding: 'utf8', timeout: 30000 });
+  function run(cmd, argv, cwd, env) {
+    // Si no se puede aislar la red, la comprobación falla sin ejecutar el comando fuera del aislamiento.
+    const r = spawnSync('unshare', ['--user', '--map-current-user', '--net', '--', cmd, ...argv], {
+      cwd, env, encoding: 'utf8', timeout: 30000,
+    });
     if (r.error || r.status !== 0) throw new Error(r.error?.message || (r.stderr || r.stdout || `exit ${r.status}`).trim());
   }
   function clone(name, revision) {
     const dest = path.join(tmp, name);
-    run('git', ['-c', 'protocol.file.allow=always', 'clone', '--local', '--no-hardlinks', '--no-checkout', root, dest], tmp);
-    run('git', ['checkout', '--detach', revision], dest);
+    const { env } = environment('git');
+    run('git', ['clone', '--local', '--no-hardlinks', '--no-checkout', root, dest], tmp, env);
+    run('git', ['checkout', '--detach', revision], dest, env);
     return dest;
   }
   function environment(name) {
@@ -72,9 +76,13 @@ if (require.main === module) {
     const home = path.join(dir, 'home');
     const config = path.join(dir, 'claude');
     const data = path.join(dir, 'data');
-    for (const p of [dir, home, config, data]) fs.mkdirSync(p, { recursive: true });
-    return { dir, env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: config, AETHER_DATA_DIR: data,
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' } };
+    const temp = path.join(dir, 'tmp');
+    for (const p of [home, config, data, temp]) fs.mkdirSync(p, { recursive: true });
+    return { dir, env: {
+      PATH: process.env.PATH, HOME: home, TMPDIR: temp, CLAUDE_CONFIG_DIR: config, AETHER_DATA_DIR: data,
+      GIT_ALLOW_PROTOCOL: 'file', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0',
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
+    } };
   }
   function readJson(file, fallback) {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
@@ -122,7 +130,10 @@ if (require.main === module) {
     if (typeof installPath !== 'string' || !path.isAbsolute(installPath)) {
       throw new Error('installed artifact has no absolute installPath in installed_plugins.json');
     }
-    verifyArtifact(path.join(source, 'plugins', 'aether'), fs.realpathSync(installPath));
+    const actual = fs.realpathSync(installPath);
+    const config = path.join(fs.realpathSync(e.dir), 'claude');
+    if (!actual.startsWith(config + path.sep)) throw new Error('installed artifact outside the disposable profile');
+    verifyArtifact(path.join(source, 'plugins', 'aether'), actual);
   }
   function seed(e) {
     const settingsPath = path.join(e.dir, settingsKey);
@@ -130,7 +141,7 @@ if (require.main === module) {
     const config = (settings.pluginConfigs ??= {});
     const plugin = (config[pluginKey] ??= {});
     const options = (plugin.options ??= {});
-    options.ops = true;
+    Object.assign(options, { ops: true, superdelegation: false, quotabrake: '93' });
     fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
     const files = {
       [GRANTS_KEY]: '{"grants":[],"revoked":[]}\n',
