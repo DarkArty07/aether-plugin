@@ -135,7 +135,7 @@ function recordSwarmDelivery(mainRoot, runId, taskId) {
 function advanceUnit(worktree, integration) {
   if (git(['merge-base', '--is-ancestor', integration, 'HEAD'], worktree, { allowFail: true }).status === 0) return {}
   const changed = nulEntries(git(['diff', '--name-only', '-z', 'HEAD', integration], worktree, { raw: true }).stdout)
-  const blocked = uncommittedFiles(worktree).filter((file) => changed.includes(file))
+  const blocked = uncommittedFiles(worktree).filter((file) => changed.some((name) => name === file || name.startsWith(`${file}/`) || file.startsWith(`${name}/`)))
   if (blocked.length) return { conflict: blocked.sort() }
   const result = git(['merge', '--no-edit', integration], worktree, { allowFail: true })
   if (result.status === 0) return { advanced: true }
