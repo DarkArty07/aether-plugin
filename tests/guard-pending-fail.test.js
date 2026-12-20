@@ -31,9 +31,9 @@ test('enforce: a push with no grant is denied when .aether/pending.jsonl cannot 
 })
 test('log mode: the same failure changes nothing', (t) => {
   const repo = leadRepo(t); unwritable(repo)
-  assert.notEqual(denied(guardBash(repo, 'git push origin main')), true)
+  assert.equal(guardBash(repo, 'git push origin main', { AETHER_IRREVERSIBLE: 'log' }), null)
 })
-test('enforce: an authorized action is not denied when the list is unwritable', (t) => {
+test('enforce: an authorized action (grant recorded) is not denied when the list is unwritable', (t) => {
   const repo = leadRepo(t)
   const quote = 'I authorize git push for this session'
   const projects = path.join(repo.config, 'projects', 'fixture')
@@ -56,7 +56,7 @@ test('enforce with a writable list: the entry is still recorded and the action d
   assert.equal(denied(guardBash(repo, 'git push origin main', { AETHER_IRREVERSIBLE: 'enforce' })), true)
   assert.equal(JSON.parse(fs.readFileSync(path.join(repo.dir, '.aether', 'pending.jsonl'), 'utf8')).class, 'push')
 })
-test('enforce: a failure of the exclude file also leaves the action denied', (t) => {
+test('enforce: a failure of the exclude file (a directory at .git/info/exclude) also leaves the action denied', (t) => {
   const repo = leadRepo(t); const exclude = path.join(repo.dir, '.git', 'info', 'exclude')
   fs.unlinkSync(exclude); fs.mkdirSync(exclude)
   assert.equal(denied(guardBash(repo, 'git push origin main', { AETHER_IRREVERSIBLE: 'enforce' })), true)

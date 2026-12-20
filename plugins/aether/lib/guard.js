@@ -1398,10 +1398,12 @@ function recordAndDecide(items, { cwd, session, env = process.env }) {
     try { granted = check(paths.mainRoot, cls, { session }) !== null } catch { /* malformed registry fails closed */ }
     if (granted) continue
     const entry = { time: Date.now(), session, class: cls, command, cwd, mode }
+    let recorded = false
     try {
       ensureExcluded(paths.gitCommonDir)
-      if (!appendPending(paths.mainRoot, entry)) throw new Error('pending entry could not be written')
-    } catch {
+      recorded = appendPending(paths.mainRoot, entry)
+    } catch { /* a failed write must still deny in enforce mode */ }
+    if (!recorded) {
       return mode === 'enforce' ? { reason: `Aether could not write the pending entry for this ${cls} command; the action stays denied.` } : null
     }
     if (first === null) first = cls
