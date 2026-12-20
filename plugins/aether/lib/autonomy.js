@@ -416,40 +416,97 @@ function writeGrants(mainRoot, registry) {
   writeJsonFile(grantsPath(mainRoot), { grants: registry.grants, revoked: registry.revoked })
 }
 
+// Remove only the observed marker. A successor publishes a nonempty directory,
+// so even a delayed cleanup cannot remove its lock.
+function removeGrantsLockMarker(lock, marker) {
+  try { fs.unlinkSync(path.join(lock, marker)) } catch (err) {
+    if (err.code !== 'ENOENT') throw err
+  }
+  try { fs.rmdirSync(lock) } catch (err) {
+    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(err.code)) throw err
+  }
+}
+
+function recoverGrantsLock(lock) {
+  let markers
+  try { markers = fs.readdirSync(lock, { withFileTypes: true }) } catch (err) {
+    if (err.code === 'ENOENT') return true
+    if (err.code === 'ENOTDIR') return false
+    throw err
+  }
+  if (markers.length === 0) return true
+  if (markers.length !== 1 || !markers[0].isFile()) return false
+  const marker = markers[0].name
+  const match = /^([1-9][0-9]*)-[0-9a-f]{32}$/.exec(marker)
+  if (!match || Number(match[1]) > 0x7fffffff) return false
+  try { process.kill(Number(match[1]), 0) } catch (err) {
+    if (err.code !== 'ESRCH') return false
+    removeGrantsLockMarker(lock, marker)
+    return true
+  }
+  return false
+}
+
+// Publish the marker and directory together, so a live owner is always visible.
+function withGrantsLock(mainRoot, action) {
+  const lock = grantsPath(mainRoot) + '.lock'
+  fs.mkdirSync(path.dirname(lock), { recursive: true })
+  const marker = `${process.pid}-${crypto.randomBytes(16).toString('hex')}`
+  const staging = fs.mkdtempSync(lock + '-')
+  try {
+    fs.writeFileSync(path.join(staging, marker), '')
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try { fs.renameSync(staging, lock) } catch (err) {
+        if (!['ENOTEMPTY', 'EEXIST', 'ENOTDIR', 'EISDIR'].includes(err.code)) throw err
+        if (attempt === 0 && ['ENOTEMPTY', 'EEXIST'].includes(err.code) && recoverGrantsLock(lock)) continue
+        break
+      }
+      try { return action() } finally { removeGrantsLockMarker(lock, marker) }
+    }
+    throw new Error('grants registry is locked; retry the operation')
+  } finally {
+    removeGrantsLockMarker(staging, marker)
+  }
+}
+
 function grant(mainRoot, { class: cls, quote, session, scope = 'repo' }, { configDir, now = Date.now() } = {}) {
   assertClass(cls)
   assertScope(scope)
-  const registry = readGrants(mainRoot)
   const verified = verifyQuote(session, quote, { configDir })
   if (!verified.ok) return { ok: false, reason: verified.reason }
-  const record = { class: cls, scope, quote, harness: currentHarness(), session, time: verified.time, added: new Date(now).toISOString() }
-  registry.grants.push(record)
-  writeGrants(mainRoot, registry)
-  return { ok: true, grant: record }
+  return withGrantsLock(mainRoot, () => {
+    const registry = readGrants(mainRoot)
+    const record = { class: cls, scope, quote, harness: currentHarness(), session, time: verified.time, added: new Date(now).toISOString() }
+    registry.grants.push(record)
+    writeGrants(mainRoot, registry)
+    return { ok: true, grant: record }
+  })
 }
 
 function revoke(mainRoot, { class: cls, quote, session, all = false }, { configDir, now = Date.now() } = {}) {
   assertClass(cls)
-  const registry = readGrants(mainRoot)
   const verified = verifyQuote(session, quote, { configDir, allowNegation: true })
   if (!verified.ok) return { ok: false, reason: verified.reason }
-  // The narrow form (the default, for the one-time procedure) removes only this
-  // session's session-scoped grants of the class. Repository grants and other
-  // sessions' grants stay; removing every grant of the class takes `all`.
-  const kept = registry.grants.filter(
-    (g) => g.class !== cls || (!all && !(g.scope === 'session' && g.session === session)),
-  )
-  const revocation = {
-    class: cls,
-    quote,
-    session,
-    all: Boolean(all),
-    time: verified.time,
-    added: new Date(now).toISOString(),
-    removed: registry.grants.length - kept.length,
-  }
-  writeGrants(mainRoot, { grants: kept, revoked: [...registry.revoked, revocation] })
-  return { ok: true, revocation }
+  return withGrantsLock(mainRoot, () => {
+    const registry = readGrants(mainRoot)
+    // The narrow form (the default, for the one-time procedure) removes only this
+    // session's session-scoped grants of the class. Repository grants and other
+    // sessions' grants stay; removing every grant of the class takes `all`.
+    const kept = registry.grants.filter(
+      (g) => g.class !== cls || (!all && !(g.scope === 'session' && g.session === session)),
+    )
+    const revocation = {
+      class: cls,
+      quote,
+      session,
+      all: Boolean(all),
+      time: verified.time,
+      added: new Date(now).toISOString(),
+      removed: registry.grants.length - kept.length,
+    }
+    writeGrants(mainRoot, { grants: kept, revoked: [...registry.revoked, revocation] })
+    return { ok: true, revocation }
+  })
 }
 
 function check(mainRoot, cls, { session = null, configDir } = {}) {
