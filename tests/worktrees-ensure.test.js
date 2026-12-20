@@ -280,6 +280,21 @@ test('ensure and merge cannot both recover the same stale lock', async (t) => {
   }
 })
 
+test('ensure creates a new unit when the integration lock is released after several waits', (t) => {
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1)]))
+  const lock = path.join(args.runDir, 'merging')
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, time: Date.now() }))
+  const wait = t.mock.method(Atomics, 'wait', () => {
+    if (wait.mock.callCount() === 3) fs.unlinkSync(lock)
+    return 'timed-out'
+  })
+  const unit = ensure(repo.dir, args.runId, 'task-1')
+  assert.ok(wait.mock.callCount() >= 3)
+  assert.equal(unit.created, true)
+  assert.equal(repo.git('-C', unit.path, 'rev-parse', 'HEAD'), args.integration.base)
+})
+
 test('ensure refuses prolonged contention before creating or salvaging a unit', (t) => {
   const repo = makeRepo(t)
   const args = compile(repo, plan([task(1), task(2)]))
@@ -295,14 +310,14 @@ test('ensure refuses prolonged contention before creating or salvaging a unit', 
   const holder = JSON.stringify({ pid: process.pid, time: Date.now() })
   fs.writeFileSync(lock, holder)
   const wait = t.mock.method(Atomics, 'wait', () => {
-    if (wait.mock.callCount() > 4) throw new Error('ensure waited too long')
+    if (wait.mock.callCount() > 20) throw new Error('ensure waited too long')
     return 'timed-out'
   })
 
   for (const id of ['task-2', 'task-1']) {
     assert.throws(() => ensure(repo.dir, args.runId, id), /merge lock.*retry/i)
   }
-  assert.equal(wait.mock.callCount(), 4)
+  assert.equal(wait.mock.callCount(), 20)
   assert.equal(fs.readFileSync(lock, 'utf8'), holder)
   assert.equal(git('rev-parse', 'HEAD'), head)
   assert.equal(git('show', ':src/t1/own.txt'), 'pending')

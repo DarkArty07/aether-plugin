@@ -183,7 +183,7 @@ function verifiedUnitBase(mainRoot, graph, runId) {
     return withMergeLock(file, () => {
       acquired = true
       return read(true)
-    }, { retries: 2, requireRelease: true })
+    }, { retries: 10, requireRelease: true })
   } catch (err) {
     if (acquired || err.message !== MERGE_LOCK_BUSY) throw err
     // A merge may have published its marker while ensure was waiting for the lock.
