@@ -61,8 +61,8 @@
 
 - `recordBeat(mainRoot, session, now, { dataDir = runDataDir() } = {})` in `lib/autonomy.js`: a fourth optional argument, so the beat can read the delegate log. `autonomy-command.js` passes the `dataDir` it already holds. The return value stays `{ beat: false }` or `{ beat: true, run: <id> }`.
 - Credited work (private helper, name free, for example `workedMarksOf(mainRoot, run, paths, dataDir)` returning a sorted array of epoch ms): (a) the timestamps of the launch and result lines of `<dataDir>/delegates/log.jsonl` that belong to the run's sessions (read with `delegateAttemptWindows` or `readAllEntries` from `lib/delegate-log.js`; reuse them, write no new reader of that file), and (b) the modification times of the files under `<mainRoot>/.aether/runs/<id>/` of the swarm runs whose launch session is one of the run's sessions or records none (find where `lib/run.js` records the session).
-- Rule when `recordBeat` closes a gap `[last, now]` (only when `now - last > AWAKE_GAP_MS`): take the credited marks inside `(last, now)`. With none, push `[last, now]` as today. With some, let `w` be the latest; the stretch up to `w` was awake; push `[w, now]` only when `now - w > AWAKE_GAP_MS`. The trimmed gap is what is written to `awake.json`, so it does not change when `.aether/runs/<id>/` is later deleted by `aether-report finalize`.
-- `awakeGapsAt` applies the same trim to its provisional `[last, now]` gap, read-only. `pausedMsOf` does not change. Gaps already written are read as they are and not rewritten.
+- Rule when `recordBeat` closes a gap `[last, now]` (only when `now - last > AWAKE_GAP_MS`): take the credited marks inside `(last, now)`, sorted: `m1 … mk`. With none, push `[last, now]` as today. With some: (a) every stretch between consecutive points of `last, m1, …, mk` that is longer than `WORK_GAP_MS` is pushed as a gap (a suspension with work before and after it stays discounted: a swarm sends no beats, so after the machine wakes its integrations land before the next beat); the shorter stretches were awake; (b) the final stretch `[mk, now]` is pushed only when `now - mk > AWAKE_GAP_MS`. `WORK_GAP_MS` is a private constant of `autonomy.js`, 60 minutes: well above the spacing of about 15 minutes of the #394 integrations, far below an overnight suspension. The trimmed gaps are what is written to `awake.json`, so they do not change when `.aether/runs/<id>/` is later deleted by `aether-report finalize`.
+- `awakeGapsAt` applies the same trim to its provisional `[last, now]` gap, read-only (it may return more than one gap for it). `pausedMsOf` does not change. Gaps already written are read as they are and not rewritten.
 
 **Tests (write first):** add to `tests/autonomy-awake.test.js`, using `setupRuns`, `A`, `MIN`, `HOUR`, `T0` of `tests/run-session-fixture.js` and the file's `beatsEvery`, `readAwake`, `statusAt`. Each test fails on the current code.
 
@@ -87,7 +87,7 @@ test('13 integrations inside a long gap are worked time, not a suspension (#394)
   autonomy.recordBeat(s.repo.dir, A, T0 + 3 * HOUR + 30 * MIN, { dataDir: s.dataDir })
   assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [], 'the last work is 5 minutes before the beat: no gap is left')
   const status = statusAt(s, A, T0 + 3 * HOUR + 30 * MIN)
-  assert.equal(status.pausedMs ?? 0, 0)
+  assert.equal(status.hours.paused, 0)
 })
 
 test('only the tail after the last credited work is kept when it is longer than the gap limit', (t) => {
@@ -97,6 +97,17 @@ test('only the tail after the last credited work is kept when it is longer than 
   integrations(s, 'swarm-synthetic-1', 3, T0 + 20 * MIN, T0 + HOUR)
   autonomy.recordBeat(s.repo.dir, A, T0 + 3 * HOUR, { dataDir: s.dataDir })
   assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [[T0 + HOUR, T0 + 3 * HOUR]])
+})
+
+test('a real 11 h suspension with work before and after it is still discounted (#357)', (t) => {
+  const s = setupRuns(t)
+  const a = s.open(A, {}, T0)
+  autonomy.recordBeat(s.repo.dir, A, T0, { dataDir: s.dataDir })
+  integrations(s, 'swarm-synthetic-1', 3, T0 + 10 * MIN, T0 + 40 * MIN) // work before the suspension
+  integrations(s, 'swarm-synthetic-2', 3, T0 + 11 * HOUR + 40 * MIN, T0 + 12 * HOUR + 10 * MIN) // integrations after waking
+  autonomy.recordBeat(s.repo.dir, A, T0 + 12 * HOUR + 15 * MIN, { dataDir: s.dataDir })
+  assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [[T0 + 40 * MIN, T0 + 11 * HOUR + 40 * MIN]])
+  assert.equal(statusAt(s, A, T0 + 12 * HOUR + 15 * MIN).hours.paused, 11)
 })
 
 test('a gap with no credited work is kept whole (a real suspension)', (t) => {
@@ -134,7 +145,7 @@ test('the provisional gap of the grace window uses the same trim, read-only', (t
 The three comment-only tests above are written in full by the implementer in the same style (open run, synthetic evidence, `recordBeat` with `{ dataDir: s.dataDir }`, assert on `awake.json` and `status`).
 
 **Acceptance:**
-- The 13-integration case leaves no suspension; a gap without work is kept whole; only the tail after the last work is kept when it exceeds `AWAKE_GAP_MS`.
+- The 13-integration case leaves no suspension; a gap without work is kept whole; only the tail after the last work is kept when it exceeds `AWAKE_GAP_MS`; a stretch longer than `WORK_GAP_MS` between two credited marks is kept (the 11 h suspension with work before and after still reads `hours.paused` 11).
 - A trimmed gap is stored at close time and does not change if the swarm run directory disappears.
 - Two overlapping pauses count once; gaps written before this change read and behave as before.
 - `autonomy-command.js` passes `dataDir`; `npm test` is green.
@@ -228,7 +239,7 @@ test('a session that is not a Lead session is not refused, with or without a cei
 
 **Interfaces:**
 
-- `recordAndDecide` in `lib/guard.js` (near line 1387) today does `if (!appendPending(...)) return null`. With `mode === 'enforce'` and a failed `appendPending`, it returns a denial in the shape of its other `enforce` denials, whose reason says that the pending entry could not be written and that the action stays denied. With `mode === 'log'` it still returns `null`. `repoPaths` failing still returns `null`. No change to classification, classes, granted actions, reads, or the inactivity outside a Lead session.
+- `recordAndDecide` in `lib/guard.js` (near line 1387) today does `if (!appendPending(...)) return null`. With `mode === 'enforce'` and a failed `appendPending`, it returns a denial in the shape of its other `enforce` denials, whose reason says that the pending entry could not be written and that the action stays denied. With `mode === 'log'` it still returns `null`. `repoPaths` failing still returns `null`. The `ensureExcluded` and `appendPending` calls run inside a `try`: in `enforce`, an exception from either also denies (`decideBash` today catches every exception and lets the action through). No guard path calls `readPending` before `recordAndDecide` (only `skill-auto.js` and `observe-read.js` do), so a directory at `.aether/pending.jsonl` does not throw `EISDIR` earlier; the first test confirms it. No change to classification, classes, granted actions, reads, or the inactivity outside a Lead session.
 
 **Tests (write first):** new file `tests/guard-pending-fail.test.js`, built on the helpers of `tests/guard.test.js` (a Lead session, `AETHER_IRREVERSIBLE=enforce`). To make the pending list impossible to write, create `.aether/pending.jsonl` as a directory in the throwaway repo.
 
@@ -245,15 +256,17 @@ test('enforce: an authorized action (grant recorded) is not denied when the list
 test('enforce: a legitimate read is not denied when the list is unwritable', (t) => {})
 test('a session that is not a Lead session is not denied when the list is unwritable', (t) => {})
 test('enforce with a writable list: the entry is still recorded and the action denied', (t) => {})
+test('enforce: a failure of the exclude file (a directory at .git/info/exclude) also leaves the action denied', (t) => {})
 test('the classes of irreversible actions are the same as before this change', (t) => {
-  // the exported list of classes equals ['push','merge-main','publish','deploy','delete','credentials','paid-call','skill-install']
+  // lib/autonomy.js exports CLASSES (the guard exports no list); compare as a set so the order does not matter
+  assert.deepEqual([...new Set(require('../plugins/aether/lib/autonomy.js').CLASSES)].sort(), ['credentials', 'delete', 'deploy', 'merge-main', 'paid-call', 'publish', 'push', 'skill-install'])
 })
 ```
 
-Write `leadRepo`, `guardBash`, `denied` and `reasonOf` from what `tests/guard.test.js` already uses, and write the six comment-bodied tests in full.
+Write `leadRepo`, `guardBash`, `denied` and `reasonOf` from what `tests/guard.test.js` already uses, and write the comment-bodied tests in full.
 
 **Acceptance:**
-- The first test fails before the change and passes after; the other six pass before and after.
+- The first test and the exclude-file test fail before the change and pass after; the others pass before and after.
 - No class of action is added; `npm test` is green.
 
 ### Task 5: A pending removal keeps a concurrent entry
@@ -378,7 +391,7 @@ test('ensure advances a reused unit branch to the integration tip', (t) => {
   const repo = makeRepo(t)
   const args = compile(repo, plan([task(1), task(2)]))
   const first = ensure(repo.dir, args.runId, 'task-1')
-  commitIn(repo, 'feature/x', 'other.txt', 'integrated by another unit\n')   // the integration branch moves on
+  commitIn(repo, repo.dir, 'other.txt', 'integrated by another unit\n', 'integrate other')   // makeRepo leaves repo.dir on feature/x, the integration branch: it moves on
   const again = ensure(repo.dir, args.runId, 'task-1')
   assert.equal(again.advanced, true)
   assert.equal(repo.git('-C', first.path, 'merge-base', '--is-ancestor', 'feature/x', 'HEAD'), '')
@@ -446,21 +459,26 @@ Write the comment-bodied tests in full, following the fixtures of `tests/workflo
 
 **Aether:**
 - Area: workflow
-- Owns: `plugins/aether/workflows/run.workflow.js`, `tests/workflow-harness.js`, `tests/workflow.test.js`, `tests/workflow-block-hint.test.js`, `tests/workflow-ladder.test.js`, `tests/workflow-foreign-tests.test.js`, `tests/workflow-stuck.test.js`, `tests/workflow-run-rescue.test.js`, `tests/workflow-resume-unit.test.js`
+- Owns: `plugins/aether/workflows/run.workflow.js`, `plugins/aether/hooks/ops-command.mjs`, `plugins/aether/hooks/ops.test.ts`, `tests/ops-command.test.js`, `tests/workflow-harness.js`, `tests/workflow.test.js`, `tests/workflow-block-hint.test.js`, `tests/workflow-ladder.test.js`, `tests/workflow-foreign-tests.test.js`, `tests/workflow-stuck.test.js`, `tests/workflow-run-rescue.test.js`, `tests/workflow-resume-unit.test.js`
 - Depends on: Task 8 — uses the `advanced` and `conflict` fields of `ensure`
 - Depends on: Task 9 — same file, `run.workflow.js`
-- Serves: R9
+- Serves: R9, R19
 
 **Interfaces:**
 
 - In `work(unit)` of `run.workflow.js`, before `unit.attempts++`, for a unit whose ladder `view.attempts > 0` (a unit already tried, that is, resumed), the workflow calls through `ops` the command `aether-wt ensure <run> <unit>` and reads its JSON.
 - With `conflict`, the unit ends with `finish(unit, 'blocked', 'blocked-base-conflict: <files>')`, with no attempt counted and nothing recorded in the ladder, so it does not count against the agent and does not climb. `blocked-base-conflict` is not in `STUCK_REASONS`, so it does not open the Lead's wait; the unit's branch and patch stay for recovery (`workLocationHint`).
 - A unit with a stored branch and no recorded attempt is not run through the previous step; its implementer's `ensure` advances the base through the same function.
+- The mod's allowlist: `COMMANDS['aether-wt']` in `plugins/aether/hooks/ops-command.mjs` accepts merge, status, salvage, remove, diff, sweep, ladder, gate, stuck, stuck-tick and stuck-end, and not `ensure`, so in a real run the mod would refuse the step. Add `{ checks: [word('ensure'), is(RUN), is(TASK)] }` to that list (same form as `status`, `salvage` and `remove`). Add the form `` [`aether-wt ensure ${RUN} task-1`, ['ensure', RUN, 'task-1']] `` to the list of `tests/ops-command.test.js` (the test «every aether-wt command the workflow sends parses to its argument vector»), and one test to `plugins/aether/hooks/ops.test.ts` that an ops agent's `aether-wt ensure` runs in the mod as `['ensure', RUN, 'task-1']`, like the existing merge test. Run `npm run test:mod`.
 - `tests/workflow-harness.js` answers the `aether-wt ensure` command as one more `aether-wt` command, returning a JSON object the test controls (`{ path, branch, created: false, salvaged: false }` plus `advanced` or `conflict` when set).
 
 **Tests (write first):** new file `tests/workflow-resume-unit.test.js` with `runWorkflow`. The existing workflow tests that use their own `ops` handlers are listed in Owns and updated for the new command.
 
 ```js
+test('the exact ensure prompt the workflow sends is accepted by the mod (parseOpsPrompt)', async (t) => {
+  // import plugins/aether/hooks/ops-command.mjs as tests/workflow-stuck.test.js does; take the ops prompt the harness recorded
+  // for the ensure step and assert parseOpsPrompt(prompt) names aether-wt with args ['ensure', run, 'task-1'] and is not refused
+})
 test('a unit with attempts > 0 calls ensure before its next attempt', async (t) => {
   // ladder state with one rejected attempt for task-1; the recorded ops commands include 'aether-wt ensure <run> task-1' before the implementer
 })
@@ -480,6 +498,7 @@ Write the comment-bodied tests in full.
 
 **Acceptance:**
 - A resumed unit passes through `ensure` first; a conflict blocks it explicitly, without an attempt or a climb, and leaves its work recoverable.
+- The mod accepts `aether-wt ensure` (`tests/ops-command.test.js` and `npm run test:mod` green), and the prompt the workflow sends parses.
 - The whole set `tests/workflow-*.test.js` passes; `npm test` is green.
 
 ### Task 11: Three tasks in two `--only` batches with an interruption
@@ -527,7 +546,7 @@ Write the second and third test in full.
 **Interfaces:**
 
 - The deliverable is `tests/c5-autonomy.test.js` with the evidence note of the global constraints for each of #344, #223 and #368. Product code changes only where a test shows a real impediment that reaches the validity of limits or data protection (R13).
-- Aspects to cover: #344 background spend (lanes and delegates run in the background, `autonomy.js` near the spend attribution) is attributed to the run once and to the right session; #223 scope and revocation of a permission (`autonomy.js` near lines 419 and 431): a grant covers only its session, repository and class, and `revoke` ends it, the stored registry gaining no entry on update; #368 a refused opening (`launchRefusal`, near line 1446) leaves no fictitious autonomy: no run file, no grant and no status of an open run.
+- Aspects to cover: #344 background spend (lanes and delegates run in the background, `autonomy.js` near the spend attribution) is attributed to the run once and to the right session; #223 scope and revocation of a permission (`autonomy.js` near lines 419 and 431): the contract of today, not a new one: the registry is the file `grants.json` in the autonomy folder of the repository (`{ grants, revoked }`), a grant has `scope` `repo` (the default; it covers any session of the repository) or `session` (it covers only that session), and covers only its class and repository; `revoke` without `all` removes only the session-scoped grants of that class and session, with `all` every grant of the class, and never another class; the registry gains no entry on a revoke. A test must not invent a per-session scope for repository grants: if reading `grant`, `revoke` and `check` (near lines 419 and 431) shows a real defect, a fix that would narrow or widen grants is not made under this label: it is a `todo` test and a question in the report; #368 a refused opening (`launchRefusal`, near line 1446) leaves no fictitious autonomy: no run file, no grant and no status of an open run.
 
 **Tests (write first):**
 
@@ -536,8 +555,8 @@ Write the second and third test in full.
 // Evidencia: <the tests below>.
 test('#344: a background lane call and a background delegate each count once in usd.spent', (t) => {})
 test('#344: background spend of another session is not added', (t) => {})
-test('#223: a grant covers only its session, repository and class', (t) => {})
-test('#223: revoking a grant ends it at once and leaves no other grant changed', (t) => {})
+test('#223: a session-scoped grant covers only its session; a repo-scoped grant covers the repository for any session; neither covers another class or another repository', (t) => {})
+test('#223: revoke without --all removes only the session-scoped grants of that class and session; --all removes every grant of the class; no other class changes', (t) => {})
 test('#368: a refused opening writes no run file and no grant, and status reports no run', (t) => {})
 test('#368: a refused opening after a ceiling leaves the previous run untouched', (t) => {})
 ```
@@ -718,7 +737,7 @@ Write each test in full with the existing doubles and fixtures.
 
 **Interfaces:**
 
-- `scripts/rollout-check.js`, run by hand (`node scripts/rollout-check.js [--candidate <commit>]`), outside `npm test`; its entry runs only when `require.main === module` and the file exports its pure helpers for the test: `compareSeeded(before, after) -> { ok: boolean, problems: string[] }` (compares the seeded state by content) and `buildPlan({ candidate, baseline = 'fd0ff21' }) -> [{ name, env: 'clean' | 'update' | 'rollback' }]`.
+- `scripts/rollout-check.js`, run by hand (`node scripts/rollout-check.js [--candidate <commit>]`), outside `npm test`; its entry runs only when `require.main === module` and the file exports its pure helpers and `GRANTS_KEY` for the test: `compareSeeded(before, after) -> { ok: boolean, problems: string[] }` (compares the seeded state by content: both arguments map a path relative to the environment root to its text; the permissions registry is the real one, `grants.json` inside the autonomy folder of `.aether`, whose path relative to the root is the string constant exported as `GRANTS_KEY`; one problem per changed or missing path, and a registry whose `grants` list gained entries is one problem that says the permissions widened) and `buildPlan({ candidate, baseline = 'fd0ff21' }) -> [{ name, env: 'clean' | 'update' | 'rollback' }]`.
 - It makes two local clones (`git clone --local`) of the repository: `baseline` (0.56.0, `fd0ff21`) and the candidate commit (default `HEAD`). Each environment has its own `CLAUDE_CONFIG_DIR`, `HOME` and `AETHER_DATA_DIR` under a temporary directory. Environments: clean (installs the candidate), update (installs 0.56.0, seeds state, installs the candidate), rollback (reinstalls the 0.56.0 clone over the updated environment). Installation by `claude plugin marketplace add <path>` and `claude plugin install`; no network, no `aether--v1.0.0` tag, no step of the maintenance guide that downloads a tag. Verify empirically how the CLI treats two marketplaces of the same name in separate config dirs; when updating by local path is not possible, print that as `FAIL` with the reason instead of falling back to the network.
 - Seeded state before the update: options, the `autonomy` permissions registry, `~/.aether/memory/`, `.agents/lessons.jsonl`, a plan under `specs/`, `.aether/continuity/`. After the update and after the rollback the seeded state is still there by content and the permissions registry has gained no entry.
 - Output: one line per check, `ok <name>` or `FAIL <name>: <reason>`; exit code 1 when any fails. The script reads only `AETHER_DATA_DIR` among the `AETHER_*` variables, mentions no list of harness names, and removes its temporary directory on exit.
@@ -726,14 +745,16 @@ Write each test in full with the existing doubles and fixtures.
 **Tests (write first):** `tests/rollout-check.test.js`, importing the helpers with no CLI.
 
 ```js
-const { compareSeeded, buildPlan } = require('../scripts/rollout-check.js')
+const { compareSeeded, buildPlan, GRANTS_KEY } = require('../scripts/rollout-check.js')
 test('compareSeeded accepts identical state', () => {
   assert.deepEqual(compareSeeded({ 'a.json': '{}' }, { 'a.json': '{}' }), { ok: true, problems: [] })
 })
 test('compareSeeded reports a changed, a missing and a widened permissions registry', () => {
-  const r = compareSeeded({ 'a.json': '1', 'b.json': '2', 'permissions.json': '[]' }, { 'a.json': '9', 'permissions.json': '["push"]' })
+  const empty = '{"grants":[],"revoked":[]}'
+  const widened = '{"grants":[{"class":"push","scope":"repo"}],"revoked":[]}'
+  const r = compareSeeded({ 'a.json': '1', 'b.json': '2', [GRANTS_KEY]: empty }, { 'a.json': '9', [GRANTS_KEY]: widened })
   assert.equal(r.ok, false)
-  assert.equal(r.problems.length, 3)
+  assert.equal(r.problems.length, 3, 'a.json changed, b.json missing, permissions widened')
 })
 test('buildPlan lists the clean, update and rollback environments in order and uses no tag and no network', () => {
   const plan = buildPlan({ candidate: 'abc1234' })
