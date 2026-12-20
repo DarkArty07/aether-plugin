@@ -254,3 +254,92 @@ test('13 integrations inside a long gap are worked time, not a suspension (#394)
   assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [])
   assert.equal(statusAt(s, A, T0 + 3 * HOUR + 30 * MIN).hours.paused, 0)
 })
+
+function integrations(s, id, times) {
+  const dir = path.join(s.repo.dir, '.aether', 'runs', id, 'units')
+  fs.mkdirSync(dir, { recursive: true })
+  for (const [i, time] of times.entries()) {
+    const file = path.join(dir, `task-${i}.json`)
+    fs.writeFileSync(file, '{}\n')
+    fs.utimesSync(file, new Date(time), new Date(time))
+  }
+}
+
+test('worked marks preserve a long tail and survive swarm deletion', (t) => {
+  const s = setupRuns(t)
+  const a = s.open(A, {}, T0)
+  autonomy.recordBeat(s.repo.dir, A, T0, { dataDir: s.dataDir })
+  integrations(s, 'swarm', [T0 + 20 * MIN, T0 + 40 * MIN, T0 + HOUR])
+  autonomy.recordBeat(s.repo.dir, A, T0 + 3 * HOUR, { dataDir: s.dataDir })
+  assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [[T0 + HOUR, T0 + 3 * HOUR]])
+  fs.rmSync(path.join(s.repo.dir, '.aether', 'runs'), { recursive: true })
+  assert.equal(statusAt(s, A, T0 + 3 * HOUR).hours.paused, 2)
+})
+
+test('work on both sides preserves an eleven hour suspension', (t) => {
+  const s = setupRuns(t)
+  const a = s.open(A, {}, T0)
+  autonomy.recordBeat(s.repo.dir, A, T0, { dataDir: s.dataDir })
+  integrations(s, 'swarm', [T0 + 10 * MIN, T0 + 40 * MIN, T0 + 11 * HOUR + 40 * MIN, T0 + 12 * HOUR + 10 * MIN])
+  autonomy.recordBeat(s.repo.dir, A, T0 + 12 * HOUR + 15 * MIN, { dataDir: s.dataDir })
+  assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [[T0 + 40 * MIN, T0 + 11 * HOUR + 40 * MIN]])
+  assert.equal(statusAt(s, A, T0 + 12 * HOUR + 15 * MIN).hours.paused, 11)
+})
+
+test('delegate graph files do not count as swarm work', (t) => {
+  const s = setupRuns(t)
+  const a = s.open(A, {}, T0)
+  autonomy.recordBeat(s.repo.dir, A, T0, { dataDir: s.dataDir })
+  integrations(s, 'delegate', [T0 + HOUR])
+  fs.writeFileSync(path.join(s.repo.dir, '.aether', 'runs', 'delegate', 'graph.json'), JSON.stringify({ plan: null, tasks: { 'task-1': { area: 'delegate', tierReason: 'delegate' } } }))
+  autonomy.recordBeat(s.repo.dir, A, T0 + 2 * HOUR, { dataDir: s.dataDir })
+  assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [[T0, T0 + 2 * HOUR]])
+})
+
+test('beat command closes a gap using its supplied delegate log', (t) => {
+  const s = setupRuns(t)
+  const a = s.open(A, {}, T0)
+  autonomy.recordBeat(s.repo.dir, A, T0, { dataDir: s.dataDir })
+  const dir = path.join(s.dataDir, 'delegates')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'log.jsonl'), [
+    { kind: 'launch', session: A, time: T0 + 40 * MIN },
+    { kind: 'result', session: A, time: T0 + 100 * MIN },
+  ].map(JSON.stringify).join('\n') + '\n')
+  const original = Date.now
+  Date.now = () => T0 + 105 * MIN
+  try {
+    const result = require('../plugins/aether/lib/autonomy-command.js').main(['beat', '--session', A], { cwd: s.repo.dir, env: { AETHER_DATA_DIR: s.dataDir } })
+    assert.equal(result.code, 0)
+    assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [])
+  } finally { Date.now = original }
+})
+
+test('a later beat preserves a legacy gap', (t) => {
+  const s = setupRuns(t)
+  const a = s.open(A, {}, T0)
+  fs.writeFileSync(awakeFile(s.repo, a.run.id), JSON.stringify({ last: T0 + 2 * HOUR, gaps: [[T0, T0 + 2 * HOUR]] }))
+  autonomy.recordBeat(s.repo.dir, A, T0 + 2 * HOUR + MIN, { dataDir: s.dataDir })
+  assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [[T0, T0 + 2 * HOUR]])
+})
+
+test('foreign swarm work does not shorten a gap', (t) => {
+  const s = setupRuns(t)
+  const a = s.open(A, {}, T0)
+  autonomy.recordBeat(s.repo.dir, A, T0, { dataDir: s.dataDir })
+  integrations(s, 'foreign', [T0 + HOUR])
+  fs.writeFileSync(path.join(s.repo.dir, '.aether', 'runs', 'foreign', 'state.json'), JSON.stringify({ session: B }))
+  autonomy.recordBeat(s.repo.dir, A, T0 + 2 * HOUR, { dataDir: s.dataDir })
+  assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [[T0, T0 + 2 * HOUR]])
+})
+
+test('provisional gap is trimmed without rewriting awake state', (t) => {
+  const s = setupRuns(t)
+  const a = s.open(A, {}, T0)
+  const now = T0 + 3 * HOUR
+  const awake = { last: T0, gaps: [], staleSince: now }
+  fs.writeFileSync(awakeFile(s.repo, a.run.id), JSON.stringify(awake))
+  integrations(s, 'swarm', [T0 + 20 * MIN, T0 + 40 * MIN, T0 + HOUR])
+  assert.equal(statusAt(s, A, now).hours.paused, 2)
+  assert.deepEqual(readAwake(s.repo, a.run.id), awake)
+})

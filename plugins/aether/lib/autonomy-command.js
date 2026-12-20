@@ -145,7 +145,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     // The mark of life of a session's open run (R2); --session is required, the environment is not read.
     const session = value(rest, '--session')
     if (!session) throw new Error(USAGE)
-    return { code: 0, out: autonomy.recordBeat(mainRoot, session, Date.now(), { dataDir }) }
+    return { code: 0, out: autonomy.recordBeat(mainRoot, session, Date.now(), { dataDir: env.AETHER_DATA_DIR || dataDir(env) }) }
   }
 
   if (sub === 'quarantine') {
@@ -275,7 +275,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     if (id === undefined || id.startsWith('--') || !AUTO_RUN_ID_RE.test(id)) throw new Error(USAGE)
     const session = getSession(rest, false, env)
     ensureExcluded(gitCommonDir)
-    const res = autonomy.continueRun(mainRoot, id, { session })
+    const res = autonomy.continueRun(mainRoot, id, { session, dataDir: env.AETHER_DATA_DIR || dataDir(env) })
     if (!res.ok) return { code: 1, out: { error: res.reason } }
     const continued = {
       id: res.run.id,

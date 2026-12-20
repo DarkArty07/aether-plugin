@@ -866,6 +866,9 @@ function workedGaps(mainRoot, run, dataDir, last, now) {
   }
   for (const dir of dirs) {
     const location = path.join(root, dir.name)
+    try {
+      if (isDelegateRunGraph(JSON.parse(fs.readFileSync(path.join(location, 'graph.json'), 'utf8')))) continue
+    } catch {}
     let session = null
     try { session = JSON.parse(fs.readFileSync(path.join(location, 'state.json'), 'utf8')).session } catch {}
     if (!session || sessions.has(session)) visit(location)
@@ -1566,7 +1569,7 @@ function ceilingDiaryLine(iso, st, split, cut) {
 }
 
 // Hands an open run to a new session after a restart without reading a transcript or asking for a quote.
-function continueRun(mainRoot, id, { session = null, now = Date.now() } = {}) {
+function continueRun(mainRoot, id, { session = null, now = Date.now(), dataDir = runDataDir() } = {}) {
   if (!session) {
     return { ok: false, reason: 'continue needs the session id of the caller; pass --session <id> or set CLAUDE_CODE_SESSION_ID' }
   }
@@ -1590,7 +1593,7 @@ function continueRun(mainRoot, id, { session = null, now = Date.now() } = {}) {
   resumeByOwner(run, iso)
   writeJsonFile(paths.runFile, run)
   // The closed time since the last beat of the old session is a suspension or a wait between sessions: discount it now.
-  recordBeat(mainRoot, session, now)
+  recordBeat(mainRoot, session, now, { dataDir })
   fs.appendFileSync(
     paths.diary,
     `\n## Continuación ${iso}\n\n- La corrida pasa de la sesión ${from || 'sin sesión'} a la sesión ${session}.\n`,
