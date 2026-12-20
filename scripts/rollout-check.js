@@ -35,6 +35,9 @@ module.exports = { compareSeeded, buildPlan, GRANTS_KEY };
 if (require.main === module) {
   const fs = require('node:fs');
   const path = require('node:path');
+  const { isDeepStrictEqual } = require('node:util');
+  const pluginKey = 'aether@aether-plugin';
+  const settingsKey = 'claude/settings.json';
   const { spawnSync } = require('node:child_process');
   const root = path.resolve(__dirname, '..');
   const args = process.argv.slice(2);
@@ -63,19 +66,64 @@ if (require.main === module) {
     const config = path.join(dir, 'claude');
     const data = path.join(dir, 'data');
     for (const p of [dir, home, config, data]) fs.mkdirSync(p, { recursive: true });
-    return { dir, env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: config, AETHER_DATA_DIR: data } };
+    return { dir, env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: config, AETHER_DATA_DIR: data,
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' } };
+  }
+  function readJson(file, fallback) {
+    try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
+    catch (error) {
+      if (error.code === 'ENOENT' && fallback !== undefined) return fallback;
+      throw error;
+    }
+  }
+  function verifyArtifact(expected, actual, relative = '') {
+    const entries = fs.readdirSync(path.join(expected, relative), { withFileTypes: true });
+    const mismatch = (key) => new Error(
+      `installed artifact at ${actual} differs from local source ${expected} at ${key}`
+    );
+    const installedDir = path.join(actual, relative);
+    if (!fs.lstatSync(installedDir, { throwIfNoEntry: false })?.isDirectory()) {
+      throw mismatch(relative || '.');
+    }
+    const expectedNames = new Set(entries.map((entry) => entry.name));
+    for (const name of fs.readdirSync(installedDir)) {
+      if (!expectedNames.has(name)) throw mismatch(path.join(relative, name));
+    }
+    for (const entry of entries) {
+      const key = path.join(relative, entry.name);
+      if (entry.isDirectory()) {
+        verifyArtifact(expected, actual, key);
+        continue;
+      }
+      const source = path.join(expected, key);
+      const installed = path.join(actual, key);
+      const stat = fs.lstatSync(installed, { throwIfNoEntry: false });
+      const matches = entry.isSymbolicLink()
+        ? stat?.isSymbolicLink() && fs.readlinkSync(source) === fs.readlinkSync(installed)
+        : stat?.isFile() && fs.readFileSync(source).equals(fs.readFileSync(installed));
+      if (!matches) throw mismatch(key);
+    }
   }
   function install(e, source) {
     run('claude', ['plugin', 'marketplace', 'add', source], e.dir, e.env);
-    run('claude', ['plugin', 'install', 'aether@aether-plugin'], e.dir, e.env);
-  }
-  function replace(e, source) {
-    install(e, source);
-    throw new Error('local marketplace replacement could not be verified');
+    run('claude', ['plugin', 'install', pluginKey], e.dir, e.env);
+    const registry = readJson(path.join(e.env.CLAUDE_CONFIG_DIR, 'plugins', 'installed_plugins.json'));
+    const installs = registry.plugins?.[pluginKey];
+    const installPath = Array.isArray(installs) && installs.at(-1)?.installPath;
+    if (typeof installPath !== 'string' || !path.isAbsolute(installPath)) {
+      throw new Error('installed artifact has no absolute installPath in installed_plugins.json');
+    }
+    verifyArtifact(path.join(source, 'plugins', 'aether'), fs.realpathSync(installPath));
   }
   function seed(e) {
+    const settingsPath = path.join(e.dir, settingsKey);
+    const settings = readJson(settingsPath, {});
+    const config = (settings.pluginConfigs ??= {});
+    const plugin = (config[pluginKey] ??= {});
+    const options = (plugin.options ??= {});
+    options.ops = true;
+    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
     const files = {
-      'claude/settings.json': '{"aetherRolloutOption":true}\n',
       [GRANTS_KEY]: '{"grants":[],"revoked":[]}\n',
       'home/.aether/memory/OWNER.md': 'rollout memory\n',
       '.agents/lessons.jsonl': '{"lesson":"rollout"}\n',
@@ -87,16 +135,20 @@ if (require.main === module) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, value);
     }
-    return files;
+    return { files, options };
   }
-  function verify(e, before) {
+  function verify(e, { files, options }) {
     const after = {};
-    for (const key of Object.keys(before)) {
+    for (const key of Object.keys(files)) {
       try { after[key] = fs.readFileSync(path.join(e.dir, key), 'utf8'); }
       catch (err) { if (err.code !== 'ENOENT') throw err; }
     }
-    const result = compareSeeded(before, after);
-    if (!result.ok) throw new Error(result.problems.join('; '));
+    const result = compareSeeded(files, after);
+    const settings = readJson(path.join(e.dir, settingsKey), {});
+    if (!isDeepStrictEqual(settings.pluginConfigs?.[pluginKey]?.options, options)) {
+      result.problems.push(`${settingsKey} Aether options changed or missing`);
+    }
+    if (result.problems.length) throw new Error(result.problems.join('; '));
   }
   try {
     if (!candidate) throw new Error('usage: node scripts/rollout-check.js [--candidate <commit>]');
@@ -108,9 +160,9 @@ if (require.main === module) {
       check('clean install', () => install(clean, current));
       if (check('baseline install', () => install(update, baseline))) {
         const before = seed(update);
-        if (check('update install', () => replace(update, current))) {
+        if (check('update install', () => install(update, current))) {
           check('update seeded state', () => verify(update, before));
-          if (check('rollback install', () => replace(update, baseline))) check('rollback seeded state', () => verify(update, before));
+          if (check('rollback install', () => install(update, baseline))) check('rollback seeded state', () => verify(update, before));
         }
       }
     }
