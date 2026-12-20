@@ -416,7 +416,7 @@ test('a first step with another index, or of another agent, goes to the model', 
 
 test('a prompt off the list, another agent type, an agent no workflow spawned, or a session that is not Aether goes to the model', async ($, on) => {
   const { runs, counts } = stubs(on)
-  for (const prompt of [opsPrompt(`aether-wt ensure ${RUN} task-1`), opsPrompt(`aether-wt merge ${RUN} task-1; rm -rf /`), `cd '/repo' && aether-wt merge ${RUN} task-1`]) {
+  for (const prompt of [opsPrompt(`aether-wt settle ${RUN} task-1`), opsPrompt(`aether-wt merge ${RUN} task-1; rm -rf /`), `cd '/repo' && aether-wt merge ${RUN} task-1`]) {
     await spawn($, prompt)
     await step($)
   }
