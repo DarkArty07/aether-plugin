@@ -1,7 +1,7 @@
-'use strict'
+// #344 no real. El gasto en segundo plano de una sesión se cuenta una vez en su corrida, nunca dos veces ni en otra sesión.
+// Evidencia: dos pruebas sobre corridas sintéticas: una llamada de carril y un delegado en segundo plano de la misma sesión cuentan una vez cada uno en usd.spent, y el gasto de otra sesión no se suma. No cubren una corrida sin registros, modelos sin precio ni un run.json con solo asientos; esas partes del issue quedan sin verificar aquí.
 
-// C5 evidence for the autonomy issues #344, #223 and #368 (spec 068, task 12). Each test runs on synthetic
-// records in a throwaway repository and an AETHER_DATA_DIR of its own; no real ~/.aether or .aether/ record is read.
+'use strict'
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -9,7 +9,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { makeRepo, useDataDir } = require('./helpers.js')
 const { T0, MIN, OPUS, AGY_SONNET, writeUsage } = require('./report-fixtures.js')
-const { A, B, QUOTE, HOUR, setupRuns } = require('./run-session-fixture.js')
+const { A, B, QUOTE, HOUR, human, setupRuns } = require('./run-session-fixture.js')
 const autonomy = require('../plugins/aether/lib/autonomy.js')
 const { report } = require('../plugins/aether/lib/report.js')
 const { appendLog } = require('../plugins/aether/lib/lanes.js')
@@ -89,21 +89,19 @@ function laneCall(dataDir, session, runId, startedAt, minutes) {
   })
 }
 
-// #344 no real. Un gasto en segundo plano contado dos veces o en otra sesión inflaría usd.spent y cortaría la corrida.
-// Evidencia: the two tests below. A lane call and a delegate of one session inside the run's window are counted once
-// in usd.spent, and the same spend of another session is not added. The rest of #344 (a run with no records at all,
-// models with no price, run.json holding only the seats) is not covered here.
 test('#344: a background lane call and a background delegate each count once in usd.spent', (t) => {
   const dataDir = useDataDir(t)
   const { repo, open } = setupRuns(t, { ids: [A], dataDir })
   writeUsage(dataDir, A, [{ agents: {}, entries: [usageEntry(5, OPUS)] }])
   const a = open(A, { usd: 1000 }, T0 - HOUR)
+  assert.equal(a.ok, true, a.reason)
   const runId = delegateRun(repo, dataDir, { runId: '20261220-010000-3441', session: null, from: 0, to: 10 })
   laneCall(dataDir, A, runId, 4, 6)
   const now = T0 + 10 * MIN
   const figure = report(repo.dir, runId, { dataDir, tests: false, now }).lanes.totals.run
-  assert.ok(figure.lanesUsd > 0, 'the lane call is in the run figure')
-  assert.equal(a.ok, true)
+  assert.ok(figure.nativeUsd > 0, 'the delegate\'s own spend is in the figure')
+  assert.ok(figure.lanesUsd > 0, 'the lane call is in the figure')
+  assert.equal(cents(figure.totalUsd), cents(figure.nativeUsd + figure.lanesUsd), 'the figure is the delegate and the lane call, once each')
   const st = autonomy.status(repo.dir, { session: A, dataDir, now })
   assert.deepEqual(st.swarms.runs, [{ run: runId, usd: cents(figure.totalUsd) }])
   assert.equal(st.usd.spent, cents(figure.totalUsd))
@@ -127,11 +125,8 @@ test('#344: background spend of another session is not added', (t) => {
   assert.equal(forB.usd.spent, cents(figure))
 })
 
-// #223 no real. Un permiso de sesión que cubre a otra sesión o a otra clase, o una revocación que quita más de lo debido,
-// ampliaría los permisos del dueño. Evidencia: the two tests below check the contract of today (grants.json; a repo
-// grant covers any session of its repository, a session grant only its own session; revoke without all removes only
-// that session's session-scoped grants of the class). The lost write when two sessions write grants.json at once
-// (issue body) is not reproduced here: it needs two real processes, so the real provider is still to be shown.
+// #223 no verificable con sustitutos. Dos sesiones que escriben grants.json a la vez pueden perder una escritura (gana la última), y una revocación perdida deja vigente un permiso.
+// Evidencia: las dos pruebas de abajo fijan el contrato de alcance y revocación de hoy, sin cambios de producto: un permiso de sesión cubre solo su sesión, uno de repositorio cualquier sesión de su repositorio, y revoke sin all quita solo los de sesión de esa clase y sesión. La escritura concurrente no se reproduce con sustitutos: hacen falta dos procesos reales que escriban a la vez, y eso queda abierto para el Lead.
 test('#223: a session-scoped grant covers only its session; a repo-scoped grant covers the repository for any session; neither covers another class or another repository', (t) => {
   const { repo, configDir } = setupRuns(t, { ids: [A, B] })
   const other = makeRepo(t)
@@ -149,6 +144,8 @@ test('#223: a session-scoped grant covers only its session; a repo-scoped grant 
   assert.equal(check('deploy', B, other.dir), null, 'a grant does not cover another repository')
 })
 
+// Reads the brief's «the registry gains no entry on a revoke» as: no grant entry is added, and each revoke appends one
+// record to `revoked`, which the assertions below pin.
 test('#223: revoke without --all removes only the session-scoped grants of that class and session; --all removes every grant of the class; no other class changes', (t) => {
   const { repo, configDir } = setupRuns(t, { ids: [A, B] })
   const grantAs = (session, cls, scope) => {
@@ -161,24 +158,26 @@ test('#223: revoke without --all removes only the session-scoped grants of that 
   grantAs(A, 'deploy', 'session')
   grantAs(B, 'publish', 'repo')
   const summary = () => autonomy.list(repo.dir, { configDir }).grants.map((g) => `${g.class}:${g.scope}:${g.session}`).sort()
+  const revocationLog = () => autonomy.list(repo.dir, { configDir }).revoked.map((r) => `${r.class}:${r.session}:${r.all}:${r.removed}`)
   const before = summary()
   const count = () => autonomy.list(repo.dir, { configDir }).grants.length
   const narrow = autonomy.revoke(repo.dir, { class: 'push', quote: QUOTE, session: A }, { configDir })
   assert.equal(narrow.ok, true, narrow.reason)
   assert.equal(narrow.revocation.removed, 1)
   assert.deepEqual(summary(), before.filter((x) => x !== `push:session:${A}`))
-  assert.equal(count(), before.length - 1, 'the revoke gains no grant entry')
+  assert.equal(count(), before.length - 1, 'the revoke adds no grant')
+  assert.deepEqual(revocationLog(), [`push:${A}:false:1`], 'one revocation record, with its removed count and all flag')
 
   const wide = autonomy.revoke(repo.dir, { class: 'push', quote: QUOTE, session: A, all: true }, { configDir })
   assert.equal(wide.ok, true, wide.reason)
   assert.equal(wide.revocation.removed, 2)
   assert.equal(wide.revocation.all, true)
   assert.deepEqual(summary(), [`deploy:session:${A}`, `publish:repo:${B}`].sort(), 'every grant of the class is removed; the others stay')
+  assert.deepEqual(revocationLog(), [`push:${A}:false:1`, `push:${A}:true:2`], 'one more revocation record per revoke')
 })
 
-// #368 real, fail-closed. Una apertura rechazada no deja corrida ni permiso ficticios; el caso del issue (una cita
-// clara tras una idea negada sin puntuación) se rechaza y queda como todo. Evidencia: the two refused-opening tests
-// below show no run file, no grant and no open run after a refusal; the todo test at the end reproduces the false refusal.
+// #368 no real. Una apertura rechazada no deja corrida, permiso ni estado de corrida abierta ficticios.
+// Evidencia: las dos pruebas de apertura rechazada de abajo (sin archivo de corrida ni permiso, y estado sin corrida; la corrida anterior queda intacta tras un tope). Aparte, un hallazgo real y de falla cerrada: una cita clara tras una idea negada sin puntuación se rechaza; queda como todo test al final.
 test('#368: a refused opening writes no run file and no grant, and status reports no run', (t) => {
   const dataDir = useDataDir(t)
   const { repo, configDir } = setupRuns(t, { ids: [A], dataDir })
@@ -189,7 +188,10 @@ test('#368: a refused opening writes no run file and no grant, and status report
   const grant = autonomy.grant(repo.dir, { class: 'push', quote: refused, session: A }, { configDir })
   assert.equal(grant.ok, false)
   assert.equal(fs.existsSync(path.join(repo.dir, '.aether', 'autonomy', 'grants.json')), false, 'no grant was written')
-  assert.deepEqual(autonomy.status(repo.dir, { session: A, dataDir, now: T0 + MIN }), { open: false })
+  const now = T0 + MIN
+  assert.deepEqual(autonomy.status(repo.dir, { session: A, dataDir, now }), { open: false })
+  // start() is the function that refuses the opening; launchRefusal only reads an open run, so after a refusal it has nothing to refuse.
+  assert.equal(autonomy.launchRefusal(repo.dir, { session: A, dataDir, now }), null)
 })
 
 test('#368: a refused opening after a ceiling leaves the previous run untouched', (t) => {
@@ -210,15 +212,19 @@ test('#368: a refused opening after a ceiling leaves the previous run untouched'
   assert.equal(autonomy.status(repo.dir, { session: A, dataDir, now: LATER + MIN }).open, false)
 })
 
-// #368 the issue's own symptom, reproduced: a clear permission whose clause follows a negated idea without punctuation is
-// refused. Fail-closed, so no run is opened by mistake; the fix is not made under C5 (a todo).
+// Hallazgo aparte de #368, real y de falla cerrada: una cita clara cuya cláusula sigue a una idea negada sin puntuación se
+// rechaza, así que no se abre una corrida por error. No es riesgo de datos ni de límites: no se corrige bajo C5. El mensaje
+// viene del cuerpo del issue #368 (gh issue view 368, leído el 2026-12-20; evidencia del 2026-12-15, Aether 0.52.0), no del
+// brief, del plan ni del repositorio. Cuando se corrija, esta prueba pasa y el todo debe quitarse.
 test('#368: a quote after a negated idea with no punctuation is accepted', { todo: 'issue #368: the negated-clause check refuses a clear permission; fail-closed, not a data risk' }, (t) => {
   const dataDir = useDataDir(t)
   const { repo, configDir } = setupRuns(t, { ids: [A], dataDir })
-  // Replace the transcript's owner text with the issue's message.
+  // The owner's message of the issue (its earlier words are elided in the issue); the transcript holds only this message.
   const folder = path.join(configDir, 'projects', '-home-owner-project')
-  const human = (text) => JSON.stringify({ type: 'user', isSidechain: false, origin: { kind: 'human' }, entrypoint: 'sdk-cli', timestamp: '2026-11-16T09:50:00.000Z', message: { role: 'user', content: text } })
-  fs.writeFileSync(path.join(folder, `${A}.jsonl`), human('es una idea que tengo pero no la voy a hacer aun trabja autnomamente en corregir todos') + '\n')
+  const message = 'es una idea que tengo pero no la voy a hacer aun trabja autnomamente en corregir todos'
+  fs.writeFileSync(path.join(folder, `${A}.jsonl`), human(message, '2026-11-16T09:50:00.000Z') + '\n')
   const res = autonomy.start(repo.dir, { quote: 'trabja autnomamente en corregir todos', session: A }, { configDir, dataDir, now: T0 })
-  assert.equal(res.ok, true)
+  // The cause today is the negated clause. Any other refusal is a fault of the setup, and fails here instead.
+  assert.ok(res.ok || /negated clause/.test(res.reason), `refused for another reason: ${res.reason}`)
+  assert.equal(res.ok, true, res.reason)
 })
