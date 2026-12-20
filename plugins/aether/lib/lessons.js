@@ -222,10 +222,10 @@ function upsertLesson(rows, { rule, scope = ['*'], cause = 'manual', evidence = 
 
 function recordLesson(mainRoot, options = {}) {
   return withLedger(mainRoot, () => {
-  const rows = readLessons(mainRoot)
-  const result = upsertLesson(rows, options)
-  writeLessons(mainRoot, rows)
-  return result
+    const rows = readLessons(mainRoot)
+    const result = upsertLesson(rows, options)
+    writeLessons(mainRoot, rows)
+    return result
   })
 }
 
@@ -301,25 +301,25 @@ function planSelection(cases, { keep = [], drop = [] } = {}) {
 // of every mention. Returns one result per case, in the order given.
 function recordCases(ledgerRoot, cases, now, events) {
   return withLedger(ledgerRoot, () => {
-  const rows = readLessons(ledgerRoot)
-  const results = cases.map((c) => {
-    const oldest = c.mentions[0]
-    const at = Date.parse(oldest.at)
-    // The case's linked lesson is credited only when this ledger holds it; another worktree's id is never given to new wording.
-    const linked = caseState(events, c.id).rule
-    return upsertLesson(rows, {
-      id: linked && rows.some((row) => row.id === linked) ? linked : null,
-      rule: oldest.rule,
-      scope: c.scope,
-      cause: c.cause,
-      evidence: c.mentions.flatMap((mention) => (Array.isArray(mention.evidence) ? mention.evidence : [])),
-      harness: oldest.harness,
-      jobs: c.jobs,
-      now: Number.isFinite(at) ? at : now,
+    const rows = readLessons(ledgerRoot)
+    const results = cases.map((c) => {
+      const oldest = c.mentions[0]
+      const at = Date.parse(oldest.at)
+      // The case's linked lesson is credited only when this ledger holds it; another worktree's id is never given to new wording.
+      const linked = caseState(events, c.id).rule
+      return upsertLesson(rows, {
+        id: linked && rows.some((row) => row.id === linked) ? linked : null,
+        rule: oldest.rule,
+        scope: c.scope,
+        cause: c.cause,
+        evidence: c.mentions.flatMap((mention) => (Array.isArray(mention.evidence) ? mention.evidence : [])),
+        harness: oldest.harness,
+        jobs: c.jobs,
+        now: Number.isFinite(at) ? at : now,
+      })
     })
-  })
-  if (results.length > 0) writeLessons(ledgerRoot, rows)
-  return results
+    if (results.length > 0) writeLessons(ledgerRoot, rows)
+    return results
   })
 }
 
@@ -500,21 +500,21 @@ function candidates(mainRoot, { skillHits = SKILL_PROMOTE_HITS, agentsHits = AGE
 
 function promoteLesson(mainRoot, { id, to, target, now = Date.now() } = {}) {
   return withLedger(mainRoot, () => {
-  if (!isText(id) || !id.trim()) throw new Error('promote requires --id <id>')
-  if (!PROMOTE_KINDS.includes(to)) throw new Error(`invalid --to target kind: ${to}`)
-  if (!isText(target) || !target.trim()) throw new Error('promote requires --target <path>')
-  const rows = readLessons(mainRoot)
-  const idx = rows.findIndex((r) => r.id === id.trim())
-  if (idx < 0) throw new Error(`lesson not found: ${id}`)
-  const iso = new Date(now).toISOString()
-  rows[idx] = {
-    ...rows[idx],
-    status: 'promoted',
-    promotedTo: { kind: to, target: target.trim(), at: iso },
-    updatedAt: iso,
-  }
-  writeLessons(mainRoot, rows)
-  return rows[idx]
+    if (!isText(id) || !id.trim()) throw new Error('promote requires --id <id>')
+    if (!PROMOTE_KINDS.includes(to)) throw new Error(`invalid --to target kind: ${to}`)
+    if (!isText(target) || !target.trim()) throw new Error('promote requires --target <path>')
+    const rows = readLessons(mainRoot)
+    const idx = rows.findIndex((r) => r.id === id.trim())
+    if (idx < 0) throw new Error(`lesson not found: ${id}`)
+    const iso = new Date(now).toISOString()
+    rows[idx] = {
+      ...rows[idx],
+      status: 'promoted',
+      promotedTo: { kind: to, target: target.trim(), at: iso },
+      updatedAt: iso,
+    }
+    writeLessons(mainRoot, rows)
+    return rows[idx]
   })
 }
 
@@ -526,21 +526,21 @@ const archiveLessonRow = (archiveRoot, before, reason) =>
 // `archiveRoot` is the main checkout, where the archive lives whatever worktree holds the ledger (spec 066 R17).
 function retireLesson(mainRoot, { id, reason = 'manual', now = Date.now(), archiveRoot = mainRoot } = {}) {
   return withLedger(mainRoot, () => {
-  if (!isText(id) || !id.trim()) throw new Error('retire requires --id <id>')
-  const rows = readLessons(mainRoot)
-  const idx = rows.findIndex((r) => r.id === id.trim())
-  if (idx < 0) throw new Error(`lesson not found: ${id}`)
-  const iso = new Date(now).toISOString()
-  const before = rows[idx]
-  rows[idx] = {
-    ...before,
-    status: 'retired',
-    retiredReason: isText(reason) && reason.trim() ? reason.trim() : 'manual',
-    updatedAt: iso,
-  }
-  archiveLessonRow(archiveRoot, before, rows[idx].retiredReason)
-  writeLessons(mainRoot, rows)
-  return rows[idx]
+    if (!isText(id) || !id.trim()) throw new Error('retire requires --id <id>')
+    const rows = readLessons(mainRoot)
+    const idx = rows.findIndex((r) => r.id === id.trim())
+    if (idx < 0) throw new Error(`lesson not found: ${id}`)
+    const iso = new Date(now).toISOString()
+    const before = rows[idx]
+    rows[idx] = {
+      ...before,
+      status: 'retired',
+      retiredReason: isText(reason) && reason.trim() ? reason.trim() : 'manual',
+      updatedAt: iso,
+    }
+    archiveLessonRow(archiveRoot, before, rows[idx].retiredReason)
+    writeLessons(mainRoot, rows)
+    return rows[idx]
   })
 }
 
@@ -554,33 +554,33 @@ function scopeExistsInRepo(mainRoot, repoFiles, scope) {
 
 function pruneLessons(mainRoot, { days = DEFAULT_STALE_DAYS, dryRun = false, now = Date.now(), archiveRoot = mainRoot } = {}) {
   return withLedger(mainRoot, () => {
-  const rows = readLessons(mainRoot)
-  const ls = git(['ls-files'], mainRoot, { allowFail: true })
-  const repoFiles = ls.status === 0 && ls.stdout ? ls.stdout.split('\n').filter(Boolean) : []
-  const cutoffMs = now - days * DAY_MS
-  const iso = new Date(now).toISOString()
+    const rows = readLessons(mainRoot)
+    const ls = git(['ls-files'], mainRoot, { allowFail: true })
+    const repoFiles = ls.status === 0 && ls.stdout ? ls.stdout.split('\n').filter(Boolean) : []
+    const cutoffMs = now - days * DAY_MS
+    const iso = new Date(now).toISOString()
 
-  // Each retired row keeps its previous state, archived before the write; a dry run archives and writes nothing (spec 066 R17).
-  const retired = []
-  const retire = (row, retiredReason) => {
-    const updated = { ...row, status: 'retired', retiredReason, updatedAt: iso }
-    retired.push({ before: row, after: updated })
-    return updated
-  }
-  let kept = 0
-  const nextRows = rows.map((row) => {
-    if (row.status !== 'active') return row
-    if (repoFiles.length > 0 && !scopeExistsInRepo(mainRoot, repoFiles, row.scope)) return retire(row, 'dead-scope')
-    if ((row.hits || 1) <= 1 && lessonEpoch(row) > 0 && lessonEpoch(row) < cutoffMs) return retire(row, 'stale')
-    kept++
-    return row
-  })
+    // Each retired row keeps its previous state, archived before the write; a dry run archives and writes nothing (spec 066 R17).
+    const retired = []
+    const retire = (row, retiredReason) => {
+      const updated = { ...row, status: 'retired', retiredReason, updatedAt: iso }
+      retired.push({ before: row, after: updated })
+      return updated
+    }
+    let kept = 0
+    const nextRows = rows.map((row) => {
+      if (row.status !== 'active') return row
+      if (repoFiles.length > 0 && !scopeExistsInRepo(mainRoot, repoFiles, row.scope)) return retire(row, 'dead-scope')
+      if ((row.hits || 1) <= 1 && lessonEpoch(row) > 0 && lessonEpoch(row) < cutoffMs) return retire(row, 'stale')
+      kept++
+      return row
+    })
 
-  if (!dryRun && retired.length > 0) {
-    for (const { before, after } of retired) archiveLessonRow(archiveRoot, before, after.retiredReason)
-    writeLessons(mainRoot, nextRows)
-  }
-  return { pruned: retired.map(({ after }) => after), kept, dryRun }
+    if (!dryRun && retired.length > 0) {
+      for (const { before, after } of retired) archiveLessonRow(archiveRoot, before, after.retiredReason)
+      writeLessons(mainRoot, nextRows)
+    }
+    return { pruned: retired.map(({ after }) => after), kept, dryRun }
   })
 }
 
