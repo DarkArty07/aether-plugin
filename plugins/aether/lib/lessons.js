@@ -10,7 +10,7 @@
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
-const { isObject, isText, parseJson, readTextOrEmpty, writeAtomic } = require('./common.js')
+const { isObject, isText, parseJson, readTextOrEmpty, writeAtomic, withLock } = require('./common.js')
 const { git, repoPaths } = require('./git.js')
 const { matchesAny, normalizePattern, patternsOverlap } = require('./globs.js')
 const { currentHarness, ensureExcluded } = require('./run.js')
@@ -39,6 +39,7 @@ const USAGE =
 // Pending functions take the main checkout, whose .aether/ holds the pending list shared by every worktree.
 const lessonsPath = (mainRoot) => path.join(mainRoot, LESSONS_FILE)
 const pendingPath = (mainRoot) => path.join(mainRoot, PENDING_FILE)
+const withLedger = (ledgerRoot, fn) => withLock(lessonsPath(ledgerRoot), fn)
 const isPendingEntry = (r) => isObject(r) && isText(r.rule)
 
 function normalizeScope(scope) {
@@ -113,8 +114,10 @@ const pendingFindings = (mainRoot) => findingsOf(readPending(mainRoot))
 function appendPending(mainRoot, entries) {
   if (entries.length === 0) return
   const file = pendingPath(mainRoot)
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  for (const entry of entries) fs.appendFileSync(file, JSON.stringify(entry) + '\n')
+  withLock(file, () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    for (const entry of entries) fs.appendFileSync(file, JSON.stringify(entry) + '\n')
+  })
 }
 
 // Gives back to the list the lines of every private copy whose rename is older than WORK_STALE_MS (spec 061 R3). A younger
@@ -218,10 +221,12 @@ function upsertLesson(rows, { rule, scope = ['*'], cause = 'manual', evidence = 
 }
 
 function recordLesson(mainRoot, options = {}) {
-  const rows = readLessons(mainRoot)
-  const result = upsertLesson(rows, options)
-  writeLessons(mainRoot, rows)
-  return result
+  return withLedger(mainRoot, () => {
+    const rows = readLessons(mainRoot)
+    const result = upsertLesson(rows, options)
+    writeLessons(mainRoot, rows)
+    return result
+  })
 }
 
 // Best-effort git-clean auto-capture to .aether/lessons-pending.jsonl: never throws.
@@ -240,9 +245,7 @@ function capturePending(mainRoot, { rule, scope = ['*'], cause = 'captured', evi
       at: new Date(now).toISOString(),
     }
     if (Number.isInteger(issue) && issue > 0) entry.issue = issue
-    const file = pendingPath(mainRoot)
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.appendFileSync(file, JSON.stringify(entry) + '\n')
+    appendPending(mainRoot, [entry])
     return true
   } catch {
     return false
@@ -297,25 +300,27 @@ function planSelection(cases, { keep = [], drop = [] } = {}) {
 // Records the kept cases in one write of the ledger (spec 066 R23): each rule is the oldest mention, whole, with the evidence
 // of every mention. Returns one result per case, in the order given.
 function recordCases(ledgerRoot, cases, now, events) {
-  const rows = readLessons(ledgerRoot)
-  const results = cases.map((c) => {
-    const oldest = c.mentions[0]
-    const at = Date.parse(oldest.at)
-    // The case's linked lesson is credited only when this ledger holds it; another worktree's id is never given to new wording.
-    const linked = caseState(events, c.id).rule
-    return upsertLesson(rows, {
-      id: linked && rows.some((row) => row.id === linked) ? linked : null,
-      rule: oldest.rule,
-      scope: c.scope,
-      cause: c.cause,
-      evidence: c.mentions.flatMap((mention) => (Array.isArray(mention.evidence) ? mention.evidence : [])),
-      harness: oldest.harness,
-      jobs: c.jobs,
-      now: Number.isFinite(at) ? at : now,
+  return withLedger(ledgerRoot, () => {
+    const rows = readLessons(ledgerRoot)
+    const results = cases.map((c) => {
+      const oldest = c.mentions[0]
+      const at = Date.parse(oldest.at)
+      // The case's linked lesson is credited only when this ledger holds it; another worktree's id is never given to new wording.
+      const linked = caseState(events, c.id).rule
+      return upsertLesson(rows, {
+        id: linked && rows.some((row) => row.id === linked) ? linked : null,
+        rule: oldest.rule,
+        scope: c.scope,
+        cause: c.cause,
+        evidence: c.mentions.flatMap((mention) => (Array.isArray(mention.evidence) ? mention.evidence : [])),
+        harness: oldest.harness,
+        jobs: c.jobs,
+        now: Number.isFinite(at) ? at : now,
+      })
     })
+    if (results.length > 0) writeLessons(ledgerRoot, rows)
+    return results
   })
-  if (results.length > 0) writeLessons(ledgerRoot, rows)
-  return results
 }
 
 const emptyIngest = (ledgerRoot) => ({
@@ -350,8 +355,12 @@ function ingestPending(mainRoot, { from = null, now = Date.now(), ledgerRoot = m
   const list = pendingPath(mainRoot)
   const renamedAt = Date.now()
   const work = path.join(path.dirname(list), `${path.basename(list)}.${process.pid}.${renamedAt}.work`)
+  let lines
   try {
-    fs.renameSync(list, work)
+    lines = withLock(list, () => {
+      fs.renameSync(list, work)
+      return readEntries(work, isPendingEntry)
+    })
   } catch (err) {
     if (err && err.code === 'ENOENT') return emptyIngest(ledgerRoot)
     throw err
@@ -359,7 +368,6 @@ function ingestPending(mainRoot, { from = null, now = Date.now(), ledgerRoot = m
 
   try {
     if (typeof afterRename === 'function') afterRename()
-    const lines = readEntries(work, isPendingEntry)
     const findings = findingsOf(lines)
     const byId = new Map(findings.map((finding) => [finding.id, finding]))
     const cases = groupFindings(findings, mainRoot, roots)
@@ -491,21 +499,23 @@ function candidates(mainRoot, { skillHits = SKILL_PROMOTE_HITS, agentsHits = AGE
 }
 
 function promoteLesson(mainRoot, { id, to, target, now = Date.now() } = {}) {
-  if (!isText(id) || !id.trim()) throw new Error('promote requires --id <id>')
-  if (!PROMOTE_KINDS.includes(to)) throw new Error(`invalid --to target kind: ${to}`)
-  if (!isText(target) || !target.trim()) throw new Error('promote requires --target <path>')
-  const rows = readLessons(mainRoot)
-  const idx = rows.findIndex((r) => r.id === id.trim())
-  if (idx < 0) throw new Error(`lesson not found: ${id}`)
-  const iso = new Date(now).toISOString()
-  rows[idx] = {
-    ...rows[idx],
-    status: 'promoted',
-    promotedTo: { kind: to, target: target.trim(), at: iso },
-    updatedAt: iso,
-  }
-  writeLessons(mainRoot, rows)
-  return rows[idx]
+  return withLedger(mainRoot, () => {
+    if (!isText(id) || !id.trim()) throw new Error('promote requires --id <id>')
+    if (!PROMOTE_KINDS.includes(to)) throw new Error(`invalid --to target kind: ${to}`)
+    if (!isText(target) || !target.trim()) throw new Error('promote requires --target <path>')
+    const rows = readLessons(mainRoot)
+    const idx = rows.findIndex((r) => r.id === id.trim())
+    if (idx < 0) throw new Error(`lesson not found: ${id}`)
+    const iso = new Date(now).toISOString()
+    rows[idx] = {
+      ...rows[idx],
+      status: 'promoted',
+      promotedTo: { kind: to, target: target.trim(), at: iso },
+      updatedAt: iso,
+    }
+    writeLessons(mainRoot, rows)
+    return rows[idx]
+  })
 }
 
 // Appends one archive line per row that is about to change: the previous row whole, with the reason it leaves by (spec 066 R17).
@@ -515,21 +525,23 @@ const archiveLessonRow = (archiveRoot, before, reason) =>
 
 // `archiveRoot` is the main checkout, where the archive lives whatever worktree holds the ledger (spec 066 R17).
 function retireLesson(mainRoot, { id, reason = 'manual', now = Date.now(), archiveRoot = mainRoot } = {}) {
-  if (!isText(id) || !id.trim()) throw new Error('retire requires --id <id>')
-  const rows = readLessons(mainRoot)
-  const idx = rows.findIndex((r) => r.id === id.trim())
-  if (idx < 0) throw new Error(`lesson not found: ${id}`)
-  const iso = new Date(now).toISOString()
-  const before = rows[idx]
-  rows[idx] = {
-    ...before,
-    status: 'retired',
-    retiredReason: isText(reason) && reason.trim() ? reason.trim() : 'manual',
-    updatedAt: iso,
-  }
-  archiveLessonRow(archiveRoot, before, rows[idx].retiredReason)
-  writeLessons(mainRoot, rows)
-  return rows[idx]
+  return withLedger(mainRoot, () => {
+    if (!isText(id) || !id.trim()) throw new Error('retire requires --id <id>')
+    const rows = readLessons(mainRoot)
+    const idx = rows.findIndex((r) => r.id === id.trim())
+    if (idx < 0) throw new Error(`lesson not found: ${id}`)
+    const iso = new Date(now).toISOString()
+    const before = rows[idx]
+    rows[idx] = {
+      ...before,
+      status: 'retired',
+      retiredReason: isText(reason) && reason.trim() ? reason.trim() : 'manual',
+      updatedAt: iso,
+    }
+    archiveLessonRow(archiveRoot, before, rows[idx].retiredReason)
+    writeLessons(mainRoot, rows)
+    return rows[idx]
+  })
 }
 
 function scopeExistsInRepo(mainRoot, repoFiles, scope) {
@@ -541,33 +553,35 @@ function scopeExistsInRepo(mainRoot, repoFiles, scope) {
 }
 
 function pruneLessons(mainRoot, { days = DEFAULT_STALE_DAYS, dryRun = false, now = Date.now(), archiveRoot = mainRoot } = {}) {
-  const rows = readLessons(mainRoot)
-  const ls = git(['ls-files'], mainRoot, { allowFail: true })
-  const repoFiles = ls.status === 0 && ls.stdout ? ls.stdout.split('\n').filter(Boolean) : []
-  const cutoffMs = now - days * DAY_MS
-  const iso = new Date(now).toISOString()
+  return withLedger(mainRoot, () => {
+    const rows = readLessons(mainRoot)
+    const ls = git(['ls-files'], mainRoot, { allowFail: true })
+    const repoFiles = ls.status === 0 && ls.stdout ? ls.stdout.split('\n').filter(Boolean) : []
+    const cutoffMs = now - days * DAY_MS
+    const iso = new Date(now).toISOString()
 
-  // Each retired row keeps its previous state, archived before the write; a dry run archives and writes nothing (spec 066 R17).
-  const retired = []
-  const retire = (row, retiredReason) => {
-    const updated = { ...row, status: 'retired', retiredReason, updatedAt: iso }
-    retired.push({ before: row, after: updated })
-    return updated
-  }
-  let kept = 0
-  const nextRows = rows.map((row) => {
-    if (row.status !== 'active') return row
-    if (repoFiles.length > 0 && !scopeExistsInRepo(mainRoot, repoFiles, row.scope)) return retire(row, 'dead-scope')
-    if ((row.hits || 1) <= 1 && lessonEpoch(row) > 0 && lessonEpoch(row) < cutoffMs) return retire(row, 'stale')
-    kept++
-    return row
+    // Each retired row keeps its previous state, archived before the write; a dry run archives and writes nothing (spec 066 R17).
+    const retired = []
+    const retire = (row, retiredReason) => {
+      const updated = { ...row, status: 'retired', retiredReason, updatedAt: iso }
+      retired.push({ before: row, after: updated })
+      return updated
+    }
+    let kept = 0
+    const nextRows = rows.map((row) => {
+      if (row.status !== 'active') return row
+      if (repoFiles.length > 0 && !scopeExistsInRepo(mainRoot, repoFiles, row.scope)) return retire(row, 'dead-scope')
+      if ((row.hits || 1) <= 1 && lessonEpoch(row) > 0 && lessonEpoch(row) < cutoffMs) return retire(row, 'stale')
+      kept++
+      return row
+    })
+
+    if (!dryRun && retired.length > 0) {
+      for (const { before, after } of retired) archiveLessonRow(archiveRoot, before, after.retiredReason)
+      writeLessons(mainRoot, nextRows)
+    }
+    return { pruned: retired.map(({ after }) => after), kept, dryRun }
   })
-
-  if (!dryRun && retired.length > 0) {
-    for (const { before, after } of retired) archiveLessonRow(archiveRoot, before, after.retiredReason)
-    writeLessons(mainRoot, nextRows)
-  }
-  return { pruned: retired.map(({ after }) => after), kept, dryRun }
 }
 
 // Gives back what an archive entry holds (spec 066 R17). A finding returns its original pending lines to the list, unless its id is
@@ -587,11 +601,13 @@ function restoreArchived(mainRoot, ledgerRoot, id) {
   if (entry.kind === 'lesson') {
     const before = entry.before
     if (!isObject(before) || before.id !== id) throw new Error(`archive entry for ${id} holds no lesson row`)
-    const rows = readLessons(ledgerRoot)
-    const idx = rows.findIndex((r) => r.id === id)
-    if (idx >= 0) rows[idx] = before
-    else rows.push(before)
-    writeLessons(ledgerRoot, rows)
+    withLedger(ledgerRoot, () => {
+      const rows = readLessons(ledgerRoot)
+      const idx = rows.findIndex((r) => r.id === id)
+      if (idx >= 0) rows[idx] = before
+      else rows.push(before)
+      writeLessons(ledgerRoot, rows)
+    })
     appendArchive(mainRoot, { event: 'restore', id })
     return { restored: { id, kind: 'lesson' } }
   }
