@@ -80,6 +80,36 @@ test('merge holds the run lock while it runs, through passing and failing tests,
   assert.equal(fs.existsSync(lockOf(args)), false)
 })
 
+test('merge waits for a live guard released on the third wait', (t) => {
+  const { repo, args } = fx.laneRun(t)
+  unitWithWork(repo, args, 1)
+  const guard = lockOf(args) + '.guard'
+  const marker = `${process.pid}-${'c'.repeat(32)}`
+  fs.mkdirSync(guard)
+  fs.writeFileSync(path.join(guard, marker), '')
+  const wait = t.mock.method(Atomics, 'wait', () => {
+    if (wait.mock.callCount() === 3) {
+      fs.unlinkSync(path.join(guard, marker))
+      fs.rmdirSync(guard)
+    }
+    return 'timed-out'
+  })
+  assert.equal(merge(repo.dir, args.runId, 'task-1').merged, true)
+  assert.ok(wait.mock.callCount() >= 3)
+  assert.equal(fs.existsSync(guard), false)
+})
+
+test('merge stops waiting after 25 waits for an invalid guard', (t) => {
+  const { repo, args } = fx.laneRun(t)
+  unitWithWork(repo, args, 1)
+  const guard = lockOf(args) + '.guard'
+  fs.mkdirSync(guard)
+  fs.writeFileSync(path.join(guard, 'invalid'), '')
+  const wait = t.mock.method(Atomics, 'wait', () => 'timed-out')
+  assert.throws(() => merge(repo.dir, args.runId, 'task-1'))
+  assert.equal(wait.mock.callCount(), 25)
+})
+
 test('merge replaces a stale lock, whether its process is gone or it is older than 30 minutes', (t) => {
   const { repo, args } = fx.laneRun(t, [task(1), task(2)])
   unitWithWork(repo, args, 1)
