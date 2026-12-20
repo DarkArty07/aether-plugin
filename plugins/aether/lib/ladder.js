@@ -152,16 +152,23 @@ function fileKey(finding) {
 }
 
 function judgeFix(state, verdict, ladder, carry) {
-  // The gate cut is left out of the keys (#112). A verdict that is only a cut is no repeat: it neither adds to a streak
-  // of the real findings nor breaks it, so a cut between two verdicts of the same finding does not hide the repetition,
-  // and two cuts in a row never rise by the repeat rule. A cut mixed with a real finding counts as that finding alone.
+  // Stop this run with the work unverified. Keep the rung and finding streak for a later verification.
   const real = verdict.findings.filter((finding) => findingKey(finding) !== GATE_CUT_KEY)
-  const allOutside = real.length > 0 && real.every(isOutsideOwns)
+  if (real.length === 0) {
+    const reason = 'the gate ran out of time; the work is unverified'
+    return {
+      accepted: true,
+      state: { ...state, attempts: state.attempts + 1 },
+      next: { step: state.step, kind: 'blocked', cause: 'gate-cut', reason, effort: effortFor(ladder, state.step), carry: true },
+    }
+  }
+
+  // A cut mixed with real findings counts as those findings alone.
+  const allOutside = real.every(isOutsideOwns)
   const keys = [...new Set(allOutside ? real.map(fileKey) : real.map(findingKey))].sort()
-  const cutOnly = keys.length === 0
   const same = state.lastKeys !== null && state.lastKeys.length === keys.length && state.lastKeys.every((key, i) => key === keys[i])
-  const repeats = cutOnly ? state.repeats : same ? state.repeats + 1 : 1
-  const lastKeys = cutOnly ? state.lastKeys : keys
+  const repeats = same ? state.repeats + 1 : 1
+  const lastKeys = keys
 
   if (same && allOutside && repeats >= ladder.repeatBlocked) {
     const files = [...new Set(real.map((finding) => finding.file))].join(', ')
