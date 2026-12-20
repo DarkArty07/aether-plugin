@@ -197,6 +197,11 @@ function sharedDir(env = process.env) {
 
 // Shared user directories ordered for lazy fallback reads: shared dir first, then legacy plugin install dirs.
 function sharedReadDirs(env = process.env, explicitDir = null) {
+  // Una ruta configurada no autoriza a buscar instalaciones vecinas por llamarse «data»
+  // su carpeta padre. Si también se eligió un directorio compartido, se lee primero.
+  if (env?.AETHER_DATA_DIR && (!explicitDir || path.resolve(explicitDir) === path.resolve(env.AETHER_DATA_DIR))) {
+    return [...new Set([sharedDir(env), env.AETHER_DATA_DIR])]
+  }
   const dirs = []
   if (explicitDir) {
     if (env && env.AETHER_SHARED_DIR) dirs.push(env.AETHER_SHARED_DIR)

@@ -1189,7 +1189,10 @@ function swarmSpend(mainRoot, run, { dataDir, now }) {
     !launchSession ||
     sessions.has(launchSession) ||
     (Number.isFinite(unattributedBefore) && Number.isFinite(startedAt) && startedAt <= unattributedBefore)
-  const abandoned = abandonedRuns(mainRoot, dataDir)
+  // El bin ya resolvió la ruta de telemetría. Cuando es la del entorno, leer los registros
+  // con ese mismo entorno: finalize escribe por defecto en el directorio compartido (#384).
+  const recordsDir = dataDir === runDataDir() ? null : dataDir
+  const abandoned = abandonedRuns(mainRoot, recordsDir)
   const delegateWindows = delegateAttemptWindows(dataDir)
   const briefCache = new Map()
   const runsInfo = new Map()
@@ -1260,7 +1263,7 @@ function swarmSpend(mainRoot, run, { dataDir, now }) {
       failed.add(id)
     }
   }
-  for (const record of finalizedRecords(dataDir)) {
+  for (const record of finalizedRecords(recordsDir)) {
     if (record.repo !== mainRoot || !isRunId(record.runId)) continue
     // The session that launched the swarm (spec 041 C4): record.launchSession when the record keeps it apart from
     // the report's session (spec 054 R33), else the record's session.
