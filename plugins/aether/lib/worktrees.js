@@ -858,7 +858,7 @@ function takeMergeLock(file, retries = Infinity) {
     })
     if (lock) return lock
     guardBusy = lock === undefined ? guardBusy + 1 : 0
-    if (attempt >= retries || guardBusy > MERGE_GUARD_RETRIES) throw new Error(MERGE_LOCK_BUSY)
+    if (attempt >= retries || guardBusy > (retries === Infinity ? 25 : MERGE_GUARD_RETRIES)) throw new Error(MERGE_LOCK_BUSY)
     sleepSync(MERGE_POLL_MS)
   }
 }
