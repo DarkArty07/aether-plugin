@@ -10,6 +10,7 @@
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
+const { isDeepStrictEqual } = require('node:util')
 const { isObject, isText, parseJson, readTextOrEmpty, writeAtomic, withLock } = require('./common.js')
 const { git, repoPaths } = require('./git.js')
 const { matchesAny, normalizePattern, patternsOverlap } = require('./globs.js')
@@ -519,9 +520,10 @@ function promoteLesson(mainRoot, { id, to, target, now = Date.now() } = {}) {
 }
 
 // Appends one archive line per row that is about to change: the previous row whole, with the reason it leaves by (spec 066 R17).
-// The archive is written before the ledger, so a row is never changed without its previous state on record.
-const archiveLessonRow = (archiveRoot, before, reason) =>
-  appendArchive(archiveRoot, { event: 'archive', kind: 'lesson', id: before.id, reason, before })
+// The archive is written before the ledger, so a row is never changed without its previous state on record. The line names the
+// working copy whose ledger changed (spec 068 R8): the archive of the main checkout is shared by every copy.
+const archiveLessonRow = (archiveRoot, before, reason, ledgerRoot) =>
+  appendArchive(archiveRoot, { event: 'archive', kind: 'lesson', id: before.id, reason, before, ledger: fs.realpathSync(ledgerRoot) })
 
 // `archiveRoot` is the main checkout, where the archive lives whatever worktree holds the ledger (spec 066 R17).
 function retireLesson(mainRoot, { id, reason = 'manual', now = Date.now(), archiveRoot = mainRoot } = {}) {
@@ -538,7 +540,7 @@ function retireLesson(mainRoot, { id, reason = 'manual', now = Date.now(), archi
       retiredReason: isText(reason) && reason.trim() ? reason.trim() : 'manual',
       updatedAt: iso,
     }
-    archiveLessonRow(archiveRoot, before, rows[idx].retiredReason)
+    archiveLessonRow(archiveRoot, before, rows[idx].retiredReason, mainRoot)
     writeLessons(mainRoot, rows)
     return rows[idx]
   })
@@ -577,19 +579,29 @@ function pruneLessons(mainRoot, { days = DEFAULT_STALE_DAYS, dryRun = false, now
     })
 
     if (!dryRun && retired.length > 0) {
-      for (const { before, after } of retired) archiveLessonRow(archiveRoot, before, after.retiredReason)
+      for (const { before, after } of retired) archiveLessonRow(archiveRoot, before, after.retiredReason, mainRoot)
       writeLessons(mainRoot, nextRows)
     }
     return { pruned: retired.map(({ after }) => after), kept, dryRun }
   })
 }
 
+// The archive entry of the id that belongs to this working copy (spec 068 R8): the last one whose ledger is `ledger`. Only when no entry
+// of the id names a ledger (data from before 1.0.0) is the last entry without one used. An entry of another copy is never used.
+function archiveEntryOf(entries, ledger) {
+  const hasLedger = entries.some((entry) => isText(entry.ledger))
+  const own = entries.filter((entry) => (hasLedger ? entry.ledger === ledger : !isText(entry.ledger)))
+  return own[own.length - 1]
+}
+
 // Gives back what an archive entry holds (spec 066 R17). A finding returns its original pending lines to the list, unless its id is
-// already there; a lesson returns its previous row to the ledger, in the place of the row now there or added when absent. The latest
-// archive entry of the id is the one restored, and the restore is itself appended to the archive.
+// already there; a lesson returns its previous row to the ledger, in the place of the row now there or added when absent. The entry
+// restored is the one of this working copy (spec 068 R8), and the restore is itself appended to the archive. A row it replaces is
+// archived first as `restored-over`, so the replaced version stays recoverable.
 function restoreArchived(mainRoot, ledgerRoot, id) {
+  const ledger = fs.realpathSync(ledgerRoot)
   const entries = readArchive(mainRoot).filter((r) => r.event === 'archive' && r.id === id)
-  const entry = entries[entries.length - 1]
+  const entry = archiveEntryOf(entries, ledger)
   if (!entry) throw new Error(`no archive entry for id: ${id}`)
   if (entry.kind === 'finding') {
     const lines = (Array.isArray(entry.before) ? entry.before : [entry.before]).filter(isPendingEntry)
@@ -604,8 +616,12 @@ function restoreArchived(mainRoot, ledgerRoot, id) {
     withLedger(ledgerRoot, () => {
       const rows = readLessons(ledgerRoot)
       const idx = rows.findIndex((r) => r.id === id)
-      if (idx >= 0) rows[idx] = before
-      else rows.push(before)
+      if (idx >= 0) {
+        if (!isDeepStrictEqual(rows[idx], before)) archiveLessonRow(mainRoot, rows[idx], 'restored-over', ledgerRoot)
+        rows[idx] = before
+      } else {
+        rows.push(before)
+      }
       writeLessons(ledgerRoot, rows)
     })
     appendArchive(mainRoot, { event: 'restore', id })
@@ -941,6 +957,7 @@ module.exports = {
   promoteLesson,
   retireLesson,
   pruneLessons,
+  restoreArchived,
   startupNotice,
   main,
 }
