@@ -997,14 +997,16 @@ test('the first record keeps .aether/ out of git, so the owner\'s list is not co
   assert.equal(repo.git('status', '--porcelain'), '')
 })
 
-test('a git exclude file that cannot be written still lets the command through, and nothing is recorded', (t) => {
+test('a git exclude file that cannot be written leaves the command denied, and nothing is recorded', (t) => {
   const repo = makeRepo(t)
   const exclude = path.join(repo.dir, '.git', 'info', 'exclude')
   fs.rmSync(exclude, { force: true })
   fs.mkdirSync(exclude)
   const r = guardBash(t, 'git push origin main', { cwd: repo.dir, mode: 'enforce' })
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout, '')
+  const out = JSON.parse(r.stdout)
+  assert.equal(out.hookSpecificOutput.permissionDecision, 'deny')
+  assert.match(out.hookSpecificOutput.permissionDecisionReason, /pending/i)
   assert.equal(fs.existsSync(pendingFile(repo.dir)), false)
 })
 
