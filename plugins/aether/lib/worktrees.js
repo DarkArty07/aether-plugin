@@ -132,6 +132,21 @@ function recordSwarmDelivery(mainRoot, runId, taskId) {
   recordDelivery(mainRoot, lines)
 }
 
+function advanceUnit(worktree, integration) {
+  if (git(['merge-base', '--is-ancestor', integration, 'HEAD'], worktree, { allowFail: true }).status === 0) return {}
+  const changed = nulEntries(git(['diff', '--name-only', '-z', 'HEAD', integration], worktree, { raw: true }).stdout)
+  const blocked = uncommittedFiles(worktree).filter((file) => changed.includes(file))
+  if (blocked.length) return { conflict: blocked.sort() }
+  const result = git(['merge', '--no-edit', integration], worktree, { allowFail: true })
+  if (result.status === 0) return { advanced: true }
+  const conflicts = nulEntries(git(['diff', '--name-only', '--diff-filter=U', '-z'], worktree, { raw: true }).stdout)
+  if (conflicts.length) {
+    git(['merge', '--abort'], worktree)
+    return { conflict: conflicts.sort() }
+  }
+  throw new Error(`cannot advance unit branch: ${result.stderr || result.stdout}`)
+}
+
 function ensure(cwd, runId, taskId) {
   run.assertRunId(runId)
   run.assertTaskId(taskId)
@@ -146,7 +161,7 @@ function ensure(cwd, runId, taskId) {
       // Work an earlier attempt left uncommitted is committed on the branch before the worktree is handed back.
       const { committed } = isWorktreeRoot(worktree) ? commitOwnedWork(worktree, graph.tasks[taskId], taskId) : { committed: [] }
       recordSwarmDelivery(mainRoot, runId, taskId)
-      return { path: worktree, branch, created: false, salvaged: committed.length > 0 }
+      return { path: worktree, branch, created: false, salvaged: committed.length > 0, ...advanceUnit(worktree, graph.integration.branch) }
     }
     if (exists(path.join(worktree, '.git'))) {
       throw new Error(`refusing to remove ${worktree}: it has a .git entry but git does not list it as a worktree`)
@@ -157,11 +172,12 @@ function ensure(cwd, runId, taskId) {
   }
   fs.mkdirSync(path.dirname(worktree), { recursive: true })
   // --force also reuses a registry entry of this path whose directory was deleted by hand.
-  if (branchExists(mainRoot, branch)) git(['worktree', 'add', '--force', worktree, branch], mainRoot)
+  const reused = branchExists(mainRoot, branch)
+  if (reused) git(['worktree', 'add', '--force', worktree, branch], mainRoot)
   else git(['worktree', 'add', '--force', '-b', branch, worktree, graph.integration.branch], mainRoot)
   fs.mkdirSync(run.tmpDir(worktree), { recursive: true })
   recordSwarmDelivery(mainRoot, runId, taskId)
-  return { path: worktree, branch, created: true, salvaged: false }
+  return { path: worktree, branch, created: true, salvaged: false, ...(reused ? advanceUnit(worktree, graph.integration.branch) : {}) }
 }
 
 // Commits on the unit's branch what the task owns among the worktree's uncommitted files, and names the
