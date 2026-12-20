@@ -32,6 +32,10 @@ test('the decisions record A100 with the owner\'s words and what was decided abo
 })
 
 test('the guides say that Codex is a work harness, and the roadmap says what is now (R25)', () => {
-  assert.ok(read('docs/roadmap.md').split('\n').find((line) => line.startsWith('**Now:**')).includes('version 1.0.0'))
+  const roadmap = read('docs/roadmap.md').split('\n')
+  const now = roadmap.find((line) => line.startsWith('**Now:**'))
+  assert.match(now, /version 1\.0\.0/)
+  assert.doesNotMatch(now, /0\.56\.0/)
+  assert.ok(roadmap.some((line) => /^Version 0\.56\.0 introduced /.test(line)))
   assert.ok(/codex/i.test(read('docs/reference/components.md')))
 })
