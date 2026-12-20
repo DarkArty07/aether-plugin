@@ -111,9 +111,11 @@ if (require.main === module) {
       if (!matches) throw mismatch(key);
     }
   }
-  function install(e, source) {
+  function install(e, source, { switchSource = false } = {}) {
     run('claude', ['plugin', 'marketplace', 'add', source], e.dir, e.env);
     run('claude', ['plugin', 'install', pluginKey], e.dir, e.env);
+    // Installing an already registered plugin can leave its cached artifact in place.
+    if (switchSource) run('claude', ['plugin', 'update', pluginKey], e.dir, e.env);
     const registry = readJson(path.join(e.env.CLAUDE_CONFIG_DIR, 'plugins', 'installed_plugins.json'));
     const installs = registry.plugins?.[pluginKey];
     const installPath = Array.isArray(installs) && installs.at(-1)?.installPath;
@@ -167,9 +169,11 @@ if (require.main === module) {
       check('clean install', () => install(clean, current));
       if (check('baseline install', () => install(update, baseline))) {
         const before = seed(update);
-        if (check('update install', () => install(update, current))) {
+        if (check('update install', () => install(update, current, { switchSource: true }))) {
           check('update seeded state', () => verify(update, before));
-          if (check('rollback install', () => install(update, baseline))) check('rollback seeded state', () => verify(update, before));
+          if (check('rollback install', () => install(update, baseline, { switchSource: true }))) {
+            check('rollback seeded state', () => verify(update, before));
+          }
         }
       }
     }

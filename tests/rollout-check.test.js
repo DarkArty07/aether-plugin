@@ -66,6 +66,8 @@ if (args[1] === 'marketplace') {
 } else {
   const installed = fs.existsSync(registry);
   const cache = config + '/cache';
+  if (installed && args[1] === 'install') process.exit(0);
+  if (args[1] === 'update' && !installed) process.exit(3);
   if (!installed || process.env.MODE !== 'retain') {
     fs.cpSync(fs.readFileSync(source, 'utf8') + '/plugins/aether', cache, { recursive: true });
   }
