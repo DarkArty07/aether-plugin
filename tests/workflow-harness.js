@@ -54,6 +54,9 @@ function aetherWt(call, state) {
       return state.merged.has(second) ? { merged: true, branch: `aether/${first}/${second}`, commit: `merge-${second}`, head: `head-${second}` } : { merged: false, branch: `aether/${first}/${second}`, commit: null, head: `head-${second}` }
     case 'salvage':
       return { salvaged: false, files: [], committed: [], left: [], head: null, package: null }
+    // The unit's worktree and branch as ensure hands them back; `advanced` or `conflict` come from the test's `ensure` option.
+    case 'ensure':
+      return { path: `wt-${second}`, branch: `aether/${first}/${second}`, created: false, salvaged: false, ...(state.ensure[second] || {}) }
     case 'sweep':
       return { removedWorktrees: [], removedBranches: [], remaining: { worktrees: [], branches: [] } }
     // A glob Owns entry is expanded from the unit worktree. Empty unless a test lists files, so a
@@ -263,7 +266,7 @@ async function runWorkflow(args, overrides = {}, options = {}) {
   const flowArgs = !custom && parsed && typeof parsed === 'object' && !Array.isArray(parsed)
     ? encodeLayers({ ...parsed, stuckWaitSeconds: 'stuckWait' in overrides ? overrides.stuckWait : 0 }, peeled.layers)
     : args
-  const state = { args: parseLeniently(flowArgs), merged: new Set(), lanes: {}, ladder: overrides.ladder || options.ladder }
+  const state = { args: parseLeniently(flowArgs), merged: new Set(), lanes: {}, ladder: overrides.ladder || options.ladder, ensure: overrides.ensure || {} }
   const defaults = custom ? options.defaults(state) : defaultHandlers(state)
   const calls = []
   const events = []

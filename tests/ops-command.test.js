@@ -39,6 +39,7 @@ test('the timeout is the longest $.process.run allows, ten minutes', () => {
 test('every aether-wt command the workflow sends parses to its argument vector', () => {
   const forms = [
     [`aether-wt merge ${RUN} task-1`, ['merge', RUN, 'task-1']],
+    [`aether-wt ensure ${RUN} task-1`, ['ensure', RUN, 'task-1']],
     [`aether-wt status ${RUN} task-1`, ['status', RUN, 'task-1']],
     [`aether-wt salvage ${RUN} task-3`, ['salvage', RUN, 'task-3']],
     [`aether-wt remove ${RUN} task-12`, ['remove', RUN, 'task-12']],
@@ -192,7 +193,6 @@ test('only the bins, subcommands and arguments the workflow uses are accepted', 
     `aether-wtx merge ${RUN} task-1`,
     `node aether-wt merge ${RUN} task-1`,
     `env aether-wt merge ${RUN} task-1`,
-    `aether-wt ensure ${RUN} task-1`,
     `aether-wt diff ${RUN} task-1`,
     `aether-wt diff ${RUN} --final --extra`,
     `aether-wt sweep --stale`,
