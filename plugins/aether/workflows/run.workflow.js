@@ -2048,14 +2048,15 @@ async function reviewRunSliced(pkg, slices, { model, effort, chosen }) {
   }
 }
 
-// True when this launch was given units and every one of them merged. An empty launch did not finish
-// the run: compile prints empty waves when every unit is already merged, and that launch reviews only
-// when the Lead sets `review` to true (issues #5 and #33).
 function missingPlanTasks() {
   const merged = new Set([...Object.values(units).filter((u) => u.status === 'merged').map((u) => u.id), ...earlierUnits.map((u) => u.id), ...(input.alreadyMerged || [])])
   return (input.planTasks || []).filter((id) => !merged.has(id))
 }
 
+// True when this launch was given units and every one of them merged. An empty launch did not finish
+// the run: compile prints empty waves when every unit is already merged, and that launch reviews only
+// when the Lead sets `review` to true (issues #5 and #33).
+// If the compiler listed the whole plan, every task must also have merge evidence.
 function launchComplete() {
   const list = Object.values(units)
   return list.length > 0 && list.every((unit) => unit.status === 'merged') && missingPlanTasks().length === 0
@@ -2076,9 +2077,13 @@ function deferredReview() {
   const counts = `${blocked} blocked, ${skipped} skipped, ${notRun} not run`
   const unlaunched = missingPlanTasks().filter((id) => !units[id])
   const head = list.length === 0 ? `This launch ran no unit (${counts}).` : `${counts}.`
+  const remaining = unlaunched.length && list.length ? ` Plan tasks remaining: ${unlaunched.join(', ')}.` : ''
+  const when = remaining
+    ? 'The final review runs when a launch ends with all its units merged and every plan task is merged.'
+    : 'The final review runs when a launch ends with all its units merged.'
   return {
     status: 'deferred',
-    reason: `${head}${unlaunched.length && list.length ? ` Plan tasks remaining: ${unlaunched.join(', ')}.` : ''} The final review runs when a launch ends with all its units merged. To run it now on what is merged, launch again with review set to true.`,
+    reason: `${head}${remaining} ${when} To run it now on what is merged, launch again with review set to true.`,
   }
 }
 

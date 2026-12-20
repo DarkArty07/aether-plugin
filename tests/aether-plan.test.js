@@ -88,6 +88,7 @@ test('compile --run reuses a run id and --only narrows the tasks', (t) => {
   assert.equal(again.json.runId, first.runId)
   assert.deepEqual(again.json.waves, [['task-2']])
   assert.deepEqual(Object.keys(again.json.tasks), ['task-2'])
+  assert.deepEqual(again.json.planTasks, ['task-1', 'task-2', 'task-3'])
 })
 
 test('compile refuses an invalid run id', (t) => {
