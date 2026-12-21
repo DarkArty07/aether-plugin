@@ -262,6 +262,8 @@ const waiting = new Set()
 // The awaited list of the run: the waits of the stuck units and the bodies of the units detached behind them.
 const rescues = []
 const cleanStarts = {}
+// The worktree and branch `aether-wt ensure` verified for each unit of this run, as the native implementer's message names them.
+const preparedOf = {}
 for (const id of Object.keys(units)) {
   done[id] = new Promise((resolve) => {
     resolveDone[id] = resolve
@@ -630,7 +632,7 @@ async function external({ role, model, effort, id, exclude = [], author = null, 
 // Resolves to { kind: 'ok', result, lane }, { kind: 'violation', files, model },
 // { kind: 'blocked', detail }, { kind: 'unavailable', reason } when it did not start, or
 // { kind: 'infra', model, reason } for an infrastructure failure, which the next pair, or then the native agent, takes over.
-async function laneCall({ role, id, task, pair, prompt, phase, base }) {
+async function laneCall({ role, id, task, pair, prompt, phase, base, prepared = false }) {
   const harness = pair.harness
   const laneOps = (command, step, payload = null) => ops(`aether-lane ${command}`, { phase, label: `${base}: ${step}`, payload, long: true })
   const named = (value) => (typeof value === 'string' && value !== '' ? value : null)
@@ -651,7 +653,8 @@ async function laneCall({ role, id, task, pair, prompt, phase, base }) {
   }
   const digestMatches = (out) => !out.error && out.digest === digest(canonicalJson({ result: out.result, lane: out.lane }))
 
-  const flags = `--role ${role}${task ? ` --task ${task}` : ''} --model ${pair.model} --effort ${pair.effort} --digest ${digest(prompt)}`
+  // Only an implementer whose unit the workflow already prepared says so, and says it between --task and --model.
+  const flags = `--role ${role}${task ? ` --task ${task}` : ''}${prepared && role === 'implementer' ? ' --prepared yes' : ''} --model ${pair.model} --effort ${pair.effort} --digest ${digest(prompt)}`
   started = await laneOps(`start ${runId} ${id} ${flags}`, 'start', { path: `${runDir}/lanes/${id}/prompt.md`, text: prompt })
   if (!started.error && started.unavailable) {
     laneCounts.unavailable++
@@ -725,10 +728,13 @@ function roundLines(round) {
 // harness does in place of the aether-wt steps. `on` is what the attempt runs on. `limit` is one item of a split pass
 // (issue 14): this attempt works only that file.
 function implementerPrompt(unit, task, on, context, { lane = false, limit = null } = {}) {
+  const prepared = lane ? null : preparedOf[unit.id] || null
   const workspace = lane
     ? [`- Unit worktree: the current directory, on branch aether/${runId}/${unit.id}.`, `- Test command: \`${testCommand}\``]
     : [
-        `- Set up: from ${repoRoot}, run \`${wtBin} ensure ${runId} ${unit.id}\`. It prints JSON whose "path" is your unit worktree, on branch aether/${runId}/${unit.id}.`,
+        prepared
+          ? `- Unit worktree: \`${prepared.path}\`, on branch ${prepared.branch}. The workflow already prepared it on the integration base: work only there and do not run \`aether-wt ensure\`.`
+          : `- Set up: from ${repoRoot}, run \`${wtBin} ensure ${runId} ${unit.id}\`. It prints JSON whose "path" is your unit worktree, on branch aether/${runId}/${unit.id}.`,
         `- Test command: \`${testCommand}\``,
         `- Package: when you are done, run \`${wtBin} diff ${runId} ${unit.id}\` from ${repoRoot}.`,
       ]
@@ -1086,6 +1092,7 @@ async function implement(unit, task, model, effort, rung, context, exclude) {
       ...where,
       build: (pair, failures) => ({
         task: unit.id,
+        prepared: true,
         prompt: implementerPrompt(unit, task, pairLabel(pair), failureContext(context, failures), { lane: true }),
         base: `${unit.id}: implement via ${pair.harness} ${pair.model} on ${rung} (attempt ${n})`,
       }),
@@ -1153,6 +1160,7 @@ async function implementSplit(unit, task, model, effort, rung, context, exclude,
         ...where,
         build: (pair, failures) => ({
           task: unit.id,
+          prepared: true,
           prompt: implementerPrompt(unit, task, pairLabel(pair), failureContext(context, failures), { lane: true, limit: item }),
           base: baseOf(item, pair),
         }),
@@ -1186,6 +1194,7 @@ async function implementSplit(unit, task, model, effort, rung, context, exclude,
         role: 'implementer',
         id,
         task: unit.id,
+        prepared: true,
         pair: locked,
         prompt: implementerPrompt(unit, task, pairLabel(locked), context, { lane: true, limit: item }),
         phase: 'Implement',
@@ -1419,6 +1428,30 @@ async function mergeHeld(unit, task, { wasCleanStart, rescue: forRescue }) {
   return { done: 'blocked', reason: `merge ${round.merge}` }
 }
 
+// Prepares a unit's worktree on the integration base through `aether-wt ensure`. Only the two transient errors (the
+// integration merge lock busy; unverified integration state without a proven base) are asked again, up to three times in
+// all; a conflict, any other error and an invalid answer are not repeated. Resolves to { unit: { path, branch } } or to
+// { blocked: reason }.
+const TRANSIENT_ENSURE = [
+  'integration merge lock is busy; retry the operation',
+  'integration has unverified state without a proven base; retry ensure after recovery',
+]
+async function prepareUnit(unit) {
+  let base
+  for (let i = 0; i < 3; i++) {
+    base = await ops(`aether-wt ensure ${runId} ${unit.id}`, { phase: 'Implement', label: `${unit.id}: ensure` })
+    if (!isObject(base) || base.conflict || !TRANSIENT_ENSURE.includes(base.error)) break
+  }
+  if (!isObject(base)) return { blocked: "the unit's base could not be advanced: ensure gave no answer" }
+  if (base.error) return { blocked: `the unit's base could not be advanced: ${base.error}` }
+  if (base.conflict) {
+    return { blocked: `blocked-base-conflict: ${Array.isArray(base.conflict) ? base.conflict.join(', ') : String(base.conflict)}. The unit's branch is aether/${runId}/${unit.id}. ${workLocationHint(unit)}` }
+  }
+  if (typeof base.path !== 'string' || base.path.trim() === '') return { blocked: "the unit's worktree could not be prepared: ensure gave no worktree path" }
+  const branch = typeof base.branch === 'string' && base.branch.trim() !== '' ? base.branch : `aether/${runId}/${unit.id}`
+  return { unit: { path: base.path, branch } }
+}
+
 // The unit loop. Returns when the unit is merged, blocked, skipped or not run.
 async function work(unit, task) {
   // The dependents, direct and indirect, of a stuck unit wait for its result; the others do not (spec 034).
@@ -1434,24 +1467,6 @@ async function work(unit, task) {
   if (view.status === 'blocked' && view.cause === 'blocked-same-cause') return finish(unit, 'blocked', `${view.cause}: ${view.reason}`)
   if (view.status !== 'open' || !view.model) return finish(unit, 'blocked', `the ladder is not open (${view.status})`)
 
-  // A resumed unit (its ladder already holds an attempt) advances its branch to the integration base first, through the
-  // same ensure the implementer runs. A conflict blocks it here, before any attempt: no attempt counted, no ladder step,
-  // and the branch and patch stay for recovery. A unit with no recorded attempt has no earlier work to advance.
-  if (view.attempts > 0) {
-    let base
-    for (let i = 0; i < 3; i++) {
-      base = await ops(`aether-wt ensure ${runId} ${unit.id}`, { phase: 'Implement', label: `${unit.id}: ensure` })
-      if (base.conflict || ![
-        'integration merge lock is busy; retry the operation',
-        'integration has unverified state without a proven base; retry ensure after recovery',
-      ].includes(base.error)) break
-    }
-    if (base.error) return finish(unit, 'blocked', `the unit's base could not be advanced: ${base.error}`)
-    if (base.conflict) {
-      return finish(unit, 'blocked', `blocked-base-conflict: ${base.conflict.join(', ')}. The unit's branch is aether/${runId}/${unit.id}. ${workLocationHint(unit)}`)
-    }
-  }
-
   const wasCleanStart = view.attempts === 0
   cleanStarts[unit.id] = wasCleanStart
   let model = view.model
@@ -1465,6 +1480,14 @@ async function work(unit, task) {
 
   for (;;) {
     if (modelAgentsSpent() >= maxAgents) return finish(unit, 'not-run', 'the agent budget is spent')
+    // Every unit (new, saved with no attempt, or resumed) is prepared by `aether-wt ensure` once, after the budget check
+    // and before an attempt is counted or an implementer launched. When the base cannot be proven, the unit blocks here:
+    // no attempt counted, no ladder step, no launch, no STUCK wait, and its branch and patch stay for recovery.
+    if (!preparedOf[unit.id]) {
+      const prepared = await prepareUnit(unit)
+      if (prepared.blocked) return finish(unit, 'blocked', prepared.blocked)
+      preparedOf[unit.id] = prepared.unit
+    }
     mergeRetry = false
     unit.attempts++
     const rung = `${model} ${effort}`

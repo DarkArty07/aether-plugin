@@ -58,6 +58,9 @@ test('a unit of four owned files is retried as four sub-attempts, and the superv
   assert.equal(limitOf(prompts[0]), null)
   assert.deepEqual(prompts.slice(1).map(limitOf), FILES)
   for (const prompt of prompts.slice(1)) assert.match(prompt, /work only on it, commit it, and report/)
+  // The whole pass works in the copy ensure prepared before the first attempt, and ensures nothing again.
+  assert.equal(run.calls.filter((call) => call.kind === 'ops:ensure').length, 1)
+  for (const prompt of prompts) assert.ok(prompt.includes('- Unit worktree: `wt-task-1`, on branch aether/' + args.runId + '/task-1.'), prompt)
   assert.equal(run.calls.filter((call) => call.role === 'supervisor' && call.unit === 'task-1').length, 1)
   const supervise = run.calls.find((call) => call.role === 'supervisor' && call.unit === 'task-1')
   assert.match(supervise.prompt, /status: DONE/)
@@ -213,6 +216,9 @@ test('with lanes, one pair is picked for the pass and every sub-attempt uses it'
   assert.deepEqual(starts.map((call) => call.lane.model), [FLASH.model, FLASH.model, FLASH.model, FLASH.model])
   assert.deepEqual(starts.map((call) => call.lane.call), ['task-1-2-implement', 'task-1-2-implement', 'task-1-2-implement', 'task-1-2-implement'])
   assert.deepEqual(starts.map((call) => limitOf(call.payload.text)), FILES)
+  // The first start, the locked pair's later sub-attempts and the first attempt before the split all say the unit was prepared.
+  assert.deepEqual(starts.map((call) => call.lane.prepared), ['yes', 'yes', 'yes', 'yes'])
+  assert.equal(run.calls.filter((call) => call.kind === 'ops:ensure').length, 1)
   assert.equal(run.calls.filter((call) => call.kind === 'ops:lane-pick' && call.lane.role === 'implementer').length, 2)
   assert.equal(run.result.units[0].rounds[1].split, true)
   assert.equal(run.result.units[0].rounds[1].subAttempts, 4)

@@ -1,7 +1,9 @@
 'use strict'
 
-// A resumed unit (one whose ladder already holds an attempt) goes through `aether-wt ensure` before its next attempt,
-// so it starts on the advanced base; a base conflict blocks it with no attempt counted and no ladder step.
+// Every unit (new, saved with no attempt, or resumed with attempts on its ladder) goes through `aether-wt ensure` once,
+// after the budget check and before its attempt is counted or its implementer launched, so it starts on the advanced
+// base; a base conflict or an unusable answer blocks it with no attempt counted, no ladder step and no launch. Only the
+// two transient errors are asked again, up to three times. The verified path and branch reach the native message.
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -85,11 +87,91 @@ test('blocked-base-conflict does not open the Lead wait (it is not a STUCK reaso
   assert.equal(run.ticks.length, 0, 'no wait clock runs')
 })
 
-test('a unit with no recorded attempt does not run the ensure step', async (t) => {
+test('a new unit is prepared by ensure after the budget check and before its attempt is counted', async (t) => {
   const args = one(t)
-  const run = await runWorkflow(args)
+  const run = await runWorkflow(args, { ensure: { 'task-1': { path: '/work/unit-1', branch: 'aether/custom/task-1' } } })
+  assert.equal(run.error, null, run.error && run.error.stack)
   assert.equal(unitOf(run).status, 'merged')
-  assert.equal(ensureCalls(run).length, 0)
+  assert.equal(unitOf(run).attempts, 1)
+  assert.equal(ensureCalls(run).length, 1)
+  assert.ok(run.calls.findIndex((c) => c.kind === 'ops:ensure') < run.calls.findIndex((c) => c.role === 'implementer'))
+  // The native message names the path and the branch ensure verified, and tells the implementer not to ensure again.
+  const prompt = implementerCalls(run)[0].prompt
+  assert.ok(prompt.includes('- Unit worktree: `/work/unit-1`, on branch aether/custom/task-1. The workflow already prepared it'), prompt)
+  assert.equal(prompt.includes('- Set up:'), false)
+})
+
+test('a new unit retries transient preparation before its only launch', async (t) => {
+  const args = one(t)
+  let reads = 0
+  const run = await runWorkflow(args, { ensure: { get 'task-1'() { return ++reads === 1 ? { error: 'integration merge lock is busy; retry the operation' } : { advanced: true } } } })
+  assert.equal(unitOf(run).status, 'merged')
+  assert.equal(unitOf(run).attempts, 1)
+  assert.equal(ensureCalls(run).length, 2)
+  assert.equal(implementerCalls(run).length, 1)
+  assert.ok(run.calls.indexOf(ensureCalls(run)[1]) < run.calls.indexOf(implementerCalls(run)[0]), 'the launch waits for the recovered ensure')
+})
+
+for (const error of ['integration merge lock is busy; retry the operation', 'integration has unverified state without a proven base; retry ensure after recovery']) {
+  test(`a new unit whose ensure keeps failing (${error.split(';')[0]}) blocks with no attempt, no ladder step, no launch and no wait`, async (t) => {
+    const args = one(t)
+    const run = await runWorkflow(args, { stuckWait: 120, ensure: { 'task-1': { error } } })
+    assert.equal(ensureCalls(run).length, 3, 'asked three times and no more')
+    assert.equal(unitOf(run).status, 'blocked')
+    assert.match(unitOf(run).reason, /the unit's base could not be advanced/)
+    assert.ok(unitOf(run).reason.includes(error), unitOf(run).reason)
+    assert.equal(unitOf(run).attempts, 0)
+    assert.equal(implementerCalls(run).length, 0)
+    assert.equal(run.calls.filter((c) => c.kind === 'ops:stuck').length, 0)
+    assert.equal(run.ticks.length, 0)
+    assert.equal(fs.existsSync(path.join(args.runDir, 'ladder', 'task-1.json')) ? ladderAttempts(args) : 0, 0, 'no attempt on the ladder')
+  })
+}
+
+test('a new unit with a base conflict blocks without a repeat, an attempt or a launch', async (t) => {
+  const args = one(t)
+  const run = await runWorkflow(args, { stuckWait: 120, ensure: { 'task-1': { conflict: ['src/t1/a.js'] } } })
+  assert.equal(ensureCalls(run).length, 1)
+  assert.equal(unitOf(run).status, 'blocked')
+  assert.match(unitOf(run).reason, /^blocked-base-conflict: src\/t1\/a\.js/)
+  assert.ok(unitOf(run).reason.includes(`aether/${args.runId}/task-1`))
+  assert.equal(unitOf(run).attempts, 0)
+  assert.equal(implementerCalls(run).length, 0)
+  assert.equal(run.calls.filter((c) => c.kind === 'ops:stuck').length, 0)
+})
+
+for (const [name, answer] of [['an empty path', { path: '' }], ['a blank path', { path: '  ' }], ['no path', { path: undefined }], ['a path that is not text', { path: 7 }]]) {
+  test(`${name} from ensure is not repeated and blocks before any attempt`, async (t) => {
+    const args = one(t)
+    const run = await runWorkflow(args, { ensure: { 'task-1': answer } })
+    assert.equal(ensureCalls(run).length, 1)
+    assert.equal(unitOf(run).status, 'blocked')
+    assert.match(unitOf(run).reason, /could not be prepared: ensure gave no worktree path/)
+    assert.equal(unitOf(run).attempts, 0)
+    assert.equal(implementerCalls(run).length, 0)
+  })
+}
+
+test('a unit with an earlier attempt keeps its branch, patch and attempts when its preparation fails for good', async (t) => {
+  const args = await resumable(t)
+  const run = await runWorkflow(args, { ensure: { 'task-1': { path: '' } } })
+  assert.equal(unitOf(run).status, 'blocked')
+  assert.equal(unitOf(run).attempts, 0)
+  assert.equal(ladderAttempts(args), 1, 'the earlier attempt only')
+  assert.equal(implementerCalls(run).length, 0)
+  assert.ok(unitOf(run).reason.length > 0)
+})
+
+test('one preparation serves every attempt of the unit in the run', async (t) => {
+  const args = one(t)
+  const run = await runWorkflow(args, {
+    ensure: { 'task-1': { path: '/work/unit-1' } },
+    supervisor: (call, approve) => (call.n === 1 ? retry('gap') : approve(call)),
+  })
+  assert.equal(unitOf(run).status, 'merged')
+  assert.equal(implementerCalls(run).length, 2)
+  assert.equal(ensureCalls(run).length, 1)
+  for (const call of implementerCalls(run)) assert.ok(call.prompt.includes('- Unit worktree: `/work/unit-1`'))
 })
 
 test('the unit branch and patch are named in the block message for recovery', async (t) => {

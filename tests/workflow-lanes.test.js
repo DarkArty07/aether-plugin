@@ -88,6 +88,7 @@ test('with a pair for every call, the implementer, the supervisor and the final 
   ok(run)
   assert.deepEqual(kinds(run), [
     'ops:ladder',
+    'ops:ensure',
     'ops:lane-pick',
     'ops:lane-start',
     'ops:lane-wait',
@@ -110,7 +111,7 @@ test('with a pair for every call, the implementer, the supervisor and the final 
   assert.equal(run.calls.find((c) => c.kind === 'ops:lane-pick').label, 'task-1: implement on haiku high (attempt 1): pick')
   const [implement, supervise, review] = starts(run)
   const { digest, ...flags } = implement.lane
-  assert.deepEqual(flags, { run: args.runId, call: 'task-1-1-implement', role: 'implementer', task: 'task-1', model: 'gemini-3.8-flash', effort: 'high' })
+  assert.deepEqual(flags, { run: args.runId, call: 'task-1-1-implement', role: 'implementer', task: 'task-1', prepared: 'yes', model: 'gemini-3.8-flash', effort: 'high' })
   assert.match(digest, /^[0-9a-f]{8}:\d+$/)
   assert.deepEqual([implement.digestOk, supervise.digestOk, review.digestOk], [true, true, true])
   assert.equal(implement.label, 'task-1: implement via agy gemini-3.8-flash on haiku high (attempt 1): start')
@@ -130,6 +131,8 @@ test('with a pair for every call, the implementer, the supervisor and the final 
   assert.equal(implement.payload.text.includes('aether-wt'), false)
   assert.equal(implement.payload.text.includes('aether-wt ensure'), false)
   assert.equal(run.calls.find((c) => c.kind === 'ops:lane-wait').label, 'task-1: implement via agy gemini-3.8-flash on haiku high (attempt 1): wait 1')
+  // Only the prepared implementer carries the flag; the other roles start as before.
+  assert.equal('prepared' in supervise.lane || 'prepared' in review.lane, false)
   assert.deepEqual([supervise.lane.call, supervise.lane.role, supervise.lane.task, supervise.lane.model, supervise.lane.effort], [
     'task-1-1-supervise',
     'supervisor',
@@ -196,7 +199,11 @@ test('an attempt agy leaves for lack of quota goes on native, in the same attemp
       '## An external agent began this attempt\nagy gemini-3.8-flash-high stopped before it finished: its quota ran out. Its uncommitted work, if any, is in the worktree. Continue from it.',
     ),
   )
-  assert.ok(attempt.prompt.includes(`aether-wt ensure ${args.runId} task-1`))
+  // The unit was prepared before the first launch; the native fallback uses that copy and does not ensure again.
+  assert.ok(attempt.prompt.includes(`- Unit worktree: \`wt-task-1\`, on branch aether/${args.runId}/task-1.`))
+  assert.equal(attempt.prompt.includes('- Set up:'), false)
+  assert.equal(run.calls.filter((c) => c.kind === 'ops:ensure').length, 1)
+  assert.ok(run.calls.findIndex((c) => c.kind === 'ops:ensure') < run.calls.findIndex((c) => c.kind === 'ops:lane-start' && c.lane.call === 'task-1-1-implement'))
   const unit = run.result.units[0]
   assert.equal(unit.attempts, 1)
   assert.deepEqual([unit.rounds[0].provider, unit.rounds[0].laneFailure], ['native', { harness: 'agy', model: 'gemini-3.8-flash-high', reason: 'its quota ran out' }])
