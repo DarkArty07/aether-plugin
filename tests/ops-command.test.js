@@ -349,6 +349,7 @@ test("every ops prompt of a real workflow run parses to the command the harness 
     'aether-lane took',
     'aether-lane wait',
     'aether-wt diff',
+    'aether-wt ensure',
     'aether-wt gate',
     'aether-wt ladder',
     'aether-wt merge',
