@@ -26,6 +26,60 @@ test('prepareImplementer makes the unit worktree and hands it the brief', (t) =>
   assert.equal(git(repo, workdir, 'status', '--porcelain'), '')
 })
 
+test('prepareImplementer with prepared reuses a valid unit while the merge lock is held, and never waits for the base', (t) => {
+  const { repo, args } = run(t)
+  const unit = ensure(repo.dir, args.runId, 'task-1').path
+  const lock = path.join(args.runDir, 'merging')
+  const held = JSON.stringify({ pid: process.pid, time: Date.now() })
+  fs.writeFileSync(lock, held)
+  const wait = t.mock.method(Atomics, 'wait', () => 'timed-out')
+  // The control: the ordinary path reads the base under the held lock, waits for it and gives up.
+  assert.throws(() => ensure(repo.dir, args.runId, 'task-1'), /merge lock is busy/)
+  const waits = wait.mock.callCount()
+  assert.ok(waits > 0)
+  const { workdir, brief } = work.prepareImplementer(repo.dir, args.runId, 'task-1', { prepared: true })
+  assert.equal(workdir, unit)
+  assert.equal(wait.mock.callCount(), waits)
+  assert.equal(fs.readFileSync(lock, 'utf8'), held)
+  assert.equal(fs.readFileSync(brief, 'utf8'), fs.readFileSync(args.tasks['task-1'].brief, 'utf8'))
+  assert.equal(git(repo, workdir, 'status', '--porcelain'), '')
+})
+
+test('prepareImplementer with prepared refuses a missing unit copy, and does not recreate it', (t) => {
+  const { repo, args } = run(t)
+  const unit = ensure(repo.dir, args.runId, 'task-1').path
+  fs.rmSync(unit, { recursive: true, force: true })
+  assert.throws(() => work.prepareImplementer(repo.dir, args.runId, 'task-1', { prepared: true }), /invalid prepared worktree/)
+  assert.equal(fs.existsSync(unit), false)
+})
+
+test('prepareImplementer with prepared refuses a wrong branch before it copies the brief', (t) => {
+  const { repo, args } = run(t)
+  const unit = ensure(repo.dir, args.runId, 'task-1').path
+  const brief = path.join(unit, '.aether', 'tmp', 'brief.md')
+  const refused = () => assert.throws(() => work.prepareImplementer(repo.dir, args.runId, 'task-1', { prepared: true }), /invalid prepared worktree/)
+  git(repo, unit, 'switch', '-c', 'elsewhere')
+  refused()
+  assert.equal(fs.existsSync(brief), false)
+  git(repo, unit, 'switch', `aether/${args.runId}/task-1`)
+  git(repo, unit, 'switch', '--detach')
+  refused()
+  assert.equal(fs.existsSync(brief), false)
+})
+
+test('prepareImplementer with prepared refuses a foreign copy at the unit path, and a task outside the run', (t) => {
+  const { repo, args } = run(t, [task(1), task(2)])
+  const unit = ensure(repo.dir, args.runId, 'task-1').path
+  fs.rmSync(unit, { recursive: true, force: true })
+  // Another repository's clone on the unit's branch name: its own git directory, and not listed by this repository.
+  repo.git('clone', '-q', repo.dir, unit)
+  git(repo, unit, 'switch', '-c', `aether/${args.runId}/task-1`)
+  assert.throws(() => work.prepareImplementer(repo.dir, args.runId, 'task-1', { prepared: true }), /invalid prepared worktree/)
+  assert.equal(fs.existsSync(path.join(unit, '.aether', 'tmp', 'brief.md')), false)
+  assert.throws(() => work.prepareImplementer(repo.dir, args.runId, 'task-9', { prepared: true }), /task-9 is not in run/)
+  assert.equal(fs.existsSync(path.join(repo.dir, '.aether', 'worktrees', args.runId, 'task-9')), false)
+})
+
 test("a supervisor's copy sits at the unit branch's tip with the brief and the package, and goes away", (t) => {
   const { repo, args } = run(t)
   const unit = ensure(repo.dir, args.runId, 'task-1').path

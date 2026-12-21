@@ -293,17 +293,19 @@ function holdDry(dataDir, { harness, group, reading, config, now, refusal = null
   }
 }
 
-function prepareWorkspace(cwd, runId, call, role, task) {
-  if (role === 'implementer') return work.prepareImplementer(cwd, runId, task).workdir
+function prepareWorkspace(cwd, runId, call, role, task, prepared) {
+  if (role === 'implementer') return work.prepareImplementer(cwd, runId, task, { prepared }).workdir
   return work.prepareReader(cwd, runId, call, { taskId: task }).workdir
 }
 
-function start(cwd, runId, call, { role, task = null, model, effort, digest }) {
+function start(cwd, runId, call, { role, task = null, model, effort, digest, prepared }) {
   const paths = callPaths(cwd, runId, call)
   for (const [name, value] of Object.entries({ role, model, effort, digest })) {
     if (typeof value !== 'string' || value === '') throw new Error(`start needs --${name}`)
   }
   if ((role === 'implementer' || role === 'supervisor') && task === null) throw new Error(`start needs --task for the ${role}`)
+
+  if (prepared !== undefined && (prepared !== 'yes' || role !== 'implementer' || !task)) throw new Error('invalid --prepared')
 
   if (!fs.existsSync(paths.prompt)) return { unavailable: 'prompt' }
   const message = fs.readFileSync(paths.prompt, 'utf8')
@@ -342,7 +344,7 @@ function start(cwd, runId, call, { role, task = null, model, effort, digest }) {
   clearCallDir(paths)
   let workdir
   try {
-    workdir = prepareWorkspace(cwd, runId, call, role, task)
+    workdir = prepareWorkspace(cwd, runId, call, role, task, prepared === 'yes')
   } catch {
     return { unavailable: 'workspace' }
   }

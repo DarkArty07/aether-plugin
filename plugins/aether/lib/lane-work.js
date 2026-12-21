@@ -31,9 +31,23 @@ function tmpDir(workdir) {
   return dir
 }
 
-function prepareImplementer(cwd, runId, taskId) {
+function prepareImplementer(cwd, runId, taskId, { prepared = false } = {}) {
   const { mainRoot } = repoPaths(cwd)
-  const workdir = ensure(cwd, runId, taskId).path
+  let workdir
+  if (prepared) {
+    run.assertTaskId(taskId)
+    const graph = loadGraph(mainRoot, runId)
+    if (!graph.tasks[taskId]) throw new Error(`${taskId} is not in run ${runId}`)
+    workdir = run.unitWorktree(mainRoot, runId, taskId)
+    if (!fs.existsSync(workdir) || fs.realpathSync(workdir) !== workdir || !isWorktreeRoot(workdir) ||
+        repoPaths(workdir).gitCommonDir !== repoPaths(cwd).gitCommonDir ||
+        git(['branch', '--show-current'], workdir).stdout !== run.unitBranch(runId, taskId) ||
+        !git(['worktree', 'list', '--porcelain', '-z'], mainRoot).stdout.split('\0').includes(`worktree ${workdir}`)) {
+      throw new Error('invalid prepared worktree')
+    }
+  } else {
+    workdir = ensure(cwd, runId, taskId).path
+  }
   const brief = path.join(tmpDir(workdir), 'brief.md')
   fs.copyFileSync(path.join(run.runDir(mainRoot, runId), 'briefs', `${taskId}.md`), brief)
   // ensure commits owned files when it reopens a worktree, so a patch applied any earlier would land

@@ -401,6 +401,19 @@ test('start passes the effort of the pair to the harness as it is, xhigh include
   assert.deepEqual(effortsOf(), ['xhigh'])
 })
 
+test('start takes --prepared only as yes for an implementer with its task, and refuses it otherwise before it reads the prompt', (t) => {
+  const { args } = fx.laneRun(t)
+  const base = { role: 'implementer', task: 'task-1', model: 'gemini-4-hydrogen', effort: 'xhigh', digest: '00000000:0' }
+  // No prompt is written: an accepted prepared start stops at the prompt, and a refused one throws before it looks.
+  assert.deepEqual(calls.start(args.repoRoot, args.runId, IMPLEMENT, { ...base, prepared: 'yes' }), { unavailable: 'prompt' })
+  for (const prepared of ['no', 'true', 'Yes', '']) {
+    assert.throws(() => calls.start(args.repoRoot, args.runId, IMPLEMENT, { ...base, prepared }), /invalid --prepared/, prepared)
+  }
+  assert.throws(() => calls.start(args.repoRoot, args.runId, IMPLEMENT, { ...base, role: 'supervisor', prepared: 'yes' }), /invalid --prepared/)
+  assert.throws(() => calls.start(args.repoRoot, args.runId, IMPLEMENT, { ...base, task: null, prepared: 'yes' }), /needs --task/)
+  assert.equal(fs.existsSync(path.join(args.runDir, 'lanes', IMPLEMENT, 'call.json')), false)
+})
+
 test('start refuses, changing nothing, when the prompt, digest, role, harness or quota does not allow the call', (t) => {
   const { args } = fx.laneRun(t)
   const env = fx.laneEnv(t)
