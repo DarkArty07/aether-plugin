@@ -152,6 +152,10 @@ const COMMANDS = {
     { checks: [word('pause'), word('--seconds'), is(SECONDS)] },
     {
       payload: true,
+      checks: [word('start'), is(RUN), is(CALL), word('--role'), word('implementer'), word('--task'), is(TASK), word('--prepared'), word('yes'), word('--model'), is(MODEL), word('--effort'), oneOf(EFFORTS), word('--digest'), is(DIGEST)],
+    },
+    {
+      payload: true,
       checks: [word('start'), is(RUN), is(CALL), word('--role'), oneOf(ROLES), word('--task'), is(TASK), word('--model'), is(MODEL), word('--effort'), oneOf(EFFORTS), word('--digest'), is(DIGEST)],
     },
     {

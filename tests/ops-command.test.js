@@ -265,6 +265,44 @@ test('a lane start needs its flags in the workflow order, with valid values, and
   assert.equal(parseOpsPrompt(good.replace(`${CLOSING}\n\n`, `${CLOSING}\n`)), null)
 })
 
+test('a prepared start is accepted only for an implementer with its task, with --prepared yes between --task and --model', () => {
+  const call = 'task-1-1-implement'
+  const base = `start ${RUN} ${call}`
+  const tail = `--model gemini-3.8-flash --effort high --digest ${DIGEST}`
+  const command = `${base} --role implementer --task task-1 --prepared yes ${tail}`
+  assert.deepEqual(parseOpsPrompt(prompt(`aether-lane ${command}`, { long: true, payload: payload(call) })), parsed('aether-lane', command.split(' ')))
+  const refused = [
+    // Another role, with or without its task.
+    `${base} --role supervisor --task task-1 --prepared yes ${tail}`,
+    `${base} --role reviewer --task task-1 --prepared yes ${tail}`,
+    `${base} --role reviewer --prepared yes ${tail}`,
+    `${base} --role designer --task task-1 --prepared yes ${tail}`,
+    // No task, or an invalid one.
+    `${base} --role implementer --prepared yes ${tail}`,
+    `${base} --role implementer --task t1 --prepared yes ${tail}`,
+    // A value other than yes.
+    `${base} --role implementer --task task-1 --prepared no ${tail}`,
+    `${base} --role implementer --task task-1 --prepared true ${tail}`,
+    `${base} --role implementer --task task-1 --prepared Yes ${tail}`,
+    `${base} --role implementer --task task-1 --prepared 1 ${tail}`,
+    `${base} --role implementer --task task-1 --prepared yes,no ${tail}`,
+    `${base} --role implementer --task task-1 --prepared --model gemini-3.8-flash --effort high --digest ${DIGEST}`,
+    // Out of place, or twice.
+    `${base} --role implementer --task task-1 --model gemini-3.8-flash --prepared yes --effort high --digest ${DIGEST}`,
+    `${base} --role implementer --prepared yes --task task-1 --model gemini-3.8-flash --effort high --digest ${DIGEST}`,
+    `${base} --prepared yes --role implementer --task task-1 --model gemini-3.8-flash --effort high --digest ${DIGEST}`,
+    `${base} --role implementer --task task-1 --model gemini-3.8-flash --effort high --digest ${DIGEST} --prepared yes`,
+    `${base} --role implementer --task task-1 --prepared yes --prepared yes --model gemini-3.8-flash --effort high --digest ${DIGEST}`,
+    // Another verb with the flag.
+    `wait ${RUN} ${call} --prepared yes`,
+  ]
+  for (const refusedCommand of refused) {
+    assert.equal(parseOpsPrompt(prompt(`aether-lane ${refusedCommand}`, { long: true, payload: payload(call) })), null, refusedCommand)
+  }
+  // Without its payload, the prepared start is refused too.
+  assert.equal(parseOpsPrompt(prompt(`aether-lane ${command}`, { long: true })), null)
+})
+
 // The prompts the real workflow builds, through the workflow harness.
 const LANES = { superdelegation: true, harnesses: ['agy'], waits: { implementer: 3, supervisor: 2, reviewer: 2 } }
 const FLASH = { id: 'agy/gemini-3.8-flash@medium', harness: 'agy', model: 'gemini-3.8-flash', family: 'gemini-3.8-flash', effort: 'medium', group: 'gemini', intelligence: 39.8, costPerTaskUsd: 0.93 }
