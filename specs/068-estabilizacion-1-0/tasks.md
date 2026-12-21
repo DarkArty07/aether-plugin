@@ -37,7 +37,7 @@
 - [ ] T007 [US8] Restore an archived lesson per working copy and keep the replaced version in `plugins/aether/lib/lessons.js` → Task 7
 - [ ] T008 [P] [US9] Advance a reused unit branch to the integration tip in `plugins/aether/lib/worktrees.js` → Task 8
 - [ ] T009 [P] [US10] Defer the final review until the whole plan is integrated in `plugins/aether/lib/plan-compile.js` → Task 9
-- [ ] T010 [US9] Resume a tried unit through `ensure` and block it on a base conflict in `plugins/aether/workflows/run.workflow.js` → Task 10
+- [ ] T010 [US9] Prepare new and resumed units through `ensure` before counting attempts in `plugins/aether/workflows/run.workflow.js` → Task 10
 - [ ] T011 [US9] [US10] Cover three tasks in two `--only` batches with an interruption in `tests/workflow-resume-batches.test.js` → Task 11
 - [ ] T012 [US11] Verify #344, #223 and #368 in `tests/c5-autonomy.test.js` → Task 12
 - [ ] T013 [P] [US11] Verify #321 in `tests/c5-skills.test.js` → Task 13
@@ -457,20 +457,20 @@ In `tests/workflow.test.js`, change only the `relaunchOf` fixture used by the tw
 - A `--only` batch with plan tasks still undone defers the final review with a reason that names them; the batch that completes the plan reviews the integrated set once; an explicit `review: true` is respected; an old argument set behaves as before.
 - `npm test` is green.
 
-### Task 10: A resumed unit goes through `ensure` and blocks on a base conflict
+### Task 10: Prepare new and resumed units before counting an attempt
 
 **Aether:**
 - Area: workflow
-- Owns: `plugins/aether/workflows/run.workflow.js`, `plugins/aether/hooks/ops-command.mjs`, `plugins/aether/hooks/ops.test.ts`, `tests/ops-command.test.js`, `tests/workflow-harness.js`, `tests/workflow.test.js`, `tests/workflow-block-hint.test.js`, `tests/workflow-ladder.test.js`, `tests/workflow-foreign-tests.test.js`, `tests/workflow-stuck.test.js`, `tests/workflow-run-rescue.test.js`, `tests/workflow-resume-unit.test.js`
+- Owns: `plugins/aether/workflows/run.workflow.js`, `plugins/aether/agents/implementer.md`, `plugins/aether/lib/lane-calls.js`, `plugins/aether/lib/lane-work.js`, `plugins/aether/lib/lane-command.js`, `plugins/aether/hooks/ops-command.mjs`, `plugins/aether/hooks/ops.test.ts`, `tests/ops-command.test.js`, `tests/workflow-harness.js`, `tests/workflow.test.js`, `tests/workflow-block-hint.test.js`, `tests/workflow-ladder.test.js`, `tests/workflow-foreign-tests.test.js`, `tests/workflow-stuck.test.js`, `tests/workflow-run-rescue.test.js`, `tests/workflow-resume-unit.test.js`, `tests/workflow-lanes.test.js`, `tests/workflow-superdelegation.test.js`, `tests/lane-work.test.js`, `tests/aether-lane.test.js`
 - Depends on: Task 8 — uses the `advanced` and `conflict` fields of `ensure`
 - Depends on: Task 9 — same file, `run.workflow.js`
 - Serves: R9, R19
 
 **Interfaces:**
 
-- In `work(unit)` of `run.workflow.js`, before `unit.attempts++`, for a unit whose ladder `view.attempts > 0` (a unit already tried, that is, resumed), the workflow calls through `ops` the command `aether-wt ensure <run> <unit>` and reads its JSON.
+- In `work(unit)` of `run.workflow.js`, prepare both new and resumed units through `ops` with `aether-wt ensure <run> <unit>` before counting the attempt. This includes a stored branch with no recorded attempt. Retry only a transient lock or unavailable verified base, at most three calls. Never guess the base, launch an implementer, count an attempt or climb the ladder if preparation fails.
 - With `conflict`, the unit ends with `finish(unit, 'blocked', 'blocked-base-conflict: <files>')`, with no attempt counted and nothing recorded in the ladder, so it does not count against the agent and does not climb. `blocked-base-conflict` is not in `STUCK_REASONS`, so it does not open the Lead's wait; the unit's branch and patch stay for recovery (`workLocationHint`).
-- A unit with a stored branch and no recorded attempt is not run through the previous step; its implementer's `ensure` advances the base through the same function.
+- Native and external implementers use the prepared unit worktree without a second base acquisition. Do not accept an arbitrary worktree path or bypass the normal `ensure` for a standalone call. Preserve the brief and any carried patch.
 - The mod's allowlist: `COMMANDS['aether-wt']` in `plugins/aether/hooks/ops-command.mjs` accepts merge, status, salvage, remove, diff, sweep, ladder, gate, stuck, stuck-tick and stuck-end, and not `ensure`, so in a real run the mod would refuse the step. Add `{ checks: [word('ensure'), is(RUN), is(TASK)] }` to that list (same form as `status`, `salvage` and `remove`). Add the form `` [`aether-wt ensure ${RUN} task-1`, ['ensure', RUN, 'task-1']] `` to the list of `tests/ops-command.test.js` (the test «every aether-wt command the workflow sends parses to its argument vector»), and one test to `plugins/aether/hooks/ops.test.ts` that an ops agent's `aether-wt ensure` runs in the mod as `['ensure', RUN, 'task-1']`, like the existing merge test. Run `npm run test:mod`.
 - `tests/workflow-harness.js` answers the `aether-wt ensure` command as one more `aether-wt` command, returning a JSON object the test controls (`{ path, branch, created: false, salvaged: false }` plus `advanced` or `conflict` when set).
 
@@ -492,14 +492,15 @@ test('a base conflict blocks the unit as blocked-base-conflict with no attempt c
   assert.equal(calls.implementer, 0)
 })
 test('blocked-base-conflict does not open the Lead wait (it is not a STUCK reason)', async (t) => {})
-test('a unit with no recorded attempt does not run the ensure step', async (t) => {})
+test('a unit with no recorded attempt is prepared before the implementer, including a stored branch', async (t) => {})
+test('transient contention recovers once; persistent contention spends no attempt and a conflict is not retried', async (t) => {})
 test('the unit branch and patch are named in the block message for recovery', async (t) => {})
 ```
 
 Write the comment-bodied tests in full.
 
 **Acceptance:**
-- A resumed unit passes through `ensure` first; a conflict blocks it explicitly, without an attempt or a climb, and leaves its work recoverable.
+- Both new and resumed units pass through `ensure` first, even with a stored branch and no attempts. Transient contention can recover before one implementation. Persistent contention or a conflict blocks the unit explicitly without an attempt or a climb and leaves its work recoverable.
 - The mod accepts `aether-wt ensure` (`tests/ops-command.test.js` and `npm run test:mod` green), and the prompt the workflow sends parses.
 - The whole set `tests/workflow-*.test.js` passes; `npm test` is green.
 
