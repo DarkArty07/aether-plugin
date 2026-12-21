@@ -68,11 +68,13 @@ test('three tasks in two --only batches, an interruption and a resume with an ad
     ['task-2', 'merged'],
     ['task-3', 'merged'],
   ])
-  // The resumed unit goes through ensure before its attempt; task-3 has no attempt yet, so it has no ensure.
+  // Every unit goes through ensure before its attempt: the resumed task-2 and the new task-3 alike.
   const ensures = ensureCalls(second)
-  assert.deepEqual(ensures.map((c) => c.unit), ['task-2'])
-  const ensureAt = second.calls.indexOf(ensures[0])
-  assert.ok(ensureAt < second.calls.indexOf(implementerCalls(second, 'task-2')[0]), 'ensure comes before the resumed attempt')
+  assert.deepEqual(ensures.map((c) => c.unit).sort(), ['task-2', 'task-3'])
+  for (const id of ['task-2', 'task-3']) {
+    const ensureAt = second.calls.findIndex((c) => c.kind === 'ops:ensure' && c.unit === id)
+    assert.ok(ensureAt < second.calls.indexOf(implementerCalls(second, id)[0]), `ensure comes before the attempt of ${id}`)
+  }
   assert.equal(implementerCalls(second, 'task-3').length, 1)
 
   assert.equal(second.result.finalReview.status, 'done')

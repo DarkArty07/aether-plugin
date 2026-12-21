@@ -41,8 +41,16 @@ test('two waves, all approved: merges run one at a time, the dependent unit wait
   const implement = calls.find((c) => c.role === 'implementer' && c.unit === 'task-1')
   assert.equal(implement.model, 'haiku')
   assert.ok(implement.prompt.includes(args.tasks['task-1'].brief))
-  // The implementer runs the compiling version's bin by path (issue 008).
-  assert.ok(implement.prompt.includes(`${args.binDir}/aether-wt ensure ${args.runId} task-1`))
+  // The workflow prepares every unit with the compiling version's bin first on PATH (issue 008) before its only attempt,
+  // and the implementer is told the verified worktree instead of an ensure command to run.
+  const ensures = calls.filter((c) => c.kind === 'ops:ensure')
+  assert.deepEqual(ensures.map((c) => c.unit).sort(), ['task-1', 'task-2', 'task-3'])
+  assert.ok(ensures.every((c) => c.prompt.includes(args.binDir) && c.prompt.includes(`aether-wt ensure ${args.runId} ${c.unit}`)))
+  for (const id of ['task-1', 'task-2', 'task-3']) {
+    assert.ok(calls.findIndex((c) => c.kind === 'ops:ensure' && c.unit === id) < calls.findIndex((c) => c.role === 'implementer' && c.unit === id), `${id} is prepared before its implementer`)
+  }
+  assert.ok(implement.prompt.includes(`- Unit worktree: \`wt-task-1\`, on branch aether/${args.runId}/task-1.`))
+  assert.equal(implement.prompt.includes(`${args.binDir}/aether-wt ensure`), false)
   assert.ok(implement.prompt.includes(`${args.binDir}/aether-wt diff ${args.runId} task-1`))
   const supervise = calls.find((c) => c.role === 'supervisor' && c.unit === 'task-1')
   assert.equal(supervise.model, 'sonnet')
@@ -132,6 +140,8 @@ test('when the agent budget runs out no new attempt starts, the rest is not-run,
     ],
   )
   assert.match(run.result.units[2].reason, /budget/)
+  // A unit the budget stops is not prepared: ensure runs only after the budget check, for the two units that start.
+  assert.deepEqual(run.calls.filter((c) => c.kind === 'ops:ensure').map((c) => c.unit).sort(), ['task-1', 'task-2'])
   // The launch left a unit not run, so the review is deferred rather than skipped for the budget (issues #5 and #33).
   assert.equal(run.result.finalReview.status, 'deferred')
   assert.match(run.result.finalReview.reason, /1 not run/)
@@ -784,7 +794,8 @@ test('the messages carry data: the rules of the implementer and the final review
   assert.equal(run.error, null, run.error && run.error.stack)
   const body = (role) => fs.readFileSync(path.join(PLUGIN, 'agents', `${role}.md`), 'utf8')
   const implement = attemptsOf(run, 'task-1')[1].prompt
-  assert.ok(implement.includes(`- Set up: from ${args.repoRoot}, run \`${args.binDir}/aether-wt ensure ${args.runId} task-1\`.`))
+  assert.ok(implement.includes(`- Unit worktree: \`wt-task-1\`, on branch aether/${args.runId}/task-1. The workflow already prepared it on the integration base: work only there and do not run \`aether-wt ensure\`.`))
+  assert.equal(implement.includes('- Set up:'), false)
   for (const rule of ['Read the brief first', 'before you commit', 'Your budget is', 'The worktree keeps the work']) assert.equal(implement.includes(rule), false, rule)
   assert.ok(body('implementer').includes('Read the brief first.') && body('implementer').includes('by about turn 45 of a 60-turn budget'))
   const review = run.calls.find((c) => c.role === 'reviewer').prompt

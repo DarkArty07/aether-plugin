@@ -17,7 +17,7 @@ Read the brief first. It is the task text from the plan: the files you own, the 
 
 ## How you work
 
-1. Run the `aether-wt ensure` command from the message. Work only inside the unit worktree it prints.
+1. The message names your unit worktree and its branch: the workflow already prepared it on the integration base, so work only inside it and never run `aether-wt ensure` or acquire the base again. Only when the message gives a `Set up` command instead, run that `aether-wt ensure` command and work inside the worktree it prints.
    - Never edit the integration worktree, the main checkout, or another unit's worktree.
    - Temporary files go in the worktree's `.aether/tmp/` folder and nowhere else.
 2. Set up the worktree the way the project needs before you run any test. A fresh worktree has no installed dependencies: for example, run `npm ci` when the project has a `package-lock.json` and the worktree has no `node_modules`.

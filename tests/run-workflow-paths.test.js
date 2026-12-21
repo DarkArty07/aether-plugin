@@ -108,6 +108,11 @@ test('in a repository with spaces in its path, applyVerdict quotes --payload so 
         return { exitCode: 0, stdout: JSON.stringify(view) }
       }
 
+      // The workflow prepares every unit before its attempt, and needs the worktree path ensure prints.
+      if (line.includes('aether-wt ensure')) {
+        return { exitCode: 0, stdout: JSON.stringify({ path: path.join(args.repoRoot, '.aether', 'worktrees', args.runId, 'task-1'), branch: `aether/${args.runId}/task-1` }) }
+      }
+
       if (line.includes('aether-wt remove')) {
         return { exitCode: 0, stdout: JSON.stringify({ removed: true, patch: null }) }
       }
@@ -215,6 +220,11 @@ test('in a repository with spaces in its path, approved() quotes --payload after
         return { exitCode: 0, stdout: JSON.stringify({ path: path.join(args.runDir, 'packages', 'final.diff'), base: 'base', head: 'head' }) }
       }
 
+      // The workflow prepares every unit before its attempt, and needs the worktree path ensure prints.
+      if (line.includes('aether-wt ensure')) {
+        return { exitCode: 0, stdout: JSON.stringify({ path: path.join(args.repoRoot, '.aether', 'worktrees', args.runId, 'task-1'), branch: `aether/${args.runId}/task-1` }) }
+      }
+
       if (line.includes('aether-wt remove')) {
         return { exitCode: 0, stdout: JSON.stringify({ removed: true, patch: null }) }
       }
@@ -298,6 +308,11 @@ test('in a repository without spaces, applyVerdict leaves --payload bare so the 
         return { exitCode: 0, stdout: JSON.stringify(view) }
       }
 
+      // The workflow prepares every unit before its attempt, and needs the worktree path ensure prints.
+      if (line.includes('aether-wt ensure')) {
+        return { exitCode: 0, stdout: JSON.stringify({ path: path.join(args.repoRoot, '.aether', 'worktrees', args.runId, 'task-1'), branch: `aether/${args.runId}/task-1` }) }
+      }
+
       if (line.includes('aether-wt remove')) {
         return { exitCode: 0, stdout: JSON.stringify({ removed: true, patch: null }) }
       }
@@ -375,6 +390,7 @@ test('stuck open preserves a spaced payload path through command parsing', async
       return { exitCode: 0, stdout: `${JSON.stringify(ans)}\n` }
     }
     if (verb === 'ladder') return { exitCode: 0, stdout: `${JSON.stringify(ladderCommand(args.repoRoot, args.runId, 'task-1'))}\n` }
+    if (verb === 'ensure') return { exitCode: 0, stdout: `${JSON.stringify({ path: path.join(args.repoRoot, '.aether', 'worktrees', args.runId, 'task-1'), branch: `aether/${args.runId}/task-1` })}\n` }
     if (verb === 'remove') return { exitCode: 0, stdout: `${JSON.stringify({ removed: true, patch: null })}\n` }
     if (verb === 'sweep') return { exitCode: 0, stdout: `${JSON.stringify({ removedWorktrees: [], removedBranches: [], remaining: { worktrees: [], branches: [] } })}\n` }
     if (verb === 'diff') return { exitCode: 0, stdout: `${JSON.stringify({ path: 'final.diff', base: args.integration.base, head: 'f1a1' })}\n` }
