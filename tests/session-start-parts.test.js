@@ -222,3 +222,8 @@ test('bootstrap splits into at most 3 order-independent parts within 25,000 tota
   const totalChars = splitParts(source(installed), installed).reduce((sum, part) => sum + part.context.length, 0)
   assert.ok(totalChars <= 25000, `expected total injected chars <= 25000, got ${totalChars}`)
 })
+
+test('the Lead counts only finished milestones from its itemized report (#366)', () => {
+  const delivered = bootstrapParts(PLUGIN).map(p => p.slice).join('')
+  assert.match(delivered, /count only completed milestones from the list/)
+})

@@ -283,3 +283,19 @@ test('GNU time -o to an autonomy directory gets the same decision as a redirecti
     assert.equal(reasonOf(viaVariable), reasonOf(viaVariableRedirect), `time -o through a variable ${JSON.stringify(who)}`)
   }
 })
+
+test('a multiline inventory of .aether may only read, including cut (#369)', (t) => {
+  const { dir } = makeRepo(t)
+  const command = [
+    'ls -a . docs .agents specs .aether .aether/* 2>/dev/null | head -60',
+    'echo ---',
+    'cut -c1-500 .aether/lessons-pending.jsonl 2>/dev/null | head -12',
+    'cut -c1-300 .agents/lessons.jsonl 2>/dev/null | head',
+    'git grep -nIiE "..." -- docs AGENTS.md README.md | cut -c1-200 | head -40',
+  ].join('\n')
+  assert.equal(bash(command, dir, LEAD), null)
+  for (const more of ['cat run.json > copy', 'echo test > .aether/autonomy/grants.json', 'echo $(touch run.json)',
+    'echo foo; cat run.json', 'cut -c1-4 run.json | tee copy', 'git grep -Osh name', 'echo x > copy']) {
+    assert.ok(bash(command + '\n' + more, dir, LEAD), more)
+  }
+})

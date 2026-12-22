@@ -242,3 +242,17 @@ test('a command that is irreversible and also writes into the personal skill fol
   assert.deepEqual(irreversibleClasses('npm publish ~/.agents/skills/mine', w.repo.dir, w.enforce), ['publish', 'skill-install'])
   assert.deepEqual(irreversibleClasses('git push origin main && cp x ~/.agents/skills/y', w.repo.dir, w.enforce), ['push', 'skill-install'])
 })
+
+test('a personal skill path in the literal text of a diary is not the destination (#381)', (t) => {
+  const w = world(t)
+  const note = "require('fs').appendFileSync('.aether/autonomy/auto-1/diary.md', 'Finding 8 concerns ~/.agents/skills today')"
+  const cmd = 'node -e "' + note + '"'
+  assert.equal(w.bash(cmd), null)
+  assert.deepEqual(readPending(w.repo.dir), [])
+  for (const script of [
+    cmd.replace('.aether/autonomy/auto-1/diary.md', '~/.agents/skills/demo/SKILL.md'),
+    cmd + ' > ~/.agents/skills/out',
+    'node -e "' + note + ";require('fs').writeFileSync('~/.agents/skills/x','data')\"",
+    'node -e "require(\'fs\').appendFileSync(target, read(\'~/.agents/skills/demo\'))"',
+  ]) assert.ok(irreversibleClasses(script, w.repo.dir, w.enforce).includes('skill-install'), script)
+})

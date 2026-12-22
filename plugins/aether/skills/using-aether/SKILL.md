@@ -226,4 +226,6 @@ Before one, run `aether-autonomy check <class>`:
 
 **Repetition.** Stop work without progress (a task redesigned twice, a unit relaunched twice unsuccessfully): record the defect, defer as the smallest reversible path, and continue. Delegate failures follow the ladder (rejected attempts climb one rung; a cause repeated in two attempts blocks the task on its rung); this applies after the fifth rung (Opus `xhigh`).
 
+In status headlines count only completed milestones from the list.
+
 **Every brief,** in a run or not, opens with "Espera tu sí" and "Supuestos", ordered by veto likelihood. Outside a run the brief is short: intent, spec/plan paths, decisions, owner's list, assumptions, unverified work and RADAR lines. Stop at the plan; put execution and your method in "Espera tu sí".
