@@ -20,9 +20,11 @@ const { HARNESS_PROCESSES, harnessProcess, isSpanish } = require('./continuity-s
 const DAY_MS = 24 * 60 * 60 * 1000
 const FETCH_TIMEOUT_MS = 15000
 const NAMES_SHOWN = 3
-// Ignored directories that a build or an install regenerates, matched by name at any depth (R2 b); a root .aether/
-// that is empty or holds only a tmp/ directory is handled separately in isRegenerable.
-const REGENERABLE = new Set(['node_modules', 'dist', 'build', 'coverage', '.next', '.turbo', '.cache', '__pycache__', '.pytest_cache', '.venv', 'target'])
+// Ignored directories that a build, an install or an editor regenerates, matched by name at any depth (R2 b); a root
+// .aether/ that is empty or holds only a tmp/ directory is handled separately in isRegenerable.
+const REGENERABLE = new Set(['node_modules', 'dist', 'build', 'coverage', '.next', '.turbo', '.cache', '__pycache__', '.pytest_cache', '.venv', 'target', '.godot'])
+// The one file of .godot/ that the Godot editor does not rebuild: the keys and passwords of the export presets (issue 372).
+const GODOT_CREDENTIALS = 'export_credentials.cfg'
 // What Claude Code writes into a plugin folder each time it loads that plugin with --plugin-dir (R2 b).
 const CLAUDE_GENERATED = [/^plugins\/[^/]+\/tsconfig\.json$/, /^plugins\/[^/]+\/\.claude-plugin\/types\//]
 // Branch names that never go (R3 a), besides the main branch and the target of origin/HEAD.
@@ -293,6 +295,31 @@ function isRegenerable(ignoredPath, worktreeDir) {
   return folders.some((segment) => REGENERABLE.has(segment))
 }
 
+// The export credentials that an ignored path holds (issue 372): the path itself, or the file inside a .godot/ folder that
+// git lists whole. A folder that cannot be looked into counts as holding them. Null when there are none.
+function godotCredentials(ignoredPath, worktreeDir) {
+  const segments = ignoredPath.split('/').filter(Boolean)
+  if (segments.at(-2) === '.godot' && segments.at(-1) === GODOT_CREDENTIALS) return ignoredPath
+  if (segments.at(-1) !== '.godot' || !ignoredPath.endsWith('/')) return null
+  const file = `${ignoredPath}${GODOT_CREDENTIALS}`
+  try {
+    fs.lstatSync(path.join(worktreeDir, file))
+    return file
+  } catch (err) {
+    return err.code === 'ENOENT' ? null : file
+  }
+}
+
+// The first ignored path that keeps a worktree, or null when all of them are regenerable (R2 b).
+function keptIgnored(ignored, worktreeDir) {
+  for (const ignoredPath of ignored) {
+    const credentials = godotCredentials(ignoredPath, worktreeDir)
+    if (credentials) return credentials
+    if (!isRegenerable(ignoredPath, worktreeDir)) return ignoredPath
+  }
+  return null
+}
+
 // True when the worktree at dir has a merge, rebase, cherry-pick, revert or sequencer unfinished.
 function operationUnderway(dir) {
   return OPERATION_MARKERS.some((name) => {
@@ -556,7 +583,7 @@ function sweep(cwd, options = {}) {
           keep('worktree', name, msg(spanish, 'midOp'))
           continue
         }
-        const ignoredKept = state.ignored.find((p) => !isRegenerable(p, w.path))
+        const ignoredKept = keptIgnored(state.ignored, w.path)
         if (ignoredKept) {
           keepNamed('worktree', name, msg(spanish, 'ignoredWt', ignoredKept), 'ignored', `ignored:worktree:${name}`, w.head,
             `${name} (${msg(spanish, 'ignoredExample', ignoredKept)})`)
@@ -741,7 +768,7 @@ function removeMergedWorktree(cwd, worktreePath, { dryRun = false, env = process
     if (state.error) return fail('unreadable', state.error)
     if (state.dirty) return fail('dirtyWt')
     if (operationUnderway(wt.path)) return fail('midOp')
-    const ignoredKept = state.ignored.find((p) => !isRegenerable(p, wt.path))
+    const ignoredKept = keptIgnored(state.ignored, wt.path)
     if (ignoredKept) return fail('ignoredWt', ignoredKept)
     if (isInside(target, realpath(path.join(mainRoot, '.aether')))) return fail('aether')
 

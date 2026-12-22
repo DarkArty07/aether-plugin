@@ -13,7 +13,7 @@ const { EventEmitter } = require('node:events')
 const { makeRepo, tempDir, runBin, PLAN_BIN } = require('./helpers.js')
 const auto = require('../plugins/aether/lib/skill-auto.js')
 const { appendPending, readPending } = require('../plugins/aether/lib/pending.js')
-const { computedHash, readAutoRuns, readInstalls, readRejections, unfoundTopics } = require('../plugins/aether/lib/skill-registry.js')
+const { computedHash, readAutoRuns, readInstalls, readRejections, recordAutoRun, unfoundTopics } = require('../plugins/aether/lib/skill-registry.js')
 const { deriveTopics } = require('../plugins/aether/lib/skill-topics.js')
 const design = require('../plugins/aether/lib/skill-design.js')
 const { skillsLine } = require('../plugins/aether/lib/report.js')
@@ -283,6 +283,9 @@ test('reviewSkillWithCli: approves only an explicit approved verdict and fails c
     ['a rejected verdict', answer('{ "verdict": "rejected", "reasons": ["reads ~/.ssh"] }'), false],
     ['no JSON at all', answer('I looked and it seems fine.'), true],
     ['approved with reasons (contradictory)', answer('{ "verdict": "approved", "reasons": ["unsafe"] }'), false],
+    ['approved without its reasons (issue #374, finding 16)', answer('{ "verdict": "approved" }'), true],
+    ['approved with reasons that are no list', answer('{ "verdict": "approved", "reasons": "none" }'), true],
+    ['approved with a list that holds no text', answer('{ "verdict": "approved", "reasons": [null] }'), true],
     ['a verdict without its value', answer('{ "reasons": [] }'), true],
     ['a failed process', answer('', { status: 1, stderr: 'claude: not logged in' }), true],
     ['a missing CLI', { status: null, stdout: '', stderr: '', timedOut: false, error: new Error('spawn claude ENOENT') }, true],
@@ -383,7 +386,7 @@ test('startupAutoNotice: a drain message is pending, next to the real search fai
   runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: failing, reviewer: () => approve() })
   const line = startupAutoNotice({ dataDir, repo, launched: false })
   assert.match(line, /the search failed: .*ENOTFOUND/)
-  assert.match(line, /Pendientes: .*without a source/)
+  assert.match(line, /pending: .*without a source/)
   assert.equal(line.includes('\n'), false)
 })
 
@@ -395,8 +398,8 @@ test('startupAutoNotice: a run with a drain message and no search failure says n
   const run = runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer: () => approve() })
   assert.deepEqual(run.errors, [])
   const line = startupAutoNotice({ dataDir, repo, launched: false })
-  assert.match(line, /Pendientes: .*without a source/)
-  assert.equal(/the search failed|Fallos/.test(line), false, line)
+  assert.match(line, /pending: .*without a source/)
+  assert.equal(line.includes('the search failed'), false, line)
 })
 
 // Seventh review, finding 2, corrected (spec 060 C6, R9): a topic whose only answer is a cache hit (its content was rejected
@@ -914,7 +917,7 @@ test('runAutoSkills: a topic with no results and a topic that failed in one run:
   assert.match(notice, new RegExp(`the search failed: topic ${flask}: search failed: ENOTFOUND registry`))
   assert.equal(notice.includes(`topic ${godot}`), false, notice)
   const line = skillsLine({ dataDir, repo })
-  assert.match(line, new RegExp(`Fallos: topic ${flask}: search failed`))
+  assert.match(line, new RegExp(`the search failed: topic ${flask}: search failed`))
   assert.equal(line.includes('+1 more'), false, line)
   assert.equal(line.includes(`topic ${godot}`), false, line)
   // Only the empty topic is kept as unfound; the failed one is tried again, alone.
@@ -925,6 +928,204 @@ test('runAutoSkills: a topic with no results and a topic that failed in one run:
   runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner: second.runner, reviewer: () => approve() })
   assert.equal(second.queries.some((query) => /godot/i.test(query)), false, 'the topic with no results is not searched again')
   assert.ok(second.queries.some((query) => failQuery.test(query)), 'the failed topic is searched again')
+})
+
+// Issue #380: a startup search has 3 places, and the helper packages of package.json took them all.
+test('runAutoSkills: the places of a startup search go to the language and the framework of the project before its helper packages (issue #380)', (t) => {
+  const { dir: repo } = makeRepo(t)
+  const dataDir = tempDir(t, 'aether-data-')
+  const home = tempDir(t, 'aether-home-')
+  fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({
+    dependencies: { '@emotion/react': '1', '@mui/material': '1', axios: '1', react: '1' },
+    devDependencies: { '@types/node': '1', typescript: '1' },
+  }))
+  const queries = []
+  const { runner } = skillsCli({ find: (query) => { queries.push(query); return [] } })
+  const search = () => runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer: () => approve() })
+  search()
+  assert.deepEqual(queries, ['typescript', 'react', 'emotion react'])
+  // The topics that found nothing wait seven days, so the next search looks at the packages that are left.
+  queries.length = 0
+  search()
+  assert.deepEqual(queries, ['mui material', 'axios'])
+})
+
+test('runAutoSkills: a derived topic is searched with the words the design flow uses for the same id (issue #374, finding 10)', (t) => {
+  const { dir: repo } = makeRepo(t)
+  const dataDir = tempDir(t, 'aether-data-')
+  const home = tempDir(t, 'aether-home-')
+  fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '1' } }))
+  const queries = []
+  const { runner } = skillsCli({ find: (query) => { queries.push(query); return [] } })
+  runAutoSkills({ cwd: repo, trigger: 'startup', home, dataDir, env: {}, runner, reviewer: () => approve() })
+  design.findForDesign({ cwd: repo, feature: 'specs/001-app', home, dataDir, env: {}, runner, topics: ['react-native'] })
+  assert.deepEqual(queries, ['react native', 'react native'])
+})
+
+// Issue #374, finding 16: `{"verdict":"approved"}` with no reasons was kept as a permanent rejection of the content.
+test('an approval without its reasons installs nothing, records no rejection and is reviewed again (issue #374, finding 16)', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  addPendingInstall(repo, 'npx skills add gamedev-skills/awesome-gamedev-agent-skills --skill godot-ui-control')
+  const { runner: skills } = skillsCli({ descriptions: { 'godot-ui-control': 'Godot UI control' } })
+  let verdict = '{ "verdict": "approved" }'
+  const runner = (cmd, args, opts) => (cmd === 'claude'
+    ? { status: 0, stdout: verdict, stderr: '', timedOut: false, error: null }
+    : skills(cmd, args, opts))
+  const first = drainPendingSkills({ cwd: repo, home, dataDir, env: {}, runner })
+  assert.deepEqual([first.installed, first.rejected, first.removed], [[], [], 0])
+  assert.equal(first.errors.length, 1, JSON.stringify(first.errors))
+  assert.deepEqual(readRejections(dataDir), [], 'nothing is cached against the content')
+  assert.equal(skillInstalled(repo, 'godot-ui-control'), false, 'an answer that breaks the contract never installs')
+  verdict = '{ "verdict": "approved", "reasons": [] }'
+  const second = drainPendingSkills({ cwd: repo, home, dataDir, env: {}, runner })
+  assert.deepEqual(second.installed.map((entry) => entry.name), ['godot-ui-control'])
+  assert.ok(skillInstalled(repo, 'godot-ui-control'))
+})
+
+// Issue #374, finding 18: one formatter reads the record of the runs, so the two lines of R10 never disagree.
+test('the session-start line and the brief line say one record with the same words (issue #374, finding 18)', (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const repo = '/work/app'
+  const run = {
+    repo,
+    project: '/work/app-worktree',
+    installed: [
+      { name: 'own-project', source: 'a/b', project: '/work/item' },
+      { name: 'run-project', source: 'a/b', uninstallCmd: 'rm -rf .agents/skills/run-project' },
+    ],
+    rejected: [{ name: 'bad-skill', source: 'a/b', reasons: ['touches\nsettings.json'] }],
+    errors: ['topic react: search timed out', { topic: 'godot', error: 'search failed: ENOTFOUND' }],
+    drainErrors: ["skill-install entry without a source: kept in the owner's list"],
+  }
+  recordAutoRun(dataDir, { ...run, time: 1, trigger: 'startup' })
+  const notice = startupAutoNotice({ dataDir, repo })
+  assert.equal(notice, 'Aether skills: installed own-project (/work/item: rm -rf .agents/skills/own-project .claude/skills/own-project), '
+    + 'run-project (/work/app-worktree: rm -rf .agents/skills/run-project .claude/skills/run-project); '
+    + 'rejected bad-skill (touches settings.json); '
+    + 'the search failed: godot: search failed: ENOTFOUND (+1 more); '
+    + "pending: skill-install entry without a source: kept in the owner's list.")
+  assert.equal(skillsLine({ dataDir, repo }), notice)
+})
+
+test('only the session-start line is cut: the brief line names every skill with all its reasons (issue #374, finding 18)', (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const repo = '/work/app'
+  const rejected = Array.from({ length: 7 }, (_, i) => ({ name: `bad-${i}`, source: 'a/b', reasons: ['r'.repeat(120), 'a second reason'] }))
+  recordAutoRun(dataDir, { time: 1, repo, project: repo, trigger: 'startup', rejected, errors: ['e'.repeat(300)] })
+  const notice = startupAutoNotice({ dataDir, repo })
+  assert.ok(notice.includes('bad-4 (') && notice.includes('(+2 more)'), notice)
+  assert.equal(notice.includes('bad-5') || notice.includes('a second reason') || notice.includes('e'.repeat(300)), false, notice)
+  const line = skillsLine({ dataDir, repo })
+  for (const { name } of rejected) assert.ok(line.includes(`${name} (${'r'.repeat(120)}, a second reason)`), line)
+  assert.ok(line.includes(`the search failed: ${'e'.repeat(300)}`), line)
+})
+
+test('drainPendingSkills: an installed skill is listed in skills-lock.json, and a lock that cannot be read is a warning (issue #374, finding 18)', (t) => {
+  for (const broken of [false, true]) {
+    const { repo, dataDir, home } = setup(t)
+    const lockFile = path.join(repo, 'skills-lock.json')
+    fs.writeFileSync(lockFile, broken ? 'not json' : JSON.stringify({ version: 1, skills: { other: { source: 'x/y', computedHash: 'h' } } }))
+    addPendingInstall(repo, 'npx skills add gamedev-skills/awesome-gamedev-agent-skills --skill godot-ui-control')
+    const { runner } = skillsCli({ descriptions: { 'godot-ui-control': 'Godot UI control' } })
+    const out = drainPendingSkills({ cwd: repo, home, dataDir, env: {}, runner, reviewer: () => approve() })
+    assert.deepEqual(out.installed.map((entry) => entry.name), ['godot-ui-control'], 'the install does not depend on the lock')
+    if (broken) {
+      assert.equal(out.errors.length, 1, JSON.stringify(out.errors))
+      assert.match(out.errors[0], /^godot-ui-control: skills-lock\.json was not updated: /)
+      assert.equal(fs.readFileSync(lockFile, 'utf8'), 'not json')
+      continue
+    }
+    assert.deepEqual(out.errors, [])
+    const hash = computedHash(path.join(repo, '.agents', 'skills', 'godot-ui-control'))
+    assert.deepEqual(JSON.parse(fs.readFileSync(lockFile, 'utf8')), {
+      version: 1,
+      skills: { other: { source: 'x/y', computedHash: 'h' }, 'godot-ui-control': { source: 'gamedev-skills/awesome-gamedev-agent-skills', computedHash: hash } },
+    })
+  }
+})
+
+// Issue #374, finding 20: the paths of the drain that no test took.
+test('drainPendingSkills: content rejected before is answered from the record, with no second review, until it changes (issue #374, finding 20)', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const command = 'npx skills add gamedev-skills/awesome-gamedev-agent-skills --skill godot-ui-control'
+  const descriptions = { 'godot-ui-control': 'Godot UI control' }
+  const { runner } = skillsCli({ descriptions })
+  const reviewed = []
+  const drain = (answer) => {
+    addPendingInstall(repo, command)
+    return drainPendingSkills({ cwd: repo, home, dataDir, env: {}, runner, reviewer: (candidate) => { reviewed.push(candidate.name); return answer } })
+  }
+  drain(reject('stub: reads the home folder'))
+  assert.equal(reviewed.length, 1)
+
+  const second = drain(approve())
+  assert.equal(reviewed.length, 1, 'the reviewer is not called for the same content')
+  assert.deepEqual(second.rejected, [{ name: 'godot-ui-control', source: 'gamedev-skills/awesome-gamedev-agent-skills', reasons: ['stub: reads the home folder'] }])
+  assert.equal(second.removed, 1, 'the entry has its answer and leaves the list')
+  assert.equal(skillInstalled(repo, 'godot-ui-control'), false)
+  assert.equal(readRejections(dataDir).length, 1, 'the rejection is not recorded twice')
+  assert.equal(fs.existsSync(path.join(repo, '.aether', 'tmp', 'skill-review')), false, 'the download is removed')
+
+  descriptions['godot-ui-control'] = 'Godot UI control, second edition'
+  const third = drain(approve())
+  assert.equal(reviewed.length, 2, 'changed content is reviewed')
+  assert.deepEqual(third.installed.map((entry) => entry.name), ['godot-ui-control'])
+})
+
+// A skills CLI and a `claude` reviewer as executables of one folder, for a case that goes through the bin: no network, no model.
+function fakeCommands(t, verdict) {
+  const dir = tempDir(t, 'aether-fake-commands-')
+  const log = path.join(dir, 'calls.log')
+  const command = (name, body) => {
+    const file = path.join(dir, name)
+    fs.writeFileSync(file, `#!${process.execPath}\nconst fs = require('node:fs')\nconst path = require('node:path')\nconst args = process.argv.slice(2)\nfs.appendFileSync(${JSON.stringify(log)}, ${JSON.stringify(name)} + ' ' + args[0] + '\\n')\n${body}\n`)
+    fs.chmodSync(file, 0o755)
+    return file
+  }
+  const skills = command('skills-fake', [
+    "const name = args[args.indexOf('--skill') + 1]",
+    "const folder = path.join(process.cwd(), '.agents', 'skills', name)",
+    'fs.mkdirSync(folder, { recursive: true })',
+    "fs.writeFileSync(path.join(folder, 'SKILL.md'), `---\\nname: ${name}\\ndescription: ${name.split('-').join(' ')}\\n---\\n\\nUse it.\\n`)",
+  ].join('\n'))
+  command('claude', `process.stdout.write(${JSON.stringify(JSON.stringify(verdict))})`)
+  return {
+    env: { AETHER_SKILLS_BIN: skills, PATH: `${dir}${path.delimiter}${process.env.PATH}` },
+    calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []),
+  }
+}
+
+test('aether-plan skills drain resolves the owner entries through the bin, with its own reviewer process (issue #374, finding 20)', (t) => {
+  const { repo, dataDir, home } = setup(t)
+  const kept = path.join(repo, '.agents', 'skills', 'nodejs-backend-patterns')
+  writeSkillMd(kept, 'nodejs-backend-patterns', 'original project copy')
+  const push = { time: 1, session: 's1', class: 'push', command: 'git push', cwd: repo, mode: 'log' }
+  appendPending(repo, push)
+  addPendingInstall(repo, 'npx skills add wshobson/agents --skill nodejs-backend-patterns')
+  addPendingInstall(repo, 'npx skills add gamedev-skills/awesome-gamedev-agent-skills --skill godot-ui-control')
+  const drain = (fake) => {
+    const r = runBin(PLAN_BIN, ['skills', 'drain'], repo, { ...fake.env, AETHER_DATA_DIR: dataDir, HOME: home })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(r.stdout.trim().split('\n').length, 1, 'one JSON line')
+    return r.json
+  }
+
+  const approving = fakeCommands(t, { verdict: 'approved', reasons: [] })
+  const out = drain(approving)
+  assert.equal(out.ok, true)
+  assert.deepEqual(out.errors, [])
+  assert.deepEqual(out.verified, ['nodejs-backend-patterns'])
+  assert.deepEqual(out.installed, [{ name: 'godot-ui-control', source: 'gamedev-skills/awesome-gamedev-agent-skills', project: repo, uninstallCmd: uninstallCommand('godot-ui-control') }])
+  assert.equal(out.removed, 2)
+  assert.deepEqual(approving.calls(), ['skills-fake add', 'claude --print'], 'one download and one review, for the missing skill only')
+  assert.ok(skillInstalled(repo, 'godot-ui-control'))
+  assert.deepEqual(readPending(repo), [push], 'the other entries of the owner stay')
+
+  addPendingInstall(repo, 'npx skills add github/awesome-copilot --skill github-issues')
+  const refused = drain(fakeCommands(t, { verdict: 'rejected', reasons: ['stub: out of scope'] }))
+  assert.deepEqual(refused.rejected, [{ name: 'github-issues', source: 'github/awesome-copilot', reasons: ['stub: out of scope'] }])
+  assert.equal(skillInstalled(repo, 'github-issues'), false)
+  assert.deepEqual(readPending(repo), [push])
 })
 
 test('runAutoSkills: an unreadable answer is a failure that is retried, never kept as a topic without results', (t) => {

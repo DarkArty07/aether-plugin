@@ -402,21 +402,20 @@ test('skillsLine lists each installed skill, rejection and failure once across t
   assert.equal(count('bad-skill'), 1, line)
   assert.equal(count('network timeout'), 0, line)
   assert.equal(count('CLI missing'), 1, line)
-  assert.ok(line.includes('Fallos: CLI missing (+1 more)'), line)
+  assert.ok(line.includes('the search failed: CLI missing (+1 more)'), line)
 })
 
-// Seventh review, finding 9: a drain message is pending, never a failure. The search's failure is what `Fallos` shows.
-test('skillsLine shows a drain message as Pendientes and the search failure as Fallos, never a drain message as Fallos (seventh review, finding 9)', (t) => {
+// Seventh review, finding 9: a drain message is pending, never a failure. The labels are the ones of the session start (issue #374, finding 18).
+test('skillsLine shows a drain message as pending and the search failure as a failure, never a drain message as a failure (seventh review, finding 9)', (t) => {
   const drainText = "skill-install entry without a source: kept in the owner's list"
   const failed = tempDir(t)
   writeRun(failed, { repo: '/tmp/my-app', project: 'my-app', trigger: 'startup', errors: ['topic godot: search failed: ENOTFOUND registry'], drainErrors: [drainText] })
   const withFailure = skillsLine({ dataDir: failed, repo: '/tmp/my-app' })
-  assert.ok(withFailure.includes('Fallos: topic godot: search failed: ENOTFOUND registry'), withFailure)
-  assert.ok(withFailure.includes('Pendientes: skill-install entry without a source'), withFailure)
+  assert.ok(withFailure.includes('the search failed: topic godot: search failed: ENOTFOUND registry'), withFailure)
+  assert.ok(withFailure.includes('pending: skill-install entry without a source'), withFailure)
   const pendingOnly = tempDir(t)
   writeRun(pendingOnly, { repo: '/tmp/my-app', project: 'my-app', trigger: 'startup', drainErrors: [drainText] })
   const line = skillsLine({ dataDir: pendingOnly, repo: '/tmp/my-app' })
-  assert.ok(line.includes('Pendientes: skill-install entry without a source'), line)
-  assert.equal(line.includes('Fallos'), false, line)
+  assert.ok(line.includes('pending: skill-install entry without a source'), line)
   assert.equal(line.includes('the search failed'), false, line)
 })

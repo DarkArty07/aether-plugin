@@ -289,3 +289,82 @@ test('spec 060 fifth review, finding 1: a config topic is signalled by its words
   assert.ok(topics.deriveTopics({ cwd: dir, text: 'Abre el cuaderno colab', home: tempDir(t) }).some((item) => item.id === 'google-colab'))
   assert.ok(topics.deriveTopics({ cwd: dir, text: 'Haz un shaders nuevo', home: tempDir(t) }).some((item) => item.id === 'shaders'))
 })
+
+// Issue #380: a moment searches 3 topics, so what a project is written in and runs on goes before its helper packages.
+// Answers the topic ids of a project folder that holds `files` (a name to its text; package.json takes an object).
+function projectTopics(t, files, text) {
+  const dir = tempDir(t)
+  for (const [name, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true })
+    fs.writeFileSync(path.join(dir, name), typeof content === 'string' ? content : JSON.stringify(content))
+  }
+  return topics.deriveTopics({ cwd: dir, home: tempDir(t), text }).map((item) => item.id)
+}
+
+test('issue #380: the language and the framework come before the helper packages, whatever the order of package.json', (t) => {
+  const pkg = {
+    dependencies: { '@emotion/react': '1', '@mui/material': '1', axios: '1', react: '1' },
+    devDependencies: { '@types/node': '1', '@types/react': '1', prettier: '1', typescript: '1' },
+  }
+  const helpers = ['emotion-react', 'mui-material', 'axios']
+  assert.deepEqual(projectTopics(t, { 'package.json': pkg, 'src/app.tsx': '' }), ['typescript', 'react', ...helpers])
+  assert.deepEqual(projectTopics(t, { 'package.json': pkg }), ['typescript', 'react', ...helpers], 'the package shows the language when no .ts file is near the root')
+})
+
+test('issue #380: several services of a project never push its language out of the 3 places', (t) => {
+  const pkg = { dependencies: { express: '1', graphql: '1', redis: '1', stripe: '1' } }
+  assert.deepEqual(projectTopics(t, { 'package.json': pkg, 'index.ts': '', 'schema.sql': '' }), ['typescript', 'express', 'graphql', 'redis', 'stripe', 'sql'])
+})
+
+test('issue #380: a package that only serves development is a topic only when it is a known technology, and a type declaration never is', (t) => {
+  const pkg = {
+    dependencies: { '@types/express': '1', axios: '1', express: '1' },
+    devDependencies: { '@types/node': '1', eslint: '1', husky: '1', prettier: '1', vite: '1' },
+  }
+  assert.deepEqual(projectTopics(t, { 'package.json': pkg }), ['express', 'eslint', 'vite', 'axios'])
+  const pyproject = [
+    '[project]', 'dependencies = ["httpx>=0.27", "flask>=3.0"]', '',
+    '[dependency-groups]', 'dev = ["pytest>=8", "selenium"]', '',
+    '[tool.poetry.group.lint.dependencies]', 'ruff = "^0.6"', '',
+    '[tool.poetry.dev-dependencies]', 'black = "^24"', '',
+    '[tool.uv]', 'dev-dependencies = ["mypy"]', '',
+    '[tool.pdm.dev-dependencies]', 'test = ["tox"]',
+  ].join('\n')
+  assert.deepEqual(projectTopics(t, { 'pyproject.toml': pyproject, 'main.py': '' }), ['python', 'flask', 'selenium', 'httpx'])
+})
+
+test('issue #380: a package gives the technology it belongs to, by its scope or without the js ending, once', (t) => {
+  const angular = { dependencies: { '@angular/common': '1', '@angular/core': '1', rxjs: '1' }, devDependencies: { '@angular/cli': '1' } }
+  assert.deepEqual(projectTopics(t, { 'package.json': angular }), ['angular', 'rxjs'])
+  const next = { dependencies: { '@prisma/client': '1', kafkajs: '1', next: '1', 'react-dom': '1' } }
+  assert.deepEqual(projectTopics(t, { 'package.json': next }), ['prisma', 'kafka', 'nextjs', 'react-dom'])
+  const kit = { devDependencies: { '@sveltejs/kit': '1', '@vitejs/plugin-legacy': '1' } }
+  assert.deepEqual(projectTopics(t, { 'package.json': kit }), ['svelte', 'vite'])
+})
+
+test('issue #380: a text still puts the package it names first, and a common word that is also the name of a framework package is no topic', (t) => {
+  const pkg = { dependencies: { axios: '1', next: '1', react: '1' } }
+  assert.deepEqual(projectTopics(t, { 'package.json': pkg }, 'Move the calls to axios'), ['axios', 'nextjs', 'react'])
+  assert.deepEqual(projectTopics(t, { 'package.json': pkg }, 'Do the next step of the form'), ['nextjs', 'react', 'axios'])
+})
+
+test('issue #380: a text names a package by its own name, also one that only serves development or that belongs to a known technology', (t) => {
+  const pkg = { dependencies: { express: '1', kafkajs: '1', react: '1' }, devDependencies: { '@types/node': '1', husky: '1' } }
+  assert.deepEqual(projectTopics(t, { 'package.json': pkg }), ['express', 'kafka', 'react'])
+  assert.deepEqual(projectTopics(t, { 'package.json': pkg }, 'Retry the kafkajs consumer'), ['kafka', 'express', 'react'])
+  assert.deepEqual(projectTopics(t, { 'package.json': pkg }, 'Add a husky hook'), ['husky', 'express', 'kafka', 'react'])
+})
+
+test('issue #380: a config topic is still signalled by a package that only serves development', (t) => {
+  const pkg = { devDependencies: { '@playwright/test': '1', typescript: '1' } }
+  assert.deepEqual(projectTopics(t, { 'package.json': pkg }), ['browser-automation', 'typescript', 'playwright'])
+})
+
+test('issue #374, finding 10: a derived topic carries its label with spaces, the query the design flow uses for the same id', (t) => {
+  const dir = tempDir(t)
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '1' } }))
+  assert.deepEqual(topics.deriveTopics({ cwd: dir, home: tempDir(t) }), [{ id: 'react-native', label: 'react native', source: 'rule' }])
+  // A skill that says the label covers the topic here too, as the search reads it, so the topic takes no place in vain.
+  skill(dir, 'mobile-screens', { description: 'Use for React Native screens.' })
+  assert.deepEqual(topics.deriveTopics({ cwd: dir, home: tempDir(t) }), [])
+})

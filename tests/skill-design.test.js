@@ -969,6 +969,32 @@ test('discardForDesign and skills discard --payload record review hash and reaso
   assert.deepEqual(rejections[0].reasons, ['too broad', 'not relevant'])
 })
 
+test('skills discard with a payload that is missing or is not JSON answers one error line and discards nothing (issue #374, finding 7)', (t) => {
+  const w = setup(t)
+  const fake = fakeRegistry(t, { find: `${GODOT_SOURCE}@godot-helper  5 installs of godot helper\n`, skills: { 'godot-helper': {} } })
+  const [candidate] = callFind(w, fake, { topics: ['godot'] }).candidates
+  const garbage = path.join(tempDir(t), 'discard.json')
+  fs.writeFileSync(garbage, 'reasons: too broad')
+  const discard = (payload) => {
+    const out = []
+    const code = design.main(['skills', 'discard', candidate.id, '--payload', payload], { cwd: w.repo.dir, stdout: { write: (text) => out.push(text) }, env: { ...fake.env, AETHER_DATA_DIR: w.data } })
+    assert.equal(code, 0)
+    assert.equal(out.length, 1, 'one JSON line')
+    return JSON.parse(out[0])
+  }
+  for (const payload of [garbage, path.join(path.dirname(garbage), 'missing.json')]) {
+    const answer = discard(payload)
+    assert.equal(answer.ok, false)
+    assert.equal(answer.errors.length, 1)
+    assert.ok(answer.errors[0].startsWith(`invalid payload "${payload}": `), answer.errors[0])
+    assert.deepEqual(readRejections(w.data), [], 'no rejection is recorded')
+    assert.ok(fs.existsSync(path.join(candidate.dir, '.agents', 'skills', 'godot-helper', 'SKILL.md')), 'the review folder stays')
+  }
+  fs.writeFileSync(garbage, JSON.stringify({ reasons: ['too broad'] }))
+  assert.equal(discard(garbage).ok, true, 'the same review is discarded once its payload can be read')
+  assert.equal(fs.existsSync(candidate.dir), false)
+})
+
 test('spec 060 finding 3: a rejection for the topic or the run is not recorded, so another design can take the skill', (t) => {
   const { dir: repo } = makeRepo(t)
   const home = tempDir(t)

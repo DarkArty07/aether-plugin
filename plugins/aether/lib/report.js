@@ -1068,38 +1068,10 @@ function finalize(cwd, runId, options = {}) {
   return { record, cleanup: sweepRun(cwd, runId, { finish: true }) }
 }
 
-const cleanLinePart = (text) => String(text ?? '').replace(/[\r\n]+/g, ' ').trim()
-
-// The command that removes an installed skill from the project and its link (spec 060 R10, finding 15): the same text
-// as the uninstall command of skill-auto.js, built from the name so that a run recorded with the short form still reads right.
-
-function formatInstalledItem(item, project) {
-  const name = cleanLinePart(typeof item === 'string' ? item : item && item.name)
-  if (!name) return null
-  return `${name} (${project}: ${require('./skill-auto.js').uninstallCommand(name)})`
-}
-
-function formatRejectedItem(item) {
-  const name = cleanLinePart(typeof item === 'string' ? item : item && item.name)
-  if (!name) return null
-  const reasons = item && typeof item === 'object' && Array.isArray(item.reasons)
-    ? item.reasons.map(cleanLinePart).filter(Boolean)
-    : (item && typeof item === 'object' && item.reason ? [cleanLinePart(item.reason)].filter(Boolean) : [])
-  return reasons.length > 0 ? `${name} (${reasons.join(', ')})` : name
-}
-
-function formatErrorItem(item) {
-  if (typeof item === 'string') return cleanLinePart(item) || null
-  if (!item || typeof item !== 'object') return null
-  const detail = cleanLinePart(item.message || item.error || item.reason || '')
-  const topic = cleanLinePart(item.topic || '')
-  if (topic && detail) return `${topic}: ${detail}`
-  return detail || topic || null
-}
-
-// Formats auto-skill search runs in one line for the closing brief (spec 060 R10). Only the runs of `repo` (by default
-// the main checkout of `cwd`, the root the runs are recorded under) and, when `session` is given, of that session: a run
-// with no session is left out then. Returns '' when there is no activity.
+// The background skill searches in one line for the closing brief (spec 060 R10), said by the formatter of the session start
+// and never cut (issue 374, finding 18). Only the runs of `repo` (by default the main checkout of `cwd`, the root the runs
+// are recorded under) and, when `session` is given, of that session: a run with no session is left out then. Returns ''
+// when there is no activity.
 function skillsLine({ dataDir, repo = null, session = null, cwd = null } = {}) {
   let scope = repo
   if (!scope && cwd) {
@@ -1109,55 +1081,8 @@ function skillsLine({ dataDir, repo = null, session = null, cwd = null } = {}) {
       scope = path.resolve(cwd)
     }
   }
-  const entries = readAutoRuns(dataDir, { repo: scope }).filter((entry) => !session || entry.session === session)
-  if (entries.length === 0) return ''
-  // Each run of a session repeats what a retry repeats, so each skill, rejection and failure is listed once (finding 10).
-  // Installed is keyed by its text (name and project, the uninstall command follows the name); rejected by name; failures by
-  // text, kept in the order of their latest occurrence, so the last one is the most recent.
-  const installed = new Map()
-  const rejected = new Map()
-  const failures = []
-  // The drain's messages are pending, not failures (seventh review, finding 9): they are listed under their own label.
-  const pending = []
-  for (const entry of entries) {
-    const runProject = entry.project || (entry.repo ? path.basename(entry.repo) : '') || 'proyecto'
-    for (const item of Array.isArray(entry.installed) ? entry.installed : []) {
-      const project = cleanLinePart((item && typeof item === 'object' && item.project) || runProject)
-      const text = formatInstalledItem(item, project)
-      if (text && !installed.has(text)) installed.set(text, text)
-    }
-    for (const item of Array.isArray(entry.rejected) ? entry.rejected : []) {
-      const text = formatRejectedItem(item)
-      const name = cleanLinePart(typeof item === 'string' ? item : item && item.name)
-      if (text && !rejected.has(name)) rejected.set(name, text)
-    }
-    for (const item of Array.isArray(entry.errors) ? entry.errors : []) {
-      const text = formatErrorItem(item)
-      if (!text) continue
-      const at = failures.indexOf(text)
-      if (at >= 0) failures.splice(at, 1)
-      failures.push(text)
-    }
-    for (const item of Array.isArray(entry.drainErrors) ? entry.drainErrors : []) {
-      const text = formatErrorItem(item)
-      if (!text) continue
-      const at = pending.indexOf(text)
-      if (at >= 0) pending.splice(at, 1)
-      pending.push(text)
-    }
-  }
-  const parts = []
-  if (installed.size > 0) parts.push(`Instaladas: ${[...installed.values()].join(', ')}`)
-  if (rejected.size > 0) parts.push(`Rechazadas: ${[...rejected.values()].join(', ')}`)
-  if (failures.length > 0) {
-    const more = failures.length > 1 ? ` (+${failures.length - 1} more)` : ''
-    parts.push(`Fallos: ${failures[failures.length - 1]}${more}`)
-  }
-  if (pending.length > 0) {
-    const more = pending.length > 1 ? ` (+${pending.length - 1} more)` : ''
-    parts.push(`Pendientes: ${pending[pending.length - 1]}${more}`)
-  }
-  return parts.join(' | ')
+  const runs = readAutoRuns(dataDir, { repo: scope }).filter((entry) => !session || entry.session === session)
+  return require('./skill-auto.js').autoRunsLine(runs)
 }
 
 // skillsReport (aether-report --skills) reads only the already-resolved data directory's skills/*.jsonl (R17, A8).

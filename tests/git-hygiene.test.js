@@ -21,7 +21,7 @@ const IDENTITY = {
   GIT_COMMITTER_NAME: 'Aether Test', GIT_COMMITTER_EMAIL: 'aether-test@example.invalid',
 }
 // The ignore rules of every fixture repository: what the R2 (b) rule must tell apart.
-const IGNORE = ['node_modules/', 'tsconfig.json', '**/.claude-plugin/types/', '.env', '.superpowers/', '.aether/', ''].join('\n')
+const IGNORE = ['node_modules/', 'tsconfig.json', '**/.claude-plugin/types/', '.env', '.superpowers/', '.aether/', '.godot/', ''].join('\n')
 const RUN = '20261215-101010-abcd'
 
 function git(cwd, ...args) {
@@ -247,6 +247,63 @@ test('R2 b (issue 373): a worktree with .aether/continuity/note.md stays and nam
   const r = sweep(f.dir, old(f))
   assert.equal(fs.existsSync(wt), true)
   assert.match(linesOf(r), /kept for ignored files: feat-aether-cont \(e\.g\. \.aether\/\)/)
+})
+
+// Issue #372: what the Godot editor leaves in the .godot/ folder of a project: imported files and its caches.
+function godotCache(project, { credentials = false } = {}) {
+  const dir = path.join(project, '.godot')
+  fs.mkdirSync(path.join(dir, 'imported'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'imported', 'icon.svg-1234.ctex'), 'cache\n')
+  fs.writeFileSync(path.join(dir, 'uid_cache.bin'), 'cache\n')
+  const file = path.join(dir, 'export_credentials.cfg')
+  if (credentials) fs.writeFileSync(file, '[preset.0]\n\nscript_encryption_key="k3y"\n')
+  return file
+}
+
+test('R2 b (issue 372): a worktree whose only ignored content is the Godot cache goes, at the root or in a subfolder', (t) => {
+  const f = fixture(t)
+  const root = addWorktree(f, 'godot', 'feat-godot')
+  godotCache(root)
+  const nested = addWorktree(f, 'godot-nested', 'feat-godot-nested')
+  godotCache(path.join(nested, 'games', 'quest'))
+  const dry = sweep(f.dir, old(f, { dryRun: true }))
+  assert.deepEqual(dry.removed.worktrees.map((w) => w.branch).sort(), ['feat-godot', 'feat-godot-nested'])
+  assert.equal(fs.existsSync(root) && fs.existsSync(nested), true, 'a dry run removes nothing')
+  const r = sweep(f.dir, old(f))
+  assert.deepEqual(r.removed.worktrees.map((w) => w.branch).sort(), ['feat-godot', 'feat-godot-nested'])
+  assert.equal(fs.existsSync(root) || fs.existsSync(nested), false)
+})
+
+test('R2 b (issue 372): a .godot/ that holds the export credentials keeps its worktree, and the line names that file', (t) => {
+  const f = fixture(t)
+  const root = addWorktree(f, 'keys', 'feat-keys')
+  const nested = addWorktree(f, 'keys-nested', 'feat-keys-nested')
+  // The rule of this third one lists what is inside .godot/ one by one, not the folder whole.
+  const listed = addWorktree(f, 'keys-listed', 'feat-keys-listed')
+  fs.writeFileSync(path.join(listed, '.gitignore'), IGNORE.replace('.godot/', '.godot/*'))
+  git(listed, 'commit', '-q', '-am', 'ignore what is inside .godot')
+  git(f.dir, 'merge', '-q', '--ff-only', 'feat-keys-listed')
+  git(f.dir, 'push', '-q', 'origin', 'main')
+  const files = [godotCache(root, { credentials: true }), godotCache(path.join(nested, 'games', 'quest'), { credentials: true }), godotCache(listed, { credentials: true })]
+  const r = sweep(f.dir, old(f))
+  assert.deepEqual(r.removed.worktrees, [])
+  for (const file of files) assert.match(fs.readFileSync(file, 'utf8'), /script_encryption_key="k3y"/)
+  const reasonOf = (name) => r.kept.find((k) => k.kind === 'worktree' && k.name === name).reason
+  assert.equal(reasonOf('feat-keys'), 'ignored files: .godot/export_credentials.cfg')
+  assert.equal(reasonOf('feat-keys-nested'), 'ignored files: games/quest/.godot/export_credentials.cfg')
+  assert.equal(reasonOf('feat-keys-listed'), 'ignored files: .godot/export_credentials.cfg')
+  assert.match(linesOf(r), /feat-keys \(e\.g\. \.godot\/export_credentials\.cfg\)/)
+})
+
+test('R2 b (issue 372): the Godot cache does not cover another ignored file of the same worktree', (t) => {
+  const f = fixture(t)
+  const wt = addWorktree(f, 'godot-env', 'feat-godot-env')
+  godotCache(wt)
+  fs.writeFileSync(path.join(wt, '.env'), 'SECRET=1\n')
+  const r = sweep(f.dir, old(f))
+  assert.deepEqual(r.removed.worktrees, [])
+  assert.equal(fs.readFileSync(path.join(wt, '.env'), 'utf8'), 'SECRET=1\n')
+  assert.match(linesOf(r), /feat-godot-env \(e\.g\. \.env\)/)
 })
 
 test('R2 c: a worktree under the checkout .aether/ stays (its runs sweep it)', (t) => {
@@ -603,6 +660,21 @@ test('R2 b (issue 373): removeMergedWorktree removes a worktree whose only ignor
   assert.equal(r.removed, true, r.reason)
   assert.equal(r.branchRemoved, true)
   assert.equal(fs.existsSync(wt), false)
+})
+
+test('R2 b (issue 372): removeMergedWorktree removes a worktree with the Godot cache, and keeps one whose .godot/ holds the export credentials', (t) => {
+  const f = fixture(t)
+  const cache = addWorktree(f, 'agent-godot', 'worktree-agent-godot')
+  godotCache(cache)
+  const gone = removeMergedWorktree(f.dir, cache, { env: {} })
+  assert.equal(gone.removed, true, gone.reason)
+  assert.equal(fs.existsSync(cache), false)
+  const keys = addWorktree(f, 'agent-keys', 'worktree-agent-keys')
+  const file = godotCache(keys, { credentials: true })
+  const kept = removeMergedWorktree(f.dir, keys, { env: {} })
+  assert.equal(kept.removed, false)
+  assert.equal(kept.reason, 'ignored files: .godot/export_credentials.cfg')
+  assert.equal(fs.existsSync(file), true)
 })
 
 test('removeMergedWorktree (R7): a worktree whose HEAD is not in the checkout HEAD stays', (t) => {

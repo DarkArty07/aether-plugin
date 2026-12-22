@@ -100,7 +100,7 @@ Once work reaches `main`, Aether tidies the git clutter its runs and delegates l
 **What it removes.** A linked worktree or a local branch whose commits the reference already contains, when all of these hold:
 - The reference is `origin/main` when the repository has a remote, and the local main otherwise. With a remote, the sweep fetches first, with no prompts and a 15-second limit; if the fetch fails, it uses the last fetch and says so.
 - The worktree is clean: no changes, no merge, rebase or cherry-pick half done, and not locked.
-- Its ignored files are only regenerable ones: `node_modules`, `dist`, `build`, `coverage`, `.next`, `.turbo`, `.cache`, `__pycache__`, `.pytest_cache`, `.venv` and `target` at any depth, the `tsconfig.json` and `.claude-plugin/types/` that Claude Code writes into `plugins/*/` when it loads a plugin with `--plugin-dir`, and a `.aether/` at the root of the worktree that is empty or holds only `tmp/` (Aether's scratch, such as the files a `/aether:design` round leaves).
+- Its ignored files are only regenerable ones: `node_modules`, `dist`, `build`, `coverage`, `.next`, `.turbo`, `.cache`, `__pycache__`, `.pytest_cache`, `.venv`, `target` and `.godot` (the import cache of the Godot editor) at any depth, the `tsconfig.json` and `.claude-plugin/types/` that Claude Code writes into `plugins/*/` when it loads a plugin with `--plugin-dir`, and a `.aether/` at the root of the worktree that is empty or holds only `tmp/` (Aether's scratch, such as the files a `/aether:design` round leaves).
 - Nobody uses it: no live Aether session has it as its working directory, and no harness process runs in it.
 - It is not new. A worktree or branch created less than 24 hours ago, with no commits of its own, stays.
 
@@ -110,7 +110,7 @@ A branch is removed with `git branch -d`. When git refuses only because the chec
 - The main checkout, `main`, and the protected names: `master`, `develop`, `dev`, `trunk`, `staging`, `production`, `prod`, `stable`, `gh-pages`, `release/*`, `hotfix/*`, and the target of `origin/HEAD`.
 - A local branch whose remote branch of the same name exists. That pair follows the remote rule below.
 - Unmerged work. The sweep names it once, the first time it sees that tip, and stays quiet until the tip changes.
-- A worktree holding ignored files that are not regenerable, such as `.env` or a local database. It stays, and the line names the first such path.
+- A worktree holding ignored files that are not regenerable, such as `.env`, a local database or a `.godot/export_credentials.cfg` (the keys and passwords of Godot's export presets, which the editor does not rebuild). It stays, and the line names the first such path.
 - Worktrees under `.aether/`. The run's own cleaning removes those.
 
 **Fast-forward of the main checkout.** After the fetch, the main checkout moves forward with `git merge --ff-only` only when it is on `main`, clean, with no operation half done, its `main` is strictly behind the reference, and no other session works in it. Otherwise it does not move, and the line says how far behind it is and why. This is the one pull-like step Aether takes in the main checkout.
