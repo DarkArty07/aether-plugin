@@ -301,8 +301,21 @@ function occurrenceNegated(text, index, quote) {
   return false
 }
 
+// A complete first-person postponement can end immediately before a separate
+// imperative (#368). Allow this boundary only for starting work, never for a
+// grant, renewal or an irreversible action. Both phrases must stand on their own.
+function separateWorkOrder(text, index, match) {
+  const [from] = clauseAround(text, index)
+  const previous = foldNeg(text.slice(from, index)).trim()
+  if (!/^(?:yo\s+)?no\s+(?:(?:la|lo|las|los)\s+)?voy\s+a\s+(?:hacer(?:la|lo|las|los)?|implementar(?:la|lo|las|los)?)\s+(?:aun|todavia|ahora)$/.test(previous)) return false
+  const order = foldNeg(text.slice(index)).trim()
+  if (!/^traba?ja\s+aut[o]?nomamente\s+en\s+\p{L}/u.test(order)) return false
+  if (foldNeg(match).trim() !== order.replace(/[.!]+$/, '') && foldNeg(match).trim() !== order) return false
+  return !/[?¿"'«»“”\x60]/u.test(text) && !foldedWordsOf(order).some(w => SINGLE_NEGATORS.has(w))
+}
+
 // verifyQuote, with the transcript lines supplied by linesOf(sessionId).
-function verifyWith(sessionId, quote, linesOf, { allowNegation = false, all = false } = {}) {
+function verifyWith(sessionId, quote, linesOf, { allowNegation = false, all = false, starting = false } = {}) {
   if (Array.from(normalize(quote)).length < MIN_QUOTE) return { ok: false, reason: `the quote must have at least ${MIN_QUOTE} characters` }
   const lines = linesOf(sessionId)
   if (lines === null) return { ok: false, reason: `${NO_TRANSCRIPT}${sessionId}` }
@@ -329,7 +342,7 @@ function verifyWith(sessionId, quote, linesOf, { allowNegation = false, all = fa
     let plain = false
     let hit
     while ((hit = pattern.exec(nfc)) !== null) {
-      if (!occurrenceNegated(nfc, hit.index, quote)) plain = true
+      if (!occurrenceNegated(nfc, hit.index, quote) || (starting && separateWorkOrder(nfc, hit.index, hit[0]))) plain = true
       if (hit[0].length === 0) pattern.lastIndex += 1
       if (plain) break
     }
@@ -724,7 +737,7 @@ function start(mainRoot, { quote, session, hours = null, usd = null } = {}, { co
   if (sel.ok && (!session || sel.item.run.session === session)) {
     throw new Error(`run ${sel.item.run.id} is already open`)
   }
-  const verified = verifyQuote(session, quote, { configDir })
+  const verified = verifyWith(session, quote, id => transcriptLines(id, configDir), { starting: true })
   if (!verified.ok) return { ok: false, reason: verified.reason }
   const { records } = readSessionRecords(configDir, session)
   const latestStart = latestSessionRunStart(mainRoot, session)

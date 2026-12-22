@@ -316,11 +316,8 @@ test('#368: a refused opening after a ceiling leaves the previous run untouched'
   assert.equal(autonomy.status(repo.dir, { session: A, dataDir, now: LATER + MIN }).open, false)
 })
 
-// Hallazgo aparte de #368, real y de falla cerrada: una cita clara cuya cláusula sigue a una idea negada sin puntuación se
-// rechaza, así que no se abre una corrida por error. No es riesgo de datos ni de límites: no se corrige bajo C5. El mensaje
-// viene del cuerpo del issue #368 (gh issue view 368, leído el 2026-12-20; evidencia del 2026-12-15, Aether 0.52.0), no del
-// brief, del plan ni del repositorio. Cuando se corrija, esta prueba pasa y el todo debe quitarse.
-test('#368: a quote after a negated idea with no punctuation is accepted', { todo: 'issue #368: the negated-clause check refuses a clear permission; fail-closed, not a data risk' }, (t) => {
+// Owner's unpunctuated message from #368. Only the independent start request qualifies.
+test('#368: a quote after a negated idea with no punctuation is accepted', (t) => {
   const dataDir = useDataDir(t)
   const { repo, configDir } = setupRuns(t, { ids: [A], dataDir })
   // The owner's message of the issue (its earlier words are elided in the issue); the transcript holds only this message.
@@ -328,7 +325,24 @@ test('#368: a quote after a negated idea with no punctuation is accepted', { tod
   const message = 'es una idea que tengo pero no la voy a hacer aun trabja autnomamente en corregir todos'
   fs.writeFileSync(path.join(folder, `${A}.jsonl`), human(message, '2026-11-16T09:50:00.000Z') + '\n')
   const res = autonomy.start(repo.dir, { quote: 'trabja autnomamente en corregir todos', session: A }, { configDir, dataDir, now: T0 })
-  // The cause today is the negated clause. Any other refusal is a fault of the setup, and fails here instead.
-  assert.ok(res.ok || /negated clause/.test(res.reason), `refused for another reason: ${res.reason}`)
   assert.equal(res.ok, true, res.reason)
+  assert.equal(autonomy.verifyQuote(A, 'trabja autnomamente en corregir todos', { configDir }).ok, false)
+})
+
+test('#368: postponing a different action is distinct from refusing, quoting or limiting an order', t => {
+  const dataDir = useDataDir(t)
+  const { repo, configDir } = setupRuns(t, { ids: [A], dataDir })
+  const transcript = path.join(configDir, 'projects', '-home-owner-project', A + '.jsonl')
+  const quote = 'trabaja autónomamente en corregir los errores'
+  const request = 'no lo voy a hacer todavía ' + quote
+  for (const message of ['no ' + quote, 'no quiero que ' + quote, 'no te digo que ' + request,
+    request + ' no lo hagas', request + '?', '«' + request + '»', request + ' si apruebo el plan']) {
+    fs.writeFileSync(transcript, human(message, '2026-11-16T09:50:00.000Z') + '\n')
+    const denied = autonomy.start(repo.dir, { quote, session: A }, { configDir, dataDir, now: T0 })
+    assert.equal(denied.ok, false, message)
+    assert.match(denied.reason, /negated clause/)
+  }
+  fs.writeFileSync(transcript, human(request, '2026-11-16T09:50:00.000Z') + '\n')
+  const approved = autonomy.start(repo.dir, { quote, session: A }, { configDir, dataDir, now: T0 })
+  assert.equal(approved.ok, true, approved.reason)
 })
