@@ -403,11 +403,22 @@ test('R5: a read-only delegate takes no pair whose model lacks reviewer in its r
   for (const id of ['grok/grok-4.7@high', 'agy/gemini-4-hydrogen@medium', 'agy/claude-sonnet-5-5@high']) assert.equal(why[id], 'role', id)
 })
 
-test('both selection and quota probes respect the routed role and keep their legacy defaults', () => {
-  const text = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'plugins', 'aether', 'lib', 'router-pick.js'), 'utf8')
-  const sites = text.split('\n').filter((line) => /\bchoose\(\{/.test(line))
-  assert.equal(sites.length, 2)
-  assert.match(sites[0], /route \? \{ role: route\.role, lanes: config \} : \{\}/)
-  assert.match(sites[1], /role: route\?\.role \?\? 'reviewer'/)
-  assert.match(sites[1], /lanes: config/)
+test('the choice asks with the role of the delegate: one that edits takes a pair that only implements (issue 403)', async () => {
+  const pick = async (asked) => {
+    const s = setup({ settings: { harnesses: ['grok'] }, readings: { grok: GROK } })
+    s.d.lanesConfig = () => real
+    return idOf(await pairStep(s.d, s.merged, { reference: SONNET_HIGH, ...asked }))
+  }
+  assert.equal(await pick({ role: 'implementer' }), 'grok/grok-4.7@high')
+  assert.equal(await pick({ role: 'reviewer' }), null, 'grok-4.7 lists implementer only')
+  assert.equal(await pick({}), null, 'a caller that names no role asks for a reader, as before')
+})
+
+test('a harness with no pair for the role of the delegate is neither renewed nor waited for (issue 403)', async () => {
+  for (const [role, renewed] of [['implementer', ['grok']], ['reviewer', []]]) {
+    const s = setup({ settings: { harnesses: ['grok'] }, readings: { grok: { ...GROK, readAt: NOW - 24 * H } } })
+    s.d.lanesConfig = () => real
+    const step = await pairStep(s.d, s.merged, { reference: SONNET_HIGH, role })
+    assert.deepEqual([s.renewed, step.waitedMs > 0], [renewed, renewed.length > 0], role)
+  }
 })

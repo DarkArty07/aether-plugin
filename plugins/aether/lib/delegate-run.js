@@ -348,17 +348,24 @@ async function runEdits(external, { cwd, dataDir, marks, laneRunId }, delegateCo
   } catch (err) {
     done = { status: 'failed', reason: messageOf(err) }
   }
+  // The pairs the command chose for itself and that did not deliver, in order. The result line keeps why each one did not
+  // (`tried`), and an attempt that did not deliver names them to the Lead (`ran`): the pair of the launch may not be among
+  // them (issue 403). A command that broke says nothing of its pairs, and so does the result.
+  const attempts = Array.isArray(done?.tried) ? done.tried : null
+  const tried = attempts?.length > 0 ? { tried: attempts.map(({ pair, cause }) => ({ pair, cause })) } : {}
   if (!isObject(done) || done.status !== 'done') {
     const status = isObject(done) && isText(done.status) ? done.status : 'failed'
+    const ran = attempts === null ? {} : { ran: attempts.map((entry) => entry.pair) }
     if (status === 'blocked') {
       const question = isText(done.question) ? done.question : isText(done.reason) ? done.reason : isText(done.cause) ? done.cause : 'blocked'
-      const lastTried = Array.isArray(done.tried) && done.tried.length > 0 ? done.tried[done.tried.length - 1] : null
+      const lastTried = attempts?.at(-1)
       const patch = isText(lastTried?.patch) ? lastTried.patch : null
-      const text = [question, ...(patch ? [`Patch: ${patch}`] : [])].join('\n')
-      return { result: { ok: false, status: 'blocked', text, checks: null, reason: reasonOf(question) }, entry: { pair: null, branch: null, worktree: null, base: null, checkBase: null, head: null, patch, answer: null, review: null } }
+      const gaveUp = (attempts ?? []).filter((entry) => entry !== lastTried && entry.cause === 'gave-up')
+      const text = [question, ...gaveUp.map((entry) => `${entry.pair} gave up before it: ${entry.detail}`), ...(patch ? [`Patch: ${patch}`] : [])].join('\n')
+      return { result: { ok: false, status: 'blocked', text, checks: null, reason: reasonOf(question), ...ran }, entry: { pair: pairOf(done.pair), branch: null, worktree: null, base: null, checkBase: null, head: null, patch, answer: null, review: null, ...tried } }
     }
     const reason = isObject(done) ? reasonOf(done.reason, done.cause) : null
-    return { result: { ok: false, status, text: null, checks: null, reason }, entry: { pair: null, branch: null, worktree: null, base: null, checkBase: null, head: null, patch: null, answer: null, review: null } }
+    return { result: { ok: false, status, text: null, checks: null, reason, ...ran }, entry: { pair: null, branch: null, worktree: null, base: null, checkBase: null, head: null, patch: null, answer: null, review: null, ...tried } }
   }
   // The commit the delegate's branch was built on, not the launch base: when the Lead committed
   // between the launch and the harvest, the branch forked later, and those commits do not count
@@ -373,7 +380,7 @@ async function runEdits(external, { cwd, dataDir, marks, laneRunId }, delegateCo
   }
   return {
     result: { ok: true, status: 'done', text: editsText(external, done, checks, patch, checkBase), checks, reason: null },
-    entry: { pair: pairOf(done.pair), branch: done.branch ?? null, worktree: done.worktree ?? null, base: done.base ?? null, checkBase: checkBase ?? null, head: done.head ?? null, patch, answer: null, review: done.review ?? null },
+    entry: { pair: pairOf(done.pair), branch: done.branch ?? null, worktree: done.worktree ?? null, base: done.base ?? null, checkBase: checkBase ?? null, head: done.head ?? null, patch, answer: null, review: done.review ?? null, ...tried },
   }
 }
 
@@ -388,6 +395,8 @@ async function runReadOnly(external, { cwd, dataDir }, runChain) {
   const chain = await runChain({ cwd: tree ?? cwd, id: external.id, session: external.session ?? null, external, config, dataDir })
   const last = Array.isArray(chain.attempts) && chain.attempts.length > 0 ? chain.attempts[chain.attempts.length - 1] : null
   const pair = last ? pairOf(last) : null
+  // The pairs that ran it, for an end that did not deliver, as in runEdits.
+  const ran = Array.isArray(chain.attempts) ? { ran: chain.attempts.map(({ harness, model, effort }) => pairId(harness, model, effort)) } : {}
   const changed = Array.isArray(chain.changed) ? chain.changed : []
   const none = { pair, branch: null, worktree: null, base: null, checkBase: null, head: null, patch: null, answer: null, review: null }
   // The quota brake paused the run: the pause is its own outcome, not a failure for the mod to rescue on Claude.
@@ -396,9 +405,9 @@ async function runReadOnly(external, { cwd, dataDir }, runChain) {
   }
   if (chain.status === 'violation') {
     const checks = checksLib.checkReadOnly({ files: changed })
-    return { result: { ok: false, status: 'violation', text: null, checks, reason: reasonOf(chain.reason, last?.detail, chain.detail) }, entry: none }
+    return { result: { ok: false, status: 'violation', text: null, checks, reason: reasonOf(chain.reason, last?.detail, chain.detail), ...ran }, entry: none }
   }
-  if (!chain.ok) return { result: { ok: false, status: chain.status ?? 'failed', text: null, checks: null, reason: reasonOf(chain.reason, last?.detail, chain.detail) }, entry: none }
+  if (!chain.ok) return { result: { ok: false, status: chain.status ?? 'failed', text: null, checks: null, reason: reasonOf(chain.reason, last?.detail, chain.detail), ...ran }, entry: none }
   const answer = typeof chain.text === 'string' ? chain.text : ''
   const checks = checksLib.checkReadOnly({ answer, files: changed })
   const answerPath = path.join(delegatesDir(dataDir), 'answers', `${log.fileKey(external.session ?? null, external.id)}-${external.attempt}.md`)
@@ -522,9 +531,10 @@ function recordAnswer({ task, attempt, text, session, cwd = process.cwd(), dataD
 
 // ---- wait ----
 
+// `ran` is there only when the result names the pairs that ran (runEdits, runReadOnly).
 function finished(read) {
   const value = isObject(read.value) ? read.value : {}
-  return { done: true, ok: value.ok === true, status: isText(value.status) ? value.status : 'failed', text: typeof value.text === 'string' ? value.text : null, reason: isText(value.reason) ? value.reason : null }
+  return { done: true, ok: value.ok === true, status: isText(value.status) ? value.status : 'failed', text: typeof value.text === 'string' ? value.text : null, reason: isText(value.reason) ? value.reason : null, ...(Array.isArray(value.ran) ? { ran: value.ran } : {}) }
 }
 
 // Polls for the result of `id` for up to `seconds` (at most MAX_WAIT_SECONDS). A run whose process is gone without a

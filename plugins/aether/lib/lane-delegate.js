@@ -6,6 +6,8 @@
 // lib/superdelegation.js, over the views of lib/lane-pick.js); a pair that fails saves its work as a
 // patch and passes to the next candidate, never the same one. When that patch is the work the pair
 // left and the guards accept it, the next pair starts from that work instead of from a clean tree.
+// A pair that answers BLOCKED ends the charge, unless it gave up: nothing done and no cause named
+// passes on once, as a pair that did not deliver (issue 403).
 // A harness has no limit on its calls in flight: an attempt starts at once on the pair that was chosen.
 // The command never merges: the Lead reads the result, merges with aether-wt, or, on `no-candidate`,
 // runs the charge natively under the same id.
@@ -24,11 +26,13 @@ const lanePick = require('./lane-pick.js')
 const calls = require('./lane-calls.js')
 const work = require('./lane-work.js')
 const wt = require('./worktrees.js')
-const { normalizePattern } = require('./globs.js')
+const { normalizePattern, ownsCover } = require('./globs.js')
 const { readGenerated } = require('./plan.js')
 const { failureSignatures } = require('./baseline.js')
 const { DELEGATE_HARNESS_NAMES } = require('./harness-names.js')
-const { findingsSection, ownsProblem } = require('./delegate-task.js')
+const { findingsSection, ownsProblem, pathWord } = require('./delegate-task.js')
+const { slowPairIds } = require('./router-slow.js')
+const { IMPLEMENTER_SCHEMA } = require('./lane-schemas.js')
 
 const ALLOWED_HARNESSES = [...DELEGATE_HARNESS_NAMES]
 const DELEGATE_USAGE = 'delegate --brief <file> --model <haiku|sonnet|opus> --effort <low|medium|high|xhigh|max> --owns <glob>[,<glob>...] [--tests <command>] [--pair <pair id>] [--carry <patch file>] [--findings <file>] [--session <id>] [--task <id>]'
@@ -240,6 +244,36 @@ function offerAfter(saved, offer, continued) {
   return offer
 }
 
+// Whether a failed attempt left nothing of its own: a clean tree, or only the earlier work it started from.
+function leftNothing(saved, startedFrom) {
+  if (saved.error) return false
+  if (!saved.patch || !work.patchHasDiff(saved.patch)) return true
+  return startedFrom !== null && fs.readFileSync(saved.patch).equals(fs.readFileSync(startedFrom))
+}
+
+// What a BLOCKED answer can name besides a path: a quoted fragment, a question, a call or a qualified name, an error code,
+// or a test.
+const NAMED = /`[^`]+`|"[^"]+"|«[^»]+»|“[^”]+”|(?<!\p{L})'[^']+'(?!\p{L})|\?|\w\(\)|::|->|\bE[A-Z]{3,}\b|\b[A-Z]{1,4}\d{3,}\b|\btests?_\w|\w_(?:tests?|spec)\b|\btest[A-Z]|[a-z\d](?:Tests?|Spec)\b/u
+const FILE_NAME = /(?:^|[^\s.])\.[A-Za-z]\w*$/
+
+// Whether a BLOCKED answer names what stops the pair, as its prompt asks: a path outside the paths the charge owns, or one
+// of NAMED. A path the pair may change stops nobody, so the owned ones do not count, and neither does the status itself.
+// Only an answer that names nothing of this gave up; in doubt it is a cause, and the charge goes back to the Lead at once.
+function namesCause(ctx, text, owns, generated) {
+  const { worktree, mainRoot } = repoPaths(ctx.cwd)
+  const roots = [run.unitWorktree(mainRoot, ctx.id, TASK_ID), worktree, mainRoot]
+  const wordOf = (raw) => {
+    const word = pathWord(raw)
+    const root = roots.find((dir) => word.startsWith(`${dir}/`))
+    return root === undefined ? word : word.slice(root.length + 1)
+  }
+  const isPath = (word) => FILE_NAME.test(word) || word.split('/').length > 2 || (word.includes('/') && fs.existsSync(path.resolve(worktree, word)))
+  const isOwned = (word) => (isPath(word) && ownsCover(word, owns, generated)) || owns.some((entry) => entry === word || entry.endsWith(`/${word}`))
+  const isStatus = (word) => IMPLEMENTER_SCHEMA.properties.status.enum.includes(word)
+  const words = text.split(/\s+/).map((raw) => ({ raw, word: wordOf(raw) })).filter(({ word }) => !isStatus(word) && !isOwned(word))
+  return NAMED.test(words.map(({ raw }) => raw).join(' ')) || words.some(({ word }) => isPath(word))
+}
+
 // The next pair starts from offer only when both guards accept that patch. A refusal is named in
 // reason, so the result can say why the earlier work was not carried over.
 function settleCarry(ctx, offer, owns, generated = []) {
@@ -258,7 +292,8 @@ function endCause({ tried, decision }) {
 }
 
 // One launched harness call: writes the prompt, starts the call, waits with the injected wait, and
-// reads its result. Returns { result } on a lane `ok`, else { cause, detail }.
+// reads its result. Returns { result } on a lane `ok`, else { cause, detail }. answered marks a BLOCKED the
+// pair itself reported: the lane's own checks end a call as `blocked` too, and that is no answer of the pair.
 async function harnessCall(ctx, { role, call, picked, prompt }) {
   const dir = path.join(ctx.runDir, 'lanes', call)
   fs.mkdirSync(dir, { recursive: true })
@@ -282,7 +317,7 @@ async function harnessCall(ctx, { role, call, picked, prompt }) {
   }
   if (done.status !== 'ok') return { cause: done.status, detail: done.detail || done.status }
   if (role === 'implementer' && done.result?.status === 'NEEDS_CONTEXT') return { cause: 'needs-context', detail: done.result.question || done.result.summary || 'needs-context' }
-  if (role === 'implementer' && done.result?.status === 'BLOCKED') return { cause: 'blocked', detail: done.result.question || done.result.summary || 'blocked' }
+  if (role === 'implementer' && done.result?.status === 'BLOCKED') return { cause: 'blocked', answered: true, detail: done.result.question || done.result.summary || 'blocked' }
   return { result: done.result }
 }
 
@@ -302,6 +337,10 @@ function pinnedChoice(table, id) {
 // lowest of them is the reference, so that only the pair's own quota and marks count). A pinned pair that
 // cannot be chosen is dropped, and the loop goes on with the whole table; one that fails is excluded as any.
 // findings is true when the prompt carries findings to fix.
+//
+// An implementer's BLOCKED or NEEDS_CONTEXT ends the loop, and the charge goes back to the Lead. The one exception is the
+// first pair that gave up (leftNothing and namesCause): the charge passes on, once, to another model, because the same
+// model gives up at its other efforts too (issue 403). A second one goes back to the Lead.
 async function runLoop(ctx, { role, reference, authors = [], exclude: initialExclude, prompt, callName, owns = null, generated = [], offer: initialOffer = null, pinned: pinnedPair = null, findings = false }) {
   const exclude = [...initialExclude]
   const tried = []
@@ -311,6 +350,7 @@ async function runLoop(ctx, { role, reference, authors = [], exclude: initialExc
   let offer = initialOffer // the newest non-empty patch a writer left, which the next pair may start from
   const route = role === 'implementer' ? ctx.deps.route : null
   let pinned = pinnedPair
+  let passedOn = false // whether a pair of this loop gave up and the charge went on to the next
   try {
     for (;;) {
       const now = nowOf(ctx.deps)
@@ -366,13 +406,23 @@ async function runLoop(ctx, { role, reference, authors = [], exclude: initialExc
       lastDetail = outcome.detail
       if (role === 'implementer') {
         const saved = salvagePatch(ctx, callCount)
-        const entry = { pair: picked.id, cause: outcome.cause, patch: saved.patch, continued }
+        const gaveUp = outcome.answered === true && leftNothing(saved, continued ? offer : null) && !namesCause(ctx, outcome.detail, owns, generated)
+        const cause = gaveUp ? 'gave-up' : outcome.cause
+        // A tree left clean has no work to name: the patch file of that attempt is empty.
+        const entry = { pair: picked.id, cause, patch: saved.patch && work.patchHasDiff(saved.patch) ? saved.patch : null, continued }
+        if (gaveUp) entry.detail = outcome.detail
         if (carryNote) entry.carry = carryNote
         tried.push(entry)
-        if (outcome.cause === 'blocked' || outcome.cause === 'needs-context') {
-          return { status: 'blocked', cause: outcome.cause, question: outcome.detail, reason: outcome.detail, tried, callCount }
+        if ((outcome.cause === 'blocked' || outcome.cause === 'needs-context') && (!gaveUp || passedOn)) {
+          return { status: 'blocked', cause, picked, question: outcome.detail, reason: outcome.detail, tried, callCount }
         }
-        offer = offerAfter(saved, offer, continued)
+        if (gaveUp) {
+          // The offer stands: this pair added nothing to the earlier work, whatever it left in the tree.
+          passedOn = true
+          exclude.push(...ctx.table.filter((pair) => pair.model === picked.model).map((pair) => pair.id))
+        } else {
+          offer = offerAfter(saved, offer, continued)
+        }
       } else {
         tried.push({ pair: picked.id, cause: outcome.cause })
       }
@@ -519,7 +569,8 @@ async function delegateWithEnv(cwd, flags, deps) {
     const written = await runLoop(ctx, {
       role: 'implementer',
       reference: { model: charge.model, effort: charge.effort },
-      exclude: [],
+      // The pairs that ran out of time lately stay out, as they do for the launch that announced this run's pair.
+      exclude: slowPairIds(ctx.dataDir, table, nowOf(deps)),
       prompt: implementerPrompt(briefText, charge),
       owns: charge.owns,
       generated,
@@ -530,7 +581,7 @@ async function delegateWithEnv(cwd, flags, deps) {
     })
     if (written.result === undefined) {
       if (written.status === 'blocked') {
-        const result = { status: 'blocked', id, run: id, cause: written.cause, question: written.question, reason: written.reason, tried: written.tried }
+        const result = { status: 'blocked', id, run: id, pair: pairOf(written.picked), cause: written.cause, question: written.question, reason: written.reason, tried: written.tried }
         lanes.appendLog(ctx.dataDir, charge.session, { kind: 'delegate', time: nowOf(deps), session: charge.session, run: id, id, status: 'blocked', cause: written.cause, tried: written.tried })
         return result
       }
@@ -591,4 +642,4 @@ function delegateCommand(cwd, flags, deps = {}) {
   return withEnv(deps.env ?? {}, () => delegateWithEnv(cwd, flags, deps))
 }
 
-module.exports = { ALLOWED_HARNESSES, DELEGATE_USAGE, reviewerReference, isOwnsEntry, delegateCommand }
+module.exports = { ALLOWED_HARNESSES, DELEGATE_USAGE, reviewerReference, isOwnsEntry, namesCause, delegateCommand }

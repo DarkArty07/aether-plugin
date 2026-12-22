@@ -1,7 +1,8 @@
 'use strict'
 
-// #396 no real. Un bloqueo explícito del ejecutor conserva el parche pero detiene la validación automática.
+// #396, lado del producto. Un bloqueo explícito del ejecutor conserva el parche pero detiene la validación automática.
 // Evidencia: Codex simulado y delegado real; se comprueban la parada y la validación de entregas en el anfitrión, no la decisión de un proveedor real al encontrar la restricción.
+// La causa del bloqueo (la suite fallaba dentro de un carril sin culpa del cambio) se prueba en tests/lane-suite-env.test.js.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')

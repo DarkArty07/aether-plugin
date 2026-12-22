@@ -46,9 +46,11 @@ function openViews(config, names, marks, now, billingOf = () => null) {
 // pairs table), or none. Resolves to { pick, quota, waitedMs, reason }: pick is the pair or null, quota the candidates
 // of the decision, reason the function's own words. The pairs that ran out of time lately (d.slow(),
 // lib/router-slow.js) are excluded from every call of the function, so they show in the candidates as excluded and the
-// alternates of the decision never hold them. It never throws: when something under it fails (a reference the table
-// lacks, a table that cannot be read) it returns the failure as `error`, with no reason.
-async function pairStep(d, settings, { reference, route = null }) {
+// alternates of the decision never hold them. role is what the delegate does, `implementer` when it edits: its run chooses
+// again with that role, so a choice made with another one announces a pair that does not run (issue 403). It never throws:
+// when something under it fails (a reference the table lacks, a table that cannot be read) it returns the failure as
+// `error`, with no reason.
+async function pairStep(d, settings, { reference, route = null, role = route?.role }) {
   try {
     const config = d.lanesConfig()
     const pairs = d.pairs()
@@ -69,7 +71,7 @@ async function pairStep(d, settings, { reference, route = null }) {
     // starts no quota call for it and does not sit out the quota deadline.
     // A harness whose billing mark holds (lane-marks.js) is not served by any pair, so a reading cannot change its pick.
     const billingOf = (name) => (d.dataDir === undefined ? null : laneMarks.readBillingMark(d.dataDir, name))
-    const serving = new Set(choose({ pairs, reference, route, ...(route ? { role: route.role, lanes: config } : {}), exclude, harnesses: openViews(config, live, marks, d.now(), billingOf) })
+    const serving = new Set(choose({ pairs, reference, route, ...(role ? { role, lanes: config } : {}), exclude, harnesses: openViews(config, live, marks, d.now(), billingOf) })
       .candidates.filter((entry) => entry.outcome !== 'passed').map((entry) => entry.harness))
     const waiting = stale.filter((name) => serving.has(name))
     const renewals = {}
@@ -102,7 +104,7 @@ async function pairStep(d, settings, { reference, route = null }) {
       if (!live.includes(name)) views[name] = { installed: false, groups: {} }
       else if (!expired.has(name)) views[name] = { ...viewOf(config, name, readings[name] ?? null, { marks, now, lift: d.lift }), ...(billingOf(name) ? { billing: billingOf(name) } : {}) }
     }
-    const decision = choose({ pairs, reference, route, exclude, harnesses: views, role: route?.role ?? 'reviewer', lanes: config })
+    const decision = choose({ pairs, reference, route, exclude, harnesses: views, role: role ?? 'reviewer', lanes: config })
     const quota = decision.candidates.map((entry) => ({
       ...entry,
       ...(expired.has(entry.harness) ? { why: 'no-reading' } : {}),

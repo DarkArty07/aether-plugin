@@ -96,6 +96,65 @@ test('a blocked external delegate without a patch puts only the question in text
   assert.equal(entry?.patch, null)
 })
 
+test('a blocked attempt keeps the pair that answered and the ones before it, in its line and in the wait (#403)', async (t) => {
+  const { repo, dataDir } = setupExternal(t)
+  const first = 'codex/gpt-6.1-terra@low'
+  const second = { id: 'codex/gpt-6.2-sol@low', harness: 'codex', model: 'gpt-6.2-sol', effort: 'low' }
+  const question = 'Need src/other.js in Owns.'
+  const blocked = {
+    status: 'blocked',
+    id: 'r1',
+    run: 'r1',
+    pair: second,
+    cause: 'blocked',
+    question,
+    reason: question,
+    tried: [
+      { pair: 'grok/grok-4.7@high', cause: 'quota', patch: null, continued: false },
+      { pair: first, cause: 'gave-up', patch: null, continued: false, detail: 'Another implementer has to finish it.' },
+      { pair: second.id, cause: 'blocked', patch: null, continued: false },
+    ],
+  }
+  const result = await dr.runTask({ id: 't1', session: 's1', cwd: repo.dir, dataDir }, { delegateCommand: async () => blocked })
+  assert.equal(result.text, `${question}\n${first} gave up before it: Another implementer has to finish it.`)
+  const entry = log.readEntries(dataDir, { task: 't1', session: 's1' }).find((e) => e.kind === 'result')
+  assert.deepEqual(entry.pair, second)
+  assert.deepEqual(entry.tried, [{ pair: 'grok/grok-4.7@high', cause: 'quota' }, { pair: first, cause: 'gave-up' }, { pair: second.id, cause: 'blocked' }])
+  const waited = await dr.wait({ id: 't1', session: 's1', dataDir, seconds: 1 })
+  assert.deepEqual(waited.ran, ['grok/grok-4.7@high', first, second.id])
+})
+
+test('an attempt that delivered after another pair gave up keeps that pair in its line (#403)', async (t) => {
+  const { repo, dataDir } = setupExternal(t)
+  const base = repo.git('rev-parse', 'HEAD')
+  const pair = { id: 'codex/gpt-6.2-sol@low', harness: 'codex', model: 'gpt-6.2-sol', effort: 'low' }
+  const done = {
+    status: 'done',
+    branch: 'aether/r1/task-1',
+    worktree: repo.dir,
+    base,
+    head: base,
+    pair,
+    summary: 'Done.',
+    tests: null,
+    review: null,
+    merge: 'aether-wt merge r1 task-1',
+    tried: [{ pair: 'codex/gpt-6.1-terra@low', cause: 'gave-up', patch: null, continued: false, detail: 'Too much for me.' }],
+  }
+  await dr.runTask({ id: 't1', session: 's1', cwd: repo.dir, dataDir }, { delegateCommand: async () => done })
+  const entry = log.readEntries(dataDir, { task: 't1', session: 's1' }).find((e) => e.kind === 'result')
+  assert.deepEqual([entry.pair, entry.tried], [pair, [{ pair: 'codex/gpt-6.1-terra@low', cause: 'gave-up' }]])
+})
+
+test('the wait of an attempt that no pair ran says so; that of a command that broke names none (#403)', async (t) => {
+  const none = setupExternal(t)
+  await dr.runTask({ id: 't1', session: 's1', cwd: none.repo.dir, dataDir: none.dataDir }, { delegateCommand: async () => ({ status: 'no-candidate', cause: 'dry', reason: 'every quota is dry', tried: [] }) })
+  assert.deepEqual((await dr.wait({ id: 't1', session: 's1', dataDir: none.dataDir, seconds: 1 })).ran, [])
+  const broke = setupExternal(t)
+  await dr.runTask({ id: 't1', session: 's1', cwd: broke.repo.dir, dataDir: broke.dataDir }, { delegateCommand: async () => { throw new Error('no lane table') } })
+  assert.equal('ran' in (await dr.wait({ id: 't1', session: 's1', dataDir: broke.dataDir, seconds: 1 })), false)
+})
+
 test('other non-done statuses such as no-candidate still return text: null (#294)', async (t) => {
   const { repo, dataDir } = setupExternal(t)
   const failed = { status: 'no-candidate', id: 'r1', run: 'r1', cause: 'failed', reason: 'quota gone', tried: [] }

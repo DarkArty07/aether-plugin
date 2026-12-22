@@ -110,32 +110,44 @@ function claudeOf(plan) {
   return isObject(args) && isText(args.model) && isText(args.effort) ? { model: args.model, effort: args.effort } : null
 }
 
-// The end of an external attempt that did not deliver: its status and its reason, each one line. A wait that gives no
-// status is "failed"; an ok end with no text is an "empty answer".
+// The end of an external attempt that did not deliver: its status and its reason, each one line, and the pairs that ran it
+// as the wait gives them. A wait that gives no status is "failed"; an ok end with no text is an "empty answer".
 function endOf(done) {
   if (!isObject(done)) return { status: 'failed', reason: '' }
   const reason = isText(done.reason) ? done.reason.replace(/\s+/g, ' ').trim() : ''
-  if (done.ok === true) return { status: 'empty answer', reason }
-  return { status: isText(done.status) ? done.status : 'failed', reason }
+  if (done.ok === true) return { status: 'empty answer', reason, ran: done.ran }
+  return { status: isText(done.status) ? done.status : 'failed', reason, ran: done.ran }
 }
 
 // The end of an attempt whose start failed or threw, before any wait.
 const START_FAILED = { status: 'start failed', reason: '' }
 
-// The line a rescued attempt puts first on its answer: the external pair that did not deliver, why, and the Claude model
-// and effort the task ran on instead. A part the route does not hold is left out, never guessed.
+// The external pairs that ran an attempt, in order, each as `harness model effort`. The run chooses its pair again, so the
+// pair of the plan is only the one the call was launched on (issue 403): it stands for an end that names no pairs, as that
+// of a run that died. `ran` holds pair ids, `harness/model@effort`.
+function ranOf(route, done) {
+  if (Array.isArray(done.ran)) return done.ran.filter(isText).map((id) => id.replace('/', ' ').replace(/@(?=[^@]*$)/, ' '))
+  return route.pair ? [`${route.pair.harness} ${route.pair.model} ${route.pair.effort}`] : []
+}
+
+// The line a rescued attempt puts first on its answer: the external pairs that did not deliver, why, and the Claude model
+// and effort the task ran on instead. A part that neither the end nor the route holds is left out, never guessed.
 function rescueLine(route, end) {
-  const pair = route.pair ? ` on ${route.pair.harness} ${route.pair.model} ${route.pair.effort}` : ''
+  const ran = ranOf(route, end)
+  const pair = ran.length > 0 ? ` on ${ran.join(', then ')}` : ''
   const detail = end.reason !== '' ? `${end.status}: ${end.reason}` : end.status
   const claude = route.claude ? ` ${route.claude.model} ${route.claude.effort}` : ''
   return `Aether: the external attempt${pair} did not deliver (${detail}); this task ran on Claude${claude} instead.`
 }
 
-// The answer handed to the Lead when an external delegate returns BLOCKED or NEEDS_CONTEXT: no other pair and no
-// Claude agent tried the task, followed by the delegate's text (its question and any salvaged patch path).
+// The answer handed to the Lead when an external delegate returns BLOCKED or NEEDS_CONTEXT: the pair that answered, the
+// pairs that tried the task before it, if any, and that no Claude agent did, followed by the delegate's text (its question
+// and any salvaged patch path).
 function blockedText(route, done) {
-  const pair = route.pair ? ` on ${route.pair.harness} ${route.pair.model} ${route.pair.effort}` : ''
-  const head = `Aether: the external delegate${pair} answered BLOCKED; no other pair and no Claude agent tried it.`
+  const ran = ranOf(route, done)
+  const pair = ran.length > 0 ? ` on ${ran[ran.length - 1]}` : ''
+  const others = ran.length > 1 ? `${ran.slice(0, -1).join(', then ')} tried it before, and no Claude agent did` : 'no other pair and no Claude agent tried it'
+  const head = `Aether: the external delegate${pair} answered BLOCKED; ${others}.`
   const body = typeof done.text === 'string' && done.text.trim() !== '' ? done.text : isText(done.reason) ? done.reason : ''
   return body !== '' ? `${head}\n\n${body}` : head
 }

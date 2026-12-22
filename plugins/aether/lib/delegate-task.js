@@ -185,9 +185,9 @@ function defaultPickPair({ dataDir, now, settings, pairs, lanesConfig }) {
       return typeof command === 'string' && lanes.commandInstalled(command)
     },
   }
-  return async (reference, route) => {
+  return async (reference, route, role) => {
     if (!lanesConfig()) return { pick: null, quota: [] }
-    return pairStep(d, settings, { reference, route })
+    return pairStep(d, settings, { reference, route, role })
   }
 }
 
@@ -497,7 +497,7 @@ function nextLaunch(entries, ladder, { firstStep, configDir }) {
 
 // A rejection follows the pair that delivered the answer. A failed external launch can
 // leave a result naming the failed pair even though the native rescue did the work.
-function delegateLevel(r, entries, next, edits) {
+function delegateLevel(r, entries, next, role) {
   const previous = lastOf(entries, isLaunch).entry
   if (previous && !previous.route) return null
   const rows = r.pairs()
@@ -511,9 +511,7 @@ function delegateLevel(r, entries, next, edits) {
     if (id) improvement = levels.afterRejection(r.ladder, levels.authorOf(rows, id))
   }
   const route = levels.levelFor(r.ladder, rows, next.step, improvement, pin)
-  if (!route) return null
-  const role = edits ? 'implementer' : 'reviewer'
-  return { ...route, role }
+  return route ? { ...route, role } : null
 }
 
 // The pair of an unjudged launch: the harness and model of the pair that did the earlier attempt, one effort up when the table
@@ -768,11 +766,12 @@ async function begin(input, deps = {}) {
     const storedEffort = isObject(authorized) && typeof authorized.effort === 'string' ? authorized.effort.trim().toLowerCase() : null
     const ownerEffort = storedEffort !== null && EFFORTS.includes(storedEffort) ? storedEffort : null
     const canRoute = r.settings.lanes && namedAgent(event) === null && r.pickPair && authorized === null && outside === null
+    const role = edits ? 'implementer' : 'reviewer'
     let route = null
     let rung = rungOf(r.ladder, step)
     if (canRoute || lastOf(entries, isLaunch).entry?.route) {
       try {
-        route = delegateLevel(r, entries, next, edits)
+        route = delegateLevel(r, entries, next, role)
         if (route) rung = levels.authorOf(r.pairs(), route.fallback)
       } catch (err) {
         return launchDenied(r, ctx, messageOf(err))
@@ -811,7 +810,9 @@ async function begin(input, deps = {}) {
 
     const correcting = launchKind === 'unjudged'
     const lastResult = lastOf(entries, (e) => e.kind === 'result').entry
-    const previous = correcting && lastResult && isObject(lastResult.pair) && isText(lastResult.pair.id) ? lastResult.pair : null
+    // An attempt that ended blocked left no work to correct, and its line names the pair only to say who answered: the choice
+    // of this launch stands.
+    const previous = correcting && lastResult && lastResult.status !== 'blocked' && isObject(lastResult.pair) && isText(lastResult.pair.id) ? lastResult.pair : null
     let pin = null
 
     const briefRel = path.posix.join('briefs', `${log.fileKey(session, id)}-${launchAttempt}.md`)
@@ -821,7 +822,7 @@ async function begin(input, deps = {}) {
     let external = null
     // A task the owner placed on a model runs on Claude in every attempt: the pair choice is not asked for it (spec 021).
     if (canRoute) {
-      const chosen = await r.pickPair({ model: rung.model, effort: rung.effort }, route)
+      const chosen = await r.pickPair({ model: rung.model, effort: rung.effort }, route, role)
       if (chosen && typeof chosen.error === 'string') notes.push(`Aether delegate task ${id}: the pair choice failed (${chosen.error}); this attempt runs on Claude.`)
       pick = chosen && isObject(chosen.pick) ? chosen.pick : null
       let alternates = alternatesOf(chosen && chosen.quota, r.pairs)
@@ -1158,4 +1159,4 @@ async function verdict(input, deps = {}) {
   }
 }
 
-module.exports = { parseBrief, ownsProblem, ownsFixOf, editsOf, unitOf, READ_ONLY_OWNS, begin, verdict, closeReadOnly, ignoreOf, findingsSection }
+module.exports = { parseBrief, ownsProblem, ownsFixOf, editsOf, unitOf, READ_ONLY_OWNS, begin, verdict, closeReadOnly, ignoreOf, findingsSection, pathWord }

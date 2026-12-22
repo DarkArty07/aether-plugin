@@ -419,6 +419,29 @@ test('when the raised pair cannot serve the unjudged launch keeps the earlier pa
   assert.deepEqual([none.file.rung.model, none.file.rung.effort, none.file.pin], ['claude-sonnet-5-5', 'medium', null])
 })
 
+test('an unjudged launch after a BLOCKED takes the pair the choice makes: its line says who answered, not whose work to correct (issue 403)', async (t) => {
+  const quota = [{ id: SONNET_PICK.id, outcome: 'picked' }, { id: 'agy/gemini-4-hydrogen@high', outcome: 'next', rank: 2 }]
+  const { deps, dataDir } = world(t, { settings: EXTERNAL, pick: SONNET_PICK, quota })
+  const brief = BRIEF('t1', 'AETHER-OWNS: src/**\n')
+  await task.begin(call(brief), deps)
+  log.appendEntry(dataDir, { kind: 'result', task: 't1', attempt: 1, session: 's1', time: 5000, ok: false, status: 'blocked', pair: HYDROGEN_MEDIUM, checks: null })
+  const plan = await task.begin(call(brief), deps)
+  assert.deepEqual([plan.kind, plan.external.pin, plan.external.pair.model], ['unjudged', null, 'claude-sonnet-5-5'])
+})
+
+test('the choice of a pair is asked with what the task does, with a route and without one (issue 403)', async (t) => {
+  const { deps } = world(t, { settings: EXTERNAL })
+  const asked = []
+  const pickPair = async (reference, route, role) => (asked.push([route === null ? null : route.role, role]), { pick: null, quota: [] })
+  for (const [id, more, role] of [['w1', 'AETHER-OWNS: src/**\n', 'implementer'], ['r1', '', 'reviewer']]) {
+    // A task whose first launch had superdelegation off never gets a route.
+    await task.begin(call(BRIEF(`${id}-old`, more)), { ...deps, settings: NATIVE })
+    await task.begin(call(BRIEF(`${id}-old`, more)), { ...deps, pickPair })
+    await task.begin(call(BRIEF(id, more)), { ...deps, pickPair })
+    assert.deepEqual(asked.splice(0), [[null, role], [role, role]], id)
+  }
+})
+
 test('a read-only task has no edits; with no pair it runs on Claude at the model of its step (E11, R14)', async (t) => {
   const readOnly = world(t, { settings: EXTERNAL, pick: GROK })
   assert.equal((await task.begin(call(BRIEF('r1')), readOnly.deps)).external.edits, false)

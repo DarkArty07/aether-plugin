@@ -17,8 +17,8 @@ const last = (list) => list[list.length - 1]
 // Where a task of the log ran, by what came after its latest launch (an earlier attempt's pair says nothing of a later
 // one that ran on Claude). A read-only external attempt writes `outcome` entries; one that ended ok ran on its pair. An
 // editing one writes only a `result`, whose `pair` says where it ran. An external attempt that did not end ok was rerun
-// on Claude (the step's model, the launch's effort) and the row says why in `fallback`; a launch with neither ran on
-// Claude, rewritten.
+// on Claude (the step's model, the launch's effort) and the row says why in `fallback`; one that ended `blocked` was not:
+// it ran on the pair that answered, and nothing reran it (issue 403). A launch with neither ran on Claude, rewritten.
 function rowOfTask(id, entries, ladder = loadLadder()) {
   const launches = entries.filter(isLaunch)
   const first = launches[0]
@@ -40,7 +40,7 @@ function rowOfTask(id, entries, ladder = loadLadder()) {
     if (status === 'ok') ranOn = { harness: outcome.harness, model: outcome.model, effort: outcome.effort }
   } else if (result) {
     status = result.ok === true && result.pair ? 'ok' : result.status || 'failed'
-    if (status === 'ok') ranOn = { harness: result.pair.harness, model: result.pair.model, effort: result.pair.effort }
+    if (status === 'ok' || (status === 'blocked' && result.pair)) ranOn = { harness: result.pair.harness, model: result.pair.model, effort: result.pair.effort }
     if (isText(result.reason)) reason = result.reason
   }
   const external = outcome !== null || result !== null

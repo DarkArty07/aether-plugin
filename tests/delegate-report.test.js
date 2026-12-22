@@ -126,6 +126,17 @@ test('an editing task has no outcome: where it ran comes from its result (issue 
   assert.deepEqual([rows.rescued.applied, rows.rescued.ranOn.harness, rows.rescued.ranOn.model, rows.rescued.fallback], ['external', 'claude', 'haiku', 'external no-candidate'])
 })
 
+test('an editing task whose external pair answered BLOCKED ran on that pair, not on Claude (issue 403)', (t) => {
+  const dataDir = tempDir(t, 'aether-data-')
+  const edit = (task) => at({ kind: 'launch', task, step: 'haiku-high', attempt: 1, launchKind: 'first', description: `d-${task}`, effort: 'high', edits: true })
+  const blocked = (task, pair) => at({ kind: 'result', task, attempt: 1, ok: false, status: 'blocked', reason: 'Need src/other.js', pair })
+  const PAIR = { id: 'codex/gpt-6.2-sol@low', harness: 'codex', model: 'gpt-6.2-sol', effort: 'low' }
+  for (const entry of [edit('named'), blocked('named', PAIR), edit('older'), blocked('older', null)]) log.appendEntry(dataDir, entry)
+  const rows = Object.fromEntries(delegatesReport({ dataDir }).delegations.map((d) => [d.id, d]))
+  assert.deepEqual([rows.named.applied, rows.named.ranOn, rows.named.fallback], ['external', { harness: 'codex', model: 'gpt-6.2-sol', effort: 'low' }, 'external blocked: Need src/other.js'])
+  assert.equal(rows.older.ranOn.harness, 'claude', 'a line written before the pair was kept reads as it did')
+})
+
 test('a later attempt that ran on Claude is not credited to the pair of an earlier one (issue 86)', (t) => {
   const dataDir = tempDir(t, 'aether-data-')
   const first = launch('up', 'haiku', 1, 'first')

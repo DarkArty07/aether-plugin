@@ -55,6 +55,18 @@ delete process.env.CLAUDE_PLUGIN_OPTION_AUTOISSUE
 delete process.env.CLAUDE_CODE_SESSION_ID
 delete process.env.CODEX_SESSION_ID
 delete process.env.AGY_SESSION_ID
+delete process.env.ANTIGRAVITY_CLI_ALIAS
+delete process.env.GEMINI_CLI
+// A lane closes every git transport (laneEnv in lib/lane-process.js), and a suite that a delegate runs inside one inherits
+// that through GIT_CONFIG_COUNT: a fixture that pushes to a repository of its own temporary folder then fails with
+// «transport 'file' not allowed», which is no failure of the change under test (issue #396). The tests, and only they, open
+// `file` again; https, ssh and git stay closed, and what laneEnv gives a lane is not touched.
+const GIT_SETTINGS = Number(process.env.GIT_CONFIG_COUNT)
+if (GIT_SETTINGS === 1 && process.env.GIT_CONFIG_KEY_0 === 'protocol.allow' && process.env.GIT_CONFIG_VALUE_0 === 'never') {
+  process.env[`GIT_CONFIG_KEY_${GIT_SETTINGS}`] = 'protocol.file.allow'
+  process.env[`GIT_CONFIG_VALUE_${GIT_SETTINGS}`] = 'always'
+  process.env.GIT_CONFIG_COUNT = String(GIT_SETTINGS + 1)
+}
 
 // The owner's real home comes from the account, not from HOME, and is read before HOME moves. A test must never write
 // under it: the Claude config folder and the home point at a temporary folder (removed when the process exits), so the

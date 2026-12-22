@@ -317,6 +317,39 @@ test('the rescue line names the pair the plan holds in plan.external.pair, not a
   assert.equal(result.answer, 'from the model\n\nAether: the external attempt on muse muse-2 high did not deliver (off: quota gone); this task ran on Claude haiku high instead.')
 })
 
+// The answer of the agent of an external delegate launched on codex gpt-6.2-sol low, whose wait ends as `done` says.
+async function answerOf(done) {
+  const pair = { harness: 'codex', model: 'gpt-6.2-sol', effort: 'low' }
+  const { $ } = make({ begin: [{ ...PLAN, external: { ...EXTERNAL, pair } }], start: [{ started: true, id: 't1', pid: 1 }], wait: [{ done: true, ok: false, text: null, ...done }], answer: [{ recorded: true }] })
+  const delegates = createDelegates()
+  await delegates.toolCall($, EV, recorder().next, CTX)
+  delegates.bind($, { ...EV, model: 'haiku', effort: 'high' }, 'agent-1', CTX)
+  const { result } = await collect(delegates.step($, { index: 0, agentId: 'agent-1', turnId: 't' }, () => streamed({ answer: 'from the model', stopReason: 'end_turn' }), CTX))
+  return result.answer
+}
+
+test('a BLOCKED names the pair that answered it, not the one the call was launched on (#403)', async () => {
+  const blocked = { status: 'blocked', text: 'Need src/other.js in Owns.' }
+  assert.equal(
+    await answerOf({ ...blocked, ran: ['codex/gpt-6.1-terra@medium'] }),
+    'Aether: the external delegate on codex gpt-6.1-terra medium answered BLOCKED; no other pair and no Claude agent tried it.\n\nNeed src/other.js in Owns.',
+  )
+  assert.equal(
+    await answerOf({ ...blocked, ran: ['agy/gemini-4-neon@low', 'codex/gpt-6.1-terra@low', 'grok/grok-4.7@high'] }),
+    'Aether: the external delegate on grok grok-4.7 high answered BLOCKED; agy gemini-4-neon low, then codex gpt-6.1-terra low tried it before, and no Claude agent did.\n\nNeed src/other.js in Owns.',
+  )
+  // A result that names no pairs, as one an earlier version wrote: the pair of the launch is all there is to name.
+  assert.match(await answerOf(blocked), /^Aether: the external delegate on codex gpt-6\.2-sol low answered BLOCKED; no other pair /)
+})
+
+test('a rescue names the pairs that did not deliver, and none when none ran (#403)', async () => {
+  const line = (on) => `from the model\n\nAether: the external attempt${on} did not deliver (no-candidate: quota gone); this task ran on Claude haiku high instead.`
+  const failed = { status: 'no-candidate', reason: 'quota gone' }
+  assert.equal(await answerOf({ ...failed, ran: ['codex/gpt-6.1-terra@low', 'agy/gemini-4-neon@low'] }), line(' on codex gpt-6.1-terra low, then agy gemini-4-neon low'))
+  assert.equal(await answerOf({ ...failed, ran: [] }), line(''))
+  assert.equal(await answerOf(failed), line(' on codex gpt-6.2-sol low'), 'an end that says nothing of its pairs leaves the pair of the launch')
+})
+
 test('a read-only delegate on Claude goes through the model untouched, and its last answer is recorded with no model request of the mod (R6)', async () => {
   const { $, calls } = make({ begin: [{ ...PLAN, answerOf: { task: 't1', attempt: 1 } }], answer: [{ recorded: true }] })
   const delegates = createDelegates()
