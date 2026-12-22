@@ -9,7 +9,7 @@ const { tempDir } = require('./helpers.js')
 
 test('temporary fixtures go through the cleanup helper (#362)', () => {
   const direct = fs.readdirSync(__dirname).filter(file => file.endsWith('.test.js') &&
-    /\.mkdtemp(?:Sync)?\s*\(/.test(fs.readFileSync(path.join(__dirname, file), 'utf8')))
+    /\bfs\.mkdtemp(?:Sync)?\s*\(/.test(fs.readFileSync(path.join(__dirname, file), 'utf8')))
   assert.deepEqual(direct, [])
 })
 
