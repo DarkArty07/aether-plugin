@@ -34,3 +34,20 @@ test('a failed test leaves neither its fixtures nor an isolated home behind (#36
   assert.match(child.stdout, /intentional fixture failure/)
   assert.deepEqual(fs.readdirSync(scratch), [])
 })
+
+test('the suite wrapper cleans abandoned child output and preserves failure status (#362)', t => {
+  const scratch = tempDir(t)
+  const file = path.join(scratch, 'crash.test.js')
+  fs.writeFileSync(file, [
+    "const temp = require('node:os').tmpdir()",
+    "require('node:fs').writeFileSync(require('node:path').join(temp, 'unfinished'), 'x')",
+    "process.exitCode = 1",
+  ].join('\n'))
+  const env = { ...process.env, TMPDIR: scratch, TMP: scratch, TEMP: scratch }
+  delete env.NODE_TEST_CONTEXT
+  const runner = require.resolve('../scripts/run-tests.js')
+  const child = spawnSync(process.execPath, ['-e', 'require(process.argv[1]).run([process.argv[2]])', runner, file], { env, encoding: 'utf8' })
+  assert.equal(child.status, 1)
+  assert.match(child.stdout, /crash\.test\.js/)
+  assert.deepEqual(fs.readdirSync(scratch), ['crash.test.js'])
+})

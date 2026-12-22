@@ -18,7 +18,7 @@ The plugins are `plugins/aether/` and `plugins/aether-ext/`, and the repository'
 
 That loads the tree for one session, in place of the installed release; with the launcher it is `aether-lead --plugin-dir <worktree>/plugins/aether`. Its data goes to `~/.claude/plugins/data/aether-inline/`, and its options are set apart, under `pluginConfigs["aether@inline"]` in your settings. The bins of a branch run by path: `node <worktree>/plugins/aether/bin/aether-plan check <plan>`.
 
-    npm test              # node --test "tests/*.test.js": bins, libraries, workflow scenarios and the fake model
+    npm test              # scripts/run-tests.js isolates node --test "tests/*.test.js" and the fake model in a temporary directory
     npm run test:mod      # claude plugin test plugins/aether and plugins/aether-ext: the mods (usage meter, ops and delegation; the second plugin's tests)
     npm run validate      # node scripts/validate.js: claude plugin validate --strict on plugins/aether, plugins/aether-ext and the marketplace
     npm run check         # all three

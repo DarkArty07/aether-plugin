@@ -16,7 +16,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
-const { makeRepo, runBin } = require('./helpers.js')
+const { makeRepo, runBin, tempDir } = require('./helpers.js')
 
 // Exercise the 1.0.0 routing scenarios with a reachable external Judge and Reviewer.
 // Latest-catalog coverage lives in neon-placement and levels.
@@ -46,7 +46,7 @@ const refuse = (extra = []) => [...extra, `FAKE-AGY: exit-error ${REFUSAL}`, 'FA
 const DONE = JSON.stringify({ status: 'DONE', summary: 'Wrote it.', head: '', tests: '1/1 pass', concerns: '', question: '' })
 const APPROVE = JSON.stringify({ verdict: 'approve', findings: [], openQuestions: [] })
 const flags = (digest) => ['--role', 'implementer', '--task', 'task-1', '--model', 'gemini-4-hydrogen', '--effort', 'xhigh', '--digest', digest]
-const tmp = () => require('./helpers.js').tempDir(test, 'aether-refusal-')
+const tmp = () => tempDir(test, 'aether-refusal-')
 // What the fake agy's /usage reports so that Gemini's weekly window resets before the Claude and GPT one: Neon takes
 // the Judge, as it does when the quota that renews first is Gemini's.
 const geminiFirst = () => ({
