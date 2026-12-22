@@ -133,3 +133,11 @@ test('067 R11: la ayuda del lanzador (sus comentarios) nombra el 272000 de Astra
   assert.match(help, /200000/)
   assert.doesNotMatch(text, /router/i)
 })
+
+test('only the external launcher disables prompt suggestions for its child (#367)', () => {
+  for (const env of [GOOD, { ...GOOD, CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true' }]) {
+    const sb = sandbox(['aeth'])
+    assert.equal(run(sb, env).status, 0)
+    assert.ok(logged(sb).includes('ENV:CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false'))
+  }
+})

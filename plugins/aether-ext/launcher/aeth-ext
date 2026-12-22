@@ -33,6 +33,8 @@ else
 fi
 export AETH_EXT_SESSION=1
 export CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0
+# Disable predictions only in this launcher process and its children (issue 367).
+export CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false
 AETHER_IRREVERSIBLE="${AETHER_IRREVERSIBLE:-enforce}"
 export AETHER_IRREVERSIBLE
 exec "$LAUNCHER" "$@"
