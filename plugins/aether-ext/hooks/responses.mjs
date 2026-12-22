@@ -5,6 +5,20 @@ export const RESPONSES_MODEL = 'gpt-6.3-astra'
 const TARGET_OWNER = 'aether-router'
 
 const IMAGE_FORMATS = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+// The types a notice names for a URL. An image type here is not a promise that the model takes it: IMAGE_FORMATS is.
+const IMAGE_MIME_BY_EXTENSION = new Map([
+  ['png', 'image/png'],
+  ['jpg', 'image/jpeg'],
+  ['jpeg', 'image/jpeg'],
+  ['gif', 'image/gif'],
+  ['webp', 'image/webp'],
+  ['bmp', 'image/bmp'],
+  ['svg', 'image/svg+xml'],
+  ['tif', 'image/tiff'],
+  ['tiff', 'image/tiff'],
+  ['avif', 'image/avif'],
+  ['heic', 'image/heic'],
+])
 const DOCUMENT_MIME_BY_EXTENSION = new Map([
   ['pdf', 'application/pdf'],
   ['txt', 'text/plain'],
@@ -13,6 +27,7 @@ const DOCUMENT_MIME_BY_EXTENSION = new Map([
   ['json', 'application/json'],
   ['html', 'text/html'],
 ])
+const TEXT_TYPE = /^(?:text\/|application\/json$)/
 
 export function isCompatibleRow(models, id) {
   return Array.isArray(models) && models.some((row) => row && row.id === id && row.owned_by === TARGET_OWNER)
@@ -177,7 +192,10 @@ function convertImage(block, images) {
   if (images && source.type === 'base64' && IMAGE_FORMATS.includes(source.media_type)) {
     return { parts: [{ type: 'input_image', image_url: `data:${source.media_type};base64,${source.data}` }], notices: [] }
   }
-  const notice = `[aether-ext notice: an image of type ${source.media_type || 'unknown'} was not sent: only png, jpeg, gif and webp images reach this model.]`
+  const type = source.media_type || typeOfUrl(source.url, IMAGE_MIME_BY_EXTENSION) || 'unknown'
+  // The format is the reason only for a model that receives images; without that capability no format would do.
+  const reason = images ? 'only png, jpeg, gif and webp images reach this model' : 'this model does not receive images'
+  const notice = `[aether-ext notice: an image of type ${type} was not sent: ${reason}.]`
   return { parts: [{ type: 'input_text', text: notice }], notices: [notice] }
 }
 
@@ -201,8 +219,11 @@ function convertDocument(block, position) {
     return { parts, notices }
   }
   const name = block.title || block.name || 'untitled'
-  const mediaType = source.media_type || mediaTypeOfUrl(source.url)
-  const notice = `[aether-ext notice: the document "${name}" (${mediaType}) was not sent: only text documents reach this model.]`
+  const mediaType = source.media_type || typeOfUrl(source.url, DOCUMENT_MIME_BY_EXTENSION) || 'application/octet-stream'
+  // The type of a text document is right for this model: when only its URL came, what is missing is its content.
+  const onlyUrl = source.type === 'url' && TEXT_TYPE.test(mediaType)
+  const reason = onlyUrl ? 'only its URL was given, without its content' : 'only text documents reach this model'
+  const notice = `[aether-ext notice: the document "${name}" (${mediaType}) was not sent: ${reason}.]`
   return { parts: [{ type: 'input_text', text: notice }], notices: [notice] }
 }
 
@@ -210,9 +231,10 @@ function textOf(text) {
   return { parts: [{ type: 'input_text', text }], notices: [] }
 }
 
-function mediaTypeOfUrl(url) {
+// The type that a table gives to the extension of a URL, or undefined.
+function typeOfUrl(url, types) {
   const match = typeof url === 'string' ? /\.([a-z0-9]+)(?:[?#]|$)/i.exec(url) : null
-  return (match && DOCUMENT_MIME_BY_EXTENSION.get(match[1].toLowerCase())) || 'application/octet-stream'
+  return match ? types.get(match[1].toLowerCase()) : undefined
 }
 
 // Decoder for the Responses event stream. Same feed/finish contract as createSseDecoder in protocol.mjs.

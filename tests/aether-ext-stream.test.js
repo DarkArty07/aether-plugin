@@ -512,6 +512,40 @@ test('067 R13: un 400 «prompt is too long» en Responses marca contextExceeded,
   assert.equal(errors[0].contextExceeded, true)
 })
 
+test('331: un desborde de contexto dentro de un flujo 200 de Responses se marca como el de un 400; Messages conserva su criterio', async () => {
+  const message = 'prompt is too long: 300000 tokens > 272000 maximum'
+  const reply = (text) => (req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end(text)
+  }
+  for (const event of [['response.failed', { response: { error: { message } } }], ['error', { error: { message } }]]) {
+    const s = await serve(reply(rsse([event])))
+    const e = failed(await run(rpayload(s.port)), s.host)
+    s.server.close()
+    assert.equal(e.message, `${s.host}: ${message}`)
+    assert.equal(e.contextExceeded, true, event[0])
+  }
+  const other = await serve(reply(rsse([['response.failed', { response: { error: { message: 'overloaded' } } }]])))
+  assert.equal(failed(await run(rpayload(other.port)), other.host).contextExceeded, undefined)
+  other.server.close()
+  const messages = await serve(reply(sse([['error', { error: { message } }]])))
+  assert.equal(failed(await run(payload(messages.port)), messages.host).contextExceeded, undefined)
+  messages.server.close()
+})
+
+test('395: si las reglas del modelo no dan imágenes, el aviso del hijo y la petición dicen la capacidad y el tipo de la URL', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-rules-'))
+  fs.mkdirSync(path.join(root, 'config'))
+  fs.writeFileSync(path.join(root, 'config', 'sanitize.json'), '{"models":{}}')
+  const s = await serve(rok)
+  const image = { type: 'image', source: { type: 'url', url: 'https://x.test/y.png' } }
+  const r = await run(rpayload(s.port, { pluginRoot: root, messages: [{ role: 'user', content: [image] }] }))
+  s.server.close()
+  const NOTICE = '[aether-ext notice: an image of type image/png was not sent: this model does not receive images.]'
+  assert.deepEqual(r.lines.filter((l) => l.kind === 'notice'), [{ kind: 'notice', text: NOTICE }])
+  assert.deepEqual(JSON.parse(s.seen[0].body).input[0].content, [{ type: 'input_text', text: NOTICE }])
+})
+
 test('067 R17: config/sanitize.json deja pasar las imágenes de gpt-6.3-astra', () => {
   const table = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'config', 'sanitize.json'), 'utf8'))
   assert.equal(table.models['gpt-6.3-astra'].images, true)

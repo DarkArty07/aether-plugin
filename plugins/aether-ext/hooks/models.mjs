@@ -67,12 +67,12 @@ function fetchModels(url, origUrl, key, { timeoutMs, maxBytes }) {
     req = transport.request(url, { method: 'GET', headers, agent: false }, (res) => {
       const code = res.statusCode || 0
       if (code >= 300 && code < 400) {
-        res.resume()
+        res.destroy()
         done({ ok: false, message: clean(`endpoint answered with a redirect (${code})`) })
         return
       }
       if (code !== 200) {
-        res.resume()
+        res.destroy()
         done({ ok: false, message: clean(`endpoint answered ${code}`) })
         return
       }
@@ -147,6 +147,9 @@ async function main() {
     fail('the Messages URL path does not end in /messages')
     return
   }
+  // A user and a password in the url are never sent, as in stream.mjs: Node would make an Authorization header of them.
+  url.username = ''
+  url.password = ''
   const key = typeof input.key === 'string' && input.key.length > 0 ? input.key : undefined
   const limits = clampModelsLimits(input.timeoutMs, input.maxBytes)
   const outcome = await fetchModels(url, origUrl, key, limits)

@@ -614,6 +614,30 @@ test('a message that ends up with no content is dropped from the request', async
   assert.deepEqual(out, [{ role: 'user', content: 'hi' }])
 })
 
+test('331: ningún bloque de texto vacío sale en la petición, y el mensaje que se queda solo con ellos no se envía', async () => {
+  const { sanitizeMessages } = await load()
+  const call = { type: 'tool_use', id: 't1', name: 'Bash', input: {} }
+  const empty = { type: 'text', text: '' }
+  const out = sanitizeMessages([
+    { role: 'user', content: 'hi' },
+    { role: 'assistant', content: [empty] },
+    { role: 'assistant', content: [empty, call] },
+    { role: 'user', content: [
+      { type: 'tool_result', tool_use_id: 't1', content: [empty, { type: 'text', text: 'out' }] },
+      { type: 'tool_result', tool_use_id: 't2', content: [empty] },
+      { type: 'text' },
+    ] },
+  ], 'ext-model')
+  assert.deepEqual(out, [
+    { role: 'user', content: 'hi' },
+    { role: 'assistant', content: [call] },
+    { role: 'user', content: [
+      { type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'out' }] },
+      { type: 'tool_result', tool_use_id: 't2', content: '' },
+    ] },
+  ])
+})
+
 test('COMPACT_PROMPT uses the neutral voice and asks for what the Lead needs to go on', async () => {
   const { COMPACT_PROMPT } = await load()
   assert.doesNotMatch(COMPACT_PROMPT, /refuse|policy|anthropic|claude/i)
@@ -705,6 +729,7 @@ test('067 R15: el presupuesto es la mitad de la ventana en tokens, a 3 caractere
   const { compactBudgetChars, COMPACT_PROTECTED_PAIRS } = await load()
   assert.equal(compactBudgetChars(272000), 408000)
   assert.equal(compactBudgetChars(200001), 300000)
+  for (const ctx of [undefined, null, '272000', NaN, Infinity, 0, -1]) assert.equal(compactBudgetChars(ctx), 300000, `${ctx} cuenta como 200000`)
   assert.equal(COMPACT_PROTECTED_PAIRS, 6)
 })
 

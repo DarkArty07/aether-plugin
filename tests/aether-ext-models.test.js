@@ -195,6 +195,45 @@ test('R45: fetchModels fails at once when a 200 answer is cut before it complete
   assert.match(err.message, /cut|closed|connection/i)
 })
 
+// Node da a una respuesta cortada un error además de su cierre, y con el error basta para que el lector termine: la
+// prueba de arriba pasa sin la guarda del cierre. Esta precarga calla ese error en el hijo y deja solo el cierre.
+function silentCut() {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ext-silent-cut-')), 'preload.cjs')
+  fs.writeFileSync(file, `'use strict'
+const { IncomingMessage } = require('node:http')
+const emit = IncomingMessage.prototype.emit
+IncomingMessage.prototype.emit = function (name, ...args) {
+  return name === 'error' ? false : emit.call(this, name, ...args)
+}
+`)
+  return { NODE_OPTIONS: `--require "${file}"` }
+}
+
+test('333: una respuesta 200 cortada que no da error de flujo falla por su cierre, sin esperar al límite de tiempo', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json', 'content-length': 4096 })
+    res.write('{"data":[{"id":"m1"')
+    setTimeout(() => req.socket.destroy(), 20)
+  })
+  const r = await run({ url: `http://${s.host}/v1/messages`, key: KEY, timeoutMs: 3000 }, silentCut())
+  s.server.close()
+  assert.equal(assertFailedCleanly(r).message, 'endpoint closed the model list before its end')
+})
+
+test('331: el usuario y la contraseña de la URL no se envían al pedir la lista de modelos, con clave o sin ella', async () => {
+  const s = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end('{"data":[{"id":"m1"}]}')
+  })
+  const url = `http://ext-user:ext-pass@${s.host}/v1/messages`
+  const open = await run({ url })
+  const keyed = await run({ url, key: KEY })
+  s.server.close()
+  for (const r of [open, keyed]) assert.deepEqual(r.lines, [{ kind: 'models', models: [{ id: 'm1' }] }])
+  assert.equal(s.seen[0].headers.authorization, undefined)
+  assert.equal(s.seen[1].headers.authorization, `Bearer ${KEY}`)
+})
+
 test('067 R6: el hijo de modelos entrega owned_by de cada fila', async () => {
   const s = await serve((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -204,3 +243,22 @@ test('067 R6: el hijo de modelos entrega owned_by de cada fila', async () => {
   s.server.close()
   assert.deepEqual(r.lines, [{ kind: 'models', models: [{ id: 'gpt-6.3-astra', context_length: 872000, owned_by: 'aether-router' }, { id: 'm2' }] }])
 })
+
+for (const status of [302, 404]) {
+  test('a ' + status + ' with an unfinished body releases the model reader (#423)', async (t) => {
+    let expired = false
+    const s = await serve((req, res) => {
+      res.writeHead(status, { 'content-type': 'text/plain' })
+      res.write(KEY)
+      const stop = setTimeout(() => {
+        expired = true
+        res.destroy()
+      }, 3000)
+      res.once('close', () => clearTimeout(stop))
+    })
+    t.after(() => s.server.close())
+    const result = await run({ url: 'http://' + s.host + '/v1/messages', key: KEY, timeoutMs: 500 })
+    assert.match(assertFailedCleanly(result).message, new RegExp(String(status)))
+    assert.equal(expired, false, 'the client should close the socket before the server gives up')
+  })
+}

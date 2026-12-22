@@ -156,7 +156,11 @@ export const BUILTIN_TOOL_SCHEMAS = {
   ),
 }
 
-function splitTopLevelUnion(typeStr) {
+const isStringLiteral = (type) => /^"[^"]*"$/.test(type) || /^'[^']*'$/.test(type)
+
+// The members of a union, split at its top-level bars. In the built-in tool types a comment is copied without reading
+// it: an apostrophe in the comment of a nested member opens no literal. The MCP types keep the split they always had.
+function splitTopLevelUnion(typeStr, opts) {
   const parts = []
   let depth = 0
   let cur = ''
@@ -166,6 +170,13 @@ function splitTopLevelUnion(typeStr) {
     if (quote) {
       cur += ch
       if (ch === quote && typeStr[i - 1] !== '\\') quote = null
+      continue
+    }
+    if (opts.builtin === true && typeStr.startsWith('/*', i)) {
+      const close = typeStr.indexOf('*/', i + 2)
+      const next = close === -1 ? typeStr.length : close + 2
+      cur += typeStr.slice(i, next)
+      i = next - 1
       continue
     }
     if (ch === '"' || ch === "'") {
@@ -189,7 +200,7 @@ function splitTopLevelUnion(typeStr) {
 // Only the built-in tool types (`opts.builtin`) drop the `undefined` members of a union before deciding: an
 // optional argument is written `"a" | "b" | undefined` there, and it means "a or absent", not "anything".
 function unionSchema(union) {
-  const literals = union.filter((p) => /^"[^"]*"$/.test(p) || /^'[^']*'$/.test(p))
+  const literals = union.filter(isStringLiteral)
   if (literals.length === union.length) {
     return { type: 'string', enum: literals.map((s) => s.slice(1, -1)) }
   }
@@ -200,6 +211,12 @@ function unionSchema(union) {
     return { type: 'array' }
   }
   return {}
+}
+
+// The T of `T[]`, without the parentheses that a union needs there.
+function elementType(list) {
+  const element = list.slice(0, -2).trim()
+  return element.startsWith('(') && element.endsWith(')') ? element.slice(1, -1) : element
 }
 
 export function tsTypeToJsonSchema(raw, opts = {}) {
@@ -213,12 +230,21 @@ export function tsTypeToJsonSchema(raw, opts = {}) {
   if (t === 'boolean[]') return { type: 'array', items: { type: 'boolean' } }
   if (t === '{}') return { type: 'object', additionalProperties: true }
 
-  const union = splitTopLevelUnion(t)
+  const union = splitTopLevelUnion(t, opts)
   if (union.length > 1) {
     const members = opts.builtin === true ? union.filter((p) => p !== 'undefined') : union
     if (members.length === 0) return {}
     if (members.length === 1) return tsTypeToJsonSchema(members[0], opts)
     return unionSchema(members)
+  }
+
+  // What dropping `undefined` can leave alone, in the built-in types only: one literal (a string is an enum of one value,
+  // a number or a boolean only its type) and `T[]` of any T. An MCP schema with either of them stays as it was.
+  if (opts.builtin === true) {
+    if (isStringLiteral(t)) return { type: 'string', enum: [t.slice(1, -1)] }
+    if (t === 'true' || t === 'false') return { type: 'boolean' }
+    if (/^-?\d+(?:\.\d+)?$/.test(t)) return { type: 'number' }
+    if (t.endsWith('[]')) return { type: 'array', items: tsTypeToJsonSchema(elementType(t), opts) }
   }
 
   if (t.startsWith('Array<') && t.endsWith('>')) {

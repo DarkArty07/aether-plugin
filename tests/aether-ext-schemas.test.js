@@ -171,6 +171,88 @@ test('067 R8: en tipos de builtins una unión con undefined no se vuelve {} y lo
   assert.deepEqual(agent.properties.isolation, { type: 'string', enum: ['worktree', 'remote'] })
 })
 
+// Un elemento de arreglo con lo que hacía perder el tipo: un literal solo, un opcional que admite undefined y un
+// comentario con un apóstrofo suelto.
+const ELEMENT = `{
+        tool: "Bash"
+        /** The user's own words, e.g. "run tests" */
+        prompt: string
+        scope?: "once" | undefined
+      }`
+const ELEMENT_SCHEMA = {
+  type: 'object',
+  properties: {
+    tool: { type: 'string', enum: ['Bash'] },
+    prompt: { type: 'string', description: 'The user\'s own words, e.g. "run tests"' },
+    scope: { type: 'string', enum: ['once'] },
+  },
+  required: ['tool', 'prompt'],
+}
+
+test('395: en builtins, un literal solo conserva su enum y un arreglo de objetos sus elementos, también al quitar undefined', async () => {
+  const { tsTypeToJsonSchema } = await load()
+  const builtin = (type) => tsTypeToJsonSchema(type, { builtin: true })
+  const bash = { type: 'string', enum: ['Bash'] }
+  for (const type of ['"Bash" | undefined', 'undefined | "Bash"', "'Bash' | undefined", '"Bash"']) assert.deepEqual(builtin(type), bash, type)
+  for (const type of ['true | undefined', 'false']) assert.deepEqual(builtin(type), { type: 'boolean' }, type)
+  for (const type of ['5 | undefined', '-1.5']) assert.deepEqual(builtin(type), { type: 'number' }, type)
+  for (const list of [`Array<${ELEMENT}>`, `${ELEMENT}[]`]) {
+    for (const type of [list, `${list} | undefined`, `undefined | ${list}`]) {
+      assert.deepEqual(builtin(type), { type: 'array', items: ELEMENT_SCHEMA }, type)
+    }
+  }
+  assert.deepEqual(builtin('Array<"Bash"> | undefined'), { type: 'array', items: bash })
+  assert.deepEqual(builtin('("a" | "b")[] | undefined'), { type: 'array', items: { type: 'string', enum: ['a', 'b'] } })
+  assert.deepEqual(builtin('string[][] | undefined'), { type: 'array', items: { type: 'array', items: { type: 'string' } } })
+  assert.deepEqual(builtin(`${ELEMENT} | undefined`), ELEMENT_SCHEMA)
+})
+
+test('395: los mismos tipos dan sus elementos en una herramienta interna y salen como siempre en una herramienta MCP', async () => {
+  const { loadToolSchemas } = await load()
+  const members = `{
+      only?: "Bash" | undefined
+      documented?: Array<${ELEMENT}> | undefined
+      generic?: Array<{
+        tool: "Bash"
+      }> | undefined
+      postfix?: {
+        tool: "Bash"
+      }[] | undefined
+      bare?: "Bash"
+      flag?: true | undefined
+      count?: 5
+      list?: {
+        tool: "Bash"
+      }[]
+    }`
+  const root = tmp()
+  types(
+    root,
+    `declare module 'claude-code' {\n  interface BuiltinToolInputs {\n    Plan: ${members}\n  }\n}\n`,
+    `declare module 'claude-code' {\n  interface McpToolInputs {\n    "mcp__srv__plan": ${members}\n  }\n}\n`,
+  )
+  const schemas = loadToolSchemas(root, '')
+  const bash = { type: 'string', enum: ['Bash'] }
+  const tools = { type: 'array', items: { type: 'object', properties: { tool: bash }, required: ['tool'] } }
+  assert.deepEqual(schemas.get('Plan'), {
+    type: 'object',
+    properties: {
+      only: bash,
+      documented: { type: 'array', items: ELEMENT_SCHEMA },
+      generic: tools,
+      postfix: tools,
+      bare: bash,
+      flag: { type: 'boolean' },
+      count: { type: 'number' },
+      list: tools,
+    },
+  })
+  assert.deepEqual(schemas.get('mcp__srv__plan'), {
+    type: 'object',
+    properties: { only: {}, documented: {}, generic: { type: 'array' }, postfix: { type: 'array' }, bare: {}, flag: {}, count: {}, list: {} },
+  }, 'el esquema MCP no cambia')
+})
+
 test('067 R9: normalizeToolInput quita solo los vacíos que no aplican', async () => {
   const { normalizeToolInput } = await load()
   assert.deepEqual(normalizeToolInput('Agent', { description: 'd', prompt: 'p', isolation: '' }), { description: 'd', prompt: 'p' })

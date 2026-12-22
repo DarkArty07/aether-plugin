@@ -8,13 +8,18 @@ function mediaPlaceholder(type) {
   return type === 'document' ? MEDIA_DOCUMENT : MEDIA_IMAGE
 }
 
+// The text block of a text, or none for an empty text: the endpoint refuses an empty text block.
+function textBlocks(text) {
+  return text === '' ? [] : [{ type: 'text', text }]
+}
+
 // tool_result accepts text or blocks; the endpoint only understands text.
 function toolResultContent(content, media) {
   if (!Array.isArray(content)) return typeof content === 'string' ? content : String(content ?? '')
   const out = []
   for (const c of content) {
     if (!c || typeof c !== 'object') continue
-    if (c.type === 'text') out.push({ type: 'text', text: String(c.text ?? '') })
+    if (c.type === 'text') out.push(...textBlocks(String(c.text ?? '')))
     else if (c.type === 'tool_reference') out.push({ type: 'text', text: `Tool loaded: ${c.tool_name}` })
     else if (c.type === 'image' && media && media.images) out.push(c)
     else if (c.type === 'image' || c.type === 'document') out.push({ type: 'text', text: mediaPlaceholder(c.type) })
@@ -85,7 +90,7 @@ export const COMPACT_PROTECTED_PAIRS = 6
 
 // Characters of the compaction request: half the window, at 3 characters per token. A context that is not a positive finite number counts as 200000.
 export function compactBudgetChars(ctx) {
-  const window = typeof ctx === "number" && Number.isFinite(ctx) && ctx > 0 ? ctx : 200000
+  const window = typeof ctx === 'number' && Number.isFinite(ctx) && ctx > 0 ? ctx : 200000
   return Math.floor(window * 0.5) * 3
 }
 
@@ -426,7 +431,7 @@ export function sanitizeMessages(messages, modelId, media) {
     if (!Array.isArray(content)) return content
     return content.map((c) => (c && c.type === 'text' ? { ...c, text: neutral(c.text) } : c))
   }
-  // A message that ends up with no content is dropped: the endpoint refuses an empty text block.
+  // A message that ends up with no content is dropped, as an empty text block is: the endpoint refuses both.
   return messages.flatMap((m) => {
     if (!Array.isArray(m.content)) {
       const content = neutralContent(m.content)
@@ -436,7 +441,7 @@ export function sanitizeMessages(messages, modelId, media) {
     for (const b of m.content) {
       if (!b || typeof b !== 'object') continue
       if (b.type === 'text') {
-        blocks.push({ type: 'text', text: neutral(String(b.text ?? '')) })
+        blocks.push(...textBlocks(neutral(String(b.text ?? ''))))
       } else if (b.type === 'tool_use') {
         blocks.push({ type: 'tool_use', id: b.id, name: b.name, input: b.input ?? {} })
       } else if (b.type === 'tool_result') {

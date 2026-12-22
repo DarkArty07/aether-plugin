@@ -89,6 +89,8 @@ function sendRequest(url, key, bodyStr, emitLine, wire) {
   return new Promise((resolve) => {
     const host = url.host
     const clean = (text) => scrub(text, key, url)
+    // The overflow check of the wire, for a refused request and for an error that arrives inside a 200 stream.
+    const overflows = wire === 'responses' ? isResponsesContextExceeded : isContextExceeded
     let settled = false
     let responded = false
     const done = (result) => {
@@ -111,7 +113,7 @@ function sendRequest(url, key, bodyStr, emitLine, wire) {
           done({
             ok: false,
             message: clean(`${host} answered ${res.statusCode}: ${excerpt}`),
-            contextExceeded: wire === 'responses' ? isResponsesContextExceeded(res.statusCode, body) : isContextExceeded(res.statusCode, body),
+            contextExceeded: overflows(res.statusCode, body),
             status: res.statusCode,
           })
         })
@@ -122,7 +124,7 @@ function sendRequest(url, key, bodyStr, emitLine, wire) {
       res.on('data', (chunk) => decoder.feed(chunk))
       res.on('end', () => {
         const result = decoder.finish()
-        if (result && result.error) done({ ok: false, message: clean(`${host}: ${result.error}`), contextExceeded: isContextExceeded(res.statusCode, result.error) })
+        if (result && result.error) done({ ok: false, message: clean(`${host}: ${result.error}`), contextExceeded: overflows(res.statusCode, result.error) })
         else done({ ok: true, final: result })
       })
     })

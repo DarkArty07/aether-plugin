@@ -113,7 +113,55 @@ test('067 R17: las imágenes de un mensaje y de un resultado de herramienta lleg
   assert.deepEqual(on.notices, ['[aether-ext notice: an image of type image/bmp was not sent: only png, jpeg, gif and webp images reach this model.]'])
   const off = toResponsesInput([{ role: 'user', content: [png] }], { model: MODEL, images: false, opaque: [] })
   assert.equal(JSON.stringify(off.input).includes('input_image'), false)
-  assert.deepEqual(off.notices, ['[aether-ext notice: an image of type image/png was not sent: only png, jpeg, gif and webp images reach this model.]'])
+  assert.deepEqual(off.notices, ['[aether-ext notice: an image of type image/png was not sent: this model does not receive images.]'])
+})
+
+// The notices of one attachment that is not sent. The request carries the same text in its place.
+async function noticesOf(block, images = true) {
+  const { toResponsesInput } = await load()
+  const { input, notices } = toResponsesInput([{ role: 'user', content: [block] }], { model: MODEL, images, opaque: [] })
+  assert.deepEqual(input[0].content, notices.map((text) => ({ type: 'input_text', text })))
+  return notices
+}
+
+test('395: sin capacidad de imágenes el aviso dice eso, con el tipo de la imagen o el de la extensión de su URL', async () => {
+  const off = (type) => [`[aether-ext notice: an image of type ${type} was not sent: this model does not receive images.]`]
+  for (const [url, type] of [
+    ['https://x.test/y.png', 'image/png'],
+    ['https://x.test/y.jpg', 'image/jpeg'],
+    ['https://x.test/y.JPEG?sig=a.b#z', 'image/jpeg'],
+    ['https://x.test/y.gif#frame', 'image/gif'],
+    ['https://x.test/y.webp', 'image/webp'],
+    ['https://x.test/y.bmp', 'image/bmp'],
+    ['https://x.test/y.svg', 'image/svg+xml'],
+    ['https://x.test/y', 'unknown'],
+    ['https://x.test/y.png/view', 'unknown'],
+    ['https://x.test/y.pdf', 'unknown'],
+  ]) {
+    assert.deepEqual(await noticesOf({ type: 'image', source: { type: 'url', url } }, false), off(type), url)
+  }
+  // The capability is the reason whatever the format is; the format is the reason only for a model that receives images.
+  const bmp = { type: 'image', source: { type: 'base64', media_type: 'image/bmp', data: 'BBBB' } }
+  assert.deepEqual(await noticesOf(bmp, false), off('image/bmp'))
+  assert.deepEqual(await noticesOf(bmp), ['[aether-ext notice: an image of type image/bmp was not sent: only png, jpeg, gif and webp images reach this model.]'])
+})
+
+test('395: un documento de texto del que solo llega la URL avisa que falta su contenido; con otro tipo, el motivo es el tipo', async () => {
+  const document = (source) => ({ type: 'document', title: 'notes', source })
+  const notice = (type, reason) => [`[aether-ext notice: the document "notes" (${type}) was not sent: ${reason}.]`]
+  for (const [url, type] of [
+    ['https://x.test/notes.txt', 'text/plain'],
+    ['https://x.test/README.MD?raw=1', 'text/markdown'],
+    ['https://x.test/t.csv', 'text/csv'],
+    ['https://x.test/d.json', 'application/json'],
+    ['https://x.test/p.html#top', 'text/html'],
+  ]) {
+    assert.deepEqual(await noticesOf(document({ type: 'url', url })), notice(type, 'only its URL was given, without its content'), url)
+  }
+  const wrongType = 'only text documents reach this model'
+  assert.deepEqual(await noticesOf(document({ type: 'url', url: 'https://x.test/d.pdf' })), notice('application/pdf', wrongType))
+  assert.deepEqual(await noticesOf(document({ type: 'url', url: 'https://x.test/d' })), notice('application/octet-stream', wrongType))
+  assert.deepEqual(await noticesOf(document({ type: 'base64', media_type: 'application/pdf', data: 'JVBER' })), notice('application/pdf', wrongType))
 })
 
 test('067 R18: el texto de un documento se conserva y un documento base64 o URL avisa en lugar de un marcador mudo', async () => {
@@ -427,4 +475,78 @@ test('ToolSearch results preserve references and mark unknown blocks', async () 
   assert.equal(result.input[1].output, 'Tool loaded: Read\nTool loaded: Write\n[Block mystery omitted]')
   assert.ok(result.notices.some((notice) => notice.includes('mystery')))
   assert.ok(!JSON.stringify(result).includes('private'))
+})
+
+test('395: un resultado de herramienta con error pasa su texto y su imagen tal cual, sin prefijo ni campo de más', async () => {
+  const { toResponsesInput } = await load()
+  const failed = (tool_use_id, content) => ({ type: 'tool_result', tool_use_id, is_error: true, content })
+  const { input, notices } = toResponsesInput([
+    { role: 'user', content: 'go' },
+    { role: 'assistant', content: ['a', 'b', 'c'].map((id) => ({ type: 'tool_use', id, name: 'Bash', input: {} })) },
+    { role: 'user', content: [
+      failed('a', 'Exit code 1\nboom'),
+      failed('b', [{ type: 'text', text: 'no such ' }, { type: 'text', text: 'file' }]),
+      failed('c', [{ type: 'text', text: 'screen' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }]),
+    ] },
+  ], { model: MODEL, images: true, opaque: [] })
+  assert.deepEqual(notices, [])
+  assert.deepEqual(input.filter((item) => item.type === 'function_call_output'), [
+    { type: 'function_call_output', call_id: 'a', output: 'Exit code 1\nboom' },
+    { type: 'function_call_output', call_id: 'b', output: 'no such file' },
+    { type: 'function_call_output', call_id: 'c', output: [{ type: 'input_text', text: 'screen' }, { type: 'input_image', image_url: 'data:image/png;base64,AAAA' }] },
+  ])
+})
+
+const TURN = {
+  status: 'completed',
+  usage: { input_tokens: 100, output_tokens: 20, input_tokens_details: { cached_tokens: 40 } },
+  output: [REASONING, COMMENT, CALL_A],
+}
+
+test('395: response.done es el mismo terminal que response.completed: elementos, uso, texto, llamada y stop', async () => {
+  const alias = await decode(sse([['response.done', { response: TURN }]]))
+  assert.deepEqual(alias.result, {
+    answer: 'I will look.',
+    toolUses: [{ name: 'Bash', input: { command: 'ls' } }],
+    stopReason: 'tool_use',
+    usage: { input_tokens: 60, cache_read_input_tokens: 40, cache_creation_input_tokens: 0, output_tokens: 20 },
+    items: [REASONING, COMMENT, CALL_A],
+  })
+  assert.deepEqual(alias.emitted.map((event) => event.kind), ['text', 'tool', 'input', 'stop'])
+  assert.deepEqual(alias, await decode(sse([['response.completed', { response: TURN }]])))
+})
+
+test('395: [DONE] se ignora: no estropea un flujo completo ni cierra uno que no tuvo terminal', async () => {
+  const body = sse([done(0, COMMENT), completed()])
+  const clean = await decode(body)
+  assert.equal(clean.result.answer, 'I will look.')
+  for (const ending of ['data: [DONE]', 'data: [DONE]\n', 'data: [DONE]\n\n', 'data:[DONE]\r\n\r\n']) {
+    for (const size of [1, 5, Infinity]) assert.deepEqual(await decode(body + ending, size), clean, JSON.stringify(ending))
+  }
+  const open = await decode(sse([done(0, COMMENT)]) + 'data: [DONE]\n\n')
+  assert.deepEqual(open.result, { error: 'the stream ended before response.completed' })
+  assert.equal(open.emitted.some((event) => event.kind === 'stop'), false)
+})
+
+test('395: un flujo con CRLF da lo mismo que con LF, cortado en cualquier sitio y sin su separador final', async () => {
+  const body = sse([
+    delta(0, 0, 'I will ', 0), delta(0, 0, 'look.', 1), done(0, COMMENT), done(1, CALL_A),
+    ['response.completed', { response: { usage: TURN.usage, output: [] } }],
+  ])
+  const crlf = body.replaceAll('\n', '\r\n')
+  for (const size of [1, 2, 3, 7, Infinity]) {
+    const { emitted, result } = await decode(body, size)
+    assert.equal(result.answer, 'I will look.')
+    // From the whole separator (\r\n\r\n) down to none of it.
+    for (const missing of [0, 1, 2, 3, 4]) {
+      assert.deepEqual(await decode(crlf.slice(0, crlf.length - missing), size), { emitted, result }, `${size} ${missing}`)
+    }
+  }
+})
+
+test('395: un esfuerzo vacío no se envía: reasoning va vacío, como con auto', async () => {
+  const { buildResponsesBody } = await load()
+  const reasoning = (effort) => buildResponsesBody({ model: MODEL, instructions: 'SYS', input: [], tools: [], effort }).reasoning
+  for (const effort of ['', undefined, null]) assert.deepEqual(reasoning(effort), {}, String(effort))
+  assert.deepEqual(reasoning('none'), { effort: 'none' })
 })
