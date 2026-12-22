@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="es-MX">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>¿Qué cambia si retiramos Haiku? · Aether</title>
+<style>
+:root { --ink:#152e40; --muted:#465f70; --paper:#fcfdfd; --rule:#c9d8df; --accent:#055d56;
+  --codex:#185b97; --agy:#008168; --grok:#7843a3; --muse:#b54718 }
+* { box-sizing:border-box }
+body { margin:0; color:var(--ink); background:var(--paper); font:16px/1.5 "Ubuntu Sans","Segoe UI",sans-serif; font-variant-numeric:tabular-nums }
+main { max-width:1170px; padding:24px 38px 64px; margin:auto }
+header,form,.key,.pair { display:flex; align-items:center; flex-wrap:wrap; gap:12px }
+header { justify-content:space-between; color:var(--muted); font-size:14px }
+header strong { font-size:19px; color:var(--ink) }
+h1 { margin:30px 0 10px; font-size:clamp(32px,4.6vw,60px); line-height:1.05; letter-spacing:-.045em; font-weight:730 }
+h2 { margin:0 0 6px; font-size:clamp(22px,2.3vw,30px); line-height:1.2; letter-spacing:-.025em }
+p { margin:0; max-width:74ch }
+.intro { font-size:18px; max-width:80ch }
+form { margin:24px 0 22px; padding:16px 20px; background:#ecf2f5; border-radius:13px; gap:16px 30px }
+fieldset { border:0; padding:0; margin:0; min-width:0 }
+legend { color:var(--muted); font-size:14px; font-weight:600; padding:0; margin-bottom:6px }
+label,button,input { cursor:pointer; font:inherit; color:inherit }
+input { width:18px; height:18px; margin:0; accent-color:var(--tone,var(--accent)) }
+label { display:flex; align-items:center; gap:7px; font-weight:600; min-height:34px }
+input:focus-visible, button:focus-visible { outline:3px solid #b14300; outline-offset:2px }
+.key { gap:6px 20px }
+.pair { gap:0; background:#dde7ed; padding:3px; border-radius:9px }
+.pair input { position:absolute; width:1px; height:1px; opacity:0 }
+.pair label { padding:5px 14px; border-radius:7px }
+.pair label:has(:checked) { background:var(--ink); color:white }
+.pair label:has(:focus-visible) { outline:3px solid #b14300; outline-offset:2px }
+button { border:0; background:transparent; padding:0 }
+#restore { margin:20px 0 0 auto; font-size:14px; color:var(--accent); font-weight:600; text-decoration:underline; min-height:32px }
+#message { font-weight:650; color:var(--accent); max-width:none; margin:14px 0 4px; font-size:18px }
+.note { max-width:none }
+.note,small { display:block; font-size:14px; color:var(--muted); font-weight:400 }
+.board { margin:17px 0 13px; display:grid; gap:6px 8px; grid-template-columns:minmax(175px,1.4fr) repeat(5,minmax(0,1fr)); align-items:center }
+.col { font-size:14px; text-align:center; color:var(--muted); font-weight:600 }
+.col:first-child { text-align:left }
+.which { line-height:1.23; font-weight:650 }
+.which small { margin-top:4px }
+.cell,.absent { display:grid; align-content:center; height:73px; width:100%; border-radius:8px }
+.absent { background:#f1f5f7; text-align:center; color:var(--muted); align-items:center }
+.cell { background:#edf3f7; padding:10px 12px 12px; gap:9px; line-height:1.1 }
+.cell:hover { box-shadow:inset 0 0 0 1px var(--accent) }
+.cell[aria-pressed=true] { background:#dbf3ed; box-shadow:inset 0 0 0 2px var(--accent) }
+.count { display:flex; gap:5px; align-items:baseline; justify-content:space-between }
+.count b { font-size:26px }
+.count span { color:var(--muted); font-size:13px }
+.strip { display:grid; gap:1.5px; height:13px; grid-template-columns:repeat(25,1fr) }
+.strip i { background:var(--tone,#d3dfe6); border-radius:1px }
+#detail { padding-top:24px; margin-top:26px; border-top:2px solid var(--ink) }
+table { width:100%; border-collapse:collapse; margin:16px 0 }
+td,th { padding:9px 10px; text-align:right; border-bottom:1px solid var(--rule) }
+th { background:#ecf2f5; font-size:14px }
+:is(td,th):first-child { text-align:left }
+td:first-child { font-weight:600 }
+td:last-child { font-variant-numeric:tabular-nums }
+.dot { display:inline-block; border-radius:50%; width:11px; height:11px; background:var(--tone); margin-right:8px }
+footer { color:var(--muted); max-width:80ch; margin-top:22px; font-size:14px }
+footer p+p { margin-top:8px }
+@media(max-width:920px) {
+  main { padding:22px 20px 46px }
+  .board { grid-template-columns:minmax(134px,1.5fr) repeat(5,minmax(0,1fr)) }
+  .cell { padding:8px }
+  .strip { gap:1px }
+  #restore { margin:0 }
+  form { gap:14px 20px }
+  .key { gap:4px 15px }
+  .count span { font-size:12px }
+}
+@media(max-width:760px) {
+  main { padding:18px 15px 48px }
+  header { font-size:12px; gap:5px }
+  h1 { margin-top:21px }
+  .intro,#message { font-size:16px }
+  form { padding:12px; margin:17px 0 }
+  .col { display:none }
+  .board { grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; margin-top:10px }
+  .which { display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 12px; grid-column:1/-1; padding:6px 0 3px }
+  .which small { font-size:13px }
+  .cell,.absent { padding:5px 2px; height:74px; gap:0 }
+  .count { justify-content:center; flex-direction:column; align-items:center; gap:3px }
+  .count b { font-size:22px }
+  .cell::before { content:attr(data-label); font-size:12px; margin-bottom:4px; color:var(--muted) }
+  .strip { display:none }
+  .absent { font-size:14px }
+  th,td { padding:8px 3px; font-size:13px }
+  .dot { margin-right:5px; width:8px; height:8px }
+  form { display:grid; grid-template-columns:1fr auto; gap:8px }
+  fieldset:last-of-type { grid-column:1/-1 }
+  #restore { grid-area:1 / 2; align-self:end }
+  .key { display:grid; grid-template-columns:1fr 1fr }
+  .pair { width:fit-content }
+  .pair label { padding:5px 8px }
+  .absent[style] { height:auto; min-height:46px }
+}
+@media(max-width:355px) {
+  .pair label { font-size:14px; padding:5px 6px }
+  #restore { font-size:13px }
+  .which small { display:none }
+  th,td { font-size:12px }
+}
+@media print { main { padding:0 } .board,.cell { print-color-adjust:exact } #restore { display:none } }
+</style>
+<main>
+<header>
+  <strong class="key"><svg width="34" height="25" viewBox="0 0 34 25" aria-hidden="true"><path fill="none" stroke="#008168" stroke-width="4" d="M0 22h10v-9h11V4h12"/></svg>Aether</strong>
+  <span>Estudio 069 · Datos del 21 dic 2026</span>
+</header>
+<h1>¿Qué cambia si retiramos Haiku?</h1>
+<p class="intro">Compara cuatro opciones para Sonnet y Opus 5.6. Elige qué harnesses tienen cuota para implementar una tarea.</p>
+<form id="filters" autocomplete="off">
+  <fieldset><legend>Catálogo de Claude Code</legend>
+    <div class="pair"><label><input type="radio" name="catalog" value="yes" checked>Con Haiku</label><label><input type="radio" name="catalog" value="no">Sin Haiku</label></div>
+  </fieldset>
+  <fieldset><legend>Harnesses disponibles</legend>
+    <div class="key">
+      <label style="--tone:var(--codex)"><input type="checkbox" value="codex" checked>Codex</label>
+      <label style="--tone:var(--agy)"><input type="checkbox" value="agy" checked>Antigravity</label>
+      <label style="--tone:var(--grok)"><input type="checkbox" value="grok" checked>Grok</label>
+      <label style="--tone:var(--muse)"><input type="checkbox" value="muse" checked>Muse</label>
+    </div>
+  </fieldset>
+  <button type="button" id="restore">Restablecer</button>
+</form>
+<noscript>Abre este documento con JavaScript activo para explorar las combinaciones. El estudio también está disponible en design.md.</noscript>
+<section aria-label="Comparación de niveles">
+  <p id="message" role="status"></p>
+  <p class="note">Cada celda muestra cuántas combinaciones de harness, modelo y esfuerzo alcanzan el mínimo (≥). Elígela para ver la lista abajo.</p>
+  <div id="board" class="board"></div>
+  <p class="note">Un cero indica que se requiere respaldo nativo. Un guion indica que esa posición no existe. Los niveles se consultan por separado, antes de aplicar un rechazo.</p>
+</section>
+<section id="detail" aria-labelledby="selection">
+  <h2 id="selection" aria-live="polite"></h2>
+  <p id="reason"></p>
+  <div id="results"></div>
+</section>
+<footer>
+  <p>Simulación local del selector de Aether 1.0.0 sobre 48 combinaciones comparables de 54. Las cuotas habilitadas están abiertas y sus renovaciones empatan. Los precios son promedios por tarea del Intelligence Index v5.1 de Artificial Analysis.</p>
+  <p>La tabla usa el rol de implementación. El supervisor y el filtro previo de los delegados tienen sus propias condiciones. Los resultados miden disponibilidad. El éxito, la duración y el costo por tarea aceptada requieren pruebas de trabajo real.</p>
+</footer>
+</main>
+<script>
+// Resultados de choose() sobre las 48 filas comparables de research.md, antes de evaluar reintentos.
+// Cada índice de la lista identifica una combinación que pasó alguna consulta.
+const pairs = [
+  ["codex","gpt-6.1-terra","medium",33.7,0.204],
+  ["codex","gpt-6.2-sol","low",35.9,0.22],
+  ["codex","gpt-6.1-terra","high",37.9,0.312],
+  ["codex","gpt-6.1-terra","xhigh",41.1,0.459],
+  ["codex","gpt-6.2-sol","medium",47.9,0.474],
+  ["codex","gpt-6.2-sol","high",51.1,0.648],
+  ["agy","gemini-4-hydrogen","medium",36,0.903],
+  ["agy","claude-sonnet-5-5","medium",27.9,0.941],
+  ["agy","gemini-4-neon","low",38.8,1.016],
+  ["codex","gpt-6.2-sol","max",53.8,1.142],
+  ["agy","claude-opus-5-5","low",31.8,1.164],
+  ["agy","claude-sonnet-5-5","high",37.7,1.98],
+  ["agy","gemini-4-hydrogen","high",46.8,2.165],
+  ["agy","gemini-4-neon","medium",50.5,2.179],
+  ["agy","claude-opus-5-5","medium",44.7,2.912],
+  ["agy","gemini-4-hydrogen","xhigh",49.9,3.606],
+  ["agy","claude-opus-5-5","high",47.6,4.167],
+  ["grok","grok-4.7","low",27.8,4.276],
+  ["agy","gemini-4-neon","high",56.8,4.389],
+  ["agy","gemini-4-neon","xhigh",59.1,7.521],
+  ["muse","muse-wonder-1.0","max",39.9,7.826],
+  ["grok","grok-4.7","high",33.3,11.312],
+  ["codex","gpt-6.1-terra","low",25,0.078],
+  ["agy","gemini-4-hydrogen","low",22,0.41],
+  ["agy","claude-sonnet-5-5","low",23.1,0.628],
+]
+const candidates = {
+  '22.1': [22,0,1,2,23,3,4,24,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21],
+  '26': [22,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21],
+  '26.3': [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21],
+  '31.2': [0,1,2,3,4,5,6,8,9,10,11,12,13,14,15,16,18,19,20,21],
+  '36': [1,2,3,4,5,6,8,9,11,12,13,14,15,16,18,19,20],
+  '46': [4,5,9,12,13,15,16,18,19],
+  '49.1': [5,9,13,15,18,19],
+  '54': [9,18,19],
+  '54.2': [9,18,19],
+  '58.9': [19],
+  '61': [],
+  '61.2': [],
+  '62': [],
+}
+const scenarios = [
+  [26.3,31.2,54.2,61.2,62],
+  [54.2,61.2],
+  [22.1,49.1,54.2,58.9,61.2],
+  [26,36,46,54,61],
+  [49.1,54.2,58.9,61.2],
+]
+const names = {codex:'Codex', agy:'Antigravity', grok:'Grok', muse:'Muse'}
+const labels = ['Nombres guardados','Ley recalculada','Admitir medium','Niveles independientes']
+const subtitles = ['Mismos cinco puestos','Solo high y xhigh','Añade un esfuerzo','Propuesta de Aether']
+const byId = id => document.getElementById(id)
+const form = byId('filters')
+const minimum = target => Math.round((target - 1)*10)/10
+const modelName = id => id.replace('claude-sonnet-5-5','Claude Sonnet 5.5').replace('claude-opus-5-5','Claude Opus 5.5').replace('gpt-', 'GPT-').replace('gemini-', 'Gemini ').replace('grok-', 'Grok ').replace('muse-', 'Muse ')
+  .replace('-1.0',' 1.0').replace(/(-| )(sol|terra|neon|hydrogen|wonder)/, (_,s,m) => ' '+m[0].toUpperCase()+m.slice(1))
+let selected = [3,0]
+function render() {
+  const enabled = Array.from(form.querySelectorAll('input[type=checkbox]:checked'), el=>el.value)
+  const active = t => candidates[t].map(i=>pairs[i]).filter(p=>enabled.includes(p[0]))
+  const haiku = form.elements.catalog.value==='yes'
+  const rows = [haiku ? scenarios[0] : [],scenarios[1],scenarios[haiku?2:4],scenarios[3]]
+  const n = target => active(target).length
+  const first = rows.map(r=>r.length?n(r[0]):0)
+  byId('message').textContent = enabled.length
+    ? `${haiku?'Con':'Sin'} Haiku, el primer nivel ofrece ${first[1]} con la ley recalculada, ${first[2]} al admitir medium y ${first[3]} con niveles independientes.`
+    : 'Sin harnesses externos, todas las opciones dependen del respaldo de Claude Code.'
+  if (!rows[selected[0]][selected[1]]) selected = [3,0]
+  let cells = '<div class="col">Política</div>' + [1,2,3,4,5].map(k=>`<div class="col">Nivel ${k}</div>`).join('')
+  rows.forEach((row,i)=>{
+    cells += `<div class="which">${labels[i]}<small>${subtitles[i]}</small></div>`
+    if (!row.length) {
+      cells += '<div class="absent" style="grid-column:span 5">Hay que sustituir los dos Haiku guardados.</div>'
+      return
+    }
+    for (let j=0;j<5;j++) {
+      const t = row[j]
+      if (!t) { cells+='<div class="absent" aria-label="Sin nivel">—</div>'; continue }
+      const available = active(t)
+      const marks = Object.keys(names).map(h=>`<i style="--tone:var(--${h})"></i>`.repeat(available.filter(p=>p[0]===h).length)).join('')
+      const label = `${labels[i]}, nivel ${j+1}, ${available.length} opciones, mínimo de ${minimum(t)} puntos`
+      cells += `<button class="cell" type="button" id="s${i}n${j}" aria-pressed="${selected[0]===i && selected[1]===j}" aria-controls="detail" aria-label="${label}" data-label="Nivel ${j+1}">
+      <span class="count"><b>${available.length}</b><span>≥ ${minimum(t)}</span></span>
+      <span class="strip" aria-hidden="true">${marks}${'<i></i>'.repeat(25-available.length)}</span></button>`
+    }
+  })
+  byId('board').innerHTML = cells
+  const [policy,level] = selected
+  const target = rows[policy][level]
+  const options = active(target)
+  byId('selection').textContent = `${labels[policy]} · Nivel ${level+1}`
+  byId('reason').textContent = `El objetivo es ${target}. Con un punto de tolerancia se admiten opciones desde ${minimum(target)}. ` +
+    (options.length ? 'Con las renovaciones empatadas, la primera fila sería la elegida.' :
+      'Ninguna opción externa cumple las condiciones. Falta comprobar el respaldo nativo y la revisión.')
+  byId('results').innerHTML = !options.length ? '' : `<table aria-label="Candidatos por costo del índice">
+    <thead><tr><th scope="col">Harness y modelo</th><th scope="col">Esfuerzo</th><th scope="col">Puntos</th><th scope="col">USD de AA</th></tr></thead>
+    <tbody>${options.map(([h,m,e,s,c])=>`<tr><td><span class="dot" style="--tone:var(--${h})"></span>${names[h]} · ${modelName(m)}</td>
+        <td>${e}</td><td>${s.toFixed(1)}</td><td>${c.toFixed(3)}</td></tr>`).join('')}</tbody></table>`
+}
+byId('board').addEventListener('click', e=>{
+  const button = e.target.closest('button')
+  if (!button) return
+  selected = [Number(button.id[1]),Number(button.id[3])]
+  render()
+  byId(button.id).focus({preventScroll:true})
+  if (e.detail && byId('detail').getBoundingClientRect().top > innerHeight-235) byId('detail').scrollIntoView()
+})
+form.addEventListener('change',render)
+byId('restore').addEventListener('click',()=>{form.reset();selected=[3,0];render()})
+render()
+</script>
+</html>

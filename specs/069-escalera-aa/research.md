@@ -21,6 +21,8 @@ Para la simulación se tomó [la tabla de 1.0.0](../../plugins/aether/config/pai
 
 Los totales incluyen el alias de catálogo `muse-wonder-1.0` → `muse-wonder`. Sin esa correspondencia habría 24 coincidencias de agente. Cursor sigue sin pares. De los 25, 24 tienen también el índice general y costo. El adicional es Spark `max`. Combinar las columnas por disponibilidad daría 49 filas, pero las dos escalas miden trabajos diferentes.
 
+**Recomendación para la primera versión.** Mantener en producción los dos campos que exige A127, el índice general y su costo por tarea. Usar el Progress Index para detectar cambios de escala y el índice de agentes para investigar discrepancias. Ninguna de estas cifras estima la probabilidad de aprobar una tarea de Aether. En concreto, Hydrogen `medium` y Terra `low` carecen de medición de agente aplicable en este corte y quedarían excluidos si fuera obligatoria.
+
 ## Qué se puede usar directamente
 
 ### Una escala común para elegir hoy
@@ -50,6 +52,8 @@ El [Coding Agent Index v2.1](https://artificialanalysis.ai/methodology/coding-ag
 | Claude Code · Opus 5.6 `high` | 59 | 2.06 | Mayor resultado de cambios en repositorios que Neon `xhigh` |
 
 Fuentes del cruce consultadas el 21 de diciembre, [Claude Code y Codex](https://artificialanalysis.ai/agents/coding-agents/comparisons/claude-code-vs-codex/), [Antigravity CLI y Codex](https://artificialanalysis.ai/agents/coding-agents/comparisons/antigravity-cli-vs-codex) y [Grok Build y Muse Code](https://artificialanalysis.ai/agents/coding-agents/comparisons/grok-build-vs-muse-code). Se contó Haiku solo en `max`, Sol en cinco esfuerzos, Terra y Luna solo en `max`, Neon e Hydrogen en `high` y `xhigh`, Grok en `xhigh`, Spark y Wonder en `max`. Los diez pares nativos de Sonnet y Opus 5.6 están cubiertos. Wonder Full `max` carece de costo y no coincide con el esfuerzo configurado. Una diferencia de un punto redondeado no prueba una ventaja estadística.
+
+Neon `xhigh` y Opus 5.6 `high` coinciden en 59 puntos redondeados del índice de agentes. En el índice general tienen 59.1 y 61.2 respectivamente. Merece contrastarlos en tareas comunes, pero el empate redondeado no acredita que Neon pueda supervisar a Opus.
 
 **La oportunidad de la captura.** [Muse Ember 1.1](https://artificialanalysis.ai/models/muse-ember-1-1) `max` figura con 37 puntos y unos 0.09 USD por tarea general. En el [comparador de Muse Code](https://artificialanalysis.ai/agents/coding-agents/comparisons/grok-build-vs-muse-code) tiene 46 puntos y unos 0.077 USD por tarea de agente. Merece comprobar su disponibilidad antes de añadir otra capa de selección. Quedó fuera de las simulaciones porque falta en el catálogo de Aether. Su presencia en AA no verifica el acceso de una cuenta.
 
@@ -99,6 +103,24 @@ Cada punto de la [gráfica](pareto.svg) está en la tabla. La comparación globa
 
 El selector de 1.0.0 aplica además la tolerancia de un punto al comparar rivales de una cuota, después de filtrar por rol y mínimo. En la prueba de implementación, sin piso efectivo, conserva 27 externos. Las pruebas por nivel usan esta función real y dejan la rama intacta.
 
+![La frontera global retiene 17 pares y las fronteras por grupo retienen 39.](pareto.svg)
+
+### Comparación de las políticas con el mismo catálogo
+
+En las cuatro filas se comparan pares elegibles para `implementer` antes de una falla concreta, con la misma disponibilidad y la misma tolerancia. Las excepciones del dueño sin cifras directas aplicables permanecen fuera de este ejercicio. Los cinco nombres guardados se leen de `ladder.json` y se puntúan con el mismo corte de 5.6. Esto aísla el efecto de conservar la estructura. No se mezclan con los resultados de 5.5 de diciembre.
+
+| Ensayo | Objetivos de AA | Codex, agy, Grok, Muse en el primer nivel | Opciones por nivel |
+|---|---|---|---|
+| Mantener nombres | 26.3, 31.2, 54.2, 61.2, 62 | 7, 12, 2, 1 | 22, 20, 3, 0, 0 |
+| Recalcular la ley | 54.2, 61.2 | 1, 2, 0, 0 | 3, 0 |
+| Admitir `medium` | 22.1, 49.1, 54.2, 58.9, 61.2 | 8, 14, 2, 1 | 25, 6, 3, 1, 0 |
+| Niveles independientes | 26, 36, 46, 54, 61 | 8, 12, 2, 1 | 23, 17, 9, 3, 0 |
+
+- **Sin Haiku.** La ley original sigue en 3 y 0. La variante con `medium` empieza en Sonnet 5.6 `medium` y pasa a 6, 3, 1 y 0. Los cinco objetivos independientes devuelven los mismos candidatos en el mismo orden con y sin Haiku. Se compararon los 16 subconjuntos de cuatro harnesses en los cinco niveles, 80 comparaciones, incluida la situación sin ninguno. Cada harness habilitado tiene todos sus grupos abiertos. Esto aísla la elegibilidad externa. Falta verificar la posibilidad de ejecutar y supervisar el respaldo nativo.
+- **Disponibilidad parcial.** De las 15 combinaciones no vacías de harnesses, 12 tienen al menos una opción inicial al recalcular la ley y 15 con niveles independientes. Las tres adicionales son Grok, Muse y ambos juntos. Las combinaciones no tienen por qué ser igual de probables.
+- **Límite por rol.** La preselección de delegados de [router-pick.js](../../plugins/aether/lib/router-pick.js) filtra por `reviewer`. En ese filtro hay 3 opciones iniciales con la ley recalculada y 12 con el objetivo de 26. La edición en [lane-delegate.js](../../plugins/aether/lib/lane-delegate.js) vuelve a elegir con `implementer`. Los 23 no se pueden atribuir a todas las llamadas del Lead. Tampoco implican que el supervisor o el revisor esté disponible.
+- **Costo del ejemplo.** Solo Codex, renovación empatada, sin exclusiones previas. Tras cada rechazo de calidad se simula el salto de dos puntos con el autor real, sin otros cambios de cuota. La suma incluye una tarea promedio de AA por intento y ninguna llamada de revisión. Los tres primeros costos son 0.078, 0.220 y 0.474 USD. El cuarto añade 1.142 USD.
+
 ### Reproducción sin red
 
 Ejecutar desde la raíz del worktree en Node.js 22. El ejemplo toma las cifras de la tabla anterior y reutiliza las funciones del plugin. Para inyectar una exigencia independiente en la interfaz actual se añade una referencia nativa ficticia solo durante la llamada en memoria. Nunca se ejecuta un modelo. Las cuentas corresponden al catálogo y a las reglas de la base `3ebe1c8`.
@@ -107,7 +129,7 @@ Ejecutar desde la raíz del worktree en Node.js 22. El ejemplo toma las cifras d
 node <<'JS'
 const fs = require('node:fs')
 const { pairs: catalog } = require('./plugins/aether/config/pairs.json')
-const { law } = require('./plugins/aether/config/ladder.json')
+const { law, rungs } = require('./plugins/aether/config/ladder.json')
 const lanes = require('./plugins/aether/config/lanes.json')
 const { ladderFrom } = require('./plugins/aether/lib/pareto.js')
 const { choose } = require('./plugins/aether/lib/superdelegation.js')
@@ -129,20 +151,57 @@ const frontier = group => pairs.filter(p => !pairs.some(q =>
   (q.intelligence > p.intelligence || q.costPerTaskUsd < p.costPerTaskUsd)))
 console.log(pairs.length, frontier(() => 0).length, frontier(p => p.harness + '/' + p.group).length)
 const harnesses = Object.fromEntries(Object.keys(lanes.harnesses).map(h => [h, {installed:true, groups:{}}]))
-function count(intelligence, role = 'implementer') {
-  const reference = {id:'claude/lab@high', harness:'claude', model:'lab', effort:'high', family:'lab', intelligence}
-  return choose({pairs:[...pairs,reference], reference, harnesses, role, lanes})
-    .candidates.filter(c => c.why === null).length
+const assert = require('node:assert/strict')
+const names = ['codex', 'agy', 'grok', 'muse']
+function candidates(intelligence, data = pairs, enabled = names, role = 'implementer') {
+  const ref = {id:'claude/lab@high', harness:'claude', model:'lab', effort:'high', family:'lab', intelligence}
+  const views = Object.fromEntries(enabled.map(h => [h, harnesses[h]]))
+  return choose({pairs:[...data,ref], reference:ref, harnesses:views, role, lanes})
+    .candidates.filter(c => c.why === null)
 }
-const levels = policy => ladderFrom(pairs, policy).map(r => r.intelligence)
-for (const goals of [levels(law), levels({...law, candidateEfforts:['medium','high','xhigh']}), [26,36,46,54,61]]) {
-  console.log(goals, goals.map(t => count(t)))
+const levels = (data, policy) => ladderFrom(data, policy).map(r => r.intelligence)
+const sameNames = rungs.map(r => pairs.find(p => p.id === 'claude/'+r.model+'@'+r.effort).intelligence)
+const medium = {...law, candidateEfforts:['medium','high','xhigh']}
+const independent = [26,36,46,54,61]
+const without = pairs.filter(p => p.harness !== 'claude' || p.model !== 'haiku')
+for (const data of [pairs, without]) {
+  const policies = [levels(data,law), levels(data,medium), independent]
+  if (data === pairs) policies.unshift(sameNames)
+  for (const goals of policies) {
+    const first = candidates(goals[0],data)
+    console.log(goals, names.map(h => first.filter(p => p.harness === h).length),
+      goals.map(t => candidates(t,data).length))
+  }
 }
-console.log(count(0), count(61.2, 'supervisor'))
+for (const d of [-1,0,1]) console.log('sensibilidad',d,independent.map(t=>candidates(t+d).length))
+let checks = 0, before = 0, after = 0
+const first = levels(pairs,law)[0]
+for (let mask=0; mask<16; mask++) {
+  const enabled = names.filter((h,i) => mask & (1 << i))
+  for (const t of independent) {
+    assert.deepEqual(candidates(t,pairs,enabled),candidates(t,without,enabled))
+    checks++
+  }
+  if (candidates(first,pairs,enabled).length) before++
+  if (candidates(independent[0],pairs,enabled).length) after++
+}
+console.log(checks, before, after, [first,26].map(t => candidates(t,pairs,names,'reviewer').length))
+for (const h of ['codex','agy']) {
+  let minimum = 0, total = 0
+  for (const target of independent) {
+    const floor = Math.max(target - 1, minimum)
+    const pick = candidates(floor+1,pairs,[h])[0]
+    if (!pick) break
+    total += pick.costPerTaskUsd
+    console.log(h, floor, pick.id, total.toFixed(3))
+    minimum = Math.round((pick.intelligence+law.minJumpPoints)*10)/10
+  }
+}
+console.log(candidates(0).length, candidates(61.2,pairs,names,'supervisor').length)
 JS
 ```
 
-Se esperan 48, 17 y 39, después los tres recorridos de la [tabla de diseño](design.md) y al final 27 y 0. Las familias nativas del catálogo no intervienen en este conteo sin autores. Para evaluar independencia del supervisor sí habría que usar las familias reales de 5.6.
+Se esperan 48, 17 y 39, las cuatro filas de la comparación, las tres políticas recalculables sin Haiku, la sensibilidad de los cinco niveles a un punto de diferencia, 80 comprobaciones, 12 y 15 escenarios cubiertos y 3 y 12 candidatos en el filtro de `reviewer`. Siguen las dos rutas de ejemplo y al final 27 y 0. El `+1` del ejemplo compensa la tolerancia que el selector vigente aplica internamente. En el producto se propone pasar el mínimo ya calculado. Para comprobar independencia del supervisor se necesitan las familias reales de 5.6.
 
 ## Otras opciones de AA
 

@@ -1,6 +1,6 @@
 # 069 · Cómo decidir si conviene cambiar la escalera
 
-[Borrador de diseño](design.md) · [Cifras y ensayo reproducible](research.md) · 21 de diciembre de 2026
+[Borrador de diseño](design.md) · [Cifras y ensayo reproducible](research.md) · Propuesta del 22 de diciembre de 2026, datos del día 21
 
 **Estado.** Investigación terminada para este corte. Quedan abiertas la elección de niveles y la validación de calidad. La rama documenta una opción para 1.x. La implementación y la publicación quedan fuera del alcance de este borrador.
 
@@ -32,6 +32,18 @@ Se mantuvieron cinco posiciones para poder comparar la forma de la escalera publ
 
 Las filas son consultas independientes a [`choose`](../../plugins/aether/lib/superdelegation.js), por harness, con cuotas disponibles y empate en renovación. Al cambiar el objetivo inicial de 26 a 26.1 cae Terra `low`, que puntúa 25.0. Al bajar el último de 61 a 60 entra Neon `xhigh`, con 59.1. De ahí la importancia de comprobar sensibilidad y medir la calidad antes de fijar los cortes.
 
+### Cómo fijar los objetivos de una versión
+
+Antes de adoptarlos, variar cada objetivo un punto a ambos lados. En el [ensayo reproducible](research.md) el número de candidatos por posición cambia de esta manera.
+
+| Variante | Nivel 1 | Nivel 2 | Nivel 3 | Nivel 4 | Nivel 5 |
+|---|---:|---:|---:|---:|---:|
+| Un punto menos | 23 | 18 | 10 | 3 | 1 |
+| Objetivos propuestos | 23 | 17 | 9 | 3 | 0 |
+| Un punto más | 22 | 16 | 9 | 2 | 0 |
+
+Para el prototipo, elegir solo los cambios que alteran un autor, un supervisor o la posibilidad de ejecutar. Compararlos con las mismas tareas, reservar una parte de los casos para comprobar la elección y publicar tanto los fallos como los aciertos. Si dos posiciones envían siempre los mismos encargos al mismo par tras aplicar la mejora mínima, ensayar suprimir una y medir el efecto de perder ese intento. Congelar los objetivos al aprobar la versión. No reajustarlos por cada actualización de Claude ni por las cuotas de una máquina.
+
 ### Tres pruebas que pueden invalidar la propuesta
 
 1. **La subida repite un par.** Hydrogen `medium` da 36.0. Si trabajó en el primer nivel, el segundo también lo admitiría. Ensayar como mínimo efectivo el mayor entre el piso del nuevo nivel y el puntaje del último autor más el salto de la ley, hoy 2. En este caso se pedirían 38.0, sin volver a descontar la tolerancia. Con todos los grupos de agy empatados, Neon `low` (38.8) sería el más barato que lo supera. Si falta un par suficiente se omite esa opción. Al agotar alternativas se declara la situación en vez de repetir el par sin avisar.
@@ -39,6 +51,30 @@ Las filas son consultas independientes a [`choose`](../../plugins/aether/lib/sup
 3. **Una buena elección deja sin supervisor.** Para un mínimo estricto de 54 solo Neon `high` y `xhigh` califican fuera de Claude en la muestra. Si Neon fue autor, excluir su familia deja cero. Comprobar el respaldo nativo, la independencia y la calidad antes de dar por cubierta la revisión. Si es imposible cumplirlas, el sistema debe explicar el conflicto.
 
 El ensayo con objetivos independientes amplía la variedad de candidatos respecto de la ley actual recalculada. El criterio de adopción es conservar la calidad y evitar gasto o dependencia innecesarios del plan de Claude.
+
+## Reglas del prototipo
+
+### Elegir y respaldar
+
+- **Entrada.** Guardar la política y la versión del índice con los cinco objetivos. Conservar la tabla de pares y el par nativo separado del mínimo. Calcular los puntos en décimas. Usar la ley de dos puntos y la tolerancia de uno ya configuradas en Aether.
+- **Implementación externa.** Para el nivel `i` pedir `max(objetivo[i] − 1, mejora pendiente)`. Sin rechazo previo se omite el segundo término. Después de un rechazo de calidad, la mejora pendiente es el puntaje del autor real más dos. No permitir que una alternativa por cuota o un par preferido eludan ese mínimo.
+- **Respaldo.** Para el piloto usar solo los esfuerzos nativos ya admitidos por la ley, `high` y `xhigh`. Probar el Claude permitido de menor costo que alcance `max(objetivo[i], mejora pendiente)`. Con las mediciones de 5.6 y sin fallos previos daría Haiku `high`, Sonnet `high` en los tres niveles intermedios y Opus `high` en el último. Se validaría cada respaldo y su precio antes de habilitarlo. Esto explica por qué cinco posiciones no garantizan cinco intentos nativos distintos.
+- **Ausencia de Haiku.** La simulación retira sus filas para comprobar el filtro externo. Para hacerlo en producción haría falta aprobar un nuevo inicio nativo y revisar las autorizaciones. En el piloto conservar el inicio en Haiku y las rutas exclusivas de Claude. Nunca interpretar la ausencia de una fila como permiso para usar Sonnet.
+- **Casos que se mantienen.** Conservar la política nativa actual cuando la superdelegación está apagada y las tareas colocadas por el dueño en Claude. Distinguir un rechazo con hallazgos de una repetición sin veredicto, de una cuenta sin cuota y de una petición de contexto. Mantener el bloqueo por causas repetidas. Al llegar al límite, detener la escalada y mostrar el motivo. No ampliar el presupuesto de llamadas.
+
+### Revisar con la información del autor
+
+El supervisor del enjambre toma el objetivo de la posición siguiente con piso en la tercera y tope en la quinta. Los valores iniciales serían 46, 46, 54, 61 y 61. Se exige como mínimo el mayor entre ese valor y la puntuación del autor efectivo, sin tolerancia. Respetar además el esfuerzo de revisión que pida el plan. Para el respaldo nativo se conserva el esfuerzo mayor entre el previsto para revisar y `Review`. Una exigencia expresa de revisión superior conserva como mínimo los puntos de su referencia. Validar las excepciones nativas de familia que permite 1.0.0 por separado. Una revisión de la misma familia no cuenta como independiente.
+
+**Límite concreto.** Si Opus `high` de 61.2 es el autor, ningún externo del corte ni otra familia nativa llega a 61.2. Para una tarea que exige independencia estricta hay que indicar la falta de supervisor antes de gastar en ese intento y dejarla pendiente para el Lead. El quinto nivel sigue siendo útil en flujos con otros requisitos de revisión. Si la cuota cambia después de iniciar, conservar el trabajo pendiente de revisión. El ensayo de 23 opciones solo comprueba el filtro de implementación.
+
+El revisor de la edición delegada conserva su propia [referencia de revisión](../../plugins/aether/lib/lane-delegate.js) y el Lead conserva el veredicto. El primer piloto no amplía los roles de ningún modelo. [El filtro previo del delegado](../../plugins/aether/lib/router-pick.js) consulta `reviewer` y la edición consulta `implementer`. Comprobar ambas decisiones por separado, registrar el par que terminó la tarea y evitar atribuirle al par preliminar un resultado ajeno.
+
+### Actualizar sin perder el trabajo en curso
+
+Fijar al abrir una tarea el identificador de la política y del catálogo. Conservar el nivel, el mínimo aplicado, la combinación efectiva y sus puntos al guardar el resultado. Los saldos, bloqueos y permisos se vuelven a comprobar en cada intento. Un registro anterior sin esa información sigue bajo su política de origen. El cambio de índice se ensaya sobre todo el catálogo a la vez. Las prioridades de lanzamiento se revisan antes de guardar las cifras.
+
+La renovación de Sonnet y Opus nativos a 5.6 requiere verificar sus identificadores y completar [los precios](../../plugins/aether/config/prices.json) desde [el anuncio de Anthropic](https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6). No se traslada esa actualización a los alias de otros harnesses sin comprobarlos. Las tarifas por token y el promedio por tarea de AA cumplen funciones distintas.
 
 ## Validación por etapas
 
@@ -62,7 +98,21 @@ Usar los mismos casos ya disponibles, con la misma base, herramientas, presupues
 
 Un registro histórico solo revela qué ocurrió con quien recibió el encargo. Calcular una ruta alternativa sin ejecutarla permite comprobar cobertura, nunca adjudicarle el éxito del otro modelo. Las ejecuciones reales requieren un presupuesto aparte. Si la evidencia no distingue las opciones, conservar la más sencilla que cumpla los controles.
 
+### 4 · Criterios para decidir y volver atrás
+
+| Comprobación | Condición para avanzar | Si falla |
+|---|---|---|
+| Independencia del modelo nativo | Cambiar solo las filas de Claude conserva el conjunto y el orden de candidatos externos al mismo nivel, rol, cuota y autor. | Corregir la selección antes de probar con gasto. |
+| Rechazo y recuperación | No se repite un autor por debajo de la mejora exigida, tampoco tras una pausa. Un fallo de arranque no gasta un nivel. | Conservar la política anterior. |
+| Controles | Ninguna ruta evita una autorización, un límite, la revisión exigida o una exclusión. Toda ruta sin cobertura deja un motivo verificable. | Descartar esa ruta y conservar el trabajo. |
+| Calidad y economía | En casos emparejados, conservar las soluciones válidas, sin defectos críticos nuevos. Exigir mejora en gasto total por tarea aceptada o consumo de Claude, sin empeorar el otro. Contrastar duración, intentos y defectos por tipo de tarea. | Descartar la variante que empeore resultados. Si la muestra no distingue las opciones, mantener la vigente. |
+| Compatibilidad | Abrir, reanudar y reportar trabajos antiguos y nuevos, con y sin superdelegación. Probar la vuelta a la política anterior antes de publicar. | No liberar como 1.1.0 si se rompe el contrato de 1.x. |
+
+Comparar con las otras tres filas de la [misma simulación](research.md), en especial conservar los nombres actuales y admitir `medium`. Registrar por separado éxitos, tareas sin solución y casos sin revisor. Con cero soluciones aceptadas el costo por éxito queda sin valor y la variante no pasa. En caso de reversión, devolver las nuevas tareas a la última política y catálogo verificados. Conservar la versión de los trabajos abiertos hasta su cierre o pausarlos con su estado si ya no se puede ejecutar esa versión. No reescribir el historial.
+
 ## Alternativas que quedan documentadas
+
+También se consideraron fijar cinco pares de Claude a mano, usar tres modelos con una repetición por modelo y admitir `medium` al calcular la escalera. Conservar los cinco nombres desplaza el problema hacia su próxima retirada. Tres modelos con un reintento cambian el presupuesto de intentos y aún dependen de Claude. Admitir `medium` es la alternativa de menor alcance y se debe conservar como punto de comparación por su buen resultado inicial mientras esté Haiku.
 
 - **Ponderación de métricas.** Resulta fácil de explicar, pero elegir pesos arbitrarios puede compensar una falta de calidad con un precio bajo. Mantener el costo como segundo eje.
 - **Elo o Bradley–Terry.** Requiere comparaciones sobre encargos comunes. Los veredictos históricos de intentos distintos no son duelos.
