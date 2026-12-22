@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1360 760" width="1360" height="760" role="img" aria-labelledby="title desc">
+<title id="title">Frontera global y fronteras por grupo de cuota</title>
+<desc id="desc">De 48 combinaciones, la frontera global conserva 11 de Codex y 6 de Claude. Al comparar por grupo de cuota se conservan 39, entre ellas las 14 de agy, las 3 de Grok y una de Muse. Comparación matemática previa al enrutamiento.</desc>
+<rect width="1360" height="760" fill="#fcfdfd"/>
+<g font-family="DejaVu Sans, sans-serif">
+<text x="52" y="44" font-size="14" fill="#577080" font-weight="700" text-anchor="start">AETHER   /   DISEÑO 069                                             21 DIC 2026</text>
+<text x="52" y="93" font-size="36" fill="#152e40" font-weight="700" text-anchor="start">Qué opciones conserva cada frontera de Pareto</text>
+<circle cx="57" cy="134" r="7" fill="#bc4811" stroke="white" stroke-width="1.4"></circle>
+<text x="72" y="140" font-size="17" fill="#25394c" font-weight="400" text-anchor="start">Claude</text>
+<circle cx="191" cy="134" r="7" fill="#185b97" stroke="white" stroke-width="1.4"></circle>
+<text x="206" y="140" font-size="17" fill="#25394c" font-weight="400" text-anchor="start">Codex</text>
+<circle cx="325" cy="134" r="7" fill="#008168" stroke="white" stroke-width="1.4"></circle>
+<text x="340" y="140" font-size="17" fill="#25394c" font-weight="400" text-anchor="start">agy</text>
+<circle cx="459" cy="134" r="7" fill="#7843a3" stroke="white" stroke-width="1.4"></circle>
+<text x="474" y="140" font-size="17" fill="#25394c" font-weight="400" text-anchor="start">Grok</text>
+<circle cx="593" cy="134" r="7" fill="#ba3066" stroke="white" stroke-width="1.4"></circle>
+<text x="608" y="140" font-size="17" fill="#25394c" font-weight="400" text-anchor="start">Muse</text>
+<circle cx="727" cy="134" r="6" fill="#aebdca" stroke="white" stroke-width="1.4"></circle>
+<text x="742" y="140" font-size="17" fill="#25394c" font-weight="400" text-anchor="start">Par dominado</text>
+<path stroke="#dae2e8" d="M52 164L1308 164" />
+<path stroke="#dae2e8" d="M680 190L680 633" />
+<text x="53" y="209" font-size="24" fill="#163649" font-weight="700" text-anchor="start">Todos los modelos juntos</text>
+<text x="635" y="209" font-size="24" fill="#163649" font-weight="700" text-anchor="end">17 de 48</text>
+<text x="53" y="240" font-size="16" fill="#425c70" font-weight="400" text-anchor="start">Solo quedan pares de Claude y Codex.</text>
+<path stroke="#dae2e8" d="M95 563L635 563" />
+<text x="81" y="568" font-size="14" fill="#526776" font-weight="400" text-anchor="end">0</text>
+<path stroke="#dae2e8" d="M95 520.4L635 520.4" />
+<text x="81" y="525.4" font-size="14" fill="#526776" font-weight="400" text-anchor="end">10</text>
+<path stroke="#dae2e8" d="M95 477.9L635 477.9" />
+<text x="81" y="482.9" font-size="14" fill="#526776" font-weight="400" text-anchor="end">20</text>
+<path stroke="#dae2e8" d="M95 435.3L635 435.3" />
+<text x="81" y="440.3" font-size="14" fill="#526776" font-weight="400" text-anchor="end">30</text>
+<path stroke="#dae2e8" d="M95 392.7L635 392.7" />
+<text x="81" y="397.7" font-size="14" fill="#526776" font-weight="400" text-anchor="end">40</text>
+<path stroke="#dae2e8" d="M95 350.1L635 350.1" />
+<text x="81" y="355.1" font-size="14" fill="#526776" font-weight="400" text-anchor="end">50</text>
+<path stroke="#dae2e8" d="M95 307.6L635 307.6" />
+<text x="81" y="312.6" font-size="14" fill="#526776" font-weight="400" text-anchor="end">60</text>
+<path stroke="#dae2e8" d="M95 265L635 265" />
+<text x="81" y="270" font-size="14" fill="#526776" font-weight="400" text-anchor="end">70</text>
+<path stroke="#e6ecee" d="M109.4 265L109.4 563" />
+<text x="109.4" y="587" font-size="14" fill="#526776" font-weight="400" text-anchor="middle">0.005</text>
+<path stroke="#e6ecee" d="M197.3 265L197.3 563" />
+<text x="197.3" y="587" font-size="14" fill="#526776" font-weight="400" text-anchor="middle">0.02</text>
+<path stroke="#e6ecee" d="M299.3 265L299.3 563" />
+<text x="299.3" y="587" font-size="14" fill="#526776" font-weight="400" text-anchor="middle">0.1</text>
+<path stroke="#e6ecee" d="M401.3 265L401.3 563" />
+<text x="401.3" y="587" font-size="14" fill="#526776" font-weight="400" text-anchor="middle">0.5</text>
+<path stroke="#e6ecee" d="M489.2 265L489.2 563" />
+<text x="489.2" y="587" font-size="14" fill="#526776" font-weight="400" text-anchor="middle">2</text>
+<path stroke="#e6ecee" d="M591.2 265L591.2 563" />
+<text x="591.2" y="587" font-size="14" fill="#526776" font-weight="400" text-anchor="middle">10</text>
+<text x="365" y="622" font-size="15" fill="#3c5567" font-weight="400" text-anchor="middle">Costo por tarea del índice (USD, escala logarítmica)</text>
+<g transform="translate(42,414) rotate(-90)"><text x="0" y="0" font-size="15" fill="#3c5567" font-weight="400" text-anchor="middle">Intelligence Index</text></g>
+<circle cx="338" cy="489.8" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/haiku@low · 17.2 pts · USD 0.184</title></circle>
+<circle cx="396.5" cy="468.9" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/haiku@medium · 22.1 pts · USD 0.463</title></circle>
+<circle cx="433.9" cy="451" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/haiku@high · 26.3 pts · USD 0.836</title></circle>
+<circle cx="463.3" cy="430.2" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/haiku@xhigh · 31.2 pts · USD 1.329</title></circle>
+<circle cx="497.5" cy="417.8" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/haiku@max · 34.1 pts · USD 2.281</title></circle>
+<circle cx="408.1" cy="367.6" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/sonnet@low · 45.9 pts · USD 0.556</title></circle>
+<circle cx="426.3" cy="354" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/sonnet@medium · 49.1 pts · USD 0.741</title></circle>
+<circle cx="511.2" cy="318.6" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/sonnet@xhigh · 57.4 pts · USD 2.829</title></circle>
+<circle cx="576.2" cy="311.4" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/sonnet@max · 59.1 pts · USD 7.886</title></circle>
+<circle cx="446.3" cy="397.8" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/gemini-4-neon@low · 38.8 pts · USD 1.016</title></circle>
+<circle cx="494.6" cy="348" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/gemini-4-neon@medium · 50.5 pts · USD 2.179</title></circle>
+<circle cx="539" cy="321.2" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/gemini-4-neon@high · 56.8 pts · USD 4.389</title></circle>
+<circle cx="573.2" cy="311.4" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/gemini-4-neon@xhigh · 59.1 pts · USD 7.521</title></circle>
+<circle cx="388.8" cy="469.3" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/gemini-4-hydrogen@low · 22 pts · USD 0.41</title></circle>
+<circle cx="438.8" cy="409.7" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/gemini-4-hydrogen@medium · 36 pts · USD 0.903</title></circle>
+<circle cx="494.2" cy="363.8" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/gemini-4-hydrogen@high · 46.8 pts · USD 2.165</title></circle>
+<circle cx="526.6" cy="350.6" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/gemini-4-hydrogen@xhigh · 49.9 pts · USD 3.606</title></circle>
+<circle cx="537.4" cy="444.7" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>grok/grok-4.7@low · 27.8 pts · USD 4.276</title></circle>
+<circle cx="599" cy="421.2" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>grok/grok-4.7@high · 33.3 pts · USD 11.312</title></circle>
+<circle cx="616.4" cy="418.3" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>grok/grok-4.7@xhigh · 34 pts · USD 14.886</title></circle>
+<circle cx="415.8" cy="464.7" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/claude-sonnet-5-5@low · 23.1 pts · USD 0.628</title></circle>
+<circle cx="441.4" cy="444.2" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/claude-sonnet-5-5@medium · 27.9 pts · USD 0.941</title></circle>
+<circle cx="488.6" cy="402.5" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/claude-sonnet-5-5@high · 37.7 pts · USD 1.98</title></circle>
+<circle cx="454.9" cy="427.6" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/claude-opus-5-5@low · 31.8 pts · USD 1.164</title></circle>
+<circle cx="513" cy="372.7" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/claude-opus-5-5@medium · 44.7 pts · USD 2.912</title></circle>
+<circle cx="535.7" cy="360.4" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>agy/claude-opus-5-5@high · 47.6 pts · USD 4.167</title></circle>
+<circle cx="575.7" cy="393.1" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>muse/muse-wonder-1.0@max · 39.9 pts · USD 7.826</title></circle>
+<circle cx="450.3" cy="362.9" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>codex/gpt-6.1-terra@max · 47 pts · USD 1.082</title></circle>
+<circle cx="303" cy="483" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>codex/gpt-6-luna@high · 18.8 pts · USD 0.106</title></circle>
+<circle cx="329.1" cy="475.3" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>codex/gpt-6-luna@xhigh · 20.6 pts · USD 0.16</title></circle>
+<circle cx="362.3" cy="459.1" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>codex/gpt-6-luna@max · 24.4 pts · USD 0.27</title></circle>
+<polyline fill="none" stroke="#354d5d" opacity=".77" stroke-width="2" stroke-dasharray="4 3" points="109.4,525.1 257.9,493.6 283.6,456.6 344.5,419.5 349.3,410.2 371.4,401.7 395.9,388 398,359.1 417.8,345.5 425.6,342.5 453.7,334 467.7,332.3 468.5,313.1 475.9,312.3 495.2,302.5 524.3,299.1 600.4,287.1"/>
+<circle cx="109.4" cy="525.1" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6-luna@low · 8.9 pts · USD 0.005</title></circle>
+<circle cx="257.9" cy="493.6" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6-luna@medium · 16.3 pts · USD 0.052</title></circle>
+<circle cx="283.6" cy="456.6" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.1-terra@low · 25 pts · USD 0.078</title></circle>
+<circle cx="344.5" cy="419.5" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.1-terra@medium · 33.7 pts · USD 0.204</title></circle>
+<circle cx="349.3" cy="410.2" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.2-sol@low · 35.9 pts · USD 0.22</title></circle>
+<circle cx="371.4" cy="401.7" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.1-terra@high · 37.9 pts · USD 0.312</title></circle>
+<circle cx="395.9" cy="388" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.1-terra@xhigh · 41.1 pts · USD 0.459</title></circle>
+<circle cx="398" cy="359.1" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.2-sol@medium · 47.9 pts · USD 0.474</title></circle>
+<circle cx="417.8" cy="345.5" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.2-sol@high · 51.1 pts · USD 0.648</title></circle>
+<circle cx="425.6" cy="342.5" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.2-sol@xhigh · 51.8 pts · USD 0.733</title></circle>
+<circle cx="453.7" cy="334" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.2-sol@max · 53.8 pts · USD 1.142</title></circle>
+<circle cx="467.7" cy="332.3" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/sonnet@high · 54.2 pts · USD 1.425</title></circle>
+<circle cx="468.5" cy="313.1" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/opus@low · 58.7 pts · USD 1.443</title></circle>
+<circle cx="475.9" cy="312.3" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/opus@medium · 58.9 pts · USD 1.622</title></circle>
+<circle cx="495.2" cy="302.5" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/opus@high · 61.2 pts · USD 2.198</title></circle>
+<circle cx="524.3" cy="299.1" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/opus@xhigh · 62 pts · USD 3.477</title></circle>
+<circle cx="600.4" cy="287.1" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/opus@max · 64.8 pts · USD 11.558</title></circle>
+<text x="719" y="209" font-size="24" fill="#163649" font-weight="700" text-anchor="start">Por grupo de cuota</text>
+<text x="1301" y="209" font-size="24" fill="#163649" font-weight="700" text-anchor="end">39 de 48</text>
+<text x="719" y="240" font-size="16" fill="#425c70" font-weight="400" text-anchor="start">Siete grupos conservan opciones de los cinco harnesses.</text>
+<path stroke="#dae2e8" d="M761 563L1301 563" />
+<text x="747" y="568" font-size="14" fill="#526776" font-weight="400" text-anchor="end">0</text>
+<path stroke="#dae2e8" d="M761 520.4L1301 520.4" />
+<text x="747" y="525.4" font-size="14" fill="#526776" font-weight="400" text-anchor="end">10</text>
+<path stroke="#dae2e8" d="M761 477.9L1301 477.9" />
+<text x="747" y="482.9" font-size="14" fill="#526776" font-weight="400" text-anchor="end">20</text>
+<path stroke="#dae2e8" d="M761 435.3L1301 435.3" />
+<text x="747" y="440.3" font-size="14" fill="#526776" font-weight="400" text-anchor="end">30</text>
+<path stroke="#dae2e8" d="M761 392.7L1301 392.7" />
+<text x="747" y="397.7" font-size="14" fill="#526776" font-weight="400" text-anchor="end">40</text>
+<path stroke="#dae2e8" d="M761 350.1L1301 350.1" />
+<text x="747" y="355.1" font-size="14" fill="#526776" font-weight="400" text-anchor="end">50</text>
+<path stroke="#dae2e8" d="M761 307.6L1301 307.6" />
+<text x="747" y="312.6" font-size="14" fill="#526776" font-weight="400" text-anchor="end">60</text>
+<path stroke="#dae2e8" d="M761 265L1301 265" />
+<text x="747" y="270" font-size="14" fill="#526776" font-weight="400" text-anchor="end">70</text>
+<path stroke="#e6ecee" d="M775.4 265L775.4 563" />
+<text x="775.4" y="587" font-size="14" fill="#526776" font-weight="400" text-anchor="middle">0.005</text>
+<path stroke="#e6ecee" d="M863.3 265L863.3 563" />
+<text x="863.3" y="587" font-size="14" fill="#526776" font-weight="400" text-anchor="middle">0.02</text>
+<path stroke="#e6ecee" d="M965.3 265L965.3 563" />
+<text x="965.3" y="587" font-size="14" fill="#526776" font-weight="400" text-anchor="middle">0.1</text>
+<path stroke="#e6ecee" d="M1067.3 265L1067.3 563" />
+<text x="1067.3" y="587" font-size="14" fill="#526776" font-weight="400" text-anchor="middle">0.5</text>
+<path stroke="#e6ecee" d="M1155.2 265L1155.2 563" />
+<text x="1155.2" y="587" font-size="14" fill="#526776" font-weight="400" text-anchor="middle">2</text>
+<path stroke="#e6ecee" d="M1257.2 265L1257.2 563" />
+<text x="1257.2" y="587" font-size="14" fill="#526776" font-weight="400" text-anchor="middle">10</text>
+<text x="1031" y="622" font-size="15" fill="#3c5567" font-weight="400" text-anchor="middle">Costo por tarea del índice (USD, escala logarítmica)</text>
+<g transform="translate(708,414) rotate(-90)"><text x="0" y="0" font-size="15" fill="#3c5567" font-weight="400" text-anchor="middle">Intelligence Index</text></g>
+<circle cx="1099.9" cy="451" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/haiku@high · 26.3 pts · USD 0.836</title></circle>
+<circle cx="1129.3" cy="430.2" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/haiku@xhigh · 31.2 pts · USD 1.329</title></circle>
+<circle cx="1163.5" cy="417.8" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/haiku@max · 34.1 pts · USD 2.281</title></circle>
+<circle cx="1177.2" cy="318.6" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/sonnet@xhigh · 57.4 pts · USD 2.829</title></circle>
+<circle cx="1242.2" cy="311.4" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>claude/sonnet@max · 59.1 pts · USD 7.886</title></circle>
+<circle cx="1116.3" cy="362.9" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>codex/gpt-6.1-terra@max · 47 pts · USD 1.082</title></circle>
+<circle cx="969" cy="483" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>codex/gpt-6-luna@high · 18.8 pts · USD 0.106</title></circle>
+<circle cx="995.1" cy="475.3" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>codex/gpt-6-luna@xhigh · 20.6 pts · USD 0.16</title></circle>
+<circle cx="1028.3" cy="459.1" r="5" fill="#b5c2ce" stroke="white" stroke-width="1.4"><title>codex/gpt-6-luna@max · 24.4 pts · USD 0.27</title></circle>
+<polyline fill="none" stroke="#bc4811" opacity=".77" stroke-width="2" stroke-dasharray="4 3" points="1004,489.8 1062.5,468.9 1074.1,367.6 1092.3,354 1133.7,332.3 1134.5,313.1 1141.9,312.3 1161.2,302.5 1190.3,299.1 1266.4,287.1"/>
+<polyline fill="none" stroke="#008168" opacity=".77" stroke-width="2" stroke-dasharray="4 3" points="1112.3,397.8 1160.6,348 1205,321.2 1239.2,311.4"/>
+<polyline fill="none" stroke="#008168" opacity=".77" stroke-width="2" stroke-dasharray="4 3" points="1054.8,469.3 1104.8,409.7 1160.2,363.8 1192.6,350.6"/>
+<polyline fill="none" stroke="#7843a3" opacity=".77" stroke-width="2" stroke-dasharray="4 3" points="1203.4,444.7 1265,421.2 1282.4,418.3"/>
+<polyline fill="none" stroke="#008168" opacity=".77" stroke-width="2" stroke-dasharray="4 3" points="1081.8,464.7 1107.4,444.2 1120.9,427.6 1154.6,402.5 1179,372.7 1201.7,360.4"/>
+<polyline fill="none" stroke="#ba3066" opacity=".77" stroke-width="2" stroke-dasharray="4 3" points="1241.7,393.1"/>
+<polyline fill="none" stroke="#185b97" opacity=".77" stroke-width="2" stroke-dasharray="4 3" points="775.4,525.1 923.9,493.6 949.6,456.6 1010.5,419.5 1015.3,410.2 1037.4,401.7 1061.9,388 1064,359.1 1083.8,345.5 1091.6,342.5 1119.7,334"/>
+<circle cx="1004" cy="489.8" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/haiku@low · 17.2 pts · USD 0.184</title></circle>
+<circle cx="1062.5" cy="468.9" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/haiku@medium · 22.1 pts · USD 0.463</title></circle>
+<circle cx="1074.1" cy="367.6" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/sonnet@low · 45.9 pts · USD 0.556</title></circle>
+<circle cx="1092.3" cy="354" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/sonnet@medium · 49.1 pts · USD 0.741</title></circle>
+<circle cx="1133.7" cy="332.3" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/sonnet@high · 54.2 pts · USD 1.425</title></circle>
+<circle cx="1134.5" cy="313.1" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/opus@low · 58.7 pts · USD 1.443</title></circle>
+<circle cx="1141.9" cy="312.3" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/opus@medium · 58.9 pts · USD 1.622</title></circle>
+<circle cx="1161.2" cy="302.5" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/opus@high · 61.2 pts · USD 2.198</title></circle>
+<circle cx="1190.3" cy="299.1" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/opus@xhigh · 62 pts · USD 3.477</title></circle>
+<circle cx="1266.4" cy="287.1" r="6" fill="#bc4811" stroke="white" stroke-width="1.4"><title>claude/opus@max · 64.8 pts · USD 11.558</title></circle>
+<circle cx="1112.3" cy="397.8" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/gemini-4-neon@low · 38.8 pts · USD 1.016</title></circle>
+<circle cx="1160.6" cy="348" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/gemini-4-neon@medium · 50.5 pts · USD 2.179</title></circle>
+<circle cx="1205" cy="321.2" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/gemini-4-neon@high · 56.8 pts · USD 4.389</title></circle>
+<circle cx="1239.2" cy="311.4" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/gemini-4-neon@xhigh · 59.1 pts · USD 7.521</title></circle>
+<circle cx="1054.8" cy="469.3" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/gemini-4-hydrogen@low · 22 pts · USD 0.41</title></circle>
+<circle cx="1104.8" cy="409.7" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/gemini-4-hydrogen@medium · 36 pts · USD 0.903</title></circle>
+<circle cx="1160.2" cy="363.8" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/gemini-4-hydrogen@high · 46.8 pts · USD 2.165</title></circle>
+<circle cx="1192.6" cy="350.6" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/gemini-4-hydrogen@xhigh · 49.9 pts · USD 3.606</title></circle>
+<circle cx="1203.4" cy="444.7" r="6" fill="#7843a3" stroke="white" stroke-width="1.4"><title>grok/grok-4.7@low · 27.8 pts · USD 4.276</title></circle>
+<circle cx="1265" cy="421.2" r="6" fill="#7843a3" stroke="white" stroke-width="1.4"><title>grok/grok-4.7@high · 33.3 pts · USD 11.312</title></circle>
+<circle cx="1282.4" cy="418.3" r="6" fill="#7843a3" stroke="white" stroke-width="1.4"><title>grok/grok-4.7@xhigh · 34 pts · USD 14.886</title></circle>
+<circle cx="1081.8" cy="464.7" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/claude-sonnet-5-5@low · 23.1 pts · USD 0.628</title></circle>
+<circle cx="1107.4" cy="444.2" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/claude-sonnet-5-5@medium · 27.9 pts · USD 0.941</title></circle>
+<circle cx="1120.9" cy="427.6" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/claude-opus-5-5@low · 31.8 pts · USD 1.164</title></circle>
+<circle cx="1154.6" cy="402.5" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/claude-sonnet-5-5@high · 37.7 pts · USD 1.98</title></circle>
+<circle cx="1179" cy="372.7" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/claude-opus-5-5@medium · 44.7 pts · USD 2.912</title></circle>
+<circle cx="1201.7" cy="360.4" r="6" fill="#008168" stroke="white" stroke-width="1.4"><title>agy/claude-opus-5-5@high · 47.6 pts · USD 4.167</title></circle>
+<circle cx="1241.7" cy="393.1" r="6" fill="#ba3066" stroke="white" stroke-width="1.4"><title>muse/muse-wonder-1.0@max · 39.9 pts · USD 7.826</title></circle>
+<circle cx="775.4" cy="525.1" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6-luna@low · 8.9 pts · USD 0.005</title></circle>
+<circle cx="923.9" cy="493.6" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6-luna@medium · 16.3 pts · USD 0.052</title></circle>
+<circle cx="949.6" cy="456.6" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.1-terra@low · 25 pts · USD 0.078</title></circle>
+<circle cx="1010.5" cy="419.5" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.1-terra@medium · 33.7 pts · USD 0.204</title></circle>
+<circle cx="1015.3" cy="410.2" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.2-sol@low · 35.9 pts · USD 0.22</title></circle>
+<circle cx="1037.4" cy="401.7" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.1-terra@high · 37.9 pts · USD 0.312</title></circle>
+<circle cx="1061.9" cy="388" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.1-terra@xhigh · 41.1 pts · USD 0.459</title></circle>
+<circle cx="1064" cy="359.1" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.2-sol@medium · 47.9 pts · USD 0.474</title></circle>
+<circle cx="1083.8" cy="345.5" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.2-sol@high · 51.1 pts · USD 0.648</title></circle>
+<circle cx="1091.6" cy="342.5" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.2-sol@xhigh · 51.8 pts · USD 0.733</title></circle>
+<circle cx="1119.7" cy="334" r="6" fill="#185b97" stroke="white" stroke-width="1.4"><title>codex/gpt-6.2-sol@max · 53.8 pts · USD 1.142</title></circle>
+<path stroke="#dae2e8" d="M52 650L1308 650" />
+<text x="52" y="688" font-size="16" fill="#25394c" font-weight="700" text-anchor="start">Cada punto representa un harness, un modelo y un esfuerzo. Más arriba y a la izquierda indica más inteligencia por menor costo.</text>
+<text x="52" y="722" font-size="15" fill="#435c71" font-weight="400" text-anchor="start">Cálculo propio con Artificial Analysis v5.1. Se muestran las fronteras antes de aplicar roles, mínimos, tolerancia o disponibilidad real.</text>
+</g>
+</svg>
