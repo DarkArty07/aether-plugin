@@ -54,6 +54,49 @@ function files(writes: Write[]) {
   return latest
 }
 
+const bash = ($, command: string) => ($.tool as any).call({ tool: 'Bash', command })
+
+test('#421: completed requests are readable when Bash starts the closing spend command', async ($, on) => {
+  const writes = stubs(on)
+  let recorded = 0
+  on('tool.call', () => {
+    recorded = files(writes)['/home/u/aether-data/usage/s1/0.json']?.entries.length ?? 0
+    return { result: { context: [] } }
+  })
+  await step($)
+  await step($, { index: 1 })
+  expect(writes.length).toBe(0)
+  await bash($, 'aether-report --spend --session "$CLAUDE_CODE_SESSION_ID" --line')
+  expect(recorded).toBe(2)
+  expect(JSON.stringify(writes).includes('CLAUDE_CODE_SESSION_ID')).toBe(false)
+  await endTurn($)
+  expect(writes.length).toBe(1)
+})
+
+test('#421: ordinary commands remain batched and a later spend query adds only new entries', async ($, on) => {
+  const writes = stubs(on)
+  on('tool.call', () => ({ result: { context: [] } }))
+  await step($)
+  for (const cmd of ['git status', 'aether-report --skills --line', 'echo "aether-report --spend"', 'aether-report --spending']) await bash($, cmd)
+  expect(writes.length).toBe(0)
+  await bash($, '/plugin/bin/aether-report --spend --line')
+  expect(writes.length).toBe(1)
+  await step($, { index: 1 })
+  await bash($, 'aether-report --spend')
+  expect(files(writes)['/home/u/aether-data/usage/s1/0.json'].entries.length).toBe(2)
+})
+
+test('#421: a plain session forwards Bash without persisting a meter', async ($, on) => {
+  const writes = stubs(on, { marked: false })
+  let called = 0
+  on('tool.call', () => { called++; return { result: { context: [] } } })
+  await step($)
+  await bash($, 'aether-report --spend')
+  expect(called).toBe(1)
+  expect(writes.length).toBe(0)
+})
+
+
 test('records main and agent requests with the agent type, and writes part 0 when a turn ends', async ($, on) => {
   const writes = stubs(on)
   await $.agent.spawn({

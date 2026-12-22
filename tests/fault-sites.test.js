@@ -22,7 +22,9 @@ const SOURCES = {
 // Two more came with the Workflow check (issue 187): its own try, and the fire-and-forget prompt that tells the Lead.
 // One more came with the resume re-check (spec 054, final review finding 26): a failed brake-settings call at resumeAt
 // is recorded as register.brake-settings-recheck and the resume goes on.
-const CATCH_LINES = { 'register.js': 34, 'delegate.mjs': 5, 'quota-brake.mjs': 1 }
+// The Bash hook for #421 shares register.on-tool-call with the Agent hook.
+// Its fallback forwards the command without recording any of its arguments.
+const CATCH_LINES = { 'register.js': 35, 'delegate.mjs': 5, 'quota-brake.mjs': 1 }
 
 test('every real catch of the audit names its source (R1)', () => {
   for (const [file, sources] of Object.entries(SOURCES)) {

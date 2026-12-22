@@ -119,7 +119,7 @@ export { dataDirFrom } from './fault-trace.mjs'
 function sessionOf(id) {
   let state = sessions.get(id)
   if (!state) {
-    state = { id, aether: undefined, opsOff: undefined, brake: undefined, dataDir: null, ready: null, entries: [], agents: {}, written: 0, writing: false, pending: false, ops: new Map() }
+    state = { id, aether: undefined, opsOff: undefined, brake: undefined, dataDir: null, ready: null, entries: [], agents: {}, written: 0, writing: null, pending: false, ops: new Map() }
     sessions.set(id, state)
   }
   return state
@@ -209,13 +209,14 @@ async function writeParts($, state) {
   state.written = total
 }
 
-// One write at a time: a hook that finds a write in progress leaves its entries to that write.
-async function flush($, state) {
-  if (state.writing) {
-    state.pending = true
-    return
-  }
-  state.writing = true
+// A reader arriving during another write waits for its pending batch too.
+function flush($, state) {
+  if (state.writing) state.pending = true
+  else state.writing = drainWrites($, state)
+  return state.writing
+}
+
+async function drainWrites($, state) {
   try {
     do {
       state.pending = false
@@ -225,7 +226,7 @@ async function flush($, state) {
     void recordFault($, state, 'register.flush', 'write-failed')
     // The entries stay in memory, and the next flush writes them.
   } finally {
-    state.writing = false
+    state.writing = null
   }
 }
 
@@ -686,6 +687,19 @@ export function register(on, options) {
     return next(e)
   }).catch(($, e, next) => {
     void recordEventFault($, 'register.on-agent-offer')
+    return next(e)
+  })
+
+  // Bash can start while turn.step is still streaming. Make completed
+  // requests visible before the closing read, without storing arguments.
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    if (typeof e.command === 'string' && /^\s*(?:\S*\/)?aether-report\s+--spend(?:\s|$)/.test(e.command)) {
+      const state = await aetherSession($)
+      if (state) await flush($, state)
+    }
+    return next(e)
+  }).catch(($, e, next) => {
+    void recordEventFault($, 'register.on-tool-call')
     return next(e)
   })
 
