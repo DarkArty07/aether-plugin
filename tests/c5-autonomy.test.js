@@ -202,7 +202,7 @@ test('#223: a delayed recoverer preserves the live successor lock and the grants
   fs.writeFileSync(deadMarker, '')
 
   const successorMarker = `${process.pid}-${'b'.repeat(32)}`
-  const staging = fs.mkdtempSync(lock + '-')
+  const staging = require('./helpers.js').tempDir(t, path.basename(lock) + '-', path.dirname(lock))
   fs.writeFileSync(path.join(staging, successorMarker), '')
   const markerBefore = fs.readFileSync(path.join(staging, successorMarker))
   const unlink = fs.unlinkSync

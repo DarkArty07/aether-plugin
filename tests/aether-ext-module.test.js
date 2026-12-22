@@ -507,7 +507,7 @@ test('R1-R4, R7, R13: /aeth-ext models opens picker, filters, falls back on head
 })
 
 test('loaded MCP tools get real input_schema from mcp.mjs once per server, cached across steps, and ReadMcpResourceTool carries server/uri', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-mod-mcp-'))
+  const dir = require('./helpers.js').tempDir(test, 'ext-mod-mcp-')
   const fakeMcp = path.join(dir, 'mcp-srv.js')
   fs.writeFileSync(
     fakeMcp,
@@ -788,7 +788,7 @@ test('R45: a list of 64 or fewer renders its label with no page suffix', async (
 })
 
 test('loaded MCP tools get real input_schema from mcp.mjs once per server, cached across steps, and ReadMcpResourceTool carries server/uri', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-mod-mcp-'))
+  const dir = require('./helpers.js').tempDir(test, 'ext-mod-mcp-')
   const fakeMcp = path.join(dir, 'mcp-srv.js')
   fs.writeFileSync(
     fakeMcp,

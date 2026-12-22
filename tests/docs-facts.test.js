@@ -781,7 +781,7 @@ test('R17: no page presents Tier or Ladder as a field of the plan, and the contr
   const example = contributing.match(/```\n(# Tasks:[\s\S]*?)```/)
   const shown = contributing.match(/```\n(\{"ok":true[^\n]*)\n```/)
   assert.ok(example && shown, 'the page has the example and its output')
-  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'aether-contrib-'))
+  const dir = require('./helpers.js').tempDir(test, 'aether-contrib-')
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   fs.writeFileSync(path.join(dir, 'tasks.md'), example[1])
   const r = require('node:child_process').spawnSync(process.execPath, [path.join(PLUGIN, 'bin', 'aether-plan'), 'check', path.join(dir, 'tasks.md')], { encoding: 'utf8' })

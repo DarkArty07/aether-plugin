@@ -3,7 +3,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 
@@ -13,7 +12,7 @@ const BIN = path.join(PLUGIN, 'bin', 'aeth-ext-setup')
 const MARKER = '# aether-ext-setup stub'
 
 function home() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-setup-'))
+  const dir = require('./helpers.js').tempDir(test, 'ext-setup-')
   fs.mkdirSync(path.join(dir, 'config'))
   return dir
 }

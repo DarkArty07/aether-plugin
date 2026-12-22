@@ -5,7 +5,6 @@ const assert = require('node:assert/strict')
 const cp = require('node:child_process')
 const fs = require('node:fs')
 const http = require('node:http')
-const os = require('node:os')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
@@ -15,7 +14,7 @@ const PROTOCOL_FILE = path.join(PLUGIN_ROOT, 'hooks', 'protocol.mjs')
 
 const loadMcp = () => import(pathToFileURL(MCP_FILE).href)
 const loadProtocol = () => import(pathToFileURL(PROTOCOL_FILE).href)
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ext-mcp-'))
+const tmp = () => require('./helpers.js').tempDir(test, 'ext-mcp-')
 
 function writeFakeStdioServer(dir, { framing = 'ndjson', paginate = false, delayMs = 0 } = {}) {
   const script = path.join(dir, 'fake-mcp.js')

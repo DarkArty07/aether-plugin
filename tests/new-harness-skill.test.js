@@ -99,8 +99,7 @@ test('the repository skills live in .agents/skills/ with relative symlinks in .c
 
   // Isolate from the unmerged main checkout (repoPaths().mainRoot) when running inside a worktree.
   fs.mkdirSync(path.join(ROOT, '.aether', 'tmp'), { recursive: true })
-  const isolated = fs.mkdtempSync(path.join(ROOT, '.aether', 'tmp', 'skills-layout-'))
-  t.after(() => fs.rmSync(isolated, { recursive: true, force: true }))
+  const isolated = require('./helpers.js').tempDir(t, 'skills-layout-', path.join(ROOT, '.aether', 'tmp'))
   require('node:child_process').execFileSync('git', ['init', '--quiet', isolated])
   fs.cpSync(path.join(ROOT, '.agents'), path.join(isolated, '.agents'), { recursive: true, verbatimSymlinks: true })
   fs.mkdirSync(path.join(isolated, '.claude'))

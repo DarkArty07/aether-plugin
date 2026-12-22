@@ -4,7 +4,6 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const http = require('node:http')
-const os = require('node:os')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
 
@@ -51,7 +50,7 @@ const payload = (port, extra = {}) => ({
   ...extra,
 })
 function run(input, env = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-stream-'))
+  const home = require('./helpers.js').tempDir(test, 'ext-stream-')
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [STREAM], { cwd: home, env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, ...env } })
     let out = ''
@@ -534,7 +533,7 @@ test('331: un desborde de contexto dentro de un flujo 200 de Responses se marca 
 })
 
 test('395: si las reglas del modelo no dan imágenes, el aviso del hijo y la petición dicen la capacidad y el tipo de la URL', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-rules-'))
+  const root = require('./helpers.js').tempDir(test, 'ext-rules-')
   fs.mkdirSync(path.join(root, 'config'))
   fs.writeFileSync(path.join(root, 'config', 'sanitize.json'), '{"models":{}}')
   const s = await serve(rok)

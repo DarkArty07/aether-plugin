@@ -21,6 +21,7 @@ function setup(t) {
   const log = path.join(dir, 'log')
   const env = {
     ...process.env,
+    TMPDIR: dir,
     AETHER_LANES_CONFIG: file,
     AETHER_FAKE_CODEX_LOG: log,
     AETHER_FAKE_CODEX_SCRIPT: JSON.stringify({ answer: '{"status":"done","file":"hello.txt"}', files: { 'hello.txt': 'lane ok\n' } }),

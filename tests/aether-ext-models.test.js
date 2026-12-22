@@ -4,7 +4,6 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const http = require('node:http')
-const os = require('node:os')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
 
@@ -25,7 +24,7 @@ function serve(handler) {
 }
 
 function run(input, env = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-models-'))
+  const home = require('./helpers.js').tempDir(test, 'ext-models-')
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [MODELS], { cwd: home, env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, ...env } })
     let out = ''
@@ -198,7 +197,7 @@ test('R45: fetchModels fails at once when a 200 answer is cut before it complete
 // Node da a una respuesta cortada un error además de su cierre, y con el error basta para que el lector termine: la
 // prueba de arriba pasa sin la guarda del cierre. Esta precarga calla ese error en el hijo y deja solo el cierre.
 function silentCut() {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ext-silent-cut-')), 'preload.cjs')
+  const file = path.join(require('./helpers.js').tempDir(test, 'ext-silent-cut-'), 'preload.cjs')
   fs.writeFileSync(file, `'use strict'
 const { IncomingMessage } = require('node:http')
 const emit = IncomingMessage.prototype.emit

@@ -7,7 +7,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const { createAgy } = require('../plugins/aether/lib/harness/agy.js')
 const readings = require('../plugins/aether/lib/lane-readings.js')
@@ -68,7 +67,7 @@ test('a table group that /usage does not list is unknown, with no windows, and t
 })
 
 test('a /usage that omits a table group is still read once inside the reading life', (t) => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-usage-omit-'))
+  const dataDir = require('./helpers.js').tempDir(test, 'agy-usage-omit-')
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }))
   let reads = 0
   const exec = () => (reads++, { status: 0, stdout: usageWithout('Claude and GPT models'), stderr: '' })
@@ -92,7 +91,7 @@ test('a table group that /usage lists with no buckets is unknown, with no window
 })
 
 test('a /usage that lists a table group with no buckets is still read once inside the reading life', (t) => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-usage-empty-'))
+  const dataDir = require('./helpers.js').tempDir(test, 'agy-usage-empty-')
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }))
   let reads = 0
   const exec = () => (reads++, { status: 0, stdout: usageWithEmptyBuckets('Gemini Models'), stderr: '' })

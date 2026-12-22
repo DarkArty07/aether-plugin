@@ -14,7 +14,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { makeRepo, runBin } = require('./helpers.js')
@@ -47,7 +46,7 @@ const refuse = (extra = []) => [...extra, `FAKE-AGY: exit-error ${REFUSAL}`, 'FA
 const DONE = JSON.stringify({ status: 'DONE', summary: 'Wrote it.', head: '', tests: '1/1 pass', concerns: '', question: '' })
 const APPROVE = JSON.stringify({ verdict: 'approve', findings: [], openQuestions: [] })
 const flags = (digest) => ['--role', 'implementer', '--task', 'task-1', '--model', 'gemini-4-hydrogen', '--effort', 'xhigh', '--digest', digest]
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aether-refusal-'))
+const tmp = () => require('./helpers.js').tempDir(test, 'aether-refusal-')
 // What the fake agy's /usage reports so that Gemini's weekly window resets before the Claude and GPT one: Neon takes
 // the Judge, as it does when the quota that renews first is Gemini's.
 const geminiFirst = () => ({

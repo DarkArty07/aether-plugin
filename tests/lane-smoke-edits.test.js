@@ -36,6 +36,7 @@ function setup(t, script) {
   const log = path.join(dir, 'log')
   const env = {
     ...process.env,
+    TMPDIR: dir,
     AETHER_LANES_CONFIG: file,
     AETHER_FAKE_CODEX_LOG: log,
     AETHER_FAKE_CODEX_SCRIPT: JSON.stringify(script),

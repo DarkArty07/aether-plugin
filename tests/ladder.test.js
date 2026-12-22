@@ -3,12 +3,11 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const { loadLadder, newState, effortFor, judge, stateOf } = require('../plugins/aether/lib/ladder.js')
 
 const write = (data) => {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aether-ladder-')), 'ladder.json')
+  const file = path.join(require('./helpers.js').tempDir(test, 'aether-ladder-'), 'ladder.json')
   fs.writeFileSync(file, JSON.stringify(data))
   return file
 }

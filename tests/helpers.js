@@ -68,8 +68,8 @@ process.env.GIT_CONFIG_GLOBAL = REAL_GIT_CONFIG
 process.env.HOME = SCRATCH_HOME
 process.env.CLAUDE_CONFIG_DIR = path.join(SCRATCH_HOME, '.claude')
 
-function tempDir(t, prefix = 'aether-test-') {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)))
+function tempDir(t, prefix = 'aether-test-', parent = os.tmpdir()) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(parent, prefix)))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   return dir
 }

@@ -45,8 +45,7 @@ for (const mode of [
   test(`rollout with a fake CLI in ${mode} mode`, (t) => {
     const scratch = path.resolve(__dirname, '../.aether/tmp');
     fs.mkdirSync(scratch, { recursive: true });
-    const dir = fs.mkdtempSync(path.join(scratch, 'rollout-test-'));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const dir = require('./helpers.js').tempDir(t, 'rollout-test-', scratch);
     fs.mkdirSync(path.join(dir, 'scripts'));
     fs.copyFileSync(require.resolve('../scripts/rollout-check.js'), path.join(dir, 'scripts/rollout-check.js'));
     // El doble valida el límite de red sin pedir permisos de namespaces durante npm test.

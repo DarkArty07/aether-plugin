@@ -3,7 +3,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { makeRepo } = require('./helpers.js')
@@ -58,7 +57,7 @@ function seat(cwd, args, env, input = '') {
 
 // What the fake Writer does in its worktree: copy a new spec, optionally more, commit, answer.
 function specInput(t, { extra = '', answer = SPEC_ANSWER } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-spec-'))
+  const dir = require('./helpers.js').tempDir(test, 'aether-spec-')
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const spec = path.join(dir, 'spec.md')
   fs.writeFileSync(spec, '# Demo\n\n## Requirements\n\n- R1. It works. Serves: C1.\n')

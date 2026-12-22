@@ -3,7 +3,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
@@ -40,7 +39,7 @@ function types(root, tools, mcp) {
     fs.writeFileSync(path.join(root, '.claude-plugin', 'types', 'claude-code-mcp', 'index.d.ts'), mcp)
   }
 }
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ext-schemas-'))
+const tmp = () => require('./helpers.js').tempDir(test, 'ext-schemas-')
 const files = (dir) => fs.readdirSync(dir, { recursive: true }).sort()
 
 test('the tool types of the plugin itself become JSON Schemas, with required and enums', async () => {

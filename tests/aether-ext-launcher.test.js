@@ -3,7 +3,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 
@@ -13,7 +12,7 @@ const AETHER_LAUNCHER = path.join(ROOT, 'plugins', 'aether', 'launcher', 'aether
 
 // A directory with fake commands. Each fake writes its name, its arguments and its environment to LOG.
 function sandbox(names) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-launcher-'))
+  const dir = require('./helpers.js').tempDir(test, 'ext-launcher-')
   const bin = path.join(dir, 'bin')
   fs.mkdirSync(bin)
   const log = path.join(dir, 'log.txt')

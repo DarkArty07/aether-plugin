@@ -7,7 +7,6 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const os = require('node:os')
 const { spawnSync } = require('node:child_process')
 const { makeRepo, tempDir } = require('./helpers.js')
 
@@ -487,7 +486,7 @@ test('a Judge whose author is Neon, with the Gemini window dry, goes to the nati
 })
 
 test('the Examiner and spec Writer notes say only what changes outside Claude Code, and the role body says the rest', () => {
-  const workdir = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-seat-note-'))
+  const workdir = require('./helpers.js').tempDir(test, 'aether-seat-note-')
   try {
     const exam = seats.seatPrompt({ seat: 'examiner', harness: 'agy', adapter: {}, message: 'M', workdir, feature: FEATURE })
     assert.ok(exam.includes('You are the Aether Examiner, run by the agy CLI rather than Claude Code.'))
@@ -638,7 +637,7 @@ const WRITER_ANSWER = {
 
 // Files the fake Writer copies into its worktree: a plan, and a tasks.md that passes or fails aether-plan check.
 function writerFiles(t, { valid = true } = {}) {
-  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'aether-writer-'))
+  const dir = require('./helpers.js').tempDir(test, 'aether-writer-')
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const plan = path.join(dir, 'plan.md')
   const tasks = path.join(dir, 'tasks.md')
@@ -861,7 +860,7 @@ function writeProjectSkill(dir) {
 }
 
 test('seatPrompt gives project skills to the plan Writer and the plan Judge, and not to a spec round (R8)', () => {
-  const workdir = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-seat-skills-'))
+  const workdir = require('./helpers.js').tempDir(test, 'aether-seat-skills-')
   try {
     writeProjectSkill(workdir)
     const plan = seats.seatPrompt({ seat: 'writer', harness: 'agy', adapter: {}, message: 'Write the plan.', workdir, feature: FEATURE, doc: 'plan' })
@@ -907,7 +906,7 @@ test('an external seat lists project skills from the checkout rather than its di
 })
 
 test('seatPrompt caps the Project skills block and states how many skills were omitted', () => {
-  const workdir = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-seat-skills-cap-'))
+  const workdir = require('./helpers.js').tempDir(test, 'aether-seat-skills-cap-')
   try {
     const limit = seats.MAX_PROJECT_SKILLS
     assert.equal(typeof limit, 'number')
