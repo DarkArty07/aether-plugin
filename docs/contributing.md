@@ -62,6 +62,10 @@ A live run is a paid call: it needs the owner's authorization and a budget. The 
 
 Take the number of a new `docs/decisions.md` entry when the change is integrated, not when the branch starts: if `main` moved since and the number is taken, renumber to the next free number before merging. `tests/docs-decisions.test.js` fails on a repeated number. A decision or issue about a change to a documented concept quotes the owner's decisive words; an issue about a third-party service gives the version, the date and the source of the fact it rests on.
 
+#### Aether Benchmark
+
+[The benchmark guide](../scripts/benchmark/README.md) covers the paired native and Aether trials on Claude Code, AGY and Codex. Run `node scripts/benchmark.js check` without models. The optional `--ports` check also loads two trusted sibling projects. Live trials need dedicated laboratory profiles, explicit limits and `--paid-call`. The benchmark keeps session duration separate from measured decoding speed and preserves the Lead Eval's historical comparisons.
+
 ### Check the plan format
 
 When you change the plan checker, the compiler or the format of a task, check that the plan format Aether builds from still reads correctly. Save this two-task plan as `tasks.md` anywhere. It is what the Writer produces for a plan, shortened: every task has the Aether fields, and there is an `## Aether Execution` section.
