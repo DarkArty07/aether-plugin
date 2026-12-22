@@ -78,11 +78,15 @@ La renovación de Sonnet y Opus nativos a 5.6 requiere verificar sus identificad
 
 ## Validación por etapas
 
+La [hoja de ruta tentativa](design.md#etapas-propuestas) distribuye el alcance entre posibles versiones. Las comprobaciones de calidad y compatibilidad se hacen antes de adoptar cada cambio.
+
 ### 1 · Comparación offline realizada
 
 - Se cotejaron los datos de AA por fecha, modelo, esfuerzo y harness con 1.0.0. Se contrastaron las dos fronteras matemáticas y la selección real antes de ejecutar un trabajo. El [registro](research.md) permite repetir los conteos con Node.js y sin claves.
 - Se comparó el resultado de mantener la ley actual, admitir `medium` y ensayar niveles independientes. Reemplazar solo la métrica por el Progress Index mantendría el vínculo al respaldo de Claude. El problema de selección seguiría presente.
 - Se separó la información del índice de agentes de la del índice general. La simulación no lee historiales personales, no gasta cuota y no evalúa la calidad de parches.
+
+**Verificación del estudio del 22 de diciembre.** Pasaron 454 pruebas seleccionadas de la base existente. Se cotejaron las 448 celdas posibles del [comparador](comparador.html) con el selector, incluidos el orden de los candidatos y sus costos. Las 16 combinaciones de harnesses, con y sin Haiku, dan 17 posiciones con Haiku y 11 sin él por combinación. En la política independiente, las 80 comparaciones de cinco niveles por 16 combinaciones conservaron los mismos candidatos al retirar Haiku. Estas pruebas verifican la simulación. La validación de la calidad de las soluciones sigue pendiente.
 
 ### 2 · Prototipo propuesto, pendiente de decisión
 

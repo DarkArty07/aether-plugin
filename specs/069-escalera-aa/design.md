@@ -6,7 +6,7 @@
 
 La primera decisión es si vale la pena ensayar esta separación. Propongo conservar Haiku disponible, evaluar su retirada por separado y posponer el aprendizaje con datos personales. Para el primer ensayo bastan las cifras de AA y las reglas de cuota que ya tiene Aether.
 
-[Comparador interactivo](comparador.html) · [Antes y después](#antes-y-después) · [Ganancias](#qué-gana-aether-y-qué-falta-demostrar) · [Funcionamiento](#cómo-se-resuelve-una-tarea) · [Datos y reproducción](research.md) · [Plan de validación](plan.md)
+[Comparador interactivo](comparador.html) · [Antes y después](#antes-y-después) · [Ganancias](#qué-gana-aether-y-qué-falta-demostrar) · [Funcionamiento](#cómo-se-resuelve-una-tarea) · [Etapas propuestas](#etapas-propuestas) · [Datos y reproducción](research.md) · [Plan de validación](plan.md)
 
 El comparador se abre en el navegador sin conexión. Activa y desactiva Haiku, cambia las cuotas disponibles y elige una celda para ver los modelos con su esfuerzo y costo.
 
@@ -24,16 +24,26 @@ El comparador se abre en el navegador sin conexión. Activa y desactiva Haiku, c
 | 8. Qué pasa al agotarse una cuota | Se prueban las alternativas permitidas y se recurre al Claude del escalón. | Se mantiene el mismo mínimo en cada sustitución, incluido el respaldo nativo. Se informa si no se puede cubrir. |
 | 9. Qué se puede auditar | Se registran escalón, elección, exclusiones y resultado según el flujo. | También se explica qué mínimo se pidió, qué combinación respondió y qué cambio impuso el último rechazo. |
 | 10. Cómo se aprende | El catálogo se actualiza a petición del dueño. Hay registros locales de intentos y veredictos. | Se conserva ese flujo. Se usan resultados comparables para validar la política antes de considerar ajustes personales. |
+| 11. Cómo entra un nuevo harness | Sus pares se comparan con los puntos del Claude de referencia. | Se comprueban los roles, las herramientas y las cuotas que admite. Cada par compite por los niveles que alcanza sin cambiar los mínimos para los demás. |
 
 ## Qué gana Aether y qué falta demostrar
 
-1. **La entrada económica sobrevive a la salida de Haiku.** En el ensayo se conservan exactamente las mismas 23 combinaciones externas de implementación. Admitir `medium` en la ley actual da 25 con Haiku y 6 sin él.
-2. **Más alternativas en los niveles intermedios.** La propuesta deja 17 opciones en el segundo nivel y 9 en el tercero. Con `medium` hay 6 y 3. Son consultas independientes, antes de aplicar la mejora exigida por un fallo concreto.
-3. **Más suscripciones aprovechables.** Frente a recalcular la ley actual con 5.6, hay candidatos iniciales en cuatro harnesses en vez de dos. Incluso con solo Grok y Muse habilitados queda una salida externa para implementar. El costo podría ser alto.
-4. **Posible ahorro de Claude y del costo total.** Las tareas sencillas podrían terminar antes de llegar a Sonnet u Opus. El [ejemplo de costos](#cuándo-podría-salir-más-caro) muestra también cuándo los reintentos consumen la ventaja.
-5. **Subidas verificables.** El siguiente autor tendría que superar en puntos al que realmente trabajó. El efecto en defectos y correcciones se medirá por separado.
-6. **Menos dependencia de una marca y de datos personales.** El primer ensayo funciona sin entrenar un evaluador, subir conversaciones ni esperar un historial de varios días. Queda por medir el esfuerzo de mantenimiento de los umbrales.
-7. **Actualizaciones más fáciles de revisar.** Ante una nueva generación se podrá comparar qué modelos entran y salen por rol y cuota antes de aceptar la tabla. Un cambio en la escala de AA sí obliga a revisar los objetivos.
+El impacto es una estimación para priorizar las pruebas. Los conteos de la simulación miden disponibilidad. Para comprobar el ahorro y la calidad hacen falta tareas comparables.
+
+| Ganancia potencial | Impacto estimado | Evidencia disponible y cómo comprobarla |
+|---|---|---|
+| 1. Aprovechar más suscripciones | Muy alto | Con 5.6, el primer nivel admite cuatro harnesses frente a dos al recalcular la ley actual. Medir cuántas tareas resuelve cada plan antes de que se renueve. |
+| 2. Reducir el consumo de Claude | Muy alto | Una solución externa podría evitar una llamada nativa de implementación. Contar también los rescates y revisiones que sigan usando Claude. |
+| 3. Conservar alternativas al cambiar de generación | Muy alto | Con y sin Haiku se mantienen las mismas 23 opciones iniciales. La variante con `medium` pasa de 25 a 6. Repetir la prueba al cambiar el catálogo. |
+| 4. Reducir el costo por tarea aceptada | Alto | Sumar los intentos, revisiones y trabajos fallidos. El [ejemplo de costos](#cuándo-podría-salir-más-caro) muestra cómo se puede perder la ventaja. |
+| 5. Mejorar los reintentos | Alto | El siguiente autor tendría que superar al anterior en dos puntos. Comprobar qué defectos corrige y cuántas tareas requieren otra subida. |
+| 6. Mantener diversidad de proveedores | Alto | Incluso con solo Grok y Muse habilitados hay opciones iniciales. Probar la pérdida de una cuota y comprobar que se conserva el mínimo. |
+| 7. Simplificar el primer prototipo | Alto | Se reutilizan el selector y dos campos de AA. El ensayo funciona sin entrenar un evaluador, subir conversaciones ni reunir días de telemetría. Medir el trabajo de mantener los objetivos. |
+| 8. Facilitar la incorporación de modelos y harnesses | Alto | Verificar qué niveles puede cubrir cada alta sin alterar la elegibilidad de los demás. Seguir comprobando la compatibilidad del adaptador y los permisos por rol. |
+| 9. Explicar cada decisión | Medio-alto | Comprobar que el informe permita reconstruir el mínimo, las exclusiones, la elección y la causa de cada subida. |
+| 10. Personalizar la selección en el futuro | Alto | Comparar ajustes por rol con los objetivos fijos en tareas reservadas para evaluación. Conservar la regla sencilla si el ajuste no aporta una mejora repetible. |
+
+En los niveles segundo y tercero hay 17 y 9 opciones por separado frente a 6 y 3 con `medium`. El autor de un intento fallido puede elevar el mínimo y reducir esas cifras en una tarea concreta.
 
 ### Qué significa el antes
 
@@ -84,6 +94,30 @@ Con solo Codex, la ley recalculada iría directamente a Sol `max`, con 1.142 USD
 | Sol `max` | 1.914 |
 
 Al cuarto intento se habrían sumado 0.772 USD sobre la entrada directa. Es una suma de promedios de laboratorio, sin considerar diferencias de contexto, revisiones, caché entre intentos ni el valor del trabajo recuperado. Para decidir importan el costo total por tarea aceptada, el consumo de Claude, la calidad y el tiempo hasta aprobarla.
+
+## Qué información de AA usaríamos
+
+| Dato de Artificial Analysis | Uso en la propuesta |
+|---|---|
+| Intelligence Index | Medir la capacidad de cada modelo y esfuerzo en la misma versión del índice. |
+| Costo por tarea del índice | Comparar los precios de los candidatos dentro de la cuota aplicable. |
+| Progress Index | Revisar cambios entre generaciones con la escala histórica de AA. |
+| Coding Agent Index | Contrastar el rendimiento del agente completo cuando se dispone de la combinación exacta. |
+| Evaluaciones individuales | Investigar discrepancias y entender qué componentes pesan en el costo. |
+
+Solo los dos primeros datos intervienen en la selección. La [investigación](research.md#qué-se-puede-usar-directamente) explica por qué exigir el índice de agentes dejaría fuera, entre otros, a Terra `low` y Hydrogen `medium`.
+
+## Etapas propuestas
+
+Los números de versión son tentativos. Cada etapa depende de los [criterios de validación](plan.md#validación-por-etapas) y de conservar el contrato de Aether 1.x.
+
+| Versión posible | Alcance | Condición para avanzar |
+|---|---|---|
+| **1.1.0** | Separar los objetivos del respaldo de Claude y exigir una mejora sobre el autor efectivo tras un rechazo. Conservar Haiku durante el piloto. | Comparar la política con las alternativas en tareas comunes, validar calidad, gasto, supervisión y reanudación, y comprobar la reversión antes de publicar. |
+| **1.2.0** | Calibrar los objetivos con resultados reales de Aether por rol y tipo de tarea. | Confirmar en casos reservados que los ajustes conservan la calidad y reducen el costo por tarea aceptada o el consumo de Claude sin empeorar el otro indicador. |
+| **1.3.0** | Evaluar una personalización estadística opcional si persisten diferencias locales. | Adoptarla únicamente si supera de forma repetible a los objetivos fijos y justifica el trabajo adicional de mantenerla. |
+
+La retirada de Haiku se decidiría por separado. La [estimación bayesiana, la IRT local y la exploración automática](plan.md#alternativas-que-quedan-documentadas) quedan como alternativas para estudiar si aparecen limitaciones concretas.
 
 ## Alcance de la decisión
 
