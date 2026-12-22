@@ -46,13 +46,13 @@ const REFERENCE = {
 
 // Each seat's native agent, with the model and effort its agent file sets, and that model's id.
 const NATIVE = {
-  judge: { agent: 'aether:judge', ...REFERENCE.judge, id: 'claude-opus-5-5' },
-  writer: { agent: 'aether:writer', ...REFERENCE.writer, id: 'claude-sonnet-5-5' },
-  examiner: { agent: 'aether:examiner', ...REFERENCE.examiner, id: 'claude-opus-5-5' },
+  judge: { agent: 'aether:judge', ...REFERENCE.judge, id: 'claude-opus-5-6' },
+  writer: { agent: 'aether:writer', ...REFERENCE.writer, id: 'claude-sonnet-5-6' },
+  examiner: { agent: 'aether:examiner', ...REFERENCE.examiner, id: 'claude-opus-5-6' },
 }
 
 // The Claude Code model aliases an --author may give, with the ids lane models use for the same model.
-const ALIASES = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' }
+const ALIASES = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6' }
 
 // What a Judge or Examiner round says when the only external pair left is the author's own family (issue 64).
 const SAME_FAMILY_NOTE = 'the same family that wrote the document judged it: no other external pair could'
@@ -74,11 +74,12 @@ const reply = (exitCode, value) => ({ exitCode, value })
 // ---- The choice ----
 
 // The model id an --author names: a lane model as <harness>/<model> or <model>, or a Claude Code alias.
-function authorModel(author) {
+function authorModel(author, pairs = []) {
   if (typeof author !== 'string' || author.trim() === '') return null
   const name = author.trim()
   const bare = name.includes('/') ? name.slice(name.indexOf('/') + 1) : name
-  return ALIASES[bare] ?? bare
+  const row = pairs.find(p => p.model === bare && (!name.includes('/') || name === p.harness + '/' + bare))
+  return row?.family ?? ALIASES[bare] ?? bare
 }
 
 // The models each harness's CLI listed, as captured in config/models/harness-models.json
@@ -159,7 +160,7 @@ function reservedPair(offeredPairs, harnesses, exclude, authors, lanes) {
 // reserved. Pure apart from the calls it is given. Returns { external } or { native }, each with the pairs passed
 // over and why (tried), the whole decision, and note when the answer is the author's own family.
 function chooseSeat({ config, pairs, seat, author = null, harnesses, offered = () => true, exclude = [] }) {
-  const authorId = authorModel(author)
+  const authorId = authorModel(author, pairs)
   const authors = authorId === null ? [] : [authorId]
   const dropped = pairs.filter((pair) => pair.harness !== pairsTable.NATIVE_HARNESS && !offered(pair.harness, pair.model, pair.effort))
   const offeredPairs = pairs.filter((pair) => !dropped.includes(pair))

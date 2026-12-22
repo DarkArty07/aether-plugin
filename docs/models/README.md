@@ -13,7 +13,7 @@ The LLMs our harnesses offer, from Artificial Analysis (AA) figures and the harn
 <!-- models-index:start -->
 ## Rules
 
-1. Only the newest generation of each line is used (Sonnet 5.5, not Sonnet 5): an older one is declared superseded in harness-models.json, with its reason and date.
+1. Each harness uses the newest available generation of a line it offers. an older one is declared superseded in harness-models.json, with its reason and date.
 2. Only a model the CLI of a chosen harness lists is in, whatever Artificial Analysis lists; a model only the lane table names is not offered.
 3. Every model has a profile written from its maker's pages, with its sources and the date checked; without one the build exits 1.
 
@@ -21,27 +21,27 @@ The LLMs our harnesses offer, from Artificial Analysis (AA) figures and the harn
 
 | Model | Harness | Efforts taken | Intelligence | Terminal-bench | $/M in/out | Tokens/s |
 |---|---|---|---:|---:|---:|---:|
-| Claude Haiku 5.5 `claude-haiku-5-5` | claude | low, medium, high, xhigh, max | 36.5 | 0.328 | 0.1 / 0.5 | 245.6 |
-| Claude Opus 5.5 `claude-opus-5-5` | claude | low, medium, high, xhigh, max | 59.1 | 0.596 | 4 / 20 | 114.6 |
-| Claude Sonnet 5.5 `claude-sonnet-5-5` | claude | low, medium, high, xhigh, max | 54.7 | 0.636 | 2 / 10 | 150.5 |
-| Claude Opus 5.5 `claude-opus-5-5` | agy* | low, medium, high | 51.8 | 0.566 | 4 / 20 | 103.7 |
-| Claude Sonnet 5.5 `claude-sonnet-5-5` | agy* | low, medium, high | 41.5 | 0.439 | 2 / 10 | 132.3 |
-| Gemini 4 Hydrogen `gemini-4-hydrogen` | agy* | low, medium, high, xhigh | 54.1 | 0.535 | 1.5 / 7.5 | 168.1 |
-| Gemini 4 Neon `gemini-4-neon` | agy* | low, medium, high, xhigh | 61.5 | 0.636 | 3 / 15 | 101.4 |
-| GPT-6 Luna `gpt-6-luna` | codex* | low, medium, high, xhigh, max | 27.9 | 0.126 | 0.1 / 0.5 | 141.9 |
-| GPT-6.1 Terra `gpt-6.1-terra` | codex* | low, medium, high, xhigh, max | 51.4 | 0.556 | 1 / 5 | 54.5 |
-| GPT-6.2 Sol `gpt-6.2-sol` | codex* | low, medium, high, xhigh, max | 57.3 | 0.601 | 2 / 10 | 63 |
-| Grok 4.7 `grok-4.7` | grok* | low, medium, high, xhigh | 35.4 | 0.258 | 2 / 6 | 78.3 |
-| Muse Spark 1.3 `muse-spark-1.3` | muse* | minimal, low, medium, high, xhigh, max | 36.6 | 0.333 | 1.25 / 4.25 | 114.3 |
-| Muse Wonder 1.0 `muse-wonder-1.0` | muse* | minimal, low, medium, high, xhigh, max | 43.7 | 0.52 | 4 / 20 | 80.6 |
+| Claude Haiku 5.5 `claude-haiku-5-5` | claude | low, medium, high, xhigh, max | 34.1 | 0.328 | 0.1 / 0.5 | 256.9 |
+| Claude Opus 5.6 `claude-opus-5-6` | claude | low, medium, high, xhigh, max | 64.8 | – | 4 / 20 | 127.5 |
+| Claude Sonnet 5.6 `claude-sonnet-5-6` | claude | low, medium, high, xhigh, max | 59.1 | – | 2 / 10 | 168.3 |
+| Claude Opus 5.5 `claude-opus-5-5` | agy* | low, medium, high | 47.6 | 0.566 | 4 / 20 | 109.1 |
+| Claude Sonnet 5.5 `claude-sonnet-5-5` | agy* | low, medium, high | 37.7 | 0.439 | 2 / 10 | 139.2 |
+| Gemini 4 Hydrogen `gemini-4-hydrogen` | agy* | low, medium, high, xhigh | 49.9 | 0.535 | 1.5 / 7.5 | 222 |
+| Gemini 4 Neon `gemini-4-neon` | agy* | low, medium, high, xhigh | 59.1 | 0.636 | 3 / 15 | 130.9 |
+| GPT-6 Luna `gpt-6-luna` | codex* | low, medium, high, xhigh, max | 24.4 | 0.126 | 0.1 / 0.5 | 141.1 |
+| GPT-6.1 Terra `gpt-6.1-terra` | codex* | low, medium, high, xhigh, max | 47 | 0.556 | 1 / 5 | 61.9 |
+| GPT-6.2 Sol `gpt-6.2-sol` | codex* | low, medium, high, xhigh, max | 53.8 | 0.601 | 2 / 10 | 66.9 |
+| Grok 4.7 `grok-4.7` | grok* | low, medium, high, xhigh | 34 | 0.258 | 2 / 6 | 70.2 |
+| Muse Spark 1.3 `muse-spark-1.3` | muse* | minimal, low, medium, high, xhigh, max | 36.6 | 0.333 | 1.25 / 4.25 | 119.2 |
+| Muse Wonder 1.0 `muse-wonder-1.0` | muse* | minimal, low, medium, high, xhigh, max | 39.9 | 0.52 | 4 / 20 | 99.8 |
 
-Generated on 2026-12-18 from plugins/aether/config/models/aa-pages.json, from the model pages https://artificialanalysis.ai/models/<slug>; the harnesses' listings are of claude 2026-10-14, agy 2026-12-01, codex 2026-12-18, grok 2026-10-13, muse 2026-10-27. Scores are at the highest effort the harness takes that AA scored (`models.json` has each effort); `*`: in the lane table.
+Generated on 2026-12-21 from plugins/aether/config/models/aa-pages.json, from the model pages https://artificialanalysis.ai/models/<slug>; the harnesses' listings are of claude 2026-12-21, agy 2026-12-01, codex 2026-12-18, grok 2026-10-13, muse 2026-10-27. Scores are at the highest effort the harness takes that AA scored (`models.json` has each effort); `*`: in the lane table.
 
 ## What each is for (`profiles.json`, from the maker's pages)
 
 - **Claude Haiku 5.5** `claude-haiku-5-5` (claude, alias `haiku`), Anthropic: "For high-volume, latency-sensitive tasks such as classification, extraction, and routing." Its model page adds: "built for high-volume, latency-sensitive work such as classification, routing, extraction, and subagent tasks." Comparative latency: fastest. context 1M, output 128K; default effort medium; $0.1 / $0.5 per M; cutoff 2026-06. Claude API id claude-haiku-5-5; released 2026-10-07, not retired before 2027-10-07. Claude API, Amazon Bedrock, Google Cloud, Microsoft Foundry and Claude Platform on AWS. Each harness takes the efforts its entry lists. Adaptive thinking is on by default and effort is its main control; thinking can be disabled only at high effort or below, and a request that disables it at xhigh or max returns a 400 error. At low effort in long agent prompts the model is more likely to skip a search, stop early, or skip a check (Anthropic's effort page): start at medium. Its tokenizer counts the same text as about 30% more tokens than Claude Haiku 4.5. It is the only current Claude model priced by prompt length; the others include the full 1M window at one price. (checked 2026-10-14)
-- **Claude Opus 5.5** `claude-opus-5-5` (claude, alias `opus`), Anthropic: "For long-running agentic coding and knowledge work." Anthropic's advice: start here for most workloads, and move to Fable 5.1 when evals on Opus 5.5 at higher effort still fall short. Comparative latency: moderate. context 1M, output 128K; default effort medium; $4 / $20 per M; cutoff 2026-06. Claude API id claude-opus-5-5; not retired before 2027-09-22. Each harness takes the efforts its entry lists. Thinking is always on (adaptive). (checked 2026-10-13)
-- **Claude Sonnet 5.5** `claude-sonnet-5-5` (claude, alias `sonnet`), Anthropic: "The best combination of speed and intelligence." Comparative latency: fast. context 1M, output 128K; default effort high; $2 / $10 per M; cutoff 2026-06. Claude API id claude-sonnet-5-5; not retired before 2027-09-28. Each harness takes the efforts its entry lists. Adaptive thinking: the model decides how much to think, steered by effort. (checked 2026-10-13)
+- **Claude Opus 5.6** `claude-opus-5-6` (claude, alias `opus`), Anthropic: For long-running agentic coding and knowledge work. context 1M, output 128K; default effort medium; $4 / $20 per M; cutoff 2026-10. Claude API id claude-opus-5-6. Retirement no earlier than 2027-12-21. The default effort applies to the API. Aether sets an explicit effort for each attempt. (checked 2026-12-22)
+- **Claude Sonnet 5.6** `claude-sonnet-5-6` (claude, alias `sonnet`), Anthropic: The best combination of speed and intelligence. context 1M, output 128K; default effort medium; $2 / $10 per M; cutoff 2026-10. Claude API id claude-sonnet-5-6. Retirement no earlier than 2027-12-21. The default effort applies to the API. Aether sets an explicit effort for each attempt. (checked 2026-12-22)
 - **Claude Opus 5.5** `claude-opus-5-5` (agy), Anthropic: "For long-running agentic coding and knowledge work." Anthropic's advice: start here for most workloads, and move to Fable 5.1 when evals on Opus 5.5 at higher effort still fall short. Comparative latency: moderate. context 1M, output 128K; default effort medium; $4 / $20 per M; cutoff 2026-06. Claude API id claude-opus-5-5; not retired before 2027-09-22. Each harness takes the efforts its entry lists. Thinking is always on (adaptive). (checked 2026-10-13)
 - **Claude Sonnet 5.5** `claude-sonnet-5-5` (agy), Anthropic: "The best combination of speed and intelligence." Comparative latency: fast. context 1M, output 128K; default effort high; $2 / $10 per M; cutoff 2026-06. Claude API id claude-sonnet-5-5; not retired before 2027-09-28. Each harness takes the efforts its entry lists. Adaptive thinking: the model decides how much to think, steered by effort. (checked 2026-10-13)
 - **Gemini 4 Hydrogen** `gemini-4-hydrogen` (agy), Google: Offered by agy 1.5.8 at low, medium, high and xhigh, and the owner's intent is that it replaces Gemini 3.8 Flash; the maker's page was not read for this profile. context –, output –; default effort –; $1.5 / $7.5 per M; cutoff –. Listed by agy 1.5.8 on 2026-11-13 at four efforts in the Gemini Models group; the Gemini API page was not read, so its availability there is not confirmed. The maker's page was not read: contextTokens, maxOutputTokens, knowledgeCutoff and defaultEffort are null, not guessed. (checked 2026-11-13)

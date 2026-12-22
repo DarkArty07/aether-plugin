@@ -18,6 +18,10 @@ const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { makeRepo, runBin } = require('./helpers.js')
+
+// Exercise the 1.0.0 routing scenarios with a reachable external Judge and Reviewer.
+// Latest-catalog coverage lives in neon-placement and levels.
+process.env.AETHER_PAIRS_CONFIG = require.resolve('./fixtures/pairs-1.0.0.json')
 const fx = require('./lane-fixtures.js')
 const lanes = require('../plugins/aether/lib/lanes.js')
 const marks = require('../plugins/aether/lib/lane-marks.js')

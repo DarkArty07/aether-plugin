@@ -5,7 +5,7 @@ const assert = require('node:assert/strict')
 const { choose, enabled, resolveOption, runArgs, idleHarnesses, TOLERANCE_POINTS } = require('../plugins/aether/lib/superdelegation.js')
 const { loadPairs } = require('../plugins/aether/lib/pairs.js')
 
-const { pairs } = loadPairs()
+const { pairs } = loadPairs(require.resolve('./fixtures/pairs-1.0.0.json'))
 const DAY = 24 * 3600 * 1000
 const at = (days) => new Date(Date.UTC(2026, 9, 20) + days * DAY).toISOString()
 const open = (days) => ({ usable: true, unknown: false, mark: null, resetsAt: days === null ? null : at(days) })

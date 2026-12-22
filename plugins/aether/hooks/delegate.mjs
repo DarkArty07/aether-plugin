@@ -355,7 +355,10 @@ export function createDelegates() {
         if (!waiting) return
         const routed = waiting.shift()
         if (waiting.length === 0) byPrompt.delete(e.prompt)
-        if (routed) byAgent.set(agentId, routed)
+        if (routed) {
+          byAgent.set(agentId, routed)
+          return { task: routed.id, attempt: routed.attempt }
+        }
       } catch (err) {
         ctx.fault?.('delegate.bind', 'handler-threw', err)
         // The agent runs as it was going to.

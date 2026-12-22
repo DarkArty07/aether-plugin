@@ -11,8 +11,8 @@ const MILLION = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 }
 test('prices.json holds the OpenRouter snapshot for each model, per million tokens', () => {
   assert.equal(prices.per, 1e6)
   assert.deepEqual(prices.cacheWriteTtl, { main: '1h', agents: '5m' })
-  assert.deepEqual(prices.models.opus, { ids: ['claude-opus-5-5'], input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8 })
-  assert.deepEqual(prices.models.sonnet, { ids: ['claude-sonnet-5-5'], input: 2, output: 10, cacheRead: 0.1, cacheWrite5m: 2.5, cacheWrite1h: 4 })
+  assert.deepEqual(prices.models.opus, { ids: ['claude-opus-5-6', 'claude-opus-5-5'], input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8 })
+  assert.deepEqual(prices.models.sonnet, { ids: ['claude-sonnet-5-6', 'claude-sonnet-5-5'], input: 2, output: 10, cacheRead: 0.1, cacheWrite5m: 2.5, cacheWrite1h: 4 })
   assert.deepEqual(prices.models.haiku, {
     ids: ['claude-haiku-5-5'],
     input: 0.1,
@@ -22,7 +22,7 @@ test('prices.json holds the OpenRouter snapshot for each model, per million toke
     cacheWrite1h: 0.2,
     longPrompt: { minPromptTokens: 100000, input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite5m: 0.625, cacheWrite1h: 1 },
   })
-  assert.ok(Object.values(prices.sources).every((url) => url.startsWith('https://openrouter.ai/') || url.startsWith('https://dev.meta.ai/') || url.startsWith('specs/') || url.startsWith('plugins/aether/config/models/')))
+  assert.ok(Object.values(prices.sources).every((url) => url.startsWith('https://openrouter.ai/') || url.startsWith('https://platform.claude.com/') || url.startsWith('https://dev.meta.ai/') || url.startsWith('specs/') || url.startsWith('plugins/aether/config/models/')))
 })
 
 test('grok-4.7 is priced at the OpenRouter list of its xAI endpoint, and its cache writes at the input price', () => {

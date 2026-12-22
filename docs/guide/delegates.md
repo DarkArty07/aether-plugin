@@ -1,23 +1,23 @@
 ---
 title: Delegates
-description: How a delegate task of the Lead runs on the ladder of models: it starts on Haiku and the system holds the step, a rejected attempt rises one step, the same change outside Owns or the same blocked cause blocks the task on its rung, who judges and the checks that run first, where it runs and which pair is chosen, the log, what happens when a pair fails, and how the owner can place a task on Sonnet or Opus
+description: How Aether chooses delegates, handles rejections and records the outcome of each level.
 order: 7
 ---
 
 # Delegates
 
-A delegate task is bounded work that the Lead hands to one subagent. The system, not the Lead, decides what the delegate runs on and keeps its history: it starts on Haiku, rises one step per rejected attempt, and reaches Sonnet and then Opus only when it must. This page is how that behaves. The options that touch it (`superdelegation`, `harnesses` and `deadlines`) are in [Options](options.md#options); the rules the Lead follows are in [the delegate ladder](../../plugins/aether/skills/using-aether/SKILL.md#the-delegate-ladder) of its guide; the design is [spec 013](../../specs/013-delegate-ladder/spec.md).
+A delegate task is bounded work that the Lead hands to one subagent. Aether chooses the model and keeps the history. Native work starts on Haiku by default. Superdelegated work starts at the first independent level. This page is how that behaves. The options that touch it (`superdelegation`, `harnesses` and `deadlines`) are in [Options](options.md#options); the rules the Lead follows are in [the delegate ladder](../../plugins/aether/skills/using-aether/SKILL.md#the-delegate-ladder) of its guide; the design is [spec 013](../../specs/013-delegate-ladder/spec.md).
 
 ## What it does
 
 - **Only the Lead's delegate tasks.** The mod looks at the `Agent` calls of the Lead whose agent is not an `aether:*` one. The swarm starts every unit on the first rung of `config/ladder.json` and raises it by the same policy as the delegates. The design seats and the swarm's calls follow the `superdelegation` rule in [Lanes](lanes.md#lanes), and the `aether:*` agents keep their own model and effort. The Lead's own model is not touched.
-- **The system holds the step.** Every delegate task starts on Haiku. The rule is that the Lead passes neither a model nor an effort, and what it passes is ignored; the log keeps what it asked for and that it was ignored. The exception is a task the owner placed on Sonnet or Opus in their own words: it starts on that model ([Placing a task](#placing-a-task)). Do not use `fork` for a delegate task: the `Agent` tool ignores `model` on a fork, so it would run on the Lead's model with its whole conversation. No code refuses it; it is a rule for the Lead.
+- **The system holds the step.** Haiku starts the native ladder. The rule is that the Lead passes neither a model nor an effort, and what it passes is ignored; the log keeps what it asked for and that it was ignored. The exception is a task the owner placed on Sonnet or Opus in their own words: it starts on that model ([Placing a task](#placing-a-task)). Do not use `fork` for a delegate task: the `Agent` tool ignores `model` on a fork, so it would run on the Lead's model with its whole conversation. No code refuses it; it is a rule for the Lead.
 - **The mod does the work.** `plugins/aether/hooks/delegate.mjs` hooks the `Agent` tool and talks to `aether-delegate`, which holds the policy. In a session that is not an Aether session it does nothing. Any failure of the mod (an exception, a bin that fails, an answer it cannot read) leaves the call as the Lead made it. When `begin` fails, a call with no model runs on `haiku` and a note tells the Lead that the task could not be registered; when `begin` times out under load, the call is denied so it does not run outside the ladder, and the Lead is asked to launch the same task again.
 - **What was decided can be read.** Every attempt, check and verdict goes to a log in the plugin's data directory, and `aether-report --delegates` shows, per step, how many tasks passed, how many attempts they took, how many were approved and why the rest rose one step (see [The log](#the-log)).
 
 ## The ladder
 
-The ladder is calculated by a fixed law over Artificial Analysis figures (the Pareto frontier of quality and cost: a candidate that another pair matches or beats for less cost is dropped; the rest ordered by intelligence, each rung gaining at least 2 points in intelligence) and stored in `plugins/aether/config/ladder.json`.
+The Pareto ladder's native steps below remain available for Claude-only work and owner placements. [Aether's configuration](../../plugins/aether/config/ladder.json) also sets independent targets for superdelegation.
 
 | Step | Model | Effort |
 |---|---|---|
@@ -27,7 +27,29 @@ The ladder is calculated by a fixed law over Artificial Analysis figures (the Pa
 | opus-high | Opus | `high` |
 | opus-xhigh | Opus | `xhigh` |
 
-Sonnet `xhigh` is not on the ladder today because Opus `high` gives 51.7 intelligence versus 49.6 for Sonnet `xhigh`, for US$ 3.465 versus US$ 4.092 per task (the figures from `config/pairs.json`): Opus `high` beats Sonnet `xhigh` on quality for less cost, so Sonnet `xhigh` drops from the Pareto frontier. The swarm supervisor runs on Sonnet `high` for rungs 1 and 2, Opus `high` for rung 3, and Opus `xhigh` for rungs 4 and 5, calculated by the system so that the supervisor is never weaker than the author.
+The native supervisor sequence is Sonnet `high` for the first two steps, Opus `high` for the third, then Opus `xhigh`. The following rules apply to new work with superdelegation.
+
+### Independent levels in 1.1.0
+
+With `superdelegation` enabled, new eligible delegates and swarm units use a separate requirement for each step. A step name in an old report identifies its position. Look at the actual pair and effort to see who worked.
+
+| Level | AA target | External minimum for implementation | Claude backup before a rejection |
+|---|---:|---:|---|
+| 1 | 26 | 25 | Haiku 5.5 `high` |
+| 2 | 36 | 35 | Sonnet 5.6 `high` |
+| 3 | 46 | 45 | Sonnet 5.6 `high` |
+| 4 | 54 | 53 | Sonnet 5.6 `high` |
+| 5 | 61 | 60 | Opus 5.6 `high` |
+
+A rejection that raises the task also sets a strict minimum of two points above the actual writer. For example, Hydrogen `medium` scored 36.0. After a rejection the next external minimum becomes 38.0, even though the second level alone would accept 35. A quota refusal alone leaves the level unchanged. The [swarm supervisor](lanes.md#lanes) must also be independent and reach the writer's score.
+
+Records without the new policy continue on their original steps. A routed task keeps the policy version and a fingerprint of its measurements. Resume with that version and catalog if Aether detects a change. See [spec 069](../../specs/069-escalera-aa/spec.md).
+
+### Local evidence
+
+Run `aether-report --delegates --levels` to inspect the attempts. Add `--session <id>` or `--since <milliseconds since epoch>` to narrow the report. Collection happens during normal work. The report reads local records and sends nothing.
+
+Each sample gives the level, minimum, selected pair, delivered pair, measured or estimated points, role, verdict, findings count and elapsed time. An approval reopened by the Lead uses the latest verdict. A first-attempt approval can be automatic, which is recorded separately. Interventions count explicit verdicts by the Lead. Call entries include the writer, reviews and failed calls when the local logs can identify them. `listPriceUsd` uses token counts and list prices. A missing reading gives `null`. AA's average cost per task is only a selection input. Read [the limits of these records](../../specs/069-escalera-aa/spec.md) before comparing roles.
 
 - **A rejected attempt rises one step.** When a result is not approved, the task rises one step to the next rung on the ladder, running at that rung's effort. The next launch receives its own earlier work, the patch of an editing task or the earlier answer of a read-only one, and the Lead's findings.
 - **A task rises or blocks for these causes:**
@@ -39,7 +61,7 @@ Sonnet `xhigh` is not on the ladder today because Opus `high` gives 51.7 intelli
 
 ## Placing a task
 
-The owner can put one delegate task on Sonnet or Opus. Every delegate still starts on Haiku: a task moves up only when the owner's own words name the model and the Lead records them. The design is [spec 021](../../specs/021-owner-model-authorization/design.md), and its decision is A99.
+The owner can put one delegate task on Sonnet or Opus. A task can start above the first step only when the owner's own words name the model and the Lead records them. The design is [spec 021](../../specs/021-owner-model-authorization/design.md), and its decision is A99.
 
 - **Asking.** The owner names the model in their own words, for example «redacta ese archivo de nuevo en español natural; despliega un agente que lo haga en Opus». Words such as «el más fuerte» name no model: the Lead asks which one, and records nothing until the owner does. A model with no step in the ladder is refused, naming the models with a step.
 - **Recording.** The Lead runs `aether-delegate authorize --model <sonnet|opus> [--effort <low|medium|high|xhigh|max>] --quote '<their words>' (--task <id> | --scope session)`. A task scope covers only the task whose `AETHER-TASK` id matches; a session scope covers every delegate task of the session. Words about one piece of work are a task scope, and general words about the session's delegates are a session scope. An Opus record also covers asking for Sonnet; a Sonnet record does not cover Opus. The effort is the owner's only when their words name it as they name the model: a record with an effort the model does not take, or one the quote does not name, is refused and nothing is recorded.
@@ -105,9 +127,9 @@ Read the returned JSON before reporting delivery. An exit code of zero can accom
 
 Every delegate task, of reading or of editing, is an `Agent` call, and it shows in Claude Code as an agent at work for as long as it lasts, wherever it runs.
 
-- **On Claude.** A task runs on Claude, as the step's model and effort, when `superdelegation` is off, when no pair of another harness reaches the points of the step, when the call names an agent of its own (it has a `subagent_type` other than `general-purpose` or `Explore`, because another harness would not get that agent's instructions or tool limits), or when the pair fails. A task the owner placed on a model always runs on Claude, at that model ([Placing a task](#placing-a-task)). A read-only task works in the Lead's checkout, and when an attempt on Claude ends, read-only or editing, the mod records it with `aether-delegate answer`.
+- **On Claude.** A task runs on Claude, using the native step or the level's eligible backup, when `superdelegation` is off, when no pair of another harness reaches the points of the step, when the call names an agent of its own (it has a `subagent_type` other than `general-purpose` or `Explore`, because another harness would not get that agent's instructions or tool limits), or when the pair fails. A task the owner placed on a model always runs on Claude, at that model ([Placing a task](#placing-a-task)). A read-only task works in the Lead's checkout, and when an attempt on Claude ends, read-only or editing, the mod records it with `aether-delegate answer`.
 - **On another harness.** With `superdelegation` on and a pair that reaches the points of the step, the mod hands the call to that pair. It starts the attempt, waits for it in turns of at most 540 seconds, and gives the Lead the delegate's text as the agent's answer, without a model request for the delegate's work. The engine kills an agent whose step shows no progress for 600 seconds, so after each wait that did not end the mod yields a line, `[Aether: the delegate is still working, N min so far]`, and the agent stays alive past 10 minutes; the mod waits up to an hour. The measure is in the evidence of spec 013. It was made with a simulated delegate of 18 minutes, not with a real harness.
-- **A task that edits** goes through `aether-lane delegate` (see [Delegates that edit](lanes.md#delegates-that-edit)). It runs in a unit worktree outside the Lead's checkout, with the files it owns and the tests to run, and comes back as a branch with the tests it ran and the review of another pair. It never touches the Lead's checkout, and the Lead approves, merges, and runs its tests with `aether-delegate approve`. A rise goes to the next rung, at that rung's effort, carrying its own patch and the findings; when that command finds no candidate, the attempt runs on Claude at the step's model and effort, and climbs the same way.
+- **A task that edits** goes through `aether-lane delegate` (see [Delegates that edit](lanes.md#delegates-that-edit)). It runs in a unit worktree outside the Lead's checkout, with the files it owns and the tests to run, and comes back as a branch with the tests it ran and the review of another pair. It never touches the Lead's checkout, and the Lead approves, merges, and runs its tests with `aether-delegate approve`. A rise goes to the next rung, at that rung's effort, carrying its own patch and the findings; when that command finds no candidate, the attempt runs on the level's Claude backup, and climbs the same way.
 - **A read-only task** runs in a disposable worktree: a copy of the tree taken at launch, with its uncommitted changes in one commit on top of the repository's history. The tree is the Lead's checkout, or the worktree the brief names with `AETHER-TREE:`. The copy never holds the files git ignores, Aether's own directories, a new `.env` file or the uncommitted edits of a tracked one; it does hold whatever is committed, the history included. If the delegate changed anything there, its answer is thrown away and the task runs on Claude. That check covers the copy only: a delegate that follows an absolute path into your checkout is not caught (see Containment in [Lanes](lanes.md#lanes)). A brief that names, in the Lead's own words, a path the copy cannot hold is not sent out: a path outside the tree, in a nested repository or another worktree under it, ignored by git, in one of Aether's directories, or a `.env` file. When the path lies in another worktree of the same repository, the launch notice tells the Lead that adding `AETHER-TREE: <that worktree>` to the brief would let it run on another harness. That task runs on Claude, which reads the real path, and the launch line of the log says `outside` and the path. Its text starts with a line that names the pair and says why Claude Code lists no tool uses or tokens for it.
 - **The limits.** A read-only external delegate has 570 seconds in all and its CLI at most 360 seconds; they are in `plugins/aether/lib/delegate-limits.js`. Its brief also bounds its work: about 20 tool calls, every read and search counting, and then it answers with the best it has and says what it did not check ([issue 035](https://github.com/DarkArty07/aether-plugin/issues/54)). Cursor cannot run a delegate.
 
@@ -174,4 +196,4 @@ The `/harnesses` panel draws the five newest rows, and `aether-report --spend` p
 - **The quota brake ends the chain.** Stopping a delegate run with `aether-lane stop` ends that task's chain process as well as its calls, and `aether-autonomy quota-brake` does the same with the chain of every delegate in flight of the run it pauses, so the Lead looks for no process by hand. A chain checks the pause before launching each pair and launches none while it is recorded; the task is left in a state from which it relaunches when the run resumes.
 - **A verdict through `aether-delegate verdict` is what counts for a delegate that edits; a read-only delegate whose checks pass is closed by the system as approved when it answers.** When its answer is wrong, `fix` or `infeasible` reopen that approval, and when a check fails on files another writer changed, `approve --ignore '<glob>'` still approves. An `approve` with a failed check is refused. The Lead cannot close a task on a result that failed its own checks.
 - **The numbers are a starting point.** The law data, the supervisor floor and the repeat count live in `config/ladder.json` (`law`, `supervisorFloor`, `repeatBlocked`): they are the owner's starting point, to be watched and calibrated with the report. Change them there; no code changes.
-- **The ladder does not decide the harness.** It decides the model and the effort of the step; `superdelegation` and the quota of the pairs decide where it runs, and Claude is always where it falls back to, without asking the owner.
+- **Where a task runs.** Aether checks the role, availability and marks on each attempt. An eligible external pair can cover a level. A native backup must reach its full target and any required gain. If no permitted backup reaches both, the task stops with the reason.

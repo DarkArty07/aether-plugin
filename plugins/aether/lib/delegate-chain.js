@@ -162,6 +162,7 @@ async function runChain({ cwd, id, session = null, external, config, dataDir }, 
     }
     journaled = appendEntry(dataDir, {
       kind: 'outcome',
+      ...(external.route ? { launchAttempt: external.attempt } : {}),
       id,
       time: now(),
       session,

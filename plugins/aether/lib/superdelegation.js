@@ -57,7 +57,7 @@ function allowsRole(pair, role, lanes) {
 
 // The reason a pair is not a candidate before dominance, in the order of precedence, or null.
 // Under authorRule 'reserve' the author's family is not barred here: it sorts after every other family.
-function firstBar(pair, { harnesses, exclude, authors, floor, authorRule, role, lanes }) {
+function firstBar(pair, { harnesses, exclude, authors, floor, authorRule, role, lanes, measuredOn }) {
   if (!Object.hasOwn(harnesses, pair.harness)) return 'harness-off'
   const view = harnesses[pair.harness]
   if (!view || view.installed !== true) return 'not-installed'
@@ -67,6 +67,7 @@ function firstBar(pair, { harnesses, exclude, authors, floor, authorRule, role, 
   if (exclude.includes(pair.id)) return 'excluded'
   if (role !== undefined && !allowsRole(pair, role, lanes)) return 'role'
   if (authorRule !== 'reserve' && authors.includes(pair.family)) return 'author'
+  if (measuredOn && !pair.estimateOf && pair.checked !== measuredOn) return 'stale'
   if (isDry(quotaOf(pair, harnesses))) return 'dry'
   return measureBar(pair, floor)
 }
@@ -125,15 +126,21 @@ function nativeFor(pairs, ref, { authors, nativeDiffers, role }) {
   return { pair: best, swapped: true, none: false }
 }
 
+function minimumFor(target, improvement, role) {
+  if (!Number.isFinite(target) || (improvement != null && !Number.isFinite(improvement))) throw new Error('invalid point requirement')
+  return Math.max(tenths(target) - (role === 'supervisor' ? 0 : TOLERANCE_TENTHS),
+    improvement == null ? -Infinity : tenths(improvement)) / 10
+}
+
 // The decision for one call. See the header for the rule; candidates lists every external pair of the table,
 // the candidates first in their order, then the others in the order of the table with the reason they passed.
-function choose({ pairs, reference, harnesses, exclude = [], authors = [], nativeDiffers = false, authorRule = 'bar', role, lanes }) {
+function choose({ pairs, reference, harnesses, exclude = [], authors = [], nativeDiffers = false, authorRule = 'bar', role, lanes, route = null }) {
   if (authorRule !== 'bar' && authorRule !== 'reserve') throw new Error(`authorRule must be bar or reserve, not ${JSON.stringify(authorRule)}`)
   const ref = referenceOf(pairs, reference)
-  const requested = ref.intelligence
-  const floor = tenths(requested) - (role === 'supervisor' ? 0 : TOLERANCE_TENTHS)
+  const requested = route?.target ?? ref.intelligence
+  const floor = tenths(minimumFor(requested, route?.improvement, role))
   const external = pairs.map((pair, index) => ({ pair, index })).filter(({ pair }) => pair.harness !== NATIVE_HARNESS)
-  const context = { harnesses: harnesses || {}, exclude, authors, floor, authorRule, role, lanes }
+  const context = { harnesses: harnesses || {}, exclude, authors, floor, authorRule, role, lanes, measuredOn: route?.measuredOn }
   const barred = external.map((entry) => ({ ...entry, why: firstBar(entry.pair, context) }))
   const open = barred.filter((entry) => entry.why === null).map((entry) => entry.pair)
   for (const entry of barred) {
@@ -177,6 +184,7 @@ function choose({ pairs, reference, harnesses, exclude = [], authors = [], nativ
 
   return {
     requested,
+    ...(route ? { route: { ...route, minimum } } : {}),
     reference: { id: ref.id, model: ref.model, effort: ref.effort, intelligence: ref.intelligence },
     picked,
     native: pairPoints(native.pair),
@@ -232,6 +240,8 @@ function idleHarnesses(config, pairs, { installed, enabled: names }) {
 
 module.exports = {
   TOLERANCE_POINTS,
+  tenths,
+  minimumFor,
   enabled,
   resolveOption,
   choose,

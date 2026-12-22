@@ -61,7 +61,7 @@ Every piece of the Aether plugin and what it does, and the footprint of Aether i
 | Family | Prefix | Members | Orchestrator or table |
 | lane | `lane-` | `lane-command.js`, `lane-delegate.js`, `lane-process.js`, `lane-run.js`, `lane-schemas.js`, `lane-sweep.js`, `lane-wait.js` | `lanes.js` |
 | router | `router-` | `router-marks.js`, `router-pick.js`, `router-quota.js`, `router-renewal.js`, `router-slow.js` | `none` |
-| delegate | `delegate-` | `delegate-authorize.js`, `delegate-chain.js`, `delegate-checks.js`, `delegate-log.js`, `delegate-report.js`, `delegate-run.js`, `delegate-task.js` | `ladder.js` |
+| delegate | `delegate-` | `delegate-authorize.js`, `delegate-chain.js`, `delegate-checks.js`, `delegate-log.js`, `delegate-observations.js`, `delegate-report.js`, `delegate-run.js`, `delegate-task.js` | `ladder.js` |
 | observe | `observe-` | `observe-calibrate.js`, `observe-costs.js`, `observe-detect.js`, `observe-dev.js`, `observe-digest.js`, `observe-issue.js`, `observe-read.js`, `observe-trends.js` | `observe.js` |
 | seat | `seat-` | `seat-partial.js`, `seat-round.js` | `seats.js` |
 | spend | `spend-` | `spend-archive.js`, `spend-tokens.js` | `spend.js` |
@@ -78,7 +78,7 @@ Every piece of the Aether plugin and what it does, and the footprint of Aether i
 | muse | `muse-` | `muse-models.js` | `none` |
 | lessons | `lessons-` | `lessons-cases.js`, `lessons-delivery.js` | `lessons.js` |
 
-Loose modules (no family): `account-refusal.js`, `autonomy.js`, `autonomy-command.js`, `baseline.js`, `bash-parse.js`, `billing-refusal.js`, `common.js`, `doctor.js`, `exam.js`, `first-setup.js`, `git.js`, `git-hygiene.js`, `globs.js`, `guard.js`, `memory.js`, `pairs.js`, `pareto.js`, `pending.js`, `pick-data.js`, `prices.js`, `progress.js`, `quota-refusal.js`, `report.js`, `run.js`, `run-timings.js`, `superdelegation.js`, `voice.js` and `worktrees.js`; lane-command.js is a member of the lane family. (`autonomy-command.js` is declared loose: its prefix is not a family with more members.) (`git-hygiene.js` is declared loose: its prefix is not a family with more members.)
+Loose modules (no family): `account-refusal.js`, `autonomy.js`, `autonomy-command.js`, `baseline.js`, `bash-parse.js`, `billing-refusal.js`, `common.js`, `doctor.js`, `exam.js`, `first-setup.js`, `git.js`, `git-hygiene.js`, `globs.js`, `guard.js`, `levels.js`, `memory.js`, `pairs.js`, `pareto.js`, `pending.js`, `pick-data.js`, `prices.js`, `progress.js`, `quota-refusal.js`, `report.js`, `run.js`, `run-timings.js`, `superdelegation.js`, `voice.js` and `worktrees.js`; lane-command.js is a member of the lane family. (`autonomy-command.js` is declared loose: its prefix is not a family with more members.) (`git-hygiene.js` is declared loose: its prefix is not a family with more members.)
 
 Configuration data (read by the libraries, not options): `config/design.json`, `config/ladder.json`, `config/lanes.json`, `config/pairs.json`, `config/models/models.json`, `config/model-watch.json`, `config/prices.json`, `config/autonomy.json`, `config/observe.json`, `config/skills.json` and `config/swarm.json`.
 

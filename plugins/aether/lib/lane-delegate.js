@@ -302,13 +302,14 @@ function pinnedChoice(table, id) {
 // lowest of them is the reference, so that only the pair's own quota and marks count). A pinned pair that
 // cannot be chosen is dropped, and the loop goes on with the whole table; one that fails is excluded as any.
 // findings is true when the prompt carries findings to fix.
-async function runLoop(ctx, { role, reference, exclude: initialExclude, prompt, callName, owns = null, generated = [], offer: initialOffer = null, pinned: pinnedPair = null, findings = false }) {
+async function runLoop(ctx, { role, reference, authors = [], exclude: initialExclude, prompt, callName, owns = null, generated = [], offer: initialOffer = null, pinned: pinnedPair = null, findings = false }) {
   const exclude = [...initialExclude]
   const tried = []
   let callCount = 0
   let decision = null
   let lastDetail = null
   let offer = initialOffer // the newest non-empty patch a writer left, which the next pair may start from
+  const route = role === 'implementer' ? ctx.deps.route : null
   let pinned = pinnedPair
   try {
     for (;;) {
@@ -318,11 +319,11 @@ async function runLoop(ctx, { role, reference, exclude: initialExclude, prompt, 
       decision = null
       if (pinned !== null && !exclude.includes(pinned)) {
         const only = pinnedChoice(ctx.table, pinned)
-        decision = superdelegation.choose({ pairs: only.table, reference: only.reference, harnesses, exclude, nativeDiffers: false, role, lanes: ctx.config })
+        decision = superdelegation.choose({ pairs: only.table, reference: route ? reference : only.reference, route, harnesses, exclude, authors, nativeDiffers: false, role, lanes: ctx.config })
         if (!decision.picked) decision = null
       }
       pinned = null
-      if (decision === null) decision = superdelegation.choose({ pairs: ctx.table, reference, harnesses, exclude, nativeDiffers: role !== 'implementer', role, lanes: ctx.config })
+      if (decision === null) decision = superdelegation.choose({ pairs: ctx.table, reference, route, harnesses, exclude, authors, nativeDiffers: role !== 'implementer', role, lanes: ctx.config })
       const call = callName(callCount + 1)
       lanes.appendLog(ctx.dataDir, null, {
         kind: 'choice',
@@ -333,6 +334,7 @@ async function runLoop(ctx, { role, reference, exclude: initialExclude, prompt, 
         call,
         role,
         requested: decision.requested,
+        ...(decision.route ? { route: decision.route } : {}),
         reference: decision.reference,
         picked: pickedOf(decision.picked),
         native: decision.native,
@@ -548,6 +550,7 @@ async function delegateWithEnv(cwd, flags, deps) {
       role: 'reviewer',
       reference: reviewerReference(charge.model),
       exclude: [written.picked.id],
+      authors: deps.route ? [written.picked.family] : [],
       prompt: reviewerPrompt({ implementer, tests }),
       callName: (callIndex) => `${TASK_ID}-review-${callIndex}`,
     })

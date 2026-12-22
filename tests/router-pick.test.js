@@ -403,11 +403,11 @@ test('R5: a read-only delegate takes no pair whose model lacks reviewer in its r
   for (const id of ['grok/grok-4.7@high', 'agy/gemini-4-hydrogen@medium', 'agy/claude-sonnet-5-5@high']) assert.equal(why[id], 'role', id)
 })
 
-test('the decision asks for reviewer and the probe of serving asks for no role', () => {
+test('both selection and quota probes respect the routed role and keep their legacy defaults', () => {
   const text = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'plugins', 'aether', 'lib', 'router-pick.js'), 'utf8')
   const sites = text.split('\n').filter((line) => /\bchoose\(\{/.test(line))
   assert.equal(sites.length, 2)
-  assert.ok(!/\brole\b/.test(sites[0]) && !/\blanes\b/.test(sites[0]), sites[0])
-  assert.match(sites[1], /role: 'reviewer'/)
+  assert.match(sites[0], /route \? \{ role: route\.role, lanes: config \} : \{\}/)
+  assert.match(sites[1], /role: route\?\.role \?\? 'reviewer'/)
   assert.match(sites[1], /lanes: config/)
 })

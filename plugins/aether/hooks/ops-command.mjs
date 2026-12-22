@@ -70,12 +70,16 @@ const is = (pattern) => (token) => pattern.test(token)
 const oneOf = (values) => (token) => values.includes(token)
 const word = (expected) => (token) => token === expected
 
-// The four shapes of `aether-lane pick`: --exclude and --author are optional, and --exclude goes first.
+// Routed units append their task id and, for a supervisor, the actual writer's pair.
 function pickForms() {
   const head = [word('pick'), is(RUN), is(CALL), word('--role'), oneOf(ROLES), word('--model'), is(NATIVE_MODEL), word('--effort'), oneOf(EFFORTS)]
   const exclude = [word('--exclude'), is(PAIR_IDS)]
   const author = [word('--author'), is(FAMILY)]
-  return [head, [...head, ...exclude], [...head, ...author], [...head, ...exclude, ...author]].map((checks) => ({ checks }))
+  const singlePair = token => PAIR_IDS.test(token) && !token.includes(',')
+  const task = [word('--task'), is(TASK)]
+  return [head, [...head, ...exclude], [...head, ...author], [...head, ...exclude, ...author]]
+    .flatMap(base => [base, [...base, ...task], [...base, ...task, word('--writer'), singlePair]])
+    .map(checks => ({ checks }))
 }
 
 // seat-start, for a judge or an examiner and for the writer. --exclude, the pair ids the round already tried, is

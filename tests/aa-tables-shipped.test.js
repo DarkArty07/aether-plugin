@@ -9,11 +9,13 @@ const { main } = require('../scripts/refresh-lanes.js')
 
 const SNAPSHOT = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugins', 'aether', 'config', 'models', 'aa-pages.json'), 'utf8'))
 
-test('the shipped table agrees with the photo: the refresh finds no figure to change, and the stored ladder is as the law gives it today', () => {
+test('the shipped table agrees with the photo: the refresh finds no figure to change, and both the native diagnostic and the approved targets are shown', () => {
   const out = main([])
   assert.equal(out.exitCode, 0, out.stdout)
   assert.match(out.stdout, /No figure changed\./)
-  assert.match(out.stdout, /Stored ladder: unchanged/)
+  assert.match(out.stdout, /Recalculated ladder: sonnet high > opus high/)
+  assert.match(out.stdout, /1: 26 points, claude\/haiku@high/)
+  assert.match(out.stdout, /5: 61 points, claude\/opus@high/)
 })
 
 test('no row of the shipped pairs table carries a code figure: the choice reads the index and its cost per task only (A127)', () => {

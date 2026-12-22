@@ -18,7 +18,7 @@ const LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 const ORDER = ['non-reasoning-low', 'non-reasoning', 'non-reasoning-medium', 'non-reasoning-high', 'none', 'default', ...LEVELS, 'ultra']
 const EFFORT_TOKEN = /-(extra-high|xhigh|none|minimal|low|medium|high|max)$/
 const RULES = {
-  newest: 'Only the newest generation of each line is used (Sonnet 5.5, not Sonnet 5): an older one is declared superseded in harness-models.json, with its reason and date.',
+  newest: 'Each harness uses the newest available generation of a line it offers. an older one is declared superseded in harness-models.json, with its reason and date.',
   offered: 'Only a model the CLI of a chosen harness lists is in, whatever Artificial Analysis lists; a model only the lane table names is not offered.',
   profiled: "Every model has a profile written from its maker's pages, with its sources and the date checked; without one the build exits 1.",
 }
@@ -38,7 +38,7 @@ const README_END = '<!-- models-index:end -->'
 // A row of another harness that borrows the page of a Claude row by owner decision (muse/muse-wonder-full-1.0
 // takes the Opus 5.5 high page). Its figures are the other model's, so the row takes none.
 function borrowsPage(row, pairs) {
-  return Boolean(row && row.harness !== 'claude' && row.ownerDecision && pairs.some((other) => other.harness === 'claude' && other.slug === row.slug))
+  return Boolean(row && row.harness !== 'claude' && row.ownerDecision && (row.slug?.startsWith('claude-') || pairs.some((other) => other.harness === 'claude' && other.slug === row.slug)))
 }
 
 // Pure assembly: only the supplied snapshot gives scores; declarations decide scope.

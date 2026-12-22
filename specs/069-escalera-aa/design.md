@@ -1,10 +1,10 @@
 # 069 · Escalera de Pareto con niveles independientes de Claude
 
-**Propuesta para Aether 1.1.0** · 22 de diciembre de 2026. En discusión, sobre [1.0.0](../../docs/contributing.md#release) en `3ebe1c8`. La versión es tentativa y depende de conservar el contrato 1.x. Los datos de Artificial Analysis (AA) son del 21 de diciembre de 2026.
+**Diseño de Aether 1.1.0** · 22 de diciembre de 2026. El alcance aprobado es la implementación local de los niveles independientes y el registro de uso. La [especificación](spec.md) recoge las decisiones de implementación sobre [1.0.0](../../docs/contributing.md#release) en `3ebe1c8`. El comparador conserva el ensayo original. Los datos de Artificial Analysis (AA) son del 21 de diciembre de 2026.
 
 **Recomiendo que Aether defina cuánta capacidad pide cada nivel y elija después quién lo cubre.** Claude Code sigue siendo el respaldo. El lanzamiento de un Sonnet más fuerte actualizaría las opciones nativas sin subir de golpe el mínimo de entrada para Codex, Antigravity, Grok o Muse.
 
-La primera decisión es si vale la pena ensayar esta separación. Propongo conservar Haiku disponible, evaluar su retirada por separado y posponer el aprendizaje con datos personales. Para el primer ensayo bastan las cifras de AA y las reglas de cuota que ya tiene Aether.
+Conservamos Haiku disponible. Su posible retirada se evaluará por separado y queda pospuesto el aprendizaje con datos personales. Para el primer ensayo bastan las cifras de AA y las reglas de cuota que ya tiene Aether.
 
 [Comparador interactivo](comparador.html) · [Antes y después](#antes-y-después) · [Ganancias](#qué-gana-aether-y-qué-falta-demostrar) · [Funcionamiento](#cómo-se-resuelve-una-tarea) · [Etapas propuestas](#etapas-propuestas) · [Datos y reproducción](research.md) · [Plan de validación](plan.md)
 

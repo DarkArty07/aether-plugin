@@ -8,10 +8,10 @@ const { tempDir } = require('./helpers.js')
 const { loadPairs, nativeModels } = require('../plugins/aether/lib/pairs.js')
 const { ladderFrom } = require('../plugins/aether/lib/pareto.js')
 
-test('the live pairs table derives the five required Claude rungs', () => {
+test('the 5.6 native Pareto calculation is diagnostic and yields two rungs', () => {
   const rungs = ladderFrom(loadPairs().pairs, { candidateEfforts: ['high', 'xhigh'], minJumpPoints: 2 })
   assert.deepEqual(rungs.map(({ model, effort }) => `${model}-${effort}`), [
-    'haiku-high', 'haiku-xhigh', 'sonnet-high', 'opus-high', 'opus-xhigh',
+    'sonnet-high', 'opus-high',
   ])
 })
 

@@ -6,7 +6,7 @@
 // aether-report finding --run <id> --finding <n> --fate fixed|deferred|discarded [--issue <n>] [--reason <text>] [--review <k>]
 // aether-report price <claude -p json output> [--main-model <id>]
 // aether-report --seats [--session <id>] [--since <ms>]
-// aether-report --delegates [--session <id>] [--since <ms>]
+// aether-report --delegates [--levels] [--session <id>] [--since <ms>]
 // aether-report --spend [--session <id>] [--line [--run]]
 // aether-report --trends [--days <n>] [--model <family>] [--long] [--json]
 // aether-report --progress [--session <id>]
@@ -22,7 +22,7 @@ const { loadPrices, priceModelUsage } = require(path.join(lib, 'prices.js'))
 const { spendReport, spendLine, isSessionId } = require(path.join(lib, 'spend.js'))
 const { progressCommand } = require(path.join(lib, 'progress.js'))
 
-const USAGE = 'usage: aether-report [finalize] --run <id> [--session <id>] [--no-tests] | aether-report finding --run <id> --finding <n> --fate fixed|deferred|discarded [--issue <n>] [--reason <text>] [--review <k>] | aether-report --seats [--session <id>] [--since <ms>] | aether-report price <claude-json> [--main-model <id>] | aether-report --spend [--session <id>] [--line [--run]] | aether-report --trends [--days <n>] [--model <family>] [--long] [--version <x.y.z>] [--json] | aether-report --progress [--session <id>] | aether-report --skills [--line] [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]'
+const USAGE = 'usage: aether-report [finalize] --run <id> [--session <id>] [--no-tests] | aether-report finding --run <id> --finding <n> --fate fixed|deferred|discarded [--issue <n>] [--reason <text>] [--review <k>] | aether-report --delegates [--levels] [--session <id>] [--since <ms>] | aether-report --seats [--session <id>] [--since <ms>] | aether-report price <claude-json> [--main-model <id>] | aether-report --spend [--session <id>] [--line [--run]] | aether-report --trends [--days <n>] [--model <family>] [--long] [--version <x.y.z>] [--json] | aether-report --progress [--session <id>] | aether-report --skills [--line] [--repo <path>] [--since <ms|iso>] [--until <ms|iso>] [--session <id>]'
 
 // The value after a flag, or null when the flag is absent.
 function value(args, flag) {
@@ -54,18 +54,19 @@ function finding(argv) {
   })
 }
 
-const DELEGATES_USAGE = 'usage: aether-report --delegates [--session <id>] [--since <ms>]'
+const DELEGATES_USAGE = 'usage: aether-report --delegates [--levels] [--session <id>] [--since <ms>]'
 
-// --delegates takes only --session and --since, each with a value; anything else is a misuse.
+// --levels selects the local outcome report. --session and --since each take a value.
 function delegates(argv) {
-  const rest = argv.filter((arg) => arg !== '--delegates')
+  const levels = argv.includes('--levels')
+  const rest = argv.filter((arg) => arg !== '--delegates' && arg !== '--levels')
   for (let i = 0; i < rest.length; i += 2) {
     if (rest[i] !== '--session' && rest[i] !== '--since') throw new Error(DELEGATES_USAGE)
     if (rest[i + 1] === undefined || rest[i + 1].startsWith('--')) throw new Error(DELEGATES_USAGE)
   }
   const since = value(rest, '--since')
   if (since !== null && !(Number(since) >= 0)) throw new Error(DELEGATES_USAGE)
-  return delegatesReport({ session: value(rest, '--session'), since: since === null ? 0 : Number(since) })
+  return delegatesReport({ levels, session: value(rest, '--session'), since: since === null ? 0 : Number(since) })
 }
 
 const SPEND_USAGE = 'usage: aether-report --spend [--session <id>] [--line [--run]]'

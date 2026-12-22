@@ -27,6 +27,6 @@ test('the ladder has the four keys and five rungs of the task', () => {
   ])
   assert.equal(ladder.repeatBlocked, 2)
   assert.equal(ladder.supervisorFloor, 3)
-  assert.deepEqual(ladder.law, { candidateEfforts: ['high', 'xhigh'], minJumpPoints: 2 })
+  assert.deepEqual(ladder.law, { candidateEfforts: ['high', 'xhigh'], minJumpPoints: 2, routing: { version: 'aa-5.1-2026-12-21', measuredOn: '2026-12-21', targets: [26, 36, 46, 54, 61] } })
   assert.deepEqual(Object.keys(ladder).sort(), ['law', 'repeatBlocked', 'rungs', 'supervisorFloor'])
 })

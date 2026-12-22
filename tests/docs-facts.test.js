@@ -657,8 +657,8 @@ test('R15: the decisions A50 to A121 are recorded in docs/decisions.md with the 
   const a50 = decisions.split('\n').find((line) => line.startsWith('| A50 |'))
   assert.ok(a50.includes('specs/005-aether-design/spec.md') && a50.includes('Workflow tool'))
   const allChangelogVersions = read('docs/changelog.md').split('\n').filter((line) => /^Version \d+\.\d+\.\d+: /.test(line))
-  assert.ok(allChangelogVersions[0].startsWith('Version 1.0.0: ') && allChangelogVersions[0].includes('spec 068') && allChangelogVersions.some((v) => v.startsWith('Version 0.55.0: ') && v.includes('spec 066')), allChangelogVersions[0])
-  const changelogVersions = allChangelogVersions.slice(4)
+  assert.ok(allChangelogVersions[0].startsWith('Version 1.1.0: spec 069') && allChangelogVersions[1].startsWith('Version 1.0.0: spec 068') && allChangelogVersions.some((v) => v.startsWith('Version 0.55.0: ') && v.includes('spec 066')), allChangelogVersions[0])
+  const changelogVersions = allChangelogVersions.slice(5)
   const issues0550 = [345, 351, 347, 118, 323, 326, 325, 330, 336, 346, 348, 349, 341, 342, 344, 319, 327, 340, 339, 320, 321, 331, 333, 332, 335]
   const changelogLines = read('docs/changelog.md').split('\n')
   const entryStart = changelogLines.findIndex((line) => line.startsWith('Version 0.50.0: '))
@@ -726,7 +726,7 @@ test('R15: the decisions A50 to A121 are recorded in docs/decisions.md with the 
 
 test('the changelog says that /aether:onboard was retired and why, and keeps the history of the release before (R10, C4)', () => {
   const changelog = read('docs/changelog.md')
-  const first = changelog.split('\n').filter((line) => /^Version \d+\.\d+\.\d+: /.test(line)).slice(3)
+  const first = changelog.split('\n').filter((line) => /^Version \d+\.\d+\.\d+: /.test(line)).slice(4)
   assert.ok(first[26].startsWith('Version 0.35.0: ') && first[27].startsWith('Version 0.34.0: '))
   const entry = changelog.slice(changelog.indexOf('Version 0.35.0: '), changelog.indexOf('Version 0.34.0: '))
   assert.ok(entry.includes('`/aether:onboard`') && /retired/.test(entry) && /the automatic note/.test(entry) && /ask the Lead/.test(entry))

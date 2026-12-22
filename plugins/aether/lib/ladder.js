@@ -50,6 +50,7 @@ function loadLadder(file = LADDER_FILE) {
   if (!Number.isFinite(data.law.minJumpPoints) || data.law.minJumpPoints < 0) {
     throw new Error(`ladder: law.minJumpPoints in ${file} must be a finite number >= 0`)
   }
+  require('./levels.js').validateLevels(data)
   return {
     law: data.law,
     repeatBlocked,

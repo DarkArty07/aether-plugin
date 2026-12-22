@@ -10,6 +10,8 @@ const run = require('./run.js')
 const { digest: computeDigest } = require('./lanes.js')
 const { loadLadder, newState, supervisorOf, judge } = require('./ladder.js')
 const { loadGraph } = require('./worktrees.js')
+const { loadPairs } = require('./pairs.js')
+const levels = require('./levels.js')
 const { capturePending } = require('./lessons.js')
 
 function ladderFile(runDir, taskId) {
@@ -20,7 +22,7 @@ function expectedVerdictFile(runDir, taskId) {
   return path.join(runDir, 'ladder', `${taskId}-verdict.json`)
 }
 
-function initialRecord(ladder) {
+function initialRecord(ladder, routed) {
   const firstRung = ladder.rungs[0]
   const state = newState(ladder)
   const next = {
@@ -30,10 +32,10 @@ function initialRecord(ladder) {
     effort: firstRung.effort,
     carry: false,
   }
-  return { state, next }
+  return { state, next, ...(routed && ladder.law.routing ? { routed: true, startedAt: Date.now() } : {}) }
 }
 
-function buildView(state, next, ladder, taskId) {
+function buildView(state, next, ladder, taskId, route, rows) {
   const isOpen = state.status === 'open'
   let step = null
   let model = null
@@ -49,6 +51,11 @@ function buildView(state, next, ladder, taskId) {
     step = rung.step
     model = rung.model
     effort = rung.effort
+    if (route) {
+      const fallback = levels.authorOf(rows, route.fallback)
+      model = fallback.model
+      effort = fallback.effort
+    }
     const sup = supervisorOf(ladder, rung.step)
     supervisor = { model: sup.model, effort: sup.effort }
     position = idx + 1
@@ -56,6 +63,7 @@ function buildView(state, next, ladder, taskId) {
 
   return {
     task: taskId,
+    ...(route ? { route } : {}),
     status: state.status,
     step,
     model,
@@ -113,14 +121,25 @@ function ladderCommand(cwd, runId, taskId, opts = {}) {
   if (fs.existsSync(stateFile)) {
     record = run.readJson(stateFile)
   } else {
-    record = initialRecord(ladder)
+    record = initialRecord(ladder, graph.lanes?.superdelegation)
   }
+
+  // Records without a policy predate independent levels. Never opt them in on a resume.
+  const rows = record.routed ? loadPairs().pairs : null
+  const getRoute = (state, gain) => {
+    if (!rows || state.status !== 'open') return undefined
+    const route = levels.levelFor(ladder, rows, state.step, gain, record.route)
+    if (!route) throw new Error('missing routing policy for an open unit')
+    return { ...route, review: graph.tasks[taskId].review || 'high' }
+  }
+  const route = getRoute(record.state, record.route?.improvement)
+  if (route) record.route = route
 
   if (opts.verdict === undefined) {
     if (!fs.existsSync(stateFile)) {
       run.writeJson(stateFile, record)
     }
-    return buildView(record.state, record.next, ladder, taskId)
+    return buildView(record.state, record.next, ladder, taskId, route, rows)
   }
 
   if (!fs.existsSync(opts.payload)) {
@@ -151,6 +170,44 @@ function ladderCommand(cwd, runId, taskId, opts = {}) {
   }
 
   const updatedRecord = { state: result.state, next: result.next || record.next }
+  if (route) {
+    const rise = result.next?.kind === 'rise'
+    if (!body.authorPair) throw new Error('a routed verdict requires the pair that wrote the result')
+    const author = levels.writerOf(rows, body.authorPair, route)
+    const supervisor = body.supervisorPair ? levels.authorOf(rows, body.supervisorPair) : null
+    if (supervisor) {
+      const review = levels.reviewFor(ladder, rows, route, author, route.review)
+      if (supervisor.family === author.family || supervisor.intelligence < review.minimum ||
+          (!supervisor.estimateOf && supervisor.checked !== route.measuredOn)) {
+        throw new Error('the supervisor must be independent and meet the review minimum')
+      }
+    }
+    const gain = rise ? levels.afterRejection(ladder, author) : route.improvement
+    updatedRecord.routed = true
+    updatedRecord.startedAt = record.startedAt ?? Date.now()
+    updatedRecord.history = record.history || []
+    if (opts.verdict !== 'attempt' || result.state.status === 'blocked') {
+      const time = Date.now()
+      updatedRecord.history.push({
+        level: route.level, target: route.target, improvement: route.improvement, role: 'implementer',
+        author: author.id, points: author.intelligence, basis: levels.basisOf(author), verdict: opts.verdict, cause: result.next?.cause,
+        minimum: route.minimum, time, elapsedMs: Math.max(0, time - (updatedRecord.history.at(-1)?.time ?? updatedRecord.startedAt)),
+        firstTry: opts.verdict === 'approve' && body.firstTry === true && updatedRecord.history.length === 0,
+        supervisor: supervisor ? { id: supervisor.id, points: supervisor.intelligence } : null,
+        timeToApprovalMs: opts.verdict === 'approve' ? Math.max(0, time - updatedRecord.startedAt) : null,
+        findings: Array.isArray(body.findings) ? body.findings.length : 0,
+      })
+    }
+    try {
+      updatedRecord.route = getRoute(result.state, gain) ?? route
+    } catch (err) {
+      // Preserve a real rejection even when no permitted backup can exceed the author.
+      if (!rise || err.code !== 'NO_NATIVE_FALLBACK') throw err
+      updatedRecord.state = { ...result.state, status: 'blocked' }
+      updatedRecord.next = { kind: 'blocked', cause: 'no-fallback', reason: err.message }
+      updatedRecord.route = route
+    }
+  }
   run.writeJson(stateFile, updatedRecord)
   if (opts.verdict === 'fix' && Array.isArray(body.findings) && body.findings.length > 0) {
     for (const f of body.findings) {
@@ -165,7 +222,7 @@ function ladderCommand(cwd, runId, taskId, opts = {}) {
 
   return {
     accepted: true,
-    ...buildView(result.state, updatedRecord.next, ladder, taskId),
+    ...buildView(updatedRecord.state, updatedRecord.next, ladder, taskId, updatedRecord.state.status === 'open' ? updatedRecord.route : null, rows),
   }
 }
 

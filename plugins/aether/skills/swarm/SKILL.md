@@ -5,7 +5,7 @@ description: Use in Aether mode to run an approved plan that has Aether fields a
 
 # Running the swarm
 
-The swarm runs a plan's tasks as units. The swarm starts every unit on the first rung of `config/ladder.json` and raises it by the same policy as the delegates. The supervisor of each step runs on Sonnet `high` (rungs 1 and 2), Opus `high` (3) and Opus `xhigh` (4 and 5), calculated by the system so that the supervisor is never weaker than the author. Each unit:
+The swarm runs a plan's tasks as units. The swarm starts every unit on the first rung of `config/ladder.json` and raises it by the same policy as the delegates. With superdelegation, the system checks the supervisor against the level and the actual writer, and blocks a unit when no independent supervisor qualifies. A Claude-only supervisor runs on Sonnet `high` (rungs 1 and 2), Opus `high` (3) and Opus `xhigh` (4 and 5), calculated by the system so that the supervisor is never weaker than the author. Each unit:
 - gets its own worktree, and works on its model and effort;
 - is supervised after every attempt;
 - is merged into the integration branch, one merge at a time.

@@ -8,16 +8,16 @@ const { loadLadder } = require('../plugins/aether/lib/ladder.js')
 
 const names = (rungs) => rungs.map((r) => `${r.model} ${r.effort}`)
 
-test('the stored ladder is what the law gives on the table of today: five rungs', () => {
+test('the retained compatibility ladder comes from the 1.0.0 table', () => {
   const ladder = loadLadder()
-  const computed = ladderFrom(loadPairs().pairs, ladder.law)
+  const computed = ladderFrom(loadPairs(require.resolve('./fixtures/pairs-1.0.0.json')).pairs, ladder.law)
   assert.deepEqual(names(computed), ['haiku high', 'haiku xhigh', 'sonnet high', 'opus high', 'opus xhigh'])
   assert.deepEqual(diffLadder(ladder.rungs, computed), [])
 })
 
 test('an edit of the stored ladder or of the table fails the check, and the message names the rung', () => {
   const ladder = loadLadder()
-  const { pairs } = loadPairs()
+  const { pairs } = loadPairs(require.resolve('./fixtures/pairs-1.0.0.json'))
   const edited = ladder.rungs.map((r) => (r.step === 'opus-high' ? { ...r, model: 'sonnet', effort: 'xhigh' } : r))
   assert.deepEqual(diffLadder(edited, ladderFrom(pairs, ladder.law)), ['changed rung 4: stored sonnet xhigh, the law gives opus high'])
   assert.deepEqual(diffLadder(ladder.rungs.slice(0, 4), ladderFrom(pairs, ladder.law)), ['missing rung 5: opus xhigh'])

@@ -34,7 +34,7 @@ function parseArgs(argv) {
 function patchRowLine(line, values) {
   let updated = line
   const missing = []
-  const fields = ['intelligence', 'costPerTaskUsd', 'checked']
+  const fields = ['intelligence', 'costPerTaskUsd', 'checked', 'outputTokensPerSecond', 'timeToFirstTokenS']
   for (const field of fields) {
     if (!(field in values)) continue
     const valStr = JSON.stringify(values[field])
@@ -104,6 +104,20 @@ function main(argv, { now = Date.now } = {}) {
       continue
     }
     const figures = page.figures
+    const cutoff = ladder.law.routing?.measuredOn
+    if (cutoff) {
+      if (row.harness !== 'claude' && row.checked < cutoff && figures.intelligence?.on === row.checked) {
+        failures.push(`${row.id}: retained historical reading from ${row.checked}, excluded from independent levels`)
+        continue
+      }
+      const current = f => f?.on === cutoff && Number.isFinite(f.value)
+      if (page.readOn !== cutoff || !current(figures.intelligence) ||
+          (!(row.ownerDecision && row.costPerTaskUsd === null) && !current(figures.costPerTaskUsd))) {
+        failures.push(`${row.id}: missing comparable intelligence or cost on ${cutoff}. Keep the previous catalog.`)
+        hadError = true
+        continue
+      }
+    }
     const updates = {}
     if (typeof figures.intelligence?.value === 'number') {
       record(row, updates, 'intelligence', figures.intelligence.value)
@@ -114,6 +128,11 @@ function main(argv, { now = Date.now } = {}) {
     // A cost of null stays null only when it is the owner's decision (ownerDecision); a missing figure without one is filled from the snapshot.
     if (typeof figures.costPerTaskUsd?.value === 'number' && (typeof row.costPerTaskUsd === 'number' || (row.costPerTaskUsd == null && !row.ownerDecision))) {
       record(row, updates, 'costPerTaskUsd', figures.costPerTaskUsd.value)
+    }
+    for (const field of ['outputTokensPerSecond', 'timeToFirstTokenS']) {
+      if (!row.ownerDecision && figures[field]?.on === page.readOn && Number.isFinite(figures[field].value)) {
+        record(row, updates, field, figures[field].value)
+      }
     }
     rowUpdates.set(row.id, updates)
   }
@@ -158,6 +177,21 @@ function main(argv, { now = Date.now } = {}) {
     }
   }
 
+  if (ladder.law.routing && hadError) return { exitCode: 1, stdout }
+  const recalculated = ladderFrom(pairsTable.pairs, ladder.law)
+  const ladderStr = recalculated.length === 0 ? 'none' : recalculated.map((r) => `${r.model} ${r.effort}`).join(' > ')
+  stdout += `Recalculated ladder: ${ladderStr}\n`
+
+  if (ladder.law.routing) {
+    const { validateLevels, levelFor } = require('../plugins/aether/lib/levels.js')
+    validateLevels(ladder)
+    stdout += 'Native compatibility steps retained. Independent routing targets and native backups:\n'
+    for (const { step } of ladder.rungs) {
+      const route = levelFor(ladder, pairsTable.pairs, step)
+      stdout += `  ${route.level}: ${route.target} points, ${route.fallback}\n`
+    }
+  }
+
   if (args.write && rowUpdates.size > 0) {
     const updatedText = patchPairsText(pairsText, rowUpdates)
     if (updatedText !== pairsText) {
@@ -166,9 +200,7 @@ function main(argv, { now = Date.now } = {}) {
     }
   }
 
-  const recalculated = ladderFrom(pairsTable.pairs, ladder.law)
-  const ladderStr = recalculated.length === 0 ? 'none' : recalculated.map((r) => `${r.model} ${r.effort}`).join(' > ')
-  stdout += `Recalculated ladder: ${ladderStr}\n`
+  if (ladder.law.routing) return { exitCode: hadError ? 1 : 0, stdout }
 
   const diff = diffLadder(ladder.rungs, recalculated)
   if (diff.length === 0) {

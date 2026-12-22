@@ -362,7 +362,7 @@ test('aether-lane quota shows Muse as installed with its version and the windows
 test('the choice treats Muse as it treats the other harnesses: the window of its quota, the reserve, a mark and the installation (US2, R15)', (t) => {
   const env = museEnv(t, {}, { models: false })
   const cwd = tempDir(t)
-  const { pairs } = loadPairs()
+  const { pairs } = loadPairs(require.resolve('./fixtures/pairs-1.0.0.json'))
   const MUSE_PAIR = 'muse/muse-wonder-full-1.0@high'
   const unread = { unknown: true, usable: true, mark: null, resetsAt: null }
   const agy = { installed: true, groups: { gemini: unread, claude: unread } }

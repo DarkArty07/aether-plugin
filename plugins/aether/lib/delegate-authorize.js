@@ -22,7 +22,7 @@ const NO_TRANSCRIPT = 'no transcript for session '
 const fold = (text) => String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const wordsOf = (text) => fold(text).replace(/[^a-z0-9]+/g, ' ').trim()
 
-// Whether the text names the model as a word, accents and case folded: «Opus», «en opus», «Opus 5.5» and «claude-opus-5-5»
+// Whether the text names the model as a word, accents and case folded: «Opus», «en opus», «Opus 5.6» and «claude-opus-5-6»
 // name opus; «opuscular» does not.
 function namesModel(text, model) {
   const name = wordsOf(model)

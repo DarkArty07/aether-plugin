@@ -29,14 +29,14 @@ test('every row with a page of its own takes its figures from the photo of the m
   assert.equal(new Set(pairs.map((p) => p.id)).size, 54)
 })
 
-test('the Claude pairs of agy carry the figures of the native pair of the same model and effort', () => {
+test('agy retains its actual 5.5 families and reads their own pages independently of native 5.6', () => {
   const { pairs } = loadPairs()
   for (const pair of pairs.filter((p) => p.harness === 'agy' && p.family.startsWith('claude-'))) {
-    const native = pairs.find((p) => p.harness === 'claude' && p.family === pair.family && p.effort === pair.effort)
-    assert.ok(native, pair.id)
-    assert.equal(pair.slug, native.slug, pair.id)
-    assert.equal(pair.intelligence, native.intelligence, pair.id)
-    assert.equal(pair.costPerTaskUsd, native.costPerTaskUsd, pair.id)
+    const page = require('../plugins/aether/config/models/aa-pages.json').pages[pair.slug]
+    assert.match(pair.family, /^claude-(sonnet|opus)-5-5$/)
+    assert.equal(pair.slug, `${pair.family}-${pair.effort}`)
+    assert.equal(pair.intelligence, page.figures.intelligence.value)
+    assert.equal(pair.costPerTaskUsd, page.figures.costPerTaskUsd.value)
     assert.equal(pair.group, 'claude')
   }
 })
@@ -48,19 +48,19 @@ test('every native pair has no group and every external pair has one', () => {
 test('C16: the Muse pair has the figure of Opus high, no cost and the owner words, and the estimated Spark pairs carry estimated costs with an owner decision too', () => {
   const { pairs } = loadPairs()
   const pair = pairs.find((p) => p.id === 'muse/muse-wonder-full-1.0@high')
-  const opus = referenceOf(pairs, { model: 'opus', effort: 'high' })
+  const opus = pairs.find(row => row.id === 'agy/claude-opus-5-5@high')
   assert.equal(pair.id, 'muse/muse-wonder-full-1.0@high')
   assert.deepEqual([pair.model, pair.family, pair.effort, pair.group, pair.costPerTaskUsd], ['muse-wonder-full-1.0', 'muse-wonder-full-1.0', 'high', 'muse', null])
   assert.deepEqual([pair.slug, pair.intelligence], [opus.slug, opus.intelligence])
   assert.match(pair.ownerDecision, /anivel de opus/)
   const wonder1 = pairs.find((p) => p.id === 'muse/muse-wonder-1.0@max')
-  // Wonder 1.0 max is 43.7 on the scale of the 2026-12-01 snapshot. Spark xhigh is an estimate now, so it carries an owner decision with the low, medium and high rows.
-  assert.deepEqual([wonder1.intelligence, wonder1.costPerTaskUsd, wonder1.group], [43.7, 6.952, 'muse'])
+  // Wonder 1.0 max is 39.9 on the scale of the 2026-12-21 snapshot. Spark xhigh is an estimate now, so it carries an owner decision with the low, medium and high rows.
+  assert.deepEqual([wonder1.intelligence, wonder1.costPerTaskUsd, wonder1.group], [39.9, 7.826, 'muse'])
   assert.match(wonder1.ownerDecision, /Las dos respuestas es lo reocmendado/)
   assert.deepEqual(pairs.filter((p) => p.ownerDecision !== undefined).map((p) => p.id), ['muse/muse-spark-1.3@low', 'muse/muse-spark-1.3@medium', 'muse/muse-spark-1.3@high', 'muse/muse-spark-1.3@xhigh', pair.id, 'muse/muse-wonder-1.0@max'])
   assert.deepEqual(pairs.filter((p) => p.costPerTaskUsd === null).map((p) => p.id).sort(), [pair.id])
   const xhigh = pairs.find((p) => p.id === 'muse/muse-spark-1.3@xhigh')
-  assert.deepEqual([xhigh.intelligence, xhigh.costPerTaskUsd], [34.2, 1.438])
+  assert.deepEqual([xhigh.intelligence, xhigh.costPerTaskUsd], [30.8, 1.438])
   const estimated = Object.fromEntries(['low', 'medium', 'high'].map((effort) => [effort, pairs.find((p) => p.id === `muse/muse-spark-1.3@${effort}`)]))
   assert.deepEqual([estimated.low.costPerTaskUsd, estimated.medium.costPerTaskUsd, estimated.high.costPerTaskUsd], [0.232, 0.534, 0.824])
   for (const [effort, row] of Object.entries(estimated)) {
@@ -85,7 +85,7 @@ test('the Spark estimates carry their reference and distance, and their points a
 
 test('referenceOf gives the native pair of a model and effort, and throws for any other', () => {
   const { pairs } = loadPairs()
-  assert.equal(referenceOf(pairs, { model: 'sonnet', effort: 'xhigh' }).intelligence, 49.9)
+  assert.equal(referenceOf(pairs, { model: 'sonnet', effort: 'xhigh' }).intelligence, 57.4)
   assert.equal(referenceOf(pairs, { model: 'opus', effort: 'max' }).id, 'claude/opus@max')
   assert.throws(() => referenceOf(pairs, { model: 'gpt', effort: 'high' }), /no reference pair for gpt high/)
 })

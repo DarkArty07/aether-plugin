@@ -8,7 +8,7 @@ La captura compartida muestra 30 de 826 modelos y etiqueta varias versiones por 
 
 Se reutilizaron 53 páginas de modelos de la misma lectura del día 21. Se verificaron los 53 bloques contra el identificador de su propia página y el resultado del [lector de Aether](../../scripts/aa-pages.js). En 52 se pudo comprobar que la suma de los nueve costos ponderados coincidía con el total a menos de 0.000001 USD. Spark 1.3 carecía de índice general y costo total. El número de páginas y el de pares difieren porque la captura incluye versiones anteriores y el catálogo contiene estimaciones y alias.
 
-Para la simulación se tomó [la tabla de 1.0.0](../../plugins/aether/config/pairs.json) y se sustituyeron únicamente las versiones nativas de Sonnet y Opus por 5.6 en memoria. Se usaron las mediciones del mismo corte para toda la comparación. Las filas de Claude en agy permanecieron en 5.5. Se omitieron las cuatro estimaciones de Spark, Spark `max` por falta de cifras y Wonder Full `high` por tomar una referencia indirecta. Es una restricción de este estudio. No se revocan excepciones del dueño.
+Para la simulación se tomó [la tabla de 1.0.0](../../tests/fixtures/pairs-1.0.0.json) y se sustituyeron únicamente las versiones nativas de Sonnet y Opus por 5.6 en memoria. Se usaron las mediciones del mismo corte para toda la comparación. Las filas de Claude en agy permanecieron en 5.5. Se omitieron las cuatro estimaciones de Spark, Spark `max` por falta de cifras y Wonder Full `high` por tomar una referencia indirecta. Es una restricción de este estudio. No se revocan excepciones del dueño.
 
 | Harness | Pares del catálogo | Índice general y costo | Progress Index | Índice de agentes y costo |
 |---|---:|---:|---:|---:|
@@ -128,7 +128,7 @@ Ejecutar desde la raíz del worktree en Node.js 22. El ejemplo toma las cifras d
 ```sh
 node <<'JS'
 const fs = require('node:fs')
-const { pairs: catalog } = require('./plugins/aether/config/pairs.json')
+const { pairs: catalog } = require('./tests/fixtures/pairs-1.0.0.json')
 const { law, rungs } = require('./plugins/aether/config/ladder.json')
 const lanes = require('./plugins/aether/config/lanes.json')
 const { ladderFrom } = require('./plugins/aether/lib/pareto.js')

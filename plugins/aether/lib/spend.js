@@ -258,6 +258,8 @@ function readUsageEvents(dataDir, id, { after = null, prices = loadPrices(), det
       if (![input, output, cacheRead, cacheWrite, entry.t].every(n => Number.isSafeInteger(n) && n >= 0)) out.complete = false
       event.tokens = { input, output, cacheRead, cacheWrite }
       event.activity = activity
+      const assignment = agents[entry.agent]?.delegate
+      if (assignment) event.delegate = assignment
     }
     out.events.push(event)
   }

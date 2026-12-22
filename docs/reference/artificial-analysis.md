@@ -8,6 +8,12 @@ order: 21
 
 Aether picks models and efforts with the figures of [Artificial Analysis](https://artificialanalysis.ai) (AA), who measure them and are the source of every quality, price and speed figure it keeps. This page says what those figures are, which ones Aether takes from model pages field by field, what the website shows that pages do not, what the terms of use allow, and where each figure lives in the plugin. Checked on 2026-10-26 and 2026-11-14.
 
+## Independent levels in 1.1.0
+
+The [routing policy](../../plugins/aether/config/ladder.json) pins the 2026-12-21 Intelligence Index v5.1 snapshot. Refreshing a page can retain an older value. The selector checks the measurement date and the refresh checks that intelligence and cost agree before writing. Update the date and version together when accepting another snapshot. The refresh lists the native Pareto result and the separate targets and backups. See [the study and exceptions](../../specs/069-escalera-aa/spec.md).
+
+The observed cost of a session comes from its token counts and list prices. The AA average is a ranking input. The [local report](../guide/delegates.md#local-evidence) keeps those quantities separate.
+
 ## Figures taken from model pages
 
 Aether reads model pages directly from the website without an API key. Each page provides quality, price and speed measurements for a model or a model effort. The reader extracts the following figures:

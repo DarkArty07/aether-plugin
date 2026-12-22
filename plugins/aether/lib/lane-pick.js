@@ -17,6 +17,9 @@ const quota = require('./lane-quota.js')
 const calls = require('./lane-calls.js')
 const pairs = require('./pairs.js')
 const { choose } = require('./superdelegation.js')
+const { ladderCommand } = require('./wt-ladder.js')
+const { loadLadder } = require('./ladder.js')
+const levels = require('./levels.js')
 const { peekReadings, staleHarnesses, readingFile } = require('./router-quota.js')
 const { slowPairIds } = require('./router-slow.js')
 const { createAdapter: defaultCreateAdapter } = require('./harness/index.js')
@@ -122,17 +125,64 @@ const pickedOf = (pair) => pair && {
   id: pair.id, harness: pair.harness, model: pair.model, effort: pair.effort, group: pair.group, family: pair.family, intelligence: pair.intelligence, costPerTaskUsd: pair.costPerTaskUsd,
 }
 
+// Only the ladder can set targets. A CLI caller supplies the unit, never a lower floor.
+// The same rule checks a review before launching a writer and again on the live quota at review.
+function routedChoice(base, route, writer) {
+  const ladder = loadLadder()
+  const rows = base.pairs
+  levels.checkCatalog(ladder, rows, route)
+  const review = (author, exclude) => {
+    const requirement = levels.reviewFor(ladder, rows, route, author, route.review)
+    const reference = requirement.fallback ? levels.authorOf(rows, requirement.fallback) : base.reference
+    const decision = choose({ ...base, reference, role: 'supervisor', route: requirement, authors: [author.family], exclude })
+    if (!requirement.fallback) {
+      decision.native = null
+      if (!decision.picked) decision.blocked = decision.reason = `no independent supervisor reaches ${decision.route.minimum} points for ${author.id}`
+    }
+    return decision
+  }
+  if (writer) {
+    const author = levels.writerOf(rows, writer, route)
+    if (!base.authors.includes(author.family)) throw new Error('the writer does not match --author')
+    return review(author, base.exclude)
+  }
+  const reference = levels.authorOf(rows, route.fallback)
+  const excluded = new Set(base.exclude)
+  const unreviewable = new Set()
+  let result
+  for (;;) {
+    result = choose({ ...base, reference, route, exclude: [...excluded] })
+    if (!result.picked || !review(result.picked, base.slow).blocked) break
+    excluded.add(result.picked.id)
+    unreviewable.add(result.picked.id)
+  }
+  for (const candidate of result.candidates) if (unreviewable.has(candidate.id)) candidate.why = 'no-supervisor'
+  const backup = review(reference, base.slow)
+  if (backup.blocked) {
+    result.native = null
+    if (!result.picked) result.blocked = result.reason = backup.blocked
+  }
+  return result
+}
+
 // Decides the pair for one call and logs the decision. Starts nothing.
 async function pickCommand(cwd, runId, call, flags, { now = Date.now() } = {}) {
   run.assertRunId(runId)
   checkCall(call)
-  checkFlags(flags, ['role', 'model', 'effort', 'exclude', 'author'])
+  checkFlags(flags, ['role', 'model', 'effort', 'exclude', 'author', 'task', 'writer'])
   const role = oneOf(flags.role, ROLES, 'role')
   const table = pairs.loadPairs().pairs
   const model = oneOf(flags.model, pairs.nativeModels(table), 'model')
   const effort = oneOf(flags.effort, pairs.EFFORTS, 'effort')
   const exclude = excludeList(flags.exclude)
   const authors = authorList(flags.author)
+  let route = null
+  if (flags.task !== undefined || flags.writer !== undefined) {
+    if (!/^task-\d+$/.test(flags.task) || !call.startsWith(flags.task + '-') || role === 'reviewer' ||
+        (role === 'supervisor' ? !PAIR_ID.test(flags.writer) : flags.writer !== undefined)) throw new Error('invalid routed task or writer')
+    route = ladderCommand(cwd, runId, flags.task).route
+    if (!route) throw new Error('no active policy for the requested task')
+  }
 
   const config = calls.loadTable()
   const enabled = calls.enabledFor(cwd, runId)
@@ -141,7 +191,8 @@ async function pickCommand(cwd, runId, call, flags, { now = Date.now() } = {}) {
   const harnesses = harnessViews(config, enabled, { dataDir, now, latest })
   // The pairs whose call ran out of time lately are left out as the flag's pairs are, so they show as excluded.
   const slow = slowPairIds(dataDir, table, now)
-  const decision = choose({ pairs: table, reference: { model, effort }, harnesses, exclude: [...exclude, ...slow], authors, nativeDiffers: role !== 'implementer', role, lanes: config })
+  const base = { pairs: table, reference: { model, effort }, harnesses, exclude: [...exclude, ...slow], authors, nativeDiffers: role !== 'implementer', role, lanes: config }
+  const decision = route ? routedChoice({ ...base, slow }, route, flags.writer) : choose(base)
 
   lanes.appendLog(dataDir, null, {
     kind: 'choice',
@@ -152,6 +203,7 @@ async function pickCommand(cwd, runId, call, flags, { now = Date.now() } = {}) {
     call,
     role,
     requested: decision.requested,
+    ...(route ? { route: decision.route, ...(decision.blocked ? { blocked: decision.blocked } : {}) } : {}),
     reference: decision.reference,
     picked: pickedOf(decision.picked),
     native: decision.native,
@@ -181,4 +233,4 @@ async function pauseCommand(seconds, { sleep: sleepFn = sleep } = {}) {
   return { paused: count }
 }
 
-module.exports = { harnessViews, latestReadings, pickCommand, tookCommand, pauseCommand, CALL, excludeList }
+module.exports = { routedChoice, harnessViews, latestReadings, pickCommand, tookCommand, pauseCommand, CALL, excludeList }

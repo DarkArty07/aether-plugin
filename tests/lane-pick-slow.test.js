@@ -13,6 +13,10 @@ const calls = require('../plugins/aether/lib/lane-calls.js')
 const work = require('../plugins/aether/lib/lane-work.js')
 const fx = require('./lane-fixtures.js')
 
+// Exercise the 1.0.0 routing scenarios with a reachable external Judge and Reviewer.
+// Latest-catalog coverage lives in neon-placement and levels.
+process.env.AETHER_PAIRS_CONFIG = require.resolve('./fixtures/pairs-1.0.0.json')
+
 const HOUR = 3600 * 1000
 const MIN = 60 * 1000
 const inHours = (h) => new Date(Date.now() + h * HOUR).toISOString()

@@ -1,10 +1,10 @@
 {
-  "basis": "OpenRouter list prices, Anthropic endpoint; Muse rows are Meta list prices; Codex cache prices are an assumption (10 % input for read, 100 % input for write), except GPT-6.1 Terra's read, 0.05, which is Artificial Analysis's cache price of 2026-12-18",
+  "basis": "Anthropic list prices verified 2026-12-22 for Opus and Sonnet 5.6 and retained 5.5 rates. Other sources include OpenRouter. Muse rows are Meta list prices; Codex cache prices are an assumption (10 % input for read, 100 % input for write), except GPT-6.1 Terra's read, 0.05, which is Artificial Analysis's cache price of 2026-12-18",
   "snapshot": "2026-10-07",
   "per": 1000000,
   "sources": {
-    "opus": "https://openrouter.ai/api/v1/models/anthropic/claude-opus-5.5/endpoints",
-    "sonnet": "https://openrouter.ai/api/v1/models/anthropic/claude-sonnet-5.5/endpoints",
+    "opus": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "sonnet": "https://platform.claude.com/docs/en/about-claude/pricing",
     "haiku": "https://openrouter.ai/api/v1/models/anthropic/claude-haiku-5.5/endpoints",
     "fable": "https://openrouter.ai/api/v1/models/anthropic/claude-fable-5.2/endpoints",
     "gemini-3.8-flash": "https://openrouter.ai/api/v1/models/google/gemini-3.8-flash/endpoints",
@@ -22,8 +22,8 @@
   },
   "cacheWriteTtl": { "main": "1h", "agents": "5m" },
   "models": {
-    "opus": { "ids": ["claude-opus-5-5"], "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite5m": 5, "cacheWrite1h": 8 },
-    "sonnet": { "ids": ["claude-sonnet-5-5"], "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite5m": 2.5, "cacheWrite1h": 4 },
+    "opus": { "ids": ["claude-opus-5-6", "claude-opus-5-5"], "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite5m": 5, "cacheWrite1h": 8 },
+    "sonnet": { "ids": ["claude-sonnet-5-6", "claude-sonnet-5-5"], "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite5m": 2.5, "cacheWrite1h": 4 },
     "haiku": {
       "ids": ["claude-haiku-5-5"],
       "input": 0.1,

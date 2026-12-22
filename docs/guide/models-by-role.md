@@ -26,6 +26,8 @@ This page says which model and effort each role of Aether runs on, how a task cl
 
 ## The ladder
 
+The table shows Claude-only steps. In 1.1.0, [superdelegation uses independent AA targets](delegates.md#independent-levels-in-110) and checks the supervisor against the actual author. Haiku 5.5 remains the native starting point. The native Sonnet and Opus aliases use 5.6. The spending study and rationale below describe the earlier measurements.
+
 | Step | Model | Effort |
 |---|---|---|
 | haiku-high | Haiku | `high` |
@@ -34,9 +36,9 @@ This page says which model and effort each role of Aether runs on, how a task cl
 | opus-high | Opus | `high` |
 | opus-xhigh | Opus | `xhigh` |
 
-A delegate task of the Lead (see [Delegates](delegates.md)) starts on Haiku at `high`. A rejected attempt rises one step to the next rung on the ladder, running at that rung's effort. After the fifth rung the task is exhausted and deferred.
+A native delegate task of the Lead (see [Delegates](delegates.md)) starts on Haiku at `high`. A rejected attempt rises one step to the next rung on the ladder, running at that rung's effort. After the fifth rung the task is exhausted and deferred.
 
-The swarm starts every unit on the first rung of `config/ladder.json` and raises it by the same policy as the delegates. The supervisor of each step is determined by the system from the rung (Sonnet `high`, Sonnet `high`, Opus `high`, Opus `xhigh`, Opus `xhigh`), never weaker than the author.
+The swarm starts every unit on the first rung of `config/ladder.json` and raises it by the same policy as the delegates. With superdelegation off, the supervisor of each step is determined by the system from the rung (Sonnet `high`, Sonnet `high`, Opus `high`, Opus `xhigh`, Opus `xhigh`), never weaker than the author.
 
 ## Where the spend went
 

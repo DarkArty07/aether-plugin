@@ -1,6 +1,6 @@
 'use strict'
 
-// Scenario tests of superdelegation (spec 009): the real pairs table, the one choice function and the swarm
+// Scenario tests of superdelegation (spec 009): the 1.0.0 pairs table, the one choice function and the swarm
 // workflow, with fixed quota views and stubbed agents. No quota, no tokens, no network.
 
 const test = require('node:test')
@@ -11,7 +11,7 @@ const { makeRepo, compile } = require('./helpers.js')
 const { task, plan } = require('./plan-fixtures.js')
 const { runWorkflow } = require('./workflow-harness.js')
 
-const { pairs } = loadPairs()
+const { pairs } = loadPairs(require.resolve('./fixtures/pairs-1.0.0.json'))
 const group = (days) => ({ usable: true, unknown: false, mark: null, resetsAt: new Date(Date.UTC(2026, 9, 20) + days * 24 * 3600 * 1000).toISOString() })
 const dry = { usable: false, unknown: false, mark: null, resetsAt: '2026-10-21T00:00:00.000Z' }
 const healthy = { agy: { installed: true, groups: { neon: group(2), hydrogen: group(2), claude: group(3) } }, grok: { installed: true, groups: { grok: group(1) } } }

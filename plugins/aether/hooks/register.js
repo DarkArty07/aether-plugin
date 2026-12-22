@@ -718,7 +718,8 @@ export function register(on, options) {
       state.agents[result.agentId] = { type: e.subagentType || null, description: e.description || null }
       // The delegate ladder keeps an external delegate for its first step and a read-only one on Claude for its last.
       const ctx = await delegateContext($, state)
-      if (ctx) delegates.bind(delegateCalls($), e, result.agentId, ctx)
+      const assignment = ctx && delegates.bind(delegateCalls($), e, result.agentId, ctx)
+      if (assignment) state.agents[result.agentId].delegate = assignment
       const command = await opsCommand(e, $)
       if (command && !(await opsOff($, state))) state.ops.set(result.agentId, command)
       // Clears a stale ops command if the test stub reuses an agentId across spawns.

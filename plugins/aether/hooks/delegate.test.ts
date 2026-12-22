@@ -20,7 +20,7 @@ const RESCUE_REASON = 'Aether: the external attempt on muse muse-2 high did not 
 // (argv[2]) from a queue; every `wait` that says { done: false } moves the clock 540 s.
 // The brake's calls to aether-autonomy fail, which leaves the brake inert (its own tests
 // cover it). `replies` answers each step that reaches the model.
-function stubs(on, { marked = true, verbs = {} as Record<string, unknown[]>, replies = [] as { answer: string; stopReason: string }[] } = {}) {
+function stubs(on, { marked = true, verbs = {} as Record<string, unknown[]>, replies = [] as { answer: string; stopReason: string; usage?: Record<string, number> }[] } = {}) {
   const runs: Run[] = []
   const writes: Write[] = []
   const toolCalls: any[] = []
@@ -103,6 +103,22 @@ test('an Agent call the Lead made is rewritten with the plan model and effort, a
   expect(runs[0].argv.slice(0, 3)).toEqual(['node', runs[0].argv[1], 'begin'])
   expect(runs[0].argv[1].endsWith('/bin/aether-delegate')).toBe(true)
   expect(writes[0].path.startsWith('/home/u/aether-data/delegates/in/')).toBe(true)
+})
+
+test('069: a Claude delegate binds its task and attempt to the usage meter by agent id', async ($, on) => {
+  const plan = { ...PLAN, answerOf: { task: 't1', attempt: 1 } }
+  const { writes } = stubs(on, {
+    verbs: { begin: [plan], answer: [{ recorded: true }] },
+    replies: [{ answer: 'done', stopReason: 'end_turn', usage: { input_tokens: 10, output_tokens: 4 } }],
+  })
+  const prompt = 'AETHER-TASK: t1\nRead.'
+  await call($, prompt)
+  const agent = await spawn($, prompt)
+  await step($, { index: 0, agentId: agent.agentId })
+  await $.turn.complete({ turnId: 't', answer: 'ok', durationMs: 5, isAborted: false, usage: null })
+  const part = JSON.parse(writes.find(w => w.path.endsWith('/usage/s1/0.json'))!.text)
+  expect(part.agents[agent.agentId].delegate).toEqual({ task: 't1', attempt: 1 })
+  expect(part.entries[0]).toMatchObject({ agent: agent.agentId, input: 10, output: 4 })
 })
 
 test('a plan whose deny is text returns exactly that deny and does not call the tool', async ($, on) => {

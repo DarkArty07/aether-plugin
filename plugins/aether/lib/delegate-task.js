@@ -17,6 +17,7 @@ const { isObject, isText, messageOf, readJsonOrNull, sleep: realSleep } = requir
 const log = require('./delegate-log.js')
 const { isLaunch } = log
 const ladderLib = require('./ladder.js')
+const levels = require('./levels.js')
 const auth = require('./delegate-authorize.js')
 const autonomy = require('./autonomy.js')
 const checks = require('./delegate-checks.js')
@@ -59,7 +60,7 @@ const REFUSED_ARGS = { model: 'haiku', effort: 'low' }
 const DETACHED_NOTE = 'note: the prompt you wrote asks the delegate to run "checkout --detach"; the system does not ask for it and the brief is left as you wrote it. A commit on a detached HEAD is followed by the branch (spec 036 R4), but ask for the branch instead.'
 const VERDICTS = ['approve', 'fix', 'infeasible']
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
-const TASK_KINDS = ['launch', 'result', 'verdict', 'answer']
+const TASK_KINDS = ['launch', 'result', 'verdict', 'answer', 'ended']
 const NO_WORKTREE = 'approve needs the worktree of the attempt (--worktree) or the checks of its result'
 const NO_ANSWER = 'approve needs the answer of the attempt: the mod records it when the delegate ends; wait for the agent to end, or judge it fix or infeasible'
 const OWNS_TOGETHER = '--owns and --owns-reason go together'
@@ -184,9 +185,9 @@ function defaultPickPair({ dataDir, now, settings, pairs, lanesConfig }) {
       return typeof command === 'string' && lanes.commandInstalled(command)
     },
   }
-  return async (reference) => {
+  return async (reference, route) => {
     if (!lanesConfig()) return { pick: null, quota: [] }
-    return pairStep(d, settings, { reference })
+    return pairStep(d, settings, { reference, route })
   }
 }
 
@@ -367,7 +368,7 @@ function emptyPlan(fields) {
 }
 
 // The request of the call and whether the launch ignored it. A model the owner's authorization covers (`covered`) is honored
-// when it names the step's model (spec 021: claude-opus-5-5 is opus).
+// when it names the step's model (spec 021: claude-opus-5-6 is opus).
 function requestedOf(event, args, covered = false) {
   const model = isText(event.model) ? event.model : null
   const effort = isText(event.effort) ? event.effort : null
@@ -448,7 +449,7 @@ function treeRefusedPlan(r, ctx, error) {
 }
 
 // A task whose AETHER-OWNS does not hold: nothing is started, and the call is told why.
-function ownsRefusedPlan(r, ctx, problem) {
+function launchDenied(r, ctx, problem) {
   const deny = `Aether delegate task ${ctx.id} was not launched: ${problem} Nothing was started.`
   logRefusedLaunch(r, ctx, { effort: null, requested: null, ignored: false })
   return emptyPlan({ id: ctx.id, kind: 'refused', attempt: ctx.launchAttempt, notes: [...ctx.notes], deny })
@@ -492,6 +493,27 @@ function nextLaunch(entries, ladder, { firstStep, configDir }) {
   if (lastVerdict.index < lastLaunch.index) return { status: 'open', step: state.step, launchKind: 'unjudged', verdict: lastVerdict.entry, launchAttempt }
   const kind = lastVerdict.entry.next && lastVerdict.entry.next.kind
   return { status: 'open', step: state.step, launchKind: kind === 'rise' ? 'rise' : 'first', verdict: lastVerdict.entry, launchAttempt }
+}
+
+// A rejection follows the pair that delivered the answer. A failed external launch can
+// leave a result naming the failed pair even though the native rescue did the work.
+function delegateLevel(r, entries, next, edits) {
+  const previous = lastOf(entries, isLaunch).entry
+  if (previous && !previous.route) return null
+  const rows = r.pairs()
+  const pin = previous?.route
+  let improvement = pin?.improvement ?? null
+  if (pin && next.launchKind === 'rise') {
+    const result = lastOf(entries, e => e.kind === 'result' && e.attempt === previous.attempt).entry
+    const native = entries.some(e => ['answer', 'ended'].includes(e.kind) && e.attempt === previous.attempt)
+    const id = native ? pin.fallback : result?.ok ? result.pair?.id : null
+    // No delivery (for example, a refused account) supplies no new quality evidence.
+    if (id) improvement = levels.afterRejection(r.ladder, levels.authorOf(rows, id))
+  }
+  const route = levels.levelFor(r.ladder, rows, next.step, improvement, pin)
+  if (!route) return null
+  const role = edits ? 'implementer' : 'reviewer'
+  return { ...route, role }
 }
 
 // The pair of an unjudged launch: the harness and model of the pair that did the earlier attempt, one effort up when the table
@@ -712,7 +734,7 @@ async function begin(input, deps = {}) {
     const description = typeof event.description === 'string' ? event.description : ''
     const ctx = { id, session, event, brief, edits, description, notes, launchAttempt: next.launchAttempt }
     const ownsError = ownsProblem(brief.owns)
-    if (ownsError) return ownsRefusedPlan(r, ctx, ownsError)
+    if (ownsError) return launchDenied(r, ctx, ownsError)
     const refusal = autonomy.launchRefusal(r.cwd, { session, dataDir: r.dataDir, now: r.now() })
     if (refusal) return autonomyRefusedPlan(r, ctx, refusal)
     if (next.status !== 'open') return refusedPlan(r, ctx, next.status)
@@ -745,8 +767,18 @@ async function begin(input, deps = {}) {
     const authorized = cover && launchKind === 'first' ? authorizedLine(cover) : auth.authorizedOf(entries)
     const storedEffort = isObject(authorized) && typeof authorized.effort === 'string' ? authorized.effort.trim().toLowerCase() : null
     const ownerEffort = storedEffort !== null && EFFORTS.includes(storedEffort) ? storedEffort : null
-    const effort = coveredEffort(ladderLib.effortFor(r.ladder, step), ownerEffort, launchKind)
-    const rung = rungOf(r.ladder, step)
+    const canRoute = r.settings.lanes && namedAgent(event) === null && r.pickPair && authorized === null && outside === null
+    let route = null
+    let rung = rungOf(r.ladder, step)
+    if (canRoute || lastOf(entries, isLaunch).entry?.route) {
+      try {
+        route = delegateLevel(r, entries, next, edits)
+        if (route) rung = levels.authorOf(r.pairs(), route.fallback)
+      } catch (err) {
+        return launchDenied(r, ctx, messageOf(err))
+      }
+    }
+    const effort = coveredEffort(rung.effort, ownerEffort, launchKind)
     const args = { model: rung.model, effort }
     const covered = authorized !== null && auth.namedRung(r.ladder, event.model)?.model === args.model
     const { requested, ignored } = requestedOf(event, args, covered)
@@ -788,8 +820,8 @@ async function begin(input, deps = {}) {
     let pick = null
     let external = null
     // A task the owner placed on a model runs on Claude in every attempt: the pair choice is not asked for it (spec 021).
-    if (r.settings.lanes && namedAgent(event) === null && r.pickPair && authorized === null && outside === null) {
-      const chosen = await r.pickPair({ model: rung.model, effort: rung.effort })
+    if (canRoute) {
+      const chosen = await r.pickPair({ model: rung.model, effort: rung.effort }, route)
       if (chosen && typeof chosen.error === 'string') notes.push(`Aether delegate task ${id}: the pair choice failed (${chosen.error}); this attempt runs on Claude.`)
       pick = chosen && isObject(chosen.pick) ? chosen.pick : null
       let alternates = alternatesOf(chosen && chosen.quota, r.pairs)
@@ -812,6 +844,7 @@ async function begin(input, deps = {}) {
         writeJson(path.join(r.dataDir, 'delegates', 'external', `${log.fileKey(session, id)}.json`), {
           // Stored field stays `attempt` for external file compatibility.
           id, session, cwd: r.cwd, tree, attempt: launchAttempt, step, effort, launchKind, edits, owns: brief.owns, tests: brief.tests,
+          ...(route ? { route, nativeModel: rung.model } : {}),
           brief: briefFile, findings, carry: carry && work ? work.patch : null, pin, base, harness: pick.harness,
           rung: { model: pick.model, effort: pick.effort, group: pick.group },
           task: { description, prompt: externalPrompt },
@@ -837,6 +870,12 @@ async function begin(input, deps = {}) {
       // Stored field stays `attempt` for delegates/log.jsonl compatibility.
       kind: 'launch', time, session, task: id, step, attempt: launchAttempt, launchKind, effort, edits, owns: brief.owns, tests: brief.tests,
       description, requested, ignored, pin, base, dirty, repo, brief: briefRel,
+    }
+    if (route) {
+      launch.route = route
+      launch.nativeModel = rung.model
+      launch.selected = pick?.id ?? route.fallback
+      notes.push(`Level ${route.level} asks for ${route.target} points${route.improvement === null ? '' : ` with a strict minimum of ${route.improvement} after rejection`}.`)
     }
     if (launchKind === 'first' && authorized !== null) launch.authorized = authorized
     if (loadedSkills && loadedSkills.length > 0) launch.skills = loadedSkills.map((s) => s.name)

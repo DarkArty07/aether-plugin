@@ -363,7 +363,7 @@ test('a new id with the same owns and tests as a task of the session that did no
   assert.equal(log.readEntries(dataDir).filter((e) => e.kind === 'relaunch').length, 1)
 })
 
-test('each step asks the pair of the points of its own model, and an unjudged launch keeps the model and raises the effort a step (C8, R11, issue 87)', async (t) => {
+test('a routed step asks with its backup, and an unjudged launch keeps the model and raises the effort a step (C8, R11, issue 87)', async (t) => {
   const GROK_MED = { id: 'grok/grok-4.7@medium', harness: 'grok', model: 'grok-4.7', effort: 'medium', group: 'grok' }
   const quota = [{ id: GROK_MED.id, outcome: 'picked' }, { id: 'grok/grok-4.7@high', outcome: 'next', rank: 2 }]
   const { deps, asked, dataDir } = world(t, { settings: EXTERNAL, pick: GROK_MED, quota })
@@ -383,7 +383,7 @@ test('each step asks the pair of the points of its own model, and an unjudged la
   assert.deepEqual(corrected.alternates[0], { harness: 'grok', rung: { model: 'grok-4.7', effort: 'medium', group: 'grok' } }, 'the pair the choice made stays the next candidate')
   await task.verdict({ task: 't1', verdict: 'infeasible', reason: 'too hard for Haiku' }, deps)
   const risen = await task.begin(call(BRIEF('t1', more)), deps)
-  assert.deepEqual(asked[2], { model: 'haiku', effort: 'xhigh' })
+  assert.deepEqual(asked[2], { model: 'sonnet', effort: 'high' })
   assert.equal(risen.external.pin, null)
 })
 

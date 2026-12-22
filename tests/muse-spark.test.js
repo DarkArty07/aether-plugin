@@ -39,7 +39,7 @@ test('(a) the lane table passes its own validation with the Spark entry, and the
 })
 
 test('(b) routing still answers Haiku and Sonnet high on the Muse lane, Spark for Haiku and Wonder 1.0 for Sonnet high, ahead of Wonder Full', () => {
-  const { pairs } = loadPairs()
+  const { pairs } = loadPairs(require.resolve('./fixtures/pairs-1.0.0.json'))
   const open = (hours) => ({ usable: true, quota: { windows: { weekly: { remaining: 0.5, resetsAt: new Date(Date.now() + hours * 3600000).toISOString() } } } })
   const harnesses = { muse: { installed: true, groups: { muse: open(1) } } }
 

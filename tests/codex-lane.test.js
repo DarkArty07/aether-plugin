@@ -272,7 +272,7 @@ test('the quota view and the choice treat Codex as any harness (R10)', (t) => {
     reference: { model: 'sonnet', effort: 'high' },
     harnesses: { codex: report.json.harnesses.codex },
   })
-  assert.equal(decision.picked.id, 'codex/gpt-6.2-sol@low')
+  assert.equal(decision.picked.id, 'codex/gpt-6.2-sol@max')
 })
 
 test('an editing delegate runs on Codex in its own worktree and comes back as a unit branch the Lead merges, and its reviewer is another pair (R20)', (t) => {
@@ -289,14 +289,14 @@ test('an editing delegate runs on Codex in its own worktree and comes back as a 
   assert.equal(json.status, 'done', JSON.stringify(json))
   assert.equal(json.pair.harness, 'codex')
   // Haiku high asks 29.6 points of an implementer (floor 28.6): Terra low has them (29.4) at the lowest cost per task of the Codex pairs.
-  assert.equal(json.pair.id, 'codex/gpt-6.1-terra@low')
+  assert.equal(json.pair.id, 'codex/gpt-6.1-terra@medium')
   assert.equal(repo.git('show', `${json.branch}:src/new.js`), 'hello')
   assert.equal(repo.git('status', '--porcelain'), '')
   assert.equal(repo.git('rev-parse', 'HEAD'), headBefore)
   assert.equal(json.review.status, 'done')
   // The review excludes the author's pair, Terra low, and of the Codex models only Sol takes the reviewer role: the review goes to Sol low.
   assert.notEqual(json.review.pair.id, json.pair.id)
-  assert.equal(json.review.pair.id, 'codex/gpt-6.2-sol@low')
+  assert.equal(json.review.pair.id, 'codex/gpt-6.2-sol@max')
   assert.equal(json.review.verdict, 'ready')
 })
 

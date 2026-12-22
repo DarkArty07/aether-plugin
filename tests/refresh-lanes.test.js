@@ -14,7 +14,10 @@ function setup(t, rows = [haikuHigh, argonHigh]) {
   const dir = tempDir(t, 'aether-refresh-')
   const files = Object.fromEntries(['pairs', 'ladder', 'snapshot'].map(n => [n, path.join(dir, `${n}.json`)]))
   fs.writeFileSync(files.pairs, `{\n  "pairs": [\n${rows.map(r => `    ${spaced(r)}`).join(',\n')}\n  ]\n}\n`)
-  fs.copyFileSync(path.join(__dirname, '../plugins/aether/config/ladder.json'), files.ladder)
+  // These small legacy tables have no policy or complete backup set.
+  const ladder = structuredClone(require('../plugins/aether/config/ladder.json'))
+  delete ladder.law.routing
+  fs.writeFileSync(files.ladder, JSON.stringify(ladder))
   return files
 }
 const writeSnapshot = (files, shot) => fs.writeFileSync(files.snapshot, JSON.stringify(shot))

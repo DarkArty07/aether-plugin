@@ -30,7 +30,7 @@ function rowOfTask(id, entries, ladder = loadLadder()) {
   const result = outcome === null && results.length > 0 ? last(results) : null
   const rung = ladder.rungs.find((r) => r.step === latest.step)
   const claudeModel = rung ? rung.model : (latest.step ? latest.step.split('-')[0] : null)
-  const onClaude = { harness: 'claude', model: claudeModel, effort: latest.effort ?? null }
+  const onClaude = { harness: 'claude', model: latest.nativeModel ?? claudeModel, effort: latest.effort ?? null }
   let ranOn = onClaude
   let status = 'ok'
   // The reason of a failed attempt is in its result line (issue 240); an outcome line says none.
@@ -53,6 +53,7 @@ function rowOfTask(id, entries, ladder = loadLadder()) {
     ranOn,
     fallback: external && status !== 'ok' ? `external ${status}${reason === null ? '' : `: ${reason}`}` : null,
     step: latest.step,
+    ...(latest.route ? { route: latest.route } : {}),
     attempts: launches.length,
     unverdicted: isUnverdictedTask(entries),
   }
@@ -119,8 +120,9 @@ function stepCounts(rung, entries) {
   }
 }
 
-function delegatesReport({ dataDir = run.dataDir(), session = null, since = 0 } = {}) {
+function delegatesReport({ dataDir = run.dataDir(), session = null, since = 0, levels = false } = {}) {
   const entries = readAllEntries(dataDir, { session, since })
+  if (levels) return require('./delegate-observations.js').observations(dataDir, groupTasks(entries))
   const ladder = loadLadder()
   const delegations = groupTasks(entries).map(({ id, list }) => rowOfTask(id, list, ladder))
   const unverdicted = unverdictedTasks(entries)

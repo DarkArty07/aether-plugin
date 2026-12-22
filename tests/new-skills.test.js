@@ -76,7 +76,7 @@ test('models and designing skills exist with valid frontmatter and expected cont
   assert.ok(models.includes(['config', 'models', 'models.json'].join('/')))
   assert.ok(models.includes(['config', 'prices.json'].join('/')))
   assert.match(models, /Haiku 5\.5/)
-  assert.match(models, /Opus 5\.5/)
+  assert.match(models, /Opus 5\.6/)
 
   assert.equal(frontMatter(designing).name, 'designing')
   assert.ok(frontMatter(designing).description.length > 20)

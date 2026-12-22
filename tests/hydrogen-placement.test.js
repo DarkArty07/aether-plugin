@@ -21,13 +21,13 @@ const ask = (model, effort, harnesses = world()) => choose({ pairs, reference: {
 const pickedId = (decision) => (decision.picked ? decision.picked.id : null)
 const why = (decision, id) => decision.candidates.find((c) => c.id === id).why
 
-test('with only agy, its Claude group dry and Hydrogen open, an implementer call lands on Hydrogen by intelligence and cost alone', () => {
+test('with only agy, its Claude group dry and Hydrogen open, both Gemini families can implement when they reach the native floor', () => {
   assert.equal(pickedId(ask('haiku', 'high')), 'agy/gemini-4-hydrogen@medium')
   assert.equal(pickedId(ask('haiku', 'xhigh')), 'agy/gemini-4-hydrogen@medium')
-  assert.equal(pickedId(ask('sonnet', 'high')), 'agy/gemini-4-hydrogen@medium')
-  assert.equal(pickedId(ask('opus', 'high')), 'agy/gemini-4-hydrogen@high')
-  // Opus xhigh asks 57.5 (floor 56.5): Neon high (59.8) shares the open Gemini window and is the cheapest pair that reaches it.
-  assert.equal(pickedId(ask('opus', 'xhigh')), 'agy/gemini-4-neon@high')
+  assert.equal(pickedId(ask('sonnet', 'high')), 'agy/gemini-4-neon@high')
+  assert.equal(pickedId(ask('opus', 'high')), null)
+  // Opus xhigh asks 62 points on the current scale.
+  assert.equal(pickedId(ask('opus', 'xhigh')), null)
 })
 
 test('no implementer call is refused for a code figure: no candidate carries the outcome below-code', () => {
@@ -37,20 +37,20 @@ test('no implementer call is refused for a code figure: no candidate carries the
   assert.equal(why(ask('sonnet', 'high'), 'agy/gemini-4-hydrogen@low'), 'below')
 })
 
-test('for Opus xhigh no Hydrogen pair is a candidate, and Opus high takes Hydrogen high', () => {
+test('for Opus xhigh no Hydrogen pair is a candidate, and Opus high also needs a native fallback', () => {
   const decision = ask('opus', 'xhigh')
   const hydrogen = decision.candidates.filter((c) => c.id.startsWith('agy/gemini-4-hydrogen@'))
   assert.equal(hydrogen.length, 4)
   assert.ok(hydrogen.every((c) => c.outcome === 'passed'))
-  assert.equal(pickedId(ask('opus', 'high')), 'agy/gemini-4-hydrogen@high')
+  assert.equal(pickedId(ask('opus', 'high')), null)
 })
 
-test('with the Claude group of agy open, an agy Claude pair takes the call where it is cheaper than Hydrogen, and the rest stay on Hydrogen', () => {
+test('with the Claude group of agy open, Hydrogen still wins on cost for Haiku', () => {
   const open = world({ claude: OPEN })
-  assert.equal(pickedId(ask('haiku', 'high', open)), 'agy/claude-sonnet-5-5@medium')
+  assert.equal(pickedId(ask('haiku', 'high', open)), 'agy/gemini-4-hydrogen@medium')
   assert.equal(pickedId(ask('haiku', 'xhigh', open)), 'agy/gemini-4-hydrogen@medium')
-  assert.equal(pickedId(ask('sonnet', 'high', open)), 'agy/gemini-4-hydrogen@medium')
-  assert.equal(pickedId(ask('opus', 'high', open)), 'agy/gemini-4-hydrogen@high')
+  assert.equal(pickedId(ask('sonnet', 'high', open)), 'agy/gemini-4-neon@high')
+  assert.equal(pickedId(ask('opus', 'high', open)), null)
 })
 
 test('Flash is gone from the pairs and the lane table, and its group is called hydrogen', () => {

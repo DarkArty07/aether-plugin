@@ -510,7 +510,7 @@ function namedNative(value) {
 
 // The Claude Code aliases of the models and the ids the lane models use for the same model: a copy of ALIASES in
 // lib/seats.js, which authorModel reads an --author through.
-const AUTHOR_IDS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' }
+const AUTHOR_IDS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6' }
 
 // Whether `author` (a tier name, a model id, or harness/model) is the Claude model `model`.
 function isAuthorModel(author, model) {

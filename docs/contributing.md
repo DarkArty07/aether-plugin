@@ -119,6 +119,8 @@ From 1.0.0, a minor version (`1.Y.0`) does not break the compatible contract and
 
 The 1.x contract covers the `aether-*` bins, the spec, plan and tasks formats, the `userConfig` options, and the formats of `~/.aether/` and `.agents/`.
 
+For the update from 1.0.0 to 1.1.0, finish open work with its originating catalog. Once the release is available, use `claude plugin update aether@aether-plugin`. A pinned marketplace needs `aether--v1.1.0`. Restart the session. To return to 1.0.0, pin `aether--v1.0.0` and reinstall it for new work. Keep routed records with the version that created them.
+
 To update from 0.56.0 to 1.0.0, run `claude plugin update aether@aether-plugin`. If the marketplace is pinned, first change its `ref` to `aether--v1.0.0` or remove it, then start a session to refresh the marketplace before running the command. To roll back, pin `aether--v0.56.0` and reinstall 0.56.0. Start a new session after either operation to load the selected version. Data written by 1.0.0 is only guaranteed readable to the extent that 0.56.0 already reads its format. See the [maintenance guide for the pin procedure](guide/maintenance.md#update-pin-roll-back-and-uninstall).
 
 1. Before a minor release, confirm that it preserves the 1.x contract and that support for new hosts is reserved for major releases.

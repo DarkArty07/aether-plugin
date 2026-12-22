@@ -494,7 +494,10 @@ async function ladderRead(unit) {
 
 async function applyVerdict(unit, kind, body) {
   const filePath = `${runDir}/ladder/${unit.id}-verdict.json`
-  const text = JSON.stringify(body)
+  const text = JSON.stringify(unit.route && unit.authorPair ? {
+    ...body, authorPair: unit.authorPair, supervisorPair: unit.supervisorPair,
+    ...(kind === 'approve' ? { firstTry: unit.ladder.firstTry } : {}),
+  } : body)
   const d = digest(text)
   const command = `aether-wt ladder ${runId} ${unit.id} --verdict ${kind} --payload ${shellArg(filePath)} --digest ${d}`
   return await ops(command, {
@@ -565,12 +568,24 @@ function picked(task) {
 // two calls never renew the same quota reading at once. Resolves to { picked, native }: the pair that takes the
 // call, or null, and the native pair the call runs on without one. A pick that fails, or answers with no usable
 // native pair, leaves the call native on its reference, with no family; a picked pair it cannot hand on is none.
-async function decide({ role, model, effort, id, exclude = [], author = null, phase, label }) {
+async function decide({ role, model, effort, id, exclude = [], author = null, routedUnit = null, phase, label }) {
   const flags = [`--role ${role}`, `--model ${model}`, `--effort ${effort}`]
   if (exclude.length > 0) flags.push(`--exclude ${exclude.join(',')}`)
   if (author) flags.push(`--author ${author}`)
+  if (routedUnit) {
+    flags.push(`--task ${routedUnit.id}`)
+    if (role === 'supervisor') flags.push(`--writer ${routedUnit.authorPair}`)
+  }
   const out = await picked(() => ops(`aether-lane pick ${runId} ${id} ${flags.join(' ')}`, { phase, label: `${label}: pick`, long: true }))
   const native = isObject(out) && isObject(out.native) ? out.native : null
+  if (routedUnit) {
+    const unavailable = out.error || out.blocked
+    if (unavailable || !out.route) return { blocked: unavailable || 'missing routing decision' }
+    if (out.picked && (!validPair(out.picked) || exclude.includes(out.picked.id))) return { blocked: 'invalid routed pair' }
+    if (native && !validPair({ ...native, harness: 'claude' })) return { blocked: 'invalid native fallback' }
+    if (!native && !out.picked) return { blocked: 'no route with independent review' }
+    return { native, picked: out.picked, route: out.route }
+  }
   if (out.error || !native || !/^[a-z][a-z0-9-]*$/.test(native.model) || !EFFORTS.includes(native.effort)) {
     log(`${label}: no decision from aether-lane pick, so it runs native on ${model} ${effort}: ${out.error || JSON.stringify(out).slice(0, 200)}`)
     return { picked: null, native: { model, effort, family: null } }
@@ -609,10 +624,10 @@ const tookNative = (id, routed, where) => took(id, 'native', routed.outcome ? 'f
 // for a call that runs native, then on decision.native, with the cause `took` gives it; and the infra
 // failures of this call in order, each { pair, model, reason }. `build(pair, failures)` gives the call's
 // { task, prompt, base } on that pair, with the failures so far.
-async function external({ role, model, effort, id, exclude = [], author = null, phase, label, build }) {
+async function external({ role, model, effort, id, exclude = [], author = null, routedUnit = null, phase, label, build }) {
   const excluded = [...exclude]
   const failures = []
-  let decision = await decide({ role, model, effort, id, exclude: excluded, author, phase, label })
+  let decision = await decide({ role, model, effort, id, exclude: excluded, author, routedUnit, phase, label })
   let cause = 'no-candidate'
   while (decision.picked) {
     const pair = decision.picked
@@ -622,7 +637,7 @@ async function external({ role, model, effort, id, exclude = [], author = null, 
     excluded.push(pair.id)
     cause = 'failed'
     if (failures.length >= MAX_PAIR_TRIES) return { decision, pair: null, outcome: null, cause, failures }
-    decision = await decide({ role, model, effort, id, exclude: excluded, author, phase, label })
+    decision = await decide({ role, model, effort, id, exclude: excluded, author, routedUnit, phase, label })
   }
   return { decision, pair: null, outcome: null, cause, failures }
 }
@@ -1084,6 +1099,7 @@ async function implement(unit, task, model, effort, rung, context, exclude) {
   let routed = null
   if (lanes) {
     routed = await external({
+      routedUnit: unit.route ? unit : null,
       role: 'implementer',
       model,
       effort,
@@ -1097,6 +1113,7 @@ async function implement(unit, task, model, effort, rung, context, exclude) {
         base: `${unit.id}: implement via ${pair.harness} ${pair.model} on ${rung} (attempt ${n})`,
       }),
     })
+    if (routed.decision.blocked || (!routed.decision.native && !routed.outcome)) return { blocked: routed.decision.blocked || 'no eligible native fallback' }
     native = routed.decision.native
     const { pair, outcome, failures } = routed
     if (failures.length) {
@@ -1152,6 +1169,7 @@ async function implementSplit(unit, task, model, effort, rung, context, exclude,
     if (lanes && i === 0) {
       const where = { phase: 'Implement', label: `${unit.id}: implement ${item} on ${rung} (attempt ${n})` }
       routed = await external({
+        routedUnit: unit.route ? unit : null,
         role: 'implementer',
         model,
         effort,
@@ -1165,6 +1183,7 @@ async function implementSplit(unit, task, model, effort, rung, context, exclude,
           base: baseOf(item, pair),
         }),
       })
+      if (routed.decision.blocked || (!routed.decision.native && !routed.outcome)) return stop({ blocked: routed.decision.blocked || 'no eligible native fallback' })
       const { pair, outcome, failures } = routed
       if (failures.length) {
         const last = failures[failures.length - 1]
@@ -1252,6 +1271,7 @@ async function supervise(unit, task, rung, report, view, author, gate = null, tr
   let routed = null
   if (lanes && tries === 1) {
     routed = await external({
+      routedUnit: unit.route ? unit : null,
       role: 'supervisor',
       model: supervisorModel,
       effort: supervisorEffort,
@@ -1264,13 +1284,21 @@ async function supervise(unit, task, rung, report, view, author, gate = null, tr
         base: `${unit.id}: supervise via ${pair.harness} ${pair.model} (attempt ${n})`,
       }),
     })
+    if (routed.decision.blocked || (!routed.decision.native && !routed.outcome)) return { blocked: routed.decision.blocked || 'no eligible native fallback' }
     native = routed.decision.native
+    if (unit.route) unit.reviewNative = native
     const { pair, outcome } = routed
     if (outcome && (outcome.kind === 'ok' || outcome.kind === 'blocked')) {
       tookByPair(id, pair, where)
+      if (unit.route && outcome.kind === 'ok') unit.supervisorPair = pair.id
       if (outcome.kind === 'ok') return { review: outcome.result, provider: `${pair.harness} ${outcome.lane.model}`, effort: pair.effort }
       return { blocked: outcome.detail }
     }
+  }
+  if (unit.route) {
+    native = unit.reviewNative
+    if (!native) return { blocked: 'no independent native supervisor can take over' }
+    unit.supervisorPair = native.id
   }
   const label = `${unit.id}: supervise attempt ${n}${tries > 1 ? ` (try ${tries})` : ''} on ${native.model} ${native.effort}`
   const review = await call('supervisor', native.model, native.effort, supervisorPrompt(unit, task, rung, report, view, gate), {
@@ -1490,6 +1518,12 @@ async function work(unit, task) {
     }
     mergeRetry = false
     unit.attempts++
+    if (view.route) {
+      if (!lanes) return finish(unit, 'blocked', 'this open task requires its original superdelegation policy')
+      unit.route = view.route
+      unit.reviewNative = null
+      unit.supervisorPair = null
+    }
     const rung = `${model} ${effort}`
     if (unit.tiers[unit.tiers.length - 1] !== rung) unit.tiers.push(rung)
     if (!unit.ladder.steps.includes(model)) unit.ladder.steps.push(model)
@@ -1532,6 +1566,7 @@ async function work(unit, task) {
       return finish(unit, 'not-run', 'the agent budget is spent')
     }
     lastPair = attempt.pair
+    if (unit.route) unit.authorPair = attempt.pair || unit.route.fallback
     implementedBy[unit.id] = attempt.family
     let { report } = attempt
     // An attempt that ended without its report may still hold the work (issue 003): when the attempt did not fail
@@ -1548,6 +1583,7 @@ async function work(unit, task) {
     const round = {
       attempt: n,
       tier: rung,
+      ...(unit.route ? { route: unit.route, authorPair: unit.authorPair } : {}),
       status: report ? report.status : 'FAILED',
       summary: report ? report.summary : attempt.failure || 'The implementer agent failed.',
       head: report ? report.head : '',
@@ -1642,6 +1678,7 @@ async function work(unit, task) {
       const checked = await supervise(unit, task, rung, report, view, attempt.family, gate, supervisorTries)
       if (checked.blocked !== undefined) return finish(unit, 'blocked', `lane: ${checked.blocked}`)
       round.reviewProvider = checked.provider
+      if (unit.route) round.supervisorPair = unit.supervisorPair
       round.reviewEffort = checked.effort
       const { review } = checked
       if (!review) {

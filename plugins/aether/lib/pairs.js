@@ -1,7 +1,7 @@
 'use strict'
 
 // The pairs table: one row per (harness, model, effort) with its Artificial Analysis figures. Superdelegation
-// (lib/superdelegation.js) asks each call for the points of its native reference pair and picks among these.
+// (lib/superdelegation.js) uses a routed target when present and a native reference otherwise.
 // Family: none.
 
 const fs = require('node:fs')

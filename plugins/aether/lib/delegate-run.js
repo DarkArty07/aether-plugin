@@ -28,6 +28,7 @@ const laneProcess = require('./lane-process.js')
 const { delegateMarker, keptDirOf } = require('./delegate-calls.js')
 const { newRunId } = require('./run.js')
 const { loadLadder } = require('./ladder.js')
+const levels = require('./levels.js')
 const { readDelegateSettings } = require('./session.js')
 
 const BIN = path.join(__dirname, '..', 'bin', 'aether-delegate')
@@ -308,7 +309,7 @@ function keptFolder(dataDir, key, attempt) {
   }
 }
 
-async function runEdits(external, { cwd, dataDir, marks }, delegateCommand) {
+async function runEdits(external, { cwd, dataDir, marks, laneRunId }, delegateCommand) {
   // Like the read-only chain, an editing run starts no pair while the quota brake holds the run: the pause is its own
   // outcome (status `paused`), not a failure, and the task is relaunched with the same AETHER-TASK after the reset.
   const pause = autonomy.launchRefusal(cwd, { session: external.session ?? null, dataDir })
@@ -316,7 +317,7 @@ async function runEdits(external, { cwd, dataDir, marks }, delegateCommand) {
     const none = { pair: null, branch: null, worktree: null, base: null, checkBase: null, head: null, patch: null, answer: null, review: null }
     return { result: { ok: false, status: 'paused', text: null, checks: null, reason: reasonOf(pause.message) }, entry: none }
   }
-  const model = claudeModelOf(external.step)
+  const model = external.nativeModel ?? claudeModelOf(external.step)
   if (model === null) {
     const named = isText(external.step) ? external.step : 'none'
     return { result: { ok: false, status: 'failed', text: null, checks: null, reason: reasonOf(`the step ${named} is not a rung of config/ladder.json`) }, entry: { pair: null, branch: null, worktree: null, base: null, checkBase: null, head: null, patch: null, answer: null, review: null } }
@@ -336,11 +337,10 @@ async function runEdits(external, { cwd, dataDir, marks }, delegateCommand) {
   const settingsDeps = settings && settings.lanes === true ? { env: { ...process.env, AETHER_SUPERDELEGATION: 'on', AETHER_LANE_HARNESSES: settings.harnesses.join(',') } } : {}
   // The lane run has its id before its command starts, so its processes carry the `<runId>/` mark that a rescue sweeps (the
   // mark is written first). lib/lane-delegate.js takes the id from deps.newRunId.
-  const laneRunId = newRunId()
   marks([`${laneRunId}/`])
   // The editing path keeps what a failed call left in its worktree's .aether/tmp/ in this folder (spec 056, R8).
   const keptDir = Number.isInteger(external.attempt) ? keptDirOf(dataDir, log.fileKey(external.session ?? null, external.id), external.attempt) : null
-  const deps = { ...settingsDeps, newRunId: () => laneRunId, ...(keptDir === null ? {} : { keptDir }) }
+  const deps = { ...settingsDeps, ...(external.route ? { route: external.route } : {}), newRunId: () => laneRunId, ...(keptDir === null ? {} : { keptDir }) }
 
   let done
   try {
@@ -458,7 +458,18 @@ async function runTask({ id, session = null, cwd, dataDir, now = Date.now }, { d
       marks([])
       // Any child spawned outside a lane call (e.g. test suite or git) inherits the attempt's mark so a dead-runner sweep reaches it.
       process.env.AETHER_LANE_CALL = delegateMarker(log.fileKey(pathSession ?? null, id))
-      outcome = external.edits ? await runEdits(external, { cwd: workDir, dataDir, marks }, delegateCommand) : await runReadOnly(external, { cwd: workDir, dataDir }, runChain)
+      const catalog = external.route ? loadPairs().pairs : null
+      if (catalog) levels.checkCatalog(loadLadder(), catalog, external.route)
+      const laneRunId = external.edits ? newRunId() : null
+      outcome = external.edits ? await runEdits(external, { cwd: workDir, dataDir, marks, laneRunId }, delegateCommand) : await runReadOnly(external, { cwd: workDir, dataDir }, runChain)
+      if (catalog) {
+        if (laneRunId) outcome.entry.laneRun = laneRunId
+        const author = catalog.find(row => row.id === outcome.entry.pair?.id)
+        if (outcome.result.ok && author) {
+          outcome.entry.points = author.intelligence
+          outcome.entry.basis = levels.basisOf(author)
+        }
+      }
       // What the attempt left in its .aether/tmp/ before its worktree went: the result line names the folder (spec 056, R8).
       const kept = keptFolder(dataDir, log.fileKey(session, id), attempt)
       if (kept !== null) outcome = { ...outcome, entry: { ...outcome.entry, kept } }

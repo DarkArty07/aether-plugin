@@ -1,8 +1,8 @@
 # 069 · Cómo decidir si conviene cambiar la escalera
 
-[Borrador de diseño](design.md) · [Cifras y ensayo reproducible](research.md) · Propuesta del 22 de diciembre de 2026, datos del día 21
+[Diseño](design.md) · [Cifras y ensayo reproducible](research.md) · Decisión del 22 de diciembre de 2026, datos del día 21
 
-**Estado.** Investigación terminada para este corte. Quedan abiertas la elección de niveles y la validación de calidad. La rama documenta una opción para 1.x. La implementación y la publicación quedan fuera del alcance de este borrador.
+**Estado al 22 de diciembre.** El dueño eligió implementar 1.1.0 en una rama separada. La [especificación](spec.md) y las [tareas](tasks.md) describen la entrega. Las secciones siguientes conservan la evaluación que motivó el diseño. La validación con días de uso, el ajuste de objetivos y la personalización quedan aplazados. La publicación requiere una decisión aparte.
 
 ## El cambio mínimo que vale la pena probar
 
@@ -68,7 +68,7 @@ El supervisor del enjambre toma el objetivo de la posición siguiente con piso e
 
 **Límite concreto.** Si Opus `high` de 61.2 es el autor, ningún externo del corte ni otra familia nativa llega a 61.2. Para una tarea que exige independencia estricta hay que indicar la falta de supervisor antes de gastar en ese intento y dejarla pendiente para el Lead. El quinto nivel sigue siendo útil en flujos con otros requisitos de revisión. Si la cuota cambia después de iniciar, conservar el trabajo pendiente de revisión. El ensayo de 23 opciones solo comprueba el filtro de implementación.
 
-El revisor de la edición delegada conserva su propia [referencia de revisión](../../plugins/aether/lib/lane-delegate.js) y el Lead conserva el veredicto. El primer piloto no amplía los roles de ningún modelo. [El filtro previo del delegado](../../plugins/aether/lib/router-pick.js) consulta `reviewer` y la edición consulta `implementer`. Comprobar ambas decisiones por separado, registrar el par que terminó la tarea y evitar atribuirle al par preliminar un resultado ajeno.
+El revisor de la edición delegada conserva su propia [referencia de revisión](../../plugins/aether/lib/lane-delegate.js) y el Lead conserva el veredicto. El primer piloto no amplía los roles de ningún modelo. En 1.0.0 [el filtro previo del delegado](../../plugins/aether/lib/router-pick.js) consultaba `reviewer` y la edición consultaba `implementer`. En 1.1.0, una edición nueva usa `implementer` desde la comprobación de cuota, y un delegado de lectura usa `reviewer`. Comprobar ambas decisiones por separado, registrar el par que terminó la tarea y evitar atribuirle al par preliminar un resultado ajeno.
 
 ### Actualizar sin perder el trabajo en curso
 
@@ -88,7 +88,7 @@ La [hoja de ruta tentativa](design.md#etapas-propuestas) distribuye el alcance e
 
 **Verificación del estudio del 22 de diciembre.** Pasaron 454 pruebas seleccionadas de la base existente. Se cotejaron las 448 celdas posibles del [comparador](comparador.html) con el selector, incluidos el orden de los candidatos y sus costos. Las 16 combinaciones de harnesses, con y sin Haiku, dan 17 posiciones con Haiku y 11 sin él por combinación. En la política independiente, las 80 comparaciones de cinco niveles por 16 combinaciones conservaron los mismos candidatos al retirar Haiku. Estas pruebas verifican la simulación. La validación de la calidad de las soluciones sigue pendiente.
 
-### 2 · Prototipo propuesto, pendiente de decisión
+### 2 · Diseño elegido para 1.1.0
 
 Aprovechar [`pareto.js`](../../plugins/aether/lib/pareto.js), [`ladder.js`](../../plugins/aether/lib/ladder.js) y [`superdelegation.js`](../../plugins/aether/lib/superdelegation.js). Evaluar primero una entrada explícita de puntos junto con la referencia nativa que ya existe. Usar los mismos filtros al decidir qué cuotas refrescar en [`router-pick.js`](../../plugins/aether/lib/router-pick.js), al [elegir en el enjambre](../../plugins/aether/lib/lane-pick.js) y al [delegar ediciones](../../plugins/aether/lib/lane-delegate.js). Revisar por separado la referencia del revisor en este último archivo.
 

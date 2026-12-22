@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-18",
+  "generatedAt": "2026-12-21",
   "source": "plugins/aether/config/models/aa-pages.json, from the model pages https://artificialanalysis.ai/models/<slug>",
   "harnesses": ["claude","agy","codex","grok","muse"],
-  "listedOn": {"claude":"2026-10-14","agy":"2026-12-01","codex":"2026-12-18","grok":"2026-10-13","muse":"2026-10-27"},
+  "listedOn": {"claude":"2026-12-21","agy":"2026-12-01","codex":"2026-12-18","grok":"2026-10-13","muse":"2026-10-27"},
   "rules": {
-    "newest": "Only the newest generation of each line is used (Sonnet 5.5, not Sonnet 5): an older one is declared superseded in harness-models.json, with its reason and date.",
+    "newest": "Each harness uses the newest available generation of a line it offers. an older one is declared superseded in harness-models.json, with its reason and date.",
     "offered": "Only a model the CLI of a chosen harness lists is in, whatever Artificial Analysis lists; a model only the lane table names is not offered.",
     "profiled": "Every model has a profile written from its maker's pages, with its sources and the date checked; without one the build exits 1."
   },
@@ -20,11 +20,11 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":18.6,"terminalBench":0.126,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":205.1,"ttftSeconds":6.1},
-        {"effort":"medium","intelligence":24.6,"terminalBench":0.152,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":210.6,"ttftSeconds":10.17},
-        {"effort":"high","intelligence":30,"terminalBench":0.217,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":215.7,"ttftSeconds":19.66},
-        {"effort":"xhigh","intelligence":34.6,"terminalBench":0.293,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":225.4,"ttftSeconds":46.4},
-        {"effort":"max","intelligence":36.5,"terminalBench":0.328,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":245.6,"ttftSeconds":204.95}
+        {"effort":"low","intelligence":17.2,"terminalBench":0.126,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":225.6,"ttftSeconds":4.51},
+        {"effort":"medium","intelligence":22.1,"terminalBench":0.152,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":227.7,"ttftSeconds":9.12},
+        {"effort":"high","intelligence":26.3,"terminalBench":0.217,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":225.3,"ttftSeconds":17.43},
+        {"effort":"xhigh","intelligence":31.2,"terminalBench":0.293,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":239.9,"ttftSeconds":42.75},
+        {"effort":"max","intelligence":34.1,"terminalBench":0.328,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":256.9,"ttftSeconds":170.88}
       ],
       "lane": null,
       "profile": {
@@ -56,64 +56,72 @@
     },
     {
       "harness": "claude",
-      "model": "claude-opus-5-5",
+      "model": "claude-opus-5-6",
       "alias": "opus",
-      "family": "claude-opus-5-5",
-      "name": "Claude Opus 5.5",
+      "family": "claude-opus-5-6",
+      "name": "Claude Opus 5.6",
       "maker": "Anthropic",
-      "released": "2026-09-22",
+      "released": "2026-12-21",
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":34.8,"terminalBench":0.313,"priceInput":4,"priceOutput":20,"tokensPerSecond":103.6,"ttftSeconds":5.16},
-        {"effort":"medium","intelligence":48.3,"terminalBench":0.525,"priceInput":4,"priceOutput":20,"tokensPerSecond":101.2,"ttftSeconds":14.76},
-        {"effort":"high","intelligence":51.8,"terminalBench":0.566,"priceInput":4,"priceOutput":20,"tokensPerSecond":103.7,"ttftSeconds":24.54},
-        {"effort":"xhigh","intelligence":57.5,"terminalBench":0.596,"priceInput":4,"priceOutput":20,"tokensPerSecond":107,"ttftSeconds":74.99},
-        {"effort":"max","intelligence":59.1,"terminalBench":0.596,"priceInput":4,"priceOutput":20,"tokensPerSecond":114.6,"ttftSeconds":359.47}
+        {"effort":"low","intelligence":58.7,"priceInput":4,"priceOutput":20,"tokensPerSecond":124.1,"ttftSeconds":6.65},
+        {"effort":"medium","intelligence":58.9,"priceInput":4,"priceOutput":20,"tokensPerSecond":124.6,"ttftSeconds":6.97},
+        {"effort":"high","intelligence":61.2,"priceInput":4,"priceOutput":20,"tokensPerSecond":130.3,"ttftSeconds":13.48},
+        {"effort":"xhigh","intelligence":62,"priceInput":4,"priceOutput":20,"tokensPerSecond":129.9,"ttftSeconds":23.75},
+        {"effort":"max","intelligence":64.8,"priceInput":4,"priceOutput":20,"tokensPerSecond":127.5,"ttftSeconds":120.74}
       ],
       "lane": null,
       "profile": {
-        "purpose": "\"For long-running agentic coding and knowledge work.\" Anthropic's advice: start here for most workloads, and move to Fable 5.1 when evals on Opus 5.5 at higher effort still fall short. Comparative latency: moderate.",
+        "purpose": "For long-running agentic coding and knowledge work.",
         "contextTokens": 1000000,
         "maxOutputTokens": 128000,
         "defaultEffort": "medium",
-        "price": {"input":4,"output":20,"note":"per million tokens; cache reads at 5% of the input price, batch at 50% off"},
-        "knowledgeCutoff": "2026-06",
-        "availability": "Claude API id claude-opus-5-5; not retired before 2027-09-22. Each harness takes the efforts its entry lists.",
-        "caveats": ["Thinking is always on (adaptive)."],
-        "sources": ["https://platform.claude.com/docs/en/models/overview"],
-        "checked": "2026-10-13"
+        "price": {"input":4,"output":20,"note":"USD per million tokens. Cache reads cost 5% of the input rate."},
+        "knowledgeCutoff": "2026-10",
+        "availability": "Claude API id claude-opus-5-6. Retirement no earlier than 2027-12-21.",
+        "caveats": ["The default effort applies to the API. Aether sets an explicit effort for each attempt."],
+        "sources": [
+          "https://platform.claude.com/docs/en/models/overview",
+          "https://platform.claude.com/docs/en/about-claude/pricing",
+          "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
+        ],
+        "checked": "2026-12-22"
       }
     },
     {
       "harness": "claude",
-      "model": "claude-sonnet-5-5",
+      "model": "claude-sonnet-5-6",
       "alias": "sonnet",
-      "family": "claude-sonnet-5-5",
-      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5-6",
+      "name": "Claude Sonnet 5.6",
       "maker": "Anthropic",
-      "released": "2026-09-28",
+      "released": "2026-12-21",
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":25.6,"terminalBench":0.207,"priceInput":2,"priceOutput":10,"tokensPerSecond":131.9,"ttftSeconds":3.59},
-        {"effort":"medium","intelligence":30.9,"terminalBench":0.298,"priceInput":2,"priceOutput":10,"tokensPerSecond":136,"ttftSeconds":4.9},
-        {"effort":"high","intelligence":41.5,"terminalBench":0.439,"priceInput":2,"priceOutput":10,"tokensPerSecond":132.3,"ttftSeconds":10.97},
-        {"effort":"xhigh","intelligence":49.9,"terminalBench":0.571,"priceInput":2,"priceOutput":10,"tokensPerSecond":141.8,"ttftSeconds":28.92},
-        {"effort":"max","intelligence":54.7,"terminalBench":0.636,"priceInput":2,"priceOutput":10,"tokensPerSecond":150.5,"ttftSeconds":265.39}
+        {"effort":"low","intelligence":45.9,"priceInput":2,"priceOutput":10,"tokensPerSecond":153.2,"ttftSeconds":5.63},
+        {"effort":"medium","intelligence":49.1,"priceInput":2,"priceOutput":10,"tokensPerSecond":155.1,"ttftSeconds":9.09},
+        {"effort":"high","intelligence":54.2,"priceInput":2,"priceOutput":10,"tokensPerSecond":159,"ttftSeconds":14.47},
+        {"effort":"xhigh","intelligence":57.4,"priceInput":2,"priceOutput":10,"tokensPerSecond":161.5,"ttftSeconds":39.64},
+        {"effort":"max","intelligence":59.1,"priceInput":2,"priceOutput":10,"tokensPerSecond":168.3,"ttftSeconds":147.83}
       ],
       "lane": null,
       "profile": {
-        "purpose": "\"The best combination of speed and intelligence.\" Comparative latency: fast.",
+        "purpose": "The best combination of speed and intelligence.",
         "contextTokens": 1000000,
         "maxOutputTokens": 128000,
-        "defaultEffort": "high",
-        "price": {"input":2,"output":10,"note":"per million tokens; cache reads at 5% of the input price, batch at 50% off"},
-        "knowledgeCutoff": "2026-06",
-        "availability": "Claude API id claude-sonnet-5-5; not retired before 2027-09-28. Each harness takes the efforts its entry lists.",
-        "caveats": ["Adaptive thinking: the model decides how much to think, steered by effort."],
-        "sources": ["https://platform.claude.com/docs/en/models/overview"],
-        "checked": "2026-10-13"
+        "defaultEffort": "medium",
+        "price": {"input":2,"output":10,"note":"USD per million tokens. Cache reads cost 5% of the input rate."},
+        "knowledgeCutoff": "2026-10",
+        "availability": "Claude API id claude-sonnet-5-6. Retirement no earlier than 2027-12-21.",
+        "caveats": ["The default effort applies to the API. Aether sets an explicit effort for each attempt."],
+        "sources": [
+          "https://platform.claude.com/docs/en/models/overview",
+          "https://platform.claude.com/docs/en/about-claude/pricing",
+          "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
+        ],
+        "checked": "2026-12-22"
       }
     },
     {
@@ -127,9 +135,9 @@
       "efforts": ["low","medium","high"],
       "ids": {"low":"claude-opus-5-5-low","medium":"claude-opus-5-5-medium","high":"claude-opus-5-5-high"},
       "scores": [
-        {"effort":"low","intelligence":34.8,"terminalBench":0.313,"priceInput":4,"priceOutput":20,"tokensPerSecond":103.6,"ttftSeconds":5.16},
-        {"effort":"medium","intelligence":48.3,"terminalBench":0.525,"priceInput":4,"priceOutput":20,"tokensPerSecond":101.2,"ttftSeconds":14.76},
-        {"effort":"high","intelligence":51.8,"terminalBench":0.566,"priceInput":4,"priceOutput":20,"tokensPerSecond":103.7,"ttftSeconds":24.54}
+        {"effort":"low","intelligence":31.8,"terminalBench":0.313,"priceInput":4,"priceOutput":20,"tokensPerSecond":110,"ttftSeconds":4.96},
+        {"effort":"medium","intelligence":44.7,"terminalBench":0.525,"priceInput":4,"priceOutput":20,"tokensPerSecond":110.3,"ttftSeconds":13.49},
+        {"effort":"high","intelligence":47.6,"terminalBench":0.566,"priceInput":4,"priceOutput":20,"tokensPerSecond":109.1,"ttftSeconds":24}
       ],
       "lane": {"roles":["implementer","reviewer"]},
       "profile": {
@@ -156,9 +164,9 @@
       "efforts": ["low","medium","high"],
       "ids": {"low":"claude-sonnet-5-5-low","medium":"claude-sonnet-5-5-medium","high":"claude-sonnet-5-5-high"},
       "scores": [
-        {"effort":"low","intelligence":25.6,"terminalBench":0.207,"priceInput":2,"priceOutput":10,"tokensPerSecond":131.9,"ttftSeconds":3.59},
-        {"effort":"medium","intelligence":30.9,"terminalBench":0.298,"priceInput":2,"priceOutput":10,"tokensPerSecond":136,"ttftSeconds":4.9},
-        {"effort":"high","intelligence":41.5,"terminalBench":0.439,"priceInput":2,"priceOutput":10,"tokensPerSecond":132.3,"ttftSeconds":10.97}
+        {"effort":"low","intelligence":23.1,"terminalBench":0.207,"priceInput":2,"priceOutput":10,"tokensPerSecond":131.7,"ttftSeconds":3.12},
+        {"effort":"medium","intelligence":27.9,"terminalBench":0.298,"priceInput":2,"priceOutput":10,"tokensPerSecond":138.9,"ttftSeconds":4.86},
+        {"effort":"high","intelligence":37.7,"terminalBench":0.439,"priceInput":2,"priceOutput":10,"tokensPerSecond":139.2,"ttftSeconds":10.69}
       ],
       "lane": {"roles":["implementer","supervisor"]},
       "profile": {
@@ -185,10 +193,10 @@
       "efforts": ["low","medium","high","xhigh"],
       "ids": {"low":"gemini-4-hydrogen-low","medium":"gemini-4-hydrogen-medium","high":"gemini-4-hydrogen-high","xhigh":"gemini-4-hydrogen-xhigh"},
       "scores": [
-        {"effort":"low","intelligence":26.9,"terminalBench":0.066,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":152.4,"ttftSeconds":7.83},
-        {"effort":"medium","intelligence":41.1,"terminalBench":0.293,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":160.9,"ttftSeconds":12.41},
-        {"effort":"high","intelligence":51,"terminalBench":0.54,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":164,"ttftSeconds":17.55},
-        {"effort":"xhigh","intelligence":54.1,"terminalBench":0.535,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":168.1,"ttftSeconds":45.95}
+        {"effort":"low","intelligence":22,"terminalBench":0.066,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":187.5,"ttftSeconds":6.45},
+        {"effort":"medium","intelligence":36,"terminalBench":0.293,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":200.8,"ttftSeconds":10.04},
+        {"effort":"high","intelligence":46.8,"terminalBench":0.54,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":196.9,"ttftSeconds":12.88},
+        {"effort":"xhigh","intelligence":49.9,"terminalBench":0.535,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":222,"ttftSeconds":36.86}
       ],
       "lane": {"roles":["implementer"]},
       "profile": {
@@ -218,10 +226,10 @@
       "efforts": ["low","medium","high","xhigh"],
       "ids": {"low":"gemini-4-neon-low","medium":"gemini-4-neon-medium","high":"gemini-4-neon-high","xhigh":"gemini-4-neon-xhigh"},
       "scores": [
-        {"effort":"low","intelligence":44.1,"terminalBench":0.328,"priceInput":3,"priceOutput":15,"tokensPerSecond":94.6,"ttftSeconds":15.75},
-        {"effort":"medium","intelligence":54.9,"terminalBench":0.545,"priceInput":3,"priceOutput":15,"tokensPerSecond":96.6,"ttftSeconds":24.74},
-        {"effort":"high","intelligence":59.8,"terminalBench":0.616,"priceInput":3,"priceOutput":15,"tokensPerSecond":95.9,"ttftSeconds":29.85},
-        {"effort":"xhigh","intelligence":61.5,"terminalBench":0.636,"priceInput":3,"priceOutput":15,"tokensPerSecond":101.4,"ttftSeconds":66.68}
+        {"effort":"low","intelligence":38.8,"terminalBench":0.328,"priceInput":3,"priceOutput":15,"tokensPerSecond":122.4,"ttftSeconds":13.76},
+        {"effort":"medium","intelligence":50.5,"terminalBench":0.545,"priceInput":3,"priceOutput":15,"tokensPerSecond":126.5,"ttftSeconds":19.58},
+        {"effort":"high","intelligence":56.8,"terminalBench":0.616,"priceInput":3,"priceOutput":15,"tokensPerSecond":126.9,"ttftSeconds":26.38},
+        {"effort":"xhigh","intelligence":59.1,"terminalBench":0.636,"priceInput":3,"priceOutput":15,"tokensPerSecond":130.9,"ttftSeconds":54.38}
       ],
       "lane": {"roles":["implementer","supervisor","reviewer","judge","writer","examiner"]},
       "profile": {
@@ -255,11 +263,11 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":9.7,"terminalBench":0,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":120.9,"ttftSeconds":2.11},
-        {"effort":"medium","intelligence":18.5,"terminalBench":0.025,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":121.4,"ttftSeconds":5.11},
-        {"effort":"high","intelligence":21.5,"terminalBench":0.045,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":130.8,"ttftSeconds":9.34},
-        {"effort":"xhigh","intelligence":23.5,"terminalBench":0.081,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":128,"ttftSeconds":17.57},
-        {"effort":"max","intelligence":27.9,"terminalBench":0.126,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":141.9,"ttftSeconds":62.86}
+        {"effort":"low","intelligence":8.9,"terminalBench":0,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":120.3,"ttftSeconds":1.96},
+        {"effort":"medium","intelligence":16.3,"terminalBench":0.025,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":128.8,"ttftSeconds":4.49},
+        {"effort":"high","intelligence":18.8,"terminalBench":0.045,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":130.5,"ttftSeconds":8.98},
+        {"effort":"xhigh","intelligence":20.6,"terminalBench":0.081,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":129.7,"ttftSeconds":14.41},
+        {"effort":"max","intelligence":24.4,"terminalBench":0.126,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":141.1,"ttftSeconds":59.05}
       ],
       "lane": {"roles":["implementer"]},
       "profile": {
@@ -285,11 +293,11 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":29.4,"terminalBench":0.152,"priceInput":1,"priceOutput":5,"tokensPerSecond":52,"ttftSeconds":3.49},
-        {"effort":"medium","intelligence":38.1,"terminalBench":0.323,"priceInput":1,"priceOutput":5,"tokensPerSecond":52.9,"ttftSeconds":7.14},
-        {"effort":"high","intelligence":42.5,"terminalBench":0.419,"priceInput":1,"priceOutput":5,"tokensPerSecond":54.2,"ttftSeconds":16.09},
-        {"effort":"xhigh","intelligence":45.3,"terminalBench":0.465,"priceInput":1,"priceOutput":5,"tokensPerSecond":50.5,"ttftSeconds":51.36},
-        {"effort":"max","intelligence":51.4,"terminalBench":0.556,"priceInput":1,"priceOutput":5,"tokensPerSecond":54.5,"ttftSeconds":257.11}
+        {"effort":"low","intelligence":25,"terminalBench":0.152,"priceInput":1,"priceOutput":5,"tokensPerSecond":60.1,"ttftSeconds":2.65},
+        {"effort":"medium","intelligence":33.7,"terminalBench":0.323,"priceInput":1,"priceOutput":5,"tokensPerSecond":57,"ttftSeconds":5.43},
+        {"effort":"high","intelligence":37.9,"terminalBench":0.419,"priceInput":1,"priceOutput":5,"tokensPerSecond":60.1,"ttftSeconds":11.25},
+        {"effort":"xhigh","intelligence":41.1,"terminalBench":0.465,"priceInput":1,"priceOutput":5,"tokensPerSecond":59.7,"ttftSeconds":34.88},
+        {"effort":"max","intelligence":47,"terminalBench":0.556,"priceInput":1,"priceOutput":5,"tokensPerSecond":61.9,"ttftSeconds":179.24}
       ],
       "lane": {"roles":["implementer","supervisor"]},
       "profile": {
@@ -314,11 +322,11 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh","max"],
       "scores": [
-        {"effort":"low","intelligence":40.6,"terminalBench":0.379,"priceInput":2,"priceOutput":10,"tokensPerSecond":58.1,"ttftSeconds":1.81},
-        {"effort":"medium","intelligence":52.4,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":62.3,"ttftSeconds":3.89},
-        {"effort":"high","intelligence":54.8,"terminalBench":0.586,"priceInput":2,"priceOutput":10,"tokensPerSecond":63.8,"ttftSeconds":16.86},
-        {"effort":"xhigh","intelligence":55.6,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":61.8,"ttftSeconds":49.31},
-        {"effort":"max","intelligence":57.3,"terminalBench":0.601,"priceInput":2,"priceOutput":10,"tokensPerSecond":63,"ttftSeconds":122.3}
+        {"effort":"low","intelligence":35.9,"terminalBench":0.379,"priceInput":2,"priceOutput":10,"tokensPerSecond":64.2,"ttftSeconds":1.61},
+        {"effort":"medium","intelligence":47.9,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":68.5,"ttftSeconds":2.8},
+        {"effort":"high","intelligence":51.1,"terminalBench":0.586,"priceInput":2,"priceOutput":10,"tokensPerSecond":68.3,"ttftSeconds":11.48},
+        {"effort":"xhigh","intelligence":51.8,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":69.6,"ttftSeconds":38.62},
+        {"effort":"max","intelligence":53.8,"terminalBench":0.601,"priceInput":2,"priceOutput":10,"tokensPerSecond":66.9,"ttftSeconds":89.81}
       ],
       "lane": {"roles":["implementer","supervisor","reviewer"]},
       "profile": {
@@ -344,9 +352,9 @@
       "effortVia": "flag",
       "efforts": ["low","medium","high","xhigh"],
       "scores": [
-        {"effort":"low","intelligence":31.1,"terminalBench":0.162,"priceInput":2,"priceOutput":6,"tokensPerSecond":75.3,"ttftSeconds":8.44},
-        {"effort":"high","intelligence":35.2,"terminalBench":0.247,"priceInput":2,"priceOutput":6,"tokensPerSecond":80,"ttftSeconds":29.57},
-        {"effort":"xhigh","intelligence":35.4,"terminalBench":0.258,"priceInput":2,"priceOutput":6,"tokensPerSecond":78.3,"ttftSeconds":48.91}
+        {"effort":"low","intelligence":27.8,"terminalBench":0.162,"priceInput":2,"priceOutput":6,"tokensPerSecond":66.3,"ttftSeconds":9.8},
+        {"effort":"high","intelligence":33.3,"terminalBench":0.247,"priceInput":2,"priceOutput":6,"tokensPerSecond":75.6,"ttftSeconds":34.49},
+        {"effort":"xhigh","intelligence":34,"terminalBench":0.258,"priceInput":2,"priceOutput":6,"tokensPerSecond":70.2,"ttftSeconds":57.01}
       ],
       "lane": {"roles":["implementer"]},
       "profile": {
@@ -375,7 +383,7 @@
       "released": "2026-09-02",
       "effortVia": "flag",
       "efforts": ["minimal","low","medium","high","xhigh","max"],
-      "scores": [{"effort":"max","intelligence":36.6,"terminalBench":0.333,"priceInput":1.25,"priceOutput":4.25,"tokensPerSecond":114.3,"ttftSeconds":42.71}],
+      "scores": [{"effort":"max","intelligence":36.6,"terminalBench":0.333,"priceInput":1.25,"priceOutput":4.25,"tokensPerSecond":119.2,"ttftSeconds":23.8}],
       "lane": {"roles":["implementer","reviewer"]},
       "profile": {
         "purpose": "\"Latest version\", \"Recommended for new work\", for \"high-volume or cost-sensitive work\".",
@@ -401,7 +409,7 @@
       "maker": "Meta",
       "effortVia": "flag",
       "efforts": ["minimal","low","medium","high","xhigh","max"],
-      "scores": [{"effort":"max","intelligence":43.7,"terminalBench":0.52,"priceInput":4,"priceOutput":20,"tokensPerSecond":80.6,"ttftSeconds":31.78}],
+      "scores": [{"effort":"max","intelligence":39.9,"terminalBench":0.52,"priceInput":4,"priceOutput":20,"tokensPerSecond":99.8,"ttftSeconds":25.49}],
       "lane": {"roles":["implementer","reviewer"]},
       "profile": {
         "purpose": "Preview; for \"complex multi-file changes\" and long-horizon agentic work.",

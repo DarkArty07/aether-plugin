@@ -20,27 +20,32 @@ const world = ({ claude = DRY } = {}) => ({ agy: { installed: true, groups: { hy
 const ask = (role, model, effort, harnesses = world()) => choose({ pairs, reference: { model, effort }, harnesses, role, lanes: config })
 const pickedId = (decision) => (decision.picked ? decision.picked.id : null)
 
-test('an implementer call on Haiku or Sonnet lands on Hydrogen medium, and Opus high on Hydrogen high', () => {
+test('Haiku maps to Hydrogen and Sonnet to Neon for direct references', () => {
   assert.equal(pickedId(ask('implementer', 'haiku', 'high')), 'agy/gemini-4-hydrogen@medium')
   assert.equal(pickedId(ask('implementer', 'haiku', 'xhigh')), 'agy/gemini-4-hydrogen@medium')
-  assert.equal(pickedId(ask('implementer', 'sonnet', 'high')), 'agy/gemini-4-hydrogen@medium')
-  assert.equal(pickedId(ask('implementer', 'opus', 'high')), 'agy/gemini-4-hydrogen@high')
+  assert.equal(pickedId(ask('implementer', 'sonnet', 'high')), 'agy/gemini-4-neon@high')
+  assert.equal(pickedId(ask('implementer', 'opus', 'high')), null)
 })
 
-test('an implementer call on Opus xhigh lands on Neon high, the cheapest pair that reaches its points', () => {
-  assert.equal(pickedId(ask('implementer', 'opus', 'xhigh')), 'agy/gemini-4-neon@high')
+test('a direct Opus xhigh call exceeds the highest Neon score', () => {
+  assert.equal(pickedId(ask('implementer', 'opus', 'xhigh')), null)
 })
 
-test('the supervisor and the reviewer on Opus high take Neon medium, and on Opus xhigh Neon high', () => {
+test('no Neon reaches the Opus 5.6 high or xhigh review floors', () => {
   for (const role of ['supervisor', 'reviewer']) {
-    assert.equal(pickedId(ask(role, 'opus', 'high')), 'agy/gemini-4-neon@medium', role)
-    assert.equal(pickedId(ask(role, 'opus', 'xhigh')), 'agy/gemini-4-neon@high', role)
+    assert.equal(pickedId(ask(role, 'opus', 'high')), null, role)
+    assert.equal(pickedId(ask(role, 'opus', 'xhigh')), null, role)
   }
 })
 
-test('a design seat takes Neon: the Writer, the Judge and the Examiner through lib/seats.js', () => {
+test('Neon takes the Writer while Opus 5.6 seats stay native', () => {
   for (const seat of ['writer', 'judge', 'examiner']) {
     const chosen = seats.chooseSeat({ config, pairs, seat, harnesses: world(), offered: () => true, exclude: [] })
+    if (seat !== 'writer') {
+      assert.equal(chosen.external, undefined)
+      assert.equal(chosen.native.model, 'opus')
+      continue
+    }
     assert.ok(chosen.external, `${seat} has an external pair`)
     assert.equal(chosen.external.harness, 'agy', seat)
     assert.equal(chosen.external.model, 'gemini-4-neon', seat)
@@ -67,7 +72,7 @@ test('no candidate of any call is Argon or Carbon: neither id is in the shipped 
   assert.equal(agy.groups.neon, 'Gemini Models')
 })
 
-test('the Neon rows of the table are the four efforts agy lists, with the figures of Artificial Analysis of 2026-12-01', () => {
+test('the Neon rows of the table are the four efforts agy lists, with the figures of Artificial Analysis of 2026-12-21', () => {
   const neon = pairs.filter((pair) => pair.model === 'gemini-4-neon')
   assert.deepEqual(neon.map((pair) => [pair.effort, pair.slug, pair.group]), [
     ['low', 'gemini-4-neon-low', 'neon'],
@@ -75,9 +80,9 @@ test('the Neon rows of the table are the four efforts agy lists, with the figure
     ['high', 'gemini-4-neon-high', 'neon'],
     ['xhigh', 'gemini-4-neon', 'neon'],
   ])
-  assert.deepEqual(neon.map((pair) => pair.intelligence), [44.1, 54.9, 59.8, 61.5])
-  assert.deepEqual(neon.map((pair) => pair.costPerTaskUsd), [0.882, 1.905, 3.743, 6.445])
-  assert.ok(neon.every((pair) => pair.checked === '2026-12-01'))
+  assert.deepEqual(neon.map((pair) => pair.intelligence), [38.8, 50.5, 56.8, 59.1])
+  assert.deepEqual(neon.map((pair) => pair.costPerTaskUsd), [1.016, 2.179, 4.389, 7.521])
+  assert.ok(neon.every((pair) => pair.checked === '2026-12-21'))
 })
 
 test('harness-models.json lists the twenty ids agy 1.5.21 gives, and compare finds no new and no retired id', () => {

@@ -10,6 +10,10 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { makeRepo, tempDir, runBin } = require('./helpers.js')
+
+// Exercise the 1.0.0 routing scenarios with a reachable external Judge and Reviewer.
+// Latest-catalog coverage lives in neon-placement and levels.
+process.env.AETHER_PAIRS_CONFIG = require.resolve('./fixtures/pairs-1.0.0.json')
 const { LANE_BIN, FAKE_AGY, laneEnv: rawLaneEnv, agyTurns } = require('./lane-fixtures.js')
 const lanes = require('../plugins/aether/lib/lanes.js')
 

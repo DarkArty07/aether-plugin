@@ -58,10 +58,10 @@ test('the same change outside Owns twice blocks the task on its rung; infeasible
   assert.equal((await delegates.verdict(judge('i1', 'infeasible'), w.deps)).ok, false)
 })
 
-test('a task that runs on another harness is chosen by the points of the reference pair of its rung', async (t) => {
+test('a routed task consults the native backup of each independent level', async (t) => {
   const w = world(t, { lanes: true, harnesses: ['grok'], deadlines: { quotaMs: 1 } })
   await delegates.begin(call('o1', 'src/a.js'), w.deps)
   await delegates.verdict(judge('o1', 'fix', { findings: [fixOf(1)] }), w.deps)
   await delegates.begin(call('o1', 'src/a.js'), w.deps)
-  assert.deepEqual(w.asked, [{ model: 'haiku', effort: 'high' }, { model: 'haiku', effort: 'xhigh' }])
+  assert.deepEqual(w.asked, [{ model: 'haiku', effort: 'high' }, { model: 'sonnet', effort: 'high' }])
 })
