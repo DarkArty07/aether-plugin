@@ -86,7 +86,7 @@ The `<dataDir>/router/` directory and `source: 'router'` keep that name, the sam
 
 ## The second plugin: `plugins/aether-ext/`
 
-`plugins/aether-ext/` is a second plugin of the same marketplace, aether-ext 0.5.1. It answers the Lead's main thread with another model over Anthropic Messages or, for a compatible Astra endpoint, Responses (the guide is [aether-ext](../guide/aether-ext.md)). `claude plugin test plugins/aether-ext` runs its own mod tests, `hooks/register.test.ts` among them, and `npm run validate` checks it.
+`plugins/aether-ext/` is a second plugin of the same marketplace, aether-ext 0.5.2. It answers the Lead's main thread with another model over Anthropic Messages or, for a compatible Astra endpoint, Responses (the guide is [aether-ext](../guide/aether-ext.md)). `claude plugin test plugins/aether-ext` runs its own mod tests, `hooks/register.test.ts` among them, and `npm run validate` checks it.
 
 | Folder | What it does |
 |---|---|

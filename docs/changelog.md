@@ -8,6 +8,8 @@ order: 31
 
 ## Status
 
+aether-ext 0.5.2 (issues 331, 333, 367, 395 and 423) preserves nested tool schemas, reports missing media and document content, detects context errors in streamed responses and closes incomplete error responses from the model list. The launcher disables prompt predictions for the external session.
+
 aether-ext 0.5.1 (issue 397): automatic compaction now starts at 400,000 tokens or the active model's declared window, whichever is smaller. The status line shows progress toward that threshold. The old `AETH_EXT_COMPACT_PCT` setting no longer applies. Manual compaction and recovery from a context overflow still work below the threshold.
 
 aether-ext 0.5.0 (spec 067, issues 388–391): [Astra sessions](guide/aether-ext.md#the-compatible-target-responses-continuity-and-context) use Responses on compatible endpoints. Other targets keep using Messages.
@@ -16,6 +18,14 @@ aether-ext 0.5.0 (spec 067, issues 388–391): [Astra sessions](guide/aether-ext
 - **Tools.** Optional arguments stay optional, and ToolSearch passes the names of the tools it loaded to the model.
 
 aether-ext 0.4.1 (issue 387): the external model now receives the nine-section summary instructions adapted from Claude Code 2.1.352. They ask for the user's requests and constraints, errors and fixes, check results, and where work stopped. Only the instructions changed. The model, compaction triggers and 2,000-character limit per tool input or result stay the same.
+
+Version 1.1.1: spec 071 and the shared memory checks of spec 070. The [cross-harness benchmark](../scripts/benchmark/README.md) compares storage, delivery and usage and includes a local cost projection for long sessions. Estimates stay separate from observed requests.
+
+- **Lead.** The first short-turn spending report can read completed requests. A separate start order can follow a deferred idea, and status reports count completed milestones from the list.
+- **Delegates.** Launches account for the task role. Reports identify the actual executor. A blocked implementation with no change or concrete cause can pass to another executor once.
+- **Guard.** A multiline inventory may include read-only pipelines and a diary entry may name a personal skill folder. Writes to protected paths remain guarded.
+- **Skills and cleanup.** Startup search gives languages and frameworks priority over helper packages. A malformed review stays retryable. Git cleanup recognizes ignored Godot caches and protects export credentials.
+- **Tests.** Temporary fixtures use a shared cleanup helper. Local smoke tests keep their output inside the test directory.
 
 Version 1.1.0: spec 069, [independent levels for superdelegation](../specs/069-escalera-aa/design.md). New eligible tasks use five Artificial Analysis targets and retain Claude as a fallback. Quality retries account for the actual author. Native-only runs and owner placements keep their ladder. The native catalog and pricing include Sonnet and Opus 5.6. Local records distinguish targets, attempts, outcomes and approvals. Automatic calibration is deferred.
 

@@ -1,12 +1,12 @@
 ---
 title: Roadmap
-description: Where Aether stands at version 1.1.0, what waits for the owner, the effort rule per task and what is deferred.
+description: Where Aether stands at version 1.1.1, what waits for the owner, the effort rule per task and what is deferred.
 order: 32
 ---
 
 # Roadmap
 
-**Now:** version 1.1.0 keeps the Claude Code 1.x contract. [Independent levels](../specs/069-escalera-aa/design.md) use the Intelligence Index and cost per task. Local records accumulate with regular use, without training or adjusting the policy automatically.
+**Now:** version 1.1.1 keeps the Claude Code 1.x contract. [Independent levels](../specs/069-escalera-aa/design.md) use the Intelligence Index and cost per task. Local records accumulate with regular use, without training or adjusting the policy automatically.
 
 **Deferred.** After several days of use, compare accepted work, retries, review effort and total spend by role. Calibration (tentative 1.2.0) needs comparable outcomes. Personalization (tentative 1.3.0) needs a repeatable gain on separate cases. Neither is scheduled. Haiku remains available.
 
