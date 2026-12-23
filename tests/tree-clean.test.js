@@ -330,8 +330,7 @@ test('R17: tidy never deletes the cases, delivery and archive files of the lesso
     const f = path.join(dir, name)
     fs.writeFileSync(f, '{}\n')
     fs.utimesSync(f, old, old)
-    assert.equal(clean.isSafeToDelete(f, repo.dir), false, name)
   }
   clean.cleanProject(repo.dir, { now: Date.now(), dataDir: tempDir(t, 'data-') })
-  for (const name of ['lessons-cases.jsonl', 'lessons-delivery.jsonl', 'lessons-archive.jsonl']) assert.equal(fs.existsSync(path.join(dir, name)), true, name)
+  for (const name of ['lessons-cases.jsonl', 'lessons-delivery.jsonl', 'lessons-archive.jsonl']) assert.equal(fs.readFileSync(path.join(dir, name), 'utf8'), '{}\n', name)
 })

@@ -659,7 +659,7 @@ test('R15: the decisions A50 to A121 are recorded in docs/decisions.md with the 
   const allChangelogVersions = read('docs/changelog.md').split('\n').filter((line) => /^Version \d+\.\d+\.\d+: /.test(line))
   assert.ok(allChangelogVersions[0].startsWith(`Version ${manifest().version}: `), allChangelogVersions[0])
   const index = (version) => allChangelogVersions.findIndex(line => line.startsWith(`Version ${version}: `))
-  for (const [version, spec] of [['1.1.2', '072'], ['1.1.1', '071'], ['1.1.0', '069'], ['1.0.0', '068'], ['0.55.0', '066']]) {
+  for (const [version, spec] of [['1.1.3', '073'], ['1.1.2', '072'], ['1.1.1', '071'], ['1.1.0', '069'], ['1.0.0', '068'], ['0.55.0', '066']]) {
     assert.ok(allChangelogVersions[index(version)]?.includes(`spec ${spec}`), version)
   }
   const changelogVersions = allChangelogVersions.slice(index('0.54.0'))

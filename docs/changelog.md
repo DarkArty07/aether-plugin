@@ -21,6 +21,12 @@ aether-ext 0.5.0 (spec 067, issues 388–391): [Astra sessions](guide/aether-ext
 
 aether-ext 0.4.1 (issue 387): the external model now receives the nine-section summary instructions adapted from Claude Code 2.1.352. They ask for the user's requests and constraints, errors and fixes, check results, and where work stopped. Only the instructions changed. The model, compaction triggers and 2,000-character limit per tool input or result stay the same.
 
+Version 1.1.3: spec 073. Resume a swarm from another session and keep lesson history across hosts.
+
+- **Recovery.** The progress bar follows a relaunched swarm and marks a silent one as stalled. The sweep preserves work in active relaunches. A runner whose stop cannot be verified blocks a competing launch. The gate checks failures confined to external tests once more before asking the Lead for a review.
+- **Lessons.** A changed file location or reordered scope keeps the same cause. HTTP status codes and port numbers stay distinct. Merges respect earlier splits. Restore preserves the prior version. A repeated preparation keeps a single delivery record for each rule and unit.
+- **Validation.** Aether Benchmark 0.4.2 adds 15 comparisons of lesson identity across the three hosts. A short design distinguishes an unreadable exam from a missing one and passes relative file names to the Examiner.
+
 Version 1.1.2: spec 072. More reliable session records and swarm preparation.
 
 - **Autonomous runs.** A grant lock checks the process start time where available. Status and closure share the same meter. A run that returns to a previous session counts only the intervals it controlled. A missing meter leaves an incomplete total. An inferred match from another session cannot consume the native budget.
