@@ -46,18 +46,49 @@ function replay(dir) {
     t.unidades?.length === 3 && t.unidades.every(u => u === 'merged') && t.veredicto === 'ready' && t.controles === 48)) }
 }
 
+// Compare the identifiers themselves, not only the grouping within one plugin.
+// The same cause may be captured on one host and resolved on another.
+function lessonKeys(roots) {
+  const read = (host) => require(path.join(roots[host], 'lib/lessons-cases.js')).causeKey
+  const keys = hosts.map((host) => {
+    const key = read(host)
+    const id = (rule, scope = ['src/**', 'test/**']) => key({ rule, scope })
+    return {
+      host,
+      line: id('Guard src/check.js:1'),
+      moved: id('Guard src/check.js:94:12'),
+      reordered: id('Guard src/check.js:1', ['test/**', './src/**', 'test/**']),
+      denied: id('Check status:401'),
+      forbidden: id('Check status:403'),
+      port: id('Check localhost:8080'),
+      otherPort: id('Check localhost:9090'),
+    }
+  })
+  const reference = keys.find((r) => r.host === 'claude')
+  return keys.flatMap((r) => [
+    { host: r.host, check: 'line', pass: r.line === r.moved },
+    { host: r.host, check: 'scope', pass: r.line === r.reordered },
+    { host: r.host, check: 'status', pass: r.denied !== r.forbidden },
+    { host: r.host, check: 'port', pass: r.port !== r.otherPort },
+    { host: r.host, check: 'identity', pass: ['line', 'denied', 'forbidden', 'port', 'otherPort'].every(
+      (key) => typeof r[key] === 'string' && r[key].length > 0 && r[key] === reference[key]) },
+  ])
+}
+
 function check(options) {
   const source = metadata(pluginRoot)
   const fixtures = selected.map(id => checkCase(scenario(id), pluginRoot, source))
   const result = { kind: 'offline', fixtures }
   if (options.ports) {
     const roots = ports(options)
-    const { rows, pricing } = audit({ ...roots, codex: path.join(roots.codex, 'core') }, undefined, { tariffs: true })
+    const cores = { ...roots, codex: path.join(roots.codex, 'core') }
+    const { rows, pricing } = audit(cores, undefined, { tariffs: true })
+    result.lessons = lessonKeys(cores)
     result.storage = storage(rows)
     result.pricing = pricing
-    result.failures = [...rows.filter(r => Object.values(r.checks).some(v => !v)), ...pricing.filter(r => !r.pass)]
+    result.failures = [...rows.filter(r => Object.values(r.checks).some(v => !v)), ...pricing.filter(r => !r.pass), ...result.lessons.filter(r => !r.pass)]
   }
   return result
 }
 
-module.exports = { check, replay, storage, transfer }
+module.exports = { check, replay, storage, transfer, lessonKeys }
