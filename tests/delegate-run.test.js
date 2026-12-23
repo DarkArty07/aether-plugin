@@ -876,22 +876,25 @@ test('start of a second attempt stops the first attempt\'s tree', (t) => {
   assert.equal(fs.existsSync(marksFileOf(dataDir)), false, 'the earlier attempt\'s marks are removed at the launch')
 })
 
-test('runTask writes the .marks file', async (t) => {
+test('runTask keeps a legacy marks path but sweeps the same session as the child (#365)', async (t) => {
+  const expected = delegateMarker(log.fileKey('s1', 't1'))
   const readOnly = world(t, { edits: false, owns: [], tests: null })
   await dr.runTask({ id: 't1', cwd: readOnly.repo.dir, dataDir: readOnly.dataDir }, { runChain: async () => ({ ok: false, status: 'failed', text: null, attempts: [], reason: 'stopped here' }) })
-  assert.deepEqual(JSON.parse(fs.readFileSync(marksFileOf(readOnly.dataDir), 'utf8')), { attempt: 1, markers: [MARK], prefixes: [] })
+  assert.deepEqual(JSON.parse(fs.readFileSync(marksFileOf(readOnly.dataDir), 'utf8')), { attempt: 1, markers: [expected], prefixes: [] })
 
   const edit = world(t)
   const during = {}
   const delegateCommand = async (cwd, flags, deps) => {
     during.newRunIdIsFunction = typeof deps.newRunId === 'function'
     during.runId = deps.newRunId()
+    during.marker = process.env.AETHER_LANE_CALL
     during.marks = JSON.parse(fs.readFileSync(marksFileOf(edit.dataDir), 'utf8'))
     return edit.done
   }
   await dr.runTask({ id: 't1', cwd: edit.repo.dir, dataDir: edit.dataDir }, { delegateCommand })
   assert.equal(during.newRunIdIsFunction, true)
-  assert.deepEqual(during.marks, { attempt: 1, markers: [MARK], prefixes: [`${during.runId}/`] })
+  assert.equal(during.marker, expected)
+  assert.deepEqual(during.marks, { attempt: 1, markers: [expected], prefixes: [`${during.runId}/`] })
 })
 
 test('a pid that is already gone and no marks does not throw', async (t) => {

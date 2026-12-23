@@ -13,14 +13,17 @@ type Run = { argv: string[]; init: any }
 
 // Answers what the timer asks Claude Code for: the session's working directory and the bin's run, which is
 // recorded. A model request of the session would be counted too; the timer must make none.
-function stubs(on, { runFails = false, sessionCwdMissing = false } = {}) {
+function stubs(on, { runFails = false, sessionCwdMissing = false, cwdThrows = false } = {}) {
   const clock = mock.clock(on, { now: NOW })
   const runs: Run[] = []
   let models = 0
-  on('session.cwd', () => ({ value: sessionCwdMissing ? GONE : PROJECT }))
+  on('session.cwd', () => {
+    if (cwdThrows) throw new Error('session.cwd unavailable')
+    return { value: sessionCwdMissing ? GONE : PROJECT }
+  })
   // The beat asks whether the session's cwd exists: every directory does, except GONE.
   on('fs.exists', ($, e) => ({ value: e.path !== GONE }))
-  if (sessionCwdMissing) mock.env(on, { HOME: '/home/u', CLAUDE_PROJECT_DIR: PROJECT })
+  if (sessionCwdMissing || cwdThrows) mock.env(on, { HOME: '/home/u', CLAUDE_PROJECT_DIR: PROJECT })
   on('classic.SessionStart', () => ({}))
   on('session.end', () => ({ sessionId: SESSION }))
   on('agent.offer', () => ({ isOffered: true }))
@@ -114,4 +117,12 @@ test('a second start of the same session keeps one timer', async ($, on) => {
   expect(beatsOf(s.runs)).toHaveLength(2)
   await s.clock.advance(MINUTE)
   expect(beatsOf(s.runs)).toHaveLength(3)
+})
+
+test('a throwing session.cwd still beats from CLAUDE_PROJECT_DIR (#365)', async ($, on) => {
+  const s = stubs(on, { cwdThrows: true })
+  await startLead($)
+  await s.clock.advance(0)
+  expect(beatsOf(s.runs).map(run => run.init.cwd)).toEqual([PROJECT])
+  expect(s.models()).toBe(0)
 })

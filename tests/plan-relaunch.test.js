@@ -72,3 +72,14 @@ test('a first compile and a run id with no prior graph do not mention alreadyMer
   assert.equal(named.json.alreadyMerged, undefined)
   assert.deepEqual(Object.keys(named.json.tasks).sort(), ['task-1', 'task-2'])
 })
+
+test('recompiling preserves attribution and adds each new Lead once for progress (#365)', (t) => {
+  const repo = makeRepo(t)
+  const file = writePlan(repo.dir, plan([task(1)]))
+  const compile = (id, ...args) => runBin(PLAN_BIN, ['compile', file, ...args], repo.dir, { CLAUDE_CODE_SESSION_ID: id }).json
+  const first = compile('first')
+  for (const id of ['second', 'second', 'third']) compile(id, '--run', first.runId)
+  const state = JSON.parse(fs.readFileSync(path.join(first.runDir, 'state.json')))
+  assert.equal(state.session, 'first')
+  assert.deepEqual(state.sessions, ['first', 'second', 'third'])
+})

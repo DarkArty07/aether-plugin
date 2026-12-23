@@ -9,6 +9,7 @@ const path = require('node:path')
 const run = require('./run.js')
 const worktrees = require('./worktrees.js')
 const wt = require('./wt-watch.js')
+const { loadSwarmConfig } = require('./wt-config.js')
 const delegateLog = require('./delegate-log.js')
 const autonomy = require('./autonomy.js')
 const { repoPaths } = require('./git.js')
@@ -39,7 +40,7 @@ function isOpenSwarm(mainRoot, runId, session) {
   if (!fs.existsSync(path.join(dir, 'graph.json')) || fs.existsSync(run.launchEndFile(mainRoot, runId))) return false
   if (run.isDelegateRunGraph(readOrNull(path.join(dir, 'graph.json')))) return false
   const state = readOrNull(path.join(dir, 'state.json'))
-  return state !== null && state.session === session
+  return state !== null && (state.session === session || (Array.isArray(state.sessions) && state.sessions.includes(session)))
 }
 
 // The units done (merged) and running (a unit worktree that is not merged) of one swarm run, and its newest write.
@@ -58,17 +59,22 @@ function swarmPart(cwd, mainRoot, session, now) {
   if (mainRoot === null) return null
   const root = path.join(run.aetherDir(mainRoot), 'runs')
   if (!fs.existsSync(root)) return null
-  const total = { done: 0, running: 0, newest: -Infinity, open: 0 }
+  const freshAfter = now - loadSwarmConfig().watchSilenceSeconds * 1000
+  const total = { done: 0, running: 0, stalled: 0, newest: -Infinity, open: 0 }
   for (const name of fs.readdirSync(root)) {
     if (!run.isRunId(name) || !isOpenSwarm(mainRoot, name, session)) continue
     const counts = swarmCounts(cwd, mainRoot, name)
     total.open += 1
     total.done += counts.done
-    total.running += counts.running
+    // Keep the common progress path cheap. Inspect unit worktrees only after the
+    // run directory itself has been silent for the full watch interval.
+    if (counts.newest < freshAfter) counts.newest = wt.newestActivityMs(mainRoot, name, freshAfter)
+    if (counts.newest < freshAfter) total.stalled++
+    else total.running += counts.running
     total.newest = Math.max(total.newest, counts.newest)
   }
   if (total.open === 0) return null
-  return `swarm ${total.done} done, ${total.running} running · ${agoText(total.newest, now)}`
+  return `swarm ${total.done} done, ${total.running} running${total.stalled ? `, ${total.stalled} stalled swarm${total.stalled === 1 ? '' : 's'}` : ''} · ${agoText(total.newest, now)}`
 }
 
 // The times of the session's open delegates: a launch with no verdict after it. A line of an open delegate moves its time.

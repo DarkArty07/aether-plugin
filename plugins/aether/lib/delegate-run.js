@@ -103,8 +103,8 @@ function claudeModelOf(step) {
 // the harness call, one for each attempt of the task; with no session the key is the id), and the prefix of each lane run
 // of an editing attempt, `<laneRunId>/`. The file is written when the attempt begins, and again with the prefix of the lane
 // run before its command starts.
-function writeMarks(dataDir, id, session, attempt, prefixes) {
-  writeAtomic(marksFile(dataDir, id, session), `${JSON.stringify({ attempt, markers: [delegateMarker(log.fileKey(session ?? null, id))], prefixes })}\n`)
+function writeMarks(dataDir, id, session, attempt, prefixes, marker) {
+  writeAtomic(marksFile(dataDir, id, session), `${JSON.stringify({ attempt, markers: [marker], prefixes })}\n`)
 }
 
 // The pids of the live processes that carry the marks in the file at marksPath; none when the file is missing or unreadable.
@@ -457,16 +457,20 @@ async function runTask({ id, session = null, cwd, dataDir, now = Date.now }, { d
       outcome = { result: { ok: false, status: 'unavailable', text: null, checks: null, reason: reasonOf('the external file of the task is missing or unreadable') }, entry: {} }
     } else {
       attempt = Number.isInteger(external.attempt) ? external.attempt : null
-      session = isText(external.session) ? external.session : null
+      session = isText(external.session) ? external.session : pathSession
+      external.session = session
       external.owns = Array.isArray(external.owns) ? external.owns : []
       // The Lead's cwd, as `begin` recorded it: this process may have started in the isolation worktree of the delegate's
       // agent, and the unit branch and its integration worktree belong to the Lead's checkout (issue 94).
       workDir = isText(external.cwd) && fs.existsSync(external.cwd) ? external.cwd : cwd
       // The marks of the attempt are written when it begins: a rescue after a dead runner reaches its processes through them.
-      const marks = (prefixes) => writeMarks(dataDir, id, pathSession, attempt, prefixes)
+      // Legacy files can have an unqualified path but a qualified chain. Sweep by
+      // the runner's path and signal only the session marker inherited by that chain.
+      const marker = delegateMarker(log.fileKey(session ?? pathSession, id))
+      const marks = (prefixes) => writeMarks(dataDir, id, pathSession, attempt, prefixes, marker)
       marks([])
       // Any child spawned outside a lane call (e.g. test suite or git) inherits the attempt's mark so a dead-runner sweep reaches it.
-      process.env.AETHER_LANE_CALL = delegateMarker(log.fileKey(pathSession ?? null, id))
+      process.env.AETHER_LANE_CALL = marker
       const catalog = external.route ? loadPairs().pairs : null
       if (catalog) levels.checkCatalog(loadLadder(), catalog, external.route)
       const laneRunId = external.edits ? newRunId() : null

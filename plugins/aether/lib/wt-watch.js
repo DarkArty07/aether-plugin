@@ -183,4 +183,4 @@ async function watchCommand(cwd, runId, { interval, silence, sleep, now } = {}) 
   }
 }
 
-module.exports = { watchCommand, newestWriteMs }
+module.exports = { watchCommand, newestWriteMs, newestActivityMs }
