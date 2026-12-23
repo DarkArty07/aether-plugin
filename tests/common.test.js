@@ -6,8 +6,15 @@ const path = require('node:path')
 const { tempDir, makeRepo } = require('./helpers.js')
 const common = require('../plugins/aether/lib/common.js')
 
-test('common exports exactly the twenty-three helpers', () => {
-  assert.deepEqual(Object.keys(common).sort(), ['exists', 'isExecutableFile', 'isNumber', 'isObject', 'isText', 'keepAttemptResults', 'killGroup', 'messageOf', 'nulEntries', 'numberOrZero', 'parseJson', 'pidAlive', 'readJson', 'readJsonOrNull', 'readTextOrEmpty', 'removeWorktree', 'runShell', 'sleep', 'sleepSync', 'walkNoFollow', 'withLock', 'writeAtomic', 'writeFileAtomic'])
+test('common exports exactly the twenty-four helpers', () => {
+  assert.deepEqual(Object.keys(common).sort(), ['escapeRegExp', 'exists', 'isExecutableFile', 'isNumber', 'isObject', 'isText', 'keepAttemptResults', 'killGroup', 'messageOf', 'nulEntries', 'numberOrZero', 'parseJson', 'pidAlive', 'readJson', 'readJsonOrNull', 'readTextOrEmpty', 'removeWorktree', 'runShell', 'sleep', 'sleepSync', 'walkNoFollow', 'withLock', 'writeAtomic', 'writeFileAtomic'])
+})
+
+test('escapeRegExp treats checkout names and source paths literally', () => {
+  const value = 'root [old]/src+test/(main).js'
+  const re = new RegExp('^' + common.escapeRegExp(value) + '$')
+  assert.ok(re.test(value))
+  assert.ok(!re.test(value.replace('.js', 'Xjs')))
 })
 
 test('the predicates', () => {
