@@ -688,3 +688,23 @@ test('#354: an unverified runner never starts a competing Claude rescue', async 
   const { result } = await collect(delegates.step($, { index: 0, agentId: 'agent-1', turnId: 't' }, () => assert.fail('duplicate rescue'), CTX))
   assert.match(result.answer, /BLOCKED.*previous runner/)
 })
+
+test('#354: preserve an ending stop when the stream fails before returning its result', async () => {
+  const { $, calls } = make({ begin: [{ ...PLAN, answerOf: { task: 't1', attempt: 1 } }] })
+  const delegates = createDelegates()
+  await delegates.toolCall($, EV, recorder().next, CTX)
+  delegates.bind($, { ...EV, model: 'haiku', effort: 'high' }, 'agent-1', CTX)
+  const stop = { kind: 'stop', stopReason: 'end_turn', usage: null }
+  const failure = new Error('stream interrupted after stop')
+  const chunks = []
+  async function* broken() {
+    yield stop
+    throw failure
+  }
+  const stream = delegates.step($, { index: 1, agentId: 'agent-1', turnId: 't' }, broken, CTX)
+  await assert.rejects(async () => {
+    for await (const chunk of stream) chunks.push(chunk)
+  }, (err) => err === failure)
+  assert.deepEqual(chunks, [stop])
+  assert.ok(calls.runs.every(call => call.argv[2] !== 'answer'))
+})

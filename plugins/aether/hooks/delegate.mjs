@@ -298,6 +298,11 @@ async function* runAnswering($, e, next, ctx, answerOf, route = null, seen = { t
       }
       yield chunk
     }
+  } catch (err) {
+    // The provider may emit its stop and then fail while returning the final
+    // result. Preserve that chunk, propagate the error and record no answer.
+    if (endingStop !== null) yield endingStop
+    throw err
   } finally {
     // A consumer that stops early closes the model's stream too, as yield* would.
     if (!finished) await stream.return?.()
