@@ -216,7 +216,7 @@ function readUnitBase(mainRoot, graph, runId, exclusive) {
       if (err.code !== 'ENOENT') throw err
     }
   }
-  throw new Error('integration has unverified state without a proven base; retry ensure after recovery')
+  throw transientEnsure('integration has unverified state without a proven base; retry ensure after recovery')
 }
 
 function markerUnitBase(mainRoot, runId, taskId, raw, tip) {
@@ -734,6 +734,10 @@ const MERGE_LOCK_STALE_MS = 30 * 60 * 1000
 const MERGE_WAIT_MS = 30 * 60 * 1000
 const MERGE_POLL_MS = 200
 const MERGE_GUARD_RETRIES = 2
+function transientEnsure(message) {
+  return Object.assign(new Error(message), { code: 'AETHER_RETRY_ENSURE' })
+}
+
 const MERGE_LOCK_BUSY = 'integration merge lock is busy; retry the operation'
 
 function mergeLockFile(mainRoot, runId) {
@@ -858,7 +862,7 @@ function takeMergeLock(file, retries = Infinity) {
     })
     if (lock) return lock
     guardBusy = lock === undefined ? guardBusy + 1 : 0
-    if (attempt >= retries || guardBusy > (retries === Infinity ? 25 : MERGE_GUARD_RETRIES)) throw new Error(MERGE_LOCK_BUSY)
+    if (attempt >= retries || guardBusy > (retries === Infinity ? 25 : MERGE_GUARD_RETRIES)) throw transientEnsure(MERGE_LOCK_BUSY)
     sleepSync(MERGE_POLL_MS)
   }
 }
@@ -872,7 +876,7 @@ function dropMergeLock(file, mine) {
       return true
     })
     if (dropped) return
-    if (attempt >= MERGE_GUARD_RETRIES) throw new Error(MERGE_LOCK_BUSY)
+    if (attempt >= MERGE_GUARD_RETRIES) throw transientEnsure(MERGE_LOCK_BUSY)
     sleepSync(MERGE_POLL_MS)
   }
 }

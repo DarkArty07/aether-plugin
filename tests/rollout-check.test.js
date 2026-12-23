@@ -140,7 +140,7 @@ if (args[1] === 'marketplace') {
     const success = mode === 'switch' || mode === 'isolation';
     assert.equal(result.status, success ? 0 : 1, result.stdout);
     if (mode === 'no-isolation') {
-      assert.match(result.stdout, /^FAIL clone baseline:/m);
+      assert.match(result.stdout, /^FAIL clone baseline: .*network isolation is required/m);
       assert.doesNotMatch(result.stdout, /^ok /m);
     } else if (mode === 'source' || mode === 'symlink') {
       assert.match(result.stdout, /^FAIL clean install: .*outside/m);

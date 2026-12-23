@@ -92,6 +92,10 @@ if (require.main === module) {
   const scratch = path.join(root, '.aether', 'tmp');
   fs.mkdirSync(scratch, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(scratch, 'aether-rollout-'));
+  const clean = () => fs.rmSync(tmp, { recursive: true, force: true });
+  for (const [signal, status] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+    process.once(signal, () => { clean(); process.exit(status); });
+  }
   let failed = false;
   function check(name, fn) {
     try { fn(); console.log(`ok ${name}`); return true; }
@@ -102,7 +106,10 @@ if (require.main === module) {
     const r = spawnSync('unshare', ['--user', '--map-current-user', '--net', '--', cmd, ...argv], {
       cwd, env, encoding: 'utf8', timeout: 30000,
     });
-    if (r.error || r.status !== 0) throw new Error(r.error?.message || (r.stderr || r.stdout || `exit ${r.status}`).trim());
+    if (r.error || r.status !== 0) {
+      const detail = r.error?.message || (r.stderr || r.stdout || `exit ${r.status}`).trim();
+      throw new Error(`${cmd} under unshare --user --net failed (network isolation is required). ${detail}`);
+    }
     return r.stdout;
   }
   function clone(name, revision) {
@@ -283,6 +290,6 @@ if (require.main === module) {
       }
     }
   } catch (e) { failed = true; console.log(`FAIL rollout: ${e.message.replace(/\s+/g, ' ')}`); }
-  finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  finally { clean(); }
   if (failed) process.exitCode = 1;
 }

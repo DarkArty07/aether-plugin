@@ -223,3 +223,19 @@ test('a non-transient ensure error is not retried', async (t) => {
   assert.equal(ladderAttempts(args), 1)
   assert.equal(implementerCalls(run).length, 0)
 })
+
+test('a tagged retryable ensure waits one and three seconds without spending another attempt (#402)', async (t) => {
+  const args = one(t)
+  let reads = 0
+  const run = await runWorkflow(args, { ensure: { get 'task-1'() { return ++reads < 3 ? { error: 'busy', retryable: true } : {} } } })
+  assert.equal(unitOf(run).status, 'merged')
+  assert.equal(unitOf(run).attempts, 1)
+  assert.deepEqual(run.calls.filter(c => c.kind === 'ops:lane-pause').map(c => c.command.rest), [['--seconds', '1'], ['--seconds', '3']])
+})
+
+test('a failed clock leaves the unit blocked without busy retrying (#402)', async (t) => {
+  const run = await runWorkflow(one(t), { ensure: { 'task-1': { error: 'busy', retryable: true } }, lane: () => ({ error: 'clock unavailable' }) })
+  assert.equal(unitOf(run).status, 'blocked')
+  assert.equal(ensureCalls(run).length, 1)
+  assert.equal(implementerCalls(run).length, 0)
+})

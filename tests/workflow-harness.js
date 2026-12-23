@@ -145,6 +145,8 @@ function nativeDecision({ call, role, model, effort }) {
 // with the role's default answer.
 function aetherLane(call, defaults) {
   switch (call.command.verb) {
+    case 'pause':
+      return { paused: Number(call.command.rest[1]) }
     case 'start':
       return { started: true, model: `${call.lane.model}-${LEVEL[call.lane.effort]}`, group: GROUP[call.lane.model] }
     case 'wait':

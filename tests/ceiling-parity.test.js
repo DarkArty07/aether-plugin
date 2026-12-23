@@ -19,7 +19,6 @@ const NATIVE = { lanes: false, harnesses: [], deadlines: { quotaMs: 1 } }
 const CEILINGS = ['time', 'cost', 'quota']
 // The reason of each ceiling, as launchRefusal words it. The refusal text is the same for every gate.
 const REASON = { time: /time ceiling/, cost: /spend ceiling/, quota: /quota brake/ }
-const REFUSED = /autonomous run \S+ (reached its (time|spend) ceiling|is paused by the quota brake)/
 
 // A repository with one open run of session A, at its ceiling or under it. The clock is the real one, because the
 // compile gate is a bin that reads it: every moment of the run is set relative to it.
@@ -56,7 +55,7 @@ function gates(s, session) {
           { session, event: { subagent_type: 'general-purpose', description: 'gate', prompt: 'AETHER-TASK: gate-task\nDo the work.' } },
           { dataDir: s.dataDir, cwd: s.repo.dir, now: () => s.now, settings: NATIVE, newId: () => 'gate', pickPair: async () => ({ pick: null, quota: [] }) },
         )
-        return { refused: REFUSED.test(plan.deny || ''), reason: plan.deny || '' }
+        return { refused: Boolean(plan.deny), reason: plan.deny || '' }
       },
     },
     {
@@ -65,7 +64,7 @@ function gates(s, session) {
         const file = writePlan(s.repo.dir, plan([task(1), task(2)]))
         const r = runBin(PLAN_BIN, ['compile', file, '--no-lanes'], s.repo.dir, env)
         const message = (r.json && r.json.errors && r.json.errors[0]) || ''
-        return { refused: REFUSED.test(message), reason: message }
+        return { refused: r.status !== 0 || !r.json?.runId, reason: message || r.stderr }
       },
     },
     {
@@ -76,7 +75,7 @@ function gates(s, session) {
           { seat: 'writer', session, feature: 'specs/068-estabilizacion-1-0', superdelegation: 'off', harnesses: 'grok', digest: 'gate' },
           { env, now: s.now },
         )
-        return { refused: r.refused === true, reason: r.reason || '' }
+        return { refused: r.unavailable !== 'message', reason: r.reason || JSON.stringify(r) }
       },
     },
   ]

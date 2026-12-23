@@ -417,7 +417,7 @@ async function opsOnce(command, { phase, label, payload = null, long = false }) 
     if (NOT_RUN.test(String(reply.stdout || ''))) error.notRun = true
     return error
   }
-  if (out.error) return { error: out.error }
+  if (out.error) return { error: out.error, ...(out.retryable === true ? { retryable: true } : {}) }
   // A model that ran the command can report "exitCode": -1 for a command that succeeded and printed the bin's own
   // line (issue 123). No process exits with -1 and the line has no error, so the line is the answer; any other
   // nonzero exit code is a failure.
@@ -1460,7 +1460,8 @@ async function mergeHeld(unit, task, { wasCleanStart, rescue: forRescue }) {
 // integration merge lock busy; unverified integration state without a proven base) are asked again, up to three times in
 // all; a conflict, any other error and an invalid answer are not repeated. Resolves to { unit: { path, branch } } or to
 // { blocked: reason }.
-const TRANSIENT_ENSURE = [
+// Old bins only provided the message. Current bins mark these two errors explicitly.
+const LEGACY_TRANSIENT_ENSURE = [
   'integration merge lock is busy; retry the operation',
   'integration has unverified state without a proven base; retry ensure after recovery',
 ]
@@ -1468,7 +1469,12 @@ async function prepareUnit(unit) {
   let base
   for (let i = 0; i < 3; i++) {
     base = await ops(`aether-wt ensure ${runId} ${unit.id}`, { phase: 'Implement', label: `${unit.id}: ensure` })
-    if (!isObject(base) || base.conflict || !TRANSIENT_ENSURE.includes(base.error)) break
+    if (!isObject(base) || base.conflict || !base.error || !(base.retryable || LEGACY_TRANSIENT_ENSURE.includes(base.error))) break
+    if (i < 2) {
+      const seconds = i === 0 ? 1 : 3
+      const wait = await ops(`aether-lane pause --seconds ${seconds}`, { phase: 'Implement', label: `${unit.id}: retry preparation` })
+      if (wait.paused !== seconds) break
+    }
   }
   if (!isObject(base)) return { blocked: "the unit's base could not be advanced: ensure gave no answer" }
   if (base.error) return { blocked: `the unit's base could not be advanced: ${base.error}` }
