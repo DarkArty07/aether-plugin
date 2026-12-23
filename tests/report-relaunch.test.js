@@ -76,3 +76,16 @@ test('a call written to two data directories is counted once', (t) => {
   const { run } = report(repo.dir, args.runId, { dataDir: installed, tests: false }).lanes
   assert.equal(run.calls, 5)
 })
+
+test('review alone recovers verified merges without inventing attempts or counting adoptions twice (#402, #321)', (t) => {
+  const dataDir = useDataDir(t)
+  const { repo, args } = finishedRun(t)
+  const dir = args.runDir
+  writeJson(path.join(dir, 'graph.json'), { ...args, waves: [], tasks: {}, alreadyMerged: ['task-1', 'task-2', 'task-2', 'task-3'] })
+  writeJson(path.join(dir, 'adopted.json'), { 'task-3': { commit: 'abc', reason: 'manual' } })
+  writeJson(path.join(dir, 'result-1.json'), { units: [{ id: 'task-2', status: 'blocked', attempts: 1 }], finalReview: { status: 'failed', minorsOmitted: 4 } })
+  writeJson(path.join(dir, 'result.json'), { units: [], finalReview: { status: 'done', verdict: 'ready', findings: [], minorsOmitted: 3 } })
+  const { quality } = report(repo.dir, args.runId, { dataDir, tests: false })
+  assert.deepEqual([quality.units, quality.merged, quality.adopted, quality.integrated, quality.blocked, quality.attempts], [3, 2, 1, 3, 0, 1])
+  assert.equal(quality.finalReview.minorsOmitted, 7)
+})

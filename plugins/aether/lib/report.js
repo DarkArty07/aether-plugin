@@ -399,7 +399,7 @@ function ladderOf(results) {
 // without a fix clears it, so a unit fixed on launch 1 and blocked without a fix on launch 2 has no entry.
 // A fixed unit the swarm merged counts as merged (and integrated); its entry also names the widened files.
 // The final review lists the dispositions of the findings of every review that ran, once there are any (R23).
-function qualityOf(results, adopted = {}, fates = []) {
+function qualityOf(results, adopted = {}, fates = [], alreadyMerged = []) {
   if (results.length === 0) {
     const unknown = ['launches', 'units', 'merged', 'adopted', 'integrated', 'adoptedUnits', 'blocked', 'questions', 'skipped', 'notRun', 'escalated', 'climbed', 'attempts', 'agents', 'findings', 'finalReview']
     return Object.fromEntries(unknown.map((key) => [key, null]))
@@ -407,6 +407,7 @@ function qualityOf(results, adopted = {}, fates = []) {
   const units = new Map()
   const fixedUnits = new Map()
   const reviewFindings = []
+  let minorsOmitted = 0
   let agents = null
   let review = null
   const doneReviews = []
@@ -435,9 +436,17 @@ function qualityOf(results, adopted = {}, fates = []) {
     if (result.agents) agents = (agents || 0) + (result.agents.total || 0)
     if (result.finalReview) {
       review = result.finalReview
+      if (Number.isSafeInteger(review.minorsOmitted) && review.minorsOmitted > 0) minorsOmitted += review.minorsOmitted
       if (result.finalReview.status === 'done') doneReviews.push(result.finalReview)
       reviewFindings.push(...(result.finalReview.findings || []))
     }
+  }
+  // The compiler verified these units in the integration history. A review-only launch
+  // may be the first saved result after an interruption. Preserve earlier attempts.
+  for (const id of Array.isArray(alreadyMerged) ? alreadyMerged : []) {
+    if (!/^task-\d+$/.test(id) || Object.hasOwn(adopted, id)) continue
+    const before = units.get(id)
+    units.set(id, { attempts: 0, findings: [], ...before, status: 'merged', question: null })
   }
   const adoptedUnits = []
   for (const [id, record] of Object.entries(adopted || {})) {
@@ -472,6 +481,7 @@ function qualityOf(results, adopted = {}, fates = []) {
           verdict: review.verdict || null,
           findings: countFindings(reviewFindings),
           reviews: doneReviews.length,
+          ...(minorsOmitted ? { minorsOmitted } : {}),
           ...(review.status === 'deferred' ? { reason: review.reason || null } : {}),
           ...(dispositions.length > 0 ? { dispositions } : {}),
         }
@@ -819,7 +829,11 @@ function report(cwd, runId, { session = null, tests = true, dataDir = run.dataDi
     usage = sessions.get(session) || null
     if (!usage) throw new Error(`usage session ${session} not found in ${path.join(dataDir, 'usage')}`)
   } else {
-    usage = runSession(sessions, launchingSessionOf(dir), start, end)
+    const launching = launchingSessionOf(dir)
+    usage = runSession(sessions, launching, start, end)
+    if (usage && launching && usage.session !== launching) {
+      notes.push('The launching session has no usage in this window. Usage was inferred from concurrent activity and may belong to another run. Check --session before using this cost.')
+    }
   }
   if (!usage) notes.push('no usage recorded during the run: was the session started with claude --agent aether:lead?')
   const inRun = usage ? usage.entries.filter((entry) => within(entry, start, end)) : []
@@ -850,7 +864,7 @@ function report(cwd, runId, { session = null, tests = true, dataDir = run.dataDi
   }
   if (timings) notes.push(`not a model: ${timingWallMs(mainRoot, dir, runId, now)}ms of ${speed.run.ms}ms`)
   const adopted = readIfThere(path.join(dir, 'adopted.json')) || {}
-  const quality = { ...qualityOf(results, adopted, readFates(dir)), tests: tests ? runTests(graph, dir) : null }
+  const quality = { ...qualityOf(results, adopted, readFates(dir), graph.alreadyMerged), tests: tests ? runTests(graph, dir) : null }
   quality.ladder = ladderOf(results)
   for (const unit of quality.adoptedUnits || []) {
     notes.push(`${unit.id} was integrated by hand at ${String(unit.commit).slice(0, 10)}: ${unit.reason}`)
