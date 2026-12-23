@@ -28,7 +28,7 @@ function suiteDigest(readFile = (name) => read(path.join(__dirname, name))) {
   return digest(SUITE_FILES.map((name) => name + '\n' + readFile(name)).join('\0'))
 }
 
-function metadata(root) {
+function metadata(root, { checkout = true } = {}) {
   const source = path.resolve(root)
   const git = (...args) => execFileSync('git', args, { cwd: source, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
   const manifest = JSON.parse(read(path.join(source, '.claude-plugin/plugin.json')))
@@ -36,7 +36,10 @@ function metadata(root) {
   const parts = require(path.join(source, 'lib/session-start.js')).bootstrapParts(source)
   const bootstrap = digest(parts.map((p) => p.context).join(''))
   return {
-    suite: suiteDigest(), version: manifest.version, revision: git('rev-parse', 'HEAD'), dirty: !!git('status', '--porcelain', '--', '.'),
+    suite: suiteDigest(), version: manifest.version,
+    // Only the offline benchmark opts out. Live evaluations require a real revision.
+    revision: checkout ? git('rev-parse', 'HEAD') : null,
+    dirty: checkout ? !!git('status', '--porcelain', '--', '.') : null,
     // The marker still authenticates the exact bytes delivered, including part headings and paths.
     // Compare the rule source before path expansion, independent of the checkout and part boundaries.
     bootstrap, parts: parts.length,

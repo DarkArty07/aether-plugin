@@ -9,7 +9,7 @@ const { run, prepareProfiles, installLocal, preflight, readCampaign } = require(
 const { report, compare, markdown } = require('./benchmark/report')
 
 const usage = 'node scripts/benchmark.js COMMAND\n' + [
-  '  check [--ports] [--agy DIR --codex DIR]',
+  '  check [--claude DIR] [--ports [--agy DIR --codex DIR]]',
   '  replay --evidence DIR',
   '  plan [--size smoke|pilot --rounds N --config FILE --hosts LIST --cases LIST --agy-mode accept-edits|auto|lab --claude-tests --claude-report --solo]',
   '  profiles --out NEW_DIR [--install-local] [--hosts LIST]',
@@ -30,7 +30,7 @@ const groups = {
   live: ['paid-call', 'profiles', 'max-sessions', 'max-seconds', 'claude-usd', 'out'],
 }
 const allowed = {
-  plan: groups.planning, check: ['ports', 'agy', 'codex'], replay: ['evidence'],
+  plan: groups.planning, check: ['ports', ...groups.ports], replay: ['evidence'],
   profiles: ['out', 'install-local', 'hosts', ...groups.ports], doctor: ['profiles', 'hosts', ...groups.ports],
   run: [...groups.planning, ...groups.live, ...groups.ports, 'resume'],
   certify: [...groups.live, ...groups.ports, 'config', 'contract', 'hosts', 'agy-mode'],

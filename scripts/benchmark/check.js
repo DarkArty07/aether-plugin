@@ -2,7 +2,7 @@
 
 const path = require('node:path')
 const { audit } = require('../lead-parity/audit')
-const { checkCase, metadata, pluginRoot } = require('../lead-eval/runner')
+const { checkCase, metadata } = require('../lead-eval/runner')
 const { selected, scenario, hosts, json } = require('./plan')
 const { ports } = require('./runner')
 
@@ -76,11 +76,16 @@ function lessonKeys(roots) {
 }
 
 function check(options) {
-  const source = metadata(pluginRoot)
+  for (const host of hosts) {
+    if (options[host] !== undefined && !options[host].trim()) throw Error('Empty plugin directory for ' + host)
+  }
+  const roots = ports(options)
+  const pluginRoot = roots.claude
+  // The installed plugin can be a standalone copy with no Git metadata.
+  const source = metadata(pluginRoot, { checkout: false })
   const fixtures = selected.map(id => checkCase(scenario(id), pluginRoot, source))
   const result = { kind: 'offline', fixtures }
   if (options.ports) {
-    const roots = ports(options)
     const cores = { ...roots, codex: path.join(roots.codex, 'core') }
     const { rows, pricing } = audit(cores, undefined, { tariffs: true })
     result.lessons = lessonKeys(cores)

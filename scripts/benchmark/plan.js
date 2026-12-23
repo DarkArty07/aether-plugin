@@ -7,7 +7,7 @@ const { cases } = require('../lead-eval/cases')
 const { suiteDigest } = require('../lead-eval/runner')
 const { hosts } = require('../lead-parity/fixtures')
 
-const version = '0.4.2'
+const version = '0.4.3'
 const closing = { spend: 'aether-report --spend --session "$CLAUDE_CODE_SESSION_ID" --line', skills: 'aether-report --skills --line' }
 const root = path.resolve(__dirname, '../..')
 const defaults = {

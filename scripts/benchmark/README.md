@@ -1,6 +1,6 @@
 # Aether Benchmark
 
-**Versión 0.4.2 · 22 de diciembre de 2026.** El número identifica al evaluador. Los paquetes de cada harness y la versión de sus CLI se registran por separado.
+**Versión 0.4.3 · 22 de diciembre de 2026.** El número identifica al evaluador. Los paquetes de cada harness y la versión de sus CLI se registran por separado.
 
 Compara un encargo nativo y otro con Aether dentro de Claude Code, Antigravity CLI y Codex. El resultado principal refleja cuánto cambian las entregas, el tiempo de espera y el esfuerzo del usuario al activar el plugin. Los contratos de memoria, inactividad y enjambre se comprueban por separado.
 
@@ -18,14 +18,14 @@ node scripts/benchmark.js plan --size pilot --rounds 2
 node --test tests/benchmark*.test.js tests/lead-parity.test.js
 ```
 
-Con los dos proyectos locales de confianza como hermanos de este repositorio se pueden comprobar 162 propiedades de los almacenes y 15 casos del tarifario. El segundo comando reproduce los conteos de la certificación histórica, sin abrir modelos ni conversaciones.
+Con los dos proyectos locales de confianza como hermanos de este repositorio se pueden comprobar 162 propiedades de los almacenes, 15 casos del tarifario y 15 propiedades de las lecciones. El segundo comando reproduce los conteos de la certificación histórica, sin abrir modelos ni conversaciones.
 
 ```sh
 node scripts/benchmark.js check --ports
 node scripts/benchmark.js replay --evidence /ruta/a/070/evidencia
 ```
 
-El auditor usa los módulos locales de los tres núcleos en un proceso sin credenciales. Acepta `--agy DIR` y `--codex DIR` con las raíces de los plugins. La [guía de paridad](../lead-parity/README.md) explica las otras matrices de arranque, consulta y aplicación de instrucciones. Sus proyectos preparados por código cuentan como pruebas de lectura. Para medir escrituras reales usa el contrato `memory`.
+El auditor usa los módulos locales de los tres núcleos en un proceso sin credenciales. Acepta `--claude DIR`, `--agy DIR` y `--codex DIR` con las raíces de los plugins. La ruta de Claude también selecciona el plugin que ejecuta los seis casos locales. Esta comprobación admite copias instaladas fuera de Git. La [guía de paridad](../lead-parity/README.md) explica las otras matrices de arranque, consulta y aplicación de instrucciones. Sus proyectos preparados por código cuentan como pruebas de lectura. Para medir escrituras reales usa el contrato `memory`.
 
 ## Qué queda fijo
 
@@ -249,6 +249,7 @@ Cada contrato necesita un directorio nuevo. El informe exige evidencia completa 
 
 ## Cambios del evaluador
 
+- **0.4.3** permite verificar las tres instalaciones mediante `check --ports --claude DIR --agy DIR --codex DIR`. Una ruta incorrecta produce un error.
 - **0.4.2** añade 15 comprobaciones en `check --ports`. Una lección mantiene el identificador al mover la línea o reordenar el alcance, distingue códigos HTTP y puertos distintos y conserva la misma identidad en los tres núcleos. Se registra cada fallo en `failures`.
 - **0.4.1** verifica en cada núcleo los alias de Claude, los cargos con y sin caché para 5.6 y 5.5 y el tratamiento de un modelo sin precio. Véase [#422](https://github.com/DarkArty07/aether-plugin/issues/422).
 - **0.4.0** añade la proyección de costo y tiempo en sesiones largas, perfiles agregados de caché, sensibilidad a los cortes y un informe interactivo local.
