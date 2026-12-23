@@ -8,6 +8,8 @@ order: 31
 
 ## Status
 
+aether-ext 0.5.3 (issue 331) shows the model ID sent with the last successful external step in `/aeth-ext status`, even after a switch. An intercepted response still leaves the Claude usage meter empty.
+
 aether-ext 0.5.2 (issues 331, 333, 367, 395 and 423) preserves nested tool schemas, reports missing media and document content, detects context errors in streamed responses and closes incomplete error responses from the model list. The launcher disables prompt predictions for the external session.
 
 aether-ext 0.5.1 (issue 397): automatic compaction now starts at 400,000 tokens or the active model's declared window, whichever is smaller. The status line shows progress toward that threshold. The old `AETH_EXT_COMPACT_PCT` setting no longer applies. Manual compaction and recovery from a context overflow still work below the threshold.
@@ -18,6 +20,12 @@ aether-ext 0.5.0 (spec 067, issues 388–391): [Astra sessions](guide/aether-ext
 - **Tools.** Optional arguments stay optional, and ToolSearch passes the names of the tools it loaded to the model.
 
 aether-ext 0.4.1 (issue 387): the external model now receives the nine-section summary instructions adapted from Claude Code 2.1.352. They ask for the user's requests and constraints, errors and fixes, check results, and where work stopped. Only the instructions changed. The model, compaction triggers and 2,000-character limit per tool input or result stay the same.
+
+Version 1.1.2: spec 072. More reliable session records and swarm preparation.
+
+- **Session records.** Report incomplete spending and inferred session matches. Preserve the specific kind of a failed write without recording its contents. A failed delegate answer distinguishes a timeout from a known write failure.
+- **Swarm.** Transient preparation failures wait one and three seconds before another attempt. `aether-lane start --prepared yes` is internal to the workflow and applies to a prepared implementer worktree. A review-only launch recovers earlier verified merges and reports omitted minor findings.
+- **Evaluation.** Identify the same Lead rules across installations while checking the exact startup messages separately. Keep unrelated model listings out of observation tests.
 
 Version 1.1.1: spec 071 and the shared memory checks of spec 070. The [cross-harness benchmark](../scripts/benchmark/README.md) compares storage, delivery and usage and includes a local cost projection for long sessions. Estimates stay separate from observed requests.
 

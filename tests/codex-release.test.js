@@ -7,18 +7,18 @@ const path = require('node:path')
 const ROOT = path.join(__dirname, '..')
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8')
 
-test('the manifest, the launcher pin, the README and the changelog all say 1.1.1, and 1.1.0 keeps its entry (R25 of spec 022, with release 1.1.1)', () => {
-  assert.equal(JSON.parse(read('plugins/aether/.claude-plugin/plugin.json')).version, '1.1.1')
-  assert.ok(read('tests/launcher.test.js').includes("'1.1.1'"))
+test('the manifest, the launcher pin, the README and the changelog all say 1.1.2, and 1.1.1 keeps its entry (R25 of spec 022, with release 1.1.2)', () => {
+  assert.equal(JSON.parse(read('plugins/aether/.claude-plugin/plugin.json')).version, '1.1.2')
+  assert.ok(read('tests/launcher.test.js').includes("'1.1.2'"))
   const readme = read('README.md')
   assert.equal(readme.split('\n').filter((line) => /^Version \d/.test(line)).length, 1)
-  assert.ok(readme.includes('Version 1.1.1 ('))
+  assert.ok(readme.includes('Version 1.1.2 ('))
   const lines = read('docs/changelog.md').split('\n')
   const first = lines.findIndex((line) => /^Version \d+\.\d+\.\d+: /.test(line))
   const firstVersion = lines[first]
-  assert.ok(firstVersion.startsWith('Version 1.1.1: ') && /spec 071/.test(firstVersion) && read('docs/changelog.md').includes('Version 0.55.0: spec 066'), firstVersion)
+  assert.ok(firstVersion.startsWith('Version 1.1.2: ') && /spec 072/.test(firstVersion) && read('docs/changelog.md').includes('Version 0.55.0: spec 066'), firstVersion)
   const previousEntry = lines[lines.findIndex((line, i) => i > first && /^Version \d+\.\d+\.\d+: /.test(line))]
-  assert.ok(previousEntry.startsWith('Version 1.1.0: ') && /spec 069/.test(previousEntry) && lines.some(line => line.startsWith('Version 0.56.0: spec 060')), previousEntry)
+  assert.ok(previousEntry.startsWith('Version 1.1.1: ') && /spec 071/.test(previousEntry) && lines.some(line => line.startsWith('Version 0.56.0: spec 060')), previousEntry)
   assert.ok(lines.some((line) => line.startsWith('Version 0.54.1: ') && /Codex/.test(line)))
   const previous = lines.findIndex((line) => line.startsWith('Version 0.40.0: '))
   const following = lines.findIndex((line, i) => i > previous && /^Version \d+\.\d+\.\d+: /.test(line))
@@ -34,7 +34,7 @@ test('the decisions record A100 with the owner\'s words and what was decided abo
 test('the guides say that Codex is a work harness, and the roadmap says what is now (R25)', () => {
   const roadmap = read('docs/roadmap.md').split('\n')
   const now = roadmap.find((line) => line.startsWith('**Now:**'))
-  assert.match(now, /version 1\.1\.1/)
+  assert.match(now, /version 1\.1\.2/)
   assert.doesNotMatch(now, /0\.56\.0/)
   assert.ok(roadmap.some((line) => /^Version 0\.56\.0 introduced /.test(line)))
   assert.ok(/codex/i.test(read('docs/reference/components.md')))
