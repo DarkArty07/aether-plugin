@@ -121,17 +121,23 @@ function lessonManifestPath(runDir, taskId) {
   return path.join(runDir, 'lessons', `${taskId}.json`)
 }
 
-// spec 066 R13 to R15: the brief reaches the unit at ensure, and each of its rules is recorded as a delivery of the run's job. A run
-// compiled before the manifest existed has none, so nothing is recorded for it.
+// spec 066 R13 to R15: the brief reaches the unit at ensure, and each of its rules is recorded as a delivery of the run's job,
+// once however often the unit is prepared (#392). A run compiled before the manifest existed has none, so nothing is recorded
+// for it. A record that cannot be written never stops the unit: ensure answers with its error code.
 function recordSwarmDelivery(mainRoot, runId, taskId) {
   const manifest = common.parseJson(common.readTextOrEmpty(lessonManifestPath(run.runDir(mainRoot, runId), taskId)))
-  if (!manifest || typeof manifest !== 'object') return
+  if (!manifest || typeof manifest !== 'object') return {}
   const job = swarmJob(runId)
   const lines = [
     ...(Array.isArray(manifest.delivered) ? manifest.delivered : []).map((lesson) => ({ job, task: taskId, lesson, state: 'delivered', via: 'swarm' })),
     ...(Array.isArray(manifest.omitted) ? manifest.omitted : []).map((lesson) => ({ job, task: taskId, lesson, state: 'omitted', via: 'swarm' })),
   ]
-  recordDelivery(mainRoot, lines)
+  try {
+    recordDelivery(mainRoot, lines, { unique: true })
+  } catch (err) {
+    return { deliveryError: err.code || 'unwritable' }
+  }
+  return {}
 }
 
 function advanceUnit(worktree, integration) {
@@ -269,8 +275,8 @@ function ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId, integrationTip
       // Work an earlier attempt left uncommitted is committed on the branch before the worktree is handed back.
       const validRoot = isWorktreeRoot(worktree)
       const { committed } = validRoot ? commitOwnedWork(worktree, graph.tasks[taskId], taskId) : { committed: [] }
-      recordSwarmDelivery(mainRoot, runId, taskId)
-      return { path: worktree, branch, created: false, salvaged: committed.length > 0, ...(validRoot ? advanceUnit(worktree, integrationTip) : {}) }
+      const delivered = recordSwarmDelivery(mainRoot, runId, taskId)
+      return { path: worktree, branch, created: false, salvaged: committed.length > 0, ...delivered, ...(validRoot ? advanceUnit(worktree, integrationTip) : {}) }
     }
     if (exists(path.join(worktree, '.git'))) {
       throw new Error(`refusing to remove ${worktree}: it has a .git entry but git does not list it as a worktree`)
@@ -285,8 +291,8 @@ function ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId, integrationTip
   if (reused) git(['worktree', 'add', '--force', worktree, branch], mainRoot)
   else git(['worktree', 'add', '--force', '-b', branch, worktree, integrationTip], mainRoot)
   fs.mkdirSync(run.tmpDir(worktree), { recursive: true })
-  recordSwarmDelivery(mainRoot, runId, taskId)
-  return { path: worktree, branch, created: true, salvaged: false, ...(reused ? advanceUnit(worktree, integrationTip) : {}) }
+  const delivered = recordSwarmDelivery(mainRoot, runId, taskId)
+  return { path: worktree, branch, created: true, salvaged: false, ...delivered, ...(reused ? advanceUnit(worktree, integrationTip) : {}) }
 }
 
 // Commits on the unit's branch what the task owns among the worktree's uncommitted files, and names the

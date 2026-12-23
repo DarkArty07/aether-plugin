@@ -180,9 +180,11 @@ test('ensure writes the swarm delivery of a worktree that already exists too (sp
   repo.git('commit', '-q', '-m', 'add lessons')
   const args = compile(repo, plan([task(1, { owns: 'src/a.js' })]))
   assert.equal(ensure(repo.dir, args.runId, 'task-1').created, true)
+  fs.rmSync(delivery.deliveryPath(repo.dir))
+  assert.equal(ensure(repo.dir, args.runId, 'task-1').created, false)
   assert.equal(ensure(repo.dir, args.runId, 'task-1').created, false)
   const lines = delivery.readDeliveries(repo.dir).filter((l) => l.lesson === lesson.id)
-  assert.equal(lines.length, 2, 'the first ensure and the retry each write a line; the reader keeps the first per task')
+  assert.equal(lines.length, 1, 'the existing worktree records the delivery, and a retry adds no line (#392)')
   assert.ok(lines.every((l) => l.state === 'delivered' && l.via === 'swarm' && l.job === `run:${args.runId}`))
 })
 

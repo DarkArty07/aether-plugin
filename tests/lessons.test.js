@@ -429,11 +429,13 @@ test('R10: the startup promotion notice appears with enough jobs, in both langua
   const repo = makeRepo(t)
   for (let i = 0; i < 3; i++) lessons.recordLesson(repo.dir, { scope: ['src/a.js'], rule: 'No identity rule', now: BASE + i })
   assert.doesNotMatch(lessons.startupNotice(repo.dir, { spanish: false }) || '', /ready to promote/)
+  assert.doesNotMatch(lessons.startupNotice(repo.dir, { spanish: true }) || '', /para promover/)
   for (const j of ['run:run-a', 'run:run-b']) lessons.recordLesson(repo.dir, { scope: ['src/b.js'], rule: 'Identified rule', jobs: [j], now: BASE + 100 })
   assert.match(lessons.startupNotice(repo.dir, { spanish: false }), /1 lesson\(s\) ready to promote/)
+  assert.match(lessons.startupNotice(repo.dir, { spanish: true }), /1 lección\(es\) lista\(s\) para promover \(aether-lessons candidates\)/)
 })
 
-test('R5 R10: record --case appends a rule event keyed by the pending mentions, then by the recorded rule once none remain', (t) => {
+test('R5 R10: record --case appends a rule event keyed by the pending mentions, then by the case and the recorded rule once none remain', (t) => {
   const repo = makeRepo(t)
   const rule = 'Missing null guard on config lookup'
   lessons.capturePending(repo.dir, { scope: ['src/a.js'], rule, cause: 'swarm-fix', evidence: ['run:run-a'] }, { now: BASE })
@@ -441,15 +443,17 @@ test('R5 R10: record --case appends a rule event keyed by the pending mentions, 
   assert.equal(cli(repo.dir, ['record', '--rule', rule, '--scope', 'src/a.js', '--case', one.id, '--job', 'run:run-a']).status, 0)
   const rows = lessons.readLessons(repo.dir)
   const ruleEvents = () => lessonCases.readCaseEvents(repo.dir).filter((e) => e.event === 'rule')
-  const [{ at, ...first }] = ruleEvents()
+  const [{ at, v, ...first }] = ruleEvents()
   assert.equal(typeof at, 'string')
+  assert.equal(v, 2)
   assert.deepEqual(first, { event: 'rule', case: one.id, keys: [lessonCases.causeKey({ scope: ['src/a.js'], rule })], lesson: rows[0].id })
 
   assert.equal(cli(repo.dir, ['ingest', '--keep', one.id]).status, 0)
   const other = 'Guard config lookups before use'
   assert.equal(cli(repo.dir, ['record', '--rule', other, '--scope', 'src/a.js', '--case', one.id]).status, 0)
   const second = ruleEvents()[1]
-  assert.deepEqual(second.keys, [lessonCases.causeKey({ scope: ['src/a.js'], rule: other })])
+  // #392: the original wording stays tied to the reworded rule.
+  assert.deepEqual(second.keys, [rule, other].map((text) => lessonCases.causeKey({ scope: ['src/a.js'], rule: text })))
 
   const bad = cli(repo.dir, ['record', '--rule', 'Unknown case rule', '--scope', 'src/a.js', '--case', 'cas-00000000'])
   assert.equal(bad.status, 1)
@@ -604,6 +608,25 @@ test('R3: a private copy renamed more than 10 minutes ago is given back by pendi
   assert.equal(settled.status, 0, settled.stderr)
   assert.deepEqual(lessons.readLessons(repo.dir).map((l) => l.rule).sort(), ['Old copy rule', 'Second old copy rule'])
   assert.deepEqual(copiesOf(repo.dir), [`lessons-pending.jsonl.4243.${young}.work`], 'the younger copy is not touched')
+})
+
+test('R3: ingest alone gives back an old private copy, both in its preview and when keeping by id', (t) => {
+  const repo = makeRepo(t)
+  const dir = path.dirname(lessons.pendingPath(repo.dir))
+  fs.mkdirSync(dir, { recursive: true })
+  const entry = (rule) => ({ scope: ['*'], rule, cause: 'captured', evidence: [], harness: 'claude', at: '2026-12-14T10:00:00.000Z' })
+  const leave = (pid, rule) => fs.writeFileSync(path.join(dir, `lessons-pending.jsonl.${pid}.${Date.now() - 11 * 60 * 1000}.work`), JSON.stringify(entry(rule)) + '\n')
+
+  leave(4245, 'Previewed old copy rule')
+  const preview = cli(repo.dir, ['ingest'])
+  assert.deepEqual(preview.json.cases.flatMap((c) => c.mentions.map((m) => m.rule)), ['Previewed old copy rule'])
+  assert.deepEqual(copiesOf(repo.dir), [])
+
+  leave(4246, 'Kept old copy rule')
+  const kept = cli(repo.dir, ['ingest', '--keep', lessons.pendingId(entry('Kept old copy rule'))])
+  assert.equal(kept.status, 0, kept.stderr)
+  assert.deepEqual(lessons.readLessons(repo.dir).map((l) => l.rule), ['Kept old copy rule'])
+  assert.deepEqual(copiesOf(repo.dir), [])
 })
 
 test('R3: the age of a copy comes from its rename instant, so an old list just renamed is not given back by a concurrent pending', (t) => {

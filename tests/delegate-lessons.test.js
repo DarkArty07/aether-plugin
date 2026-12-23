@@ -97,6 +97,6 @@ test('S13: a task launched with no session has an unknown job: the capture adds 
   await fix('t-nosession', d, { findings: ['src/a.js:5: Orphan finding'] })
   const found = lessons.pendingFindings(repo.dir)
   assert.equal(found.length, 1)
-  assert.deepEqual(found[0].evidence, ['task:t-nosession', 'attempt:1'])
+  assert.deepEqual(found[0].evidence, ['task:t-nosession', 'attempt:1', 'source:src/a.js:5'])
   assert.equal(cases.jobOf(found[0].evidence), null)
 })

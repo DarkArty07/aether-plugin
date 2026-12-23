@@ -464,6 +464,21 @@ function autonomyRefusedPlan(r, ctx, refusal) {
   return emptyPlan({ id: ctx.id, kind: 'refused', attempt: ctx.launchAttempt, notes: [...ctx.notes], stop: refusal.stop, run: refusal.id, deny })
 }
 
+// The task a relaunch chain started with: a task linked to an earlier one (kind 'relaunch') is the same job (#392). `of` is
+// the link of a launch not yet written.
+function rootTaskOf(dataDir, session, id, of = null) {
+  const parents = new Map()
+  for (const entry of log.readEntries(dataDir, { session })) if (entry.kind === 'relaunch' && isId(entry.task) && isId(entry.of)) parents.set(entry.task, entry.of)
+  if (of !== null) parents.set(id, of)
+  const seen = new Set([id])
+  let root = id
+  while (parents.has(root) && !seen.has(parents.get(root))) {
+    root = parents.get(root)
+    seen.add(root)
+  }
+  return root
+}
+
 // A new task with the owned paths and the tests of a task of the same session that did not end approved.
 function relaunchOf(dataDir, session, id, brief) {
   if (brief.owns.length === 0) return null
@@ -883,8 +898,11 @@ async function begin(input, deps = {}) {
     if (tree !== null) launch.tree = tree
     if (outside !== null) launch.outside = outside
     log.appendEntry(r.dataDir, launch)
+    const relaunched = launchKind === 'first' ? relaunchOf(r.dataDir, session, id, brief) : null
     if (lessonMatch !== null && session !== null && repo !== null) {
-      const deliveries = deliveryLines(lessonMatch, { job: delegateJob(session, id), task: id, at: new Date(time).toISOString() })
+      // A relaunch under a new id is the same job; the line still names the task that received the rules.
+      const job = delegateJob(session, rootTaskOf(r.dataDir, session, id, relaunched))
+      const deliveries = deliveryLines(lessonMatch, { job, task: id, attempt: launchAttempt, at: new Date(time).toISOString() })
       if (deliveries.length > 0) {
         try { recordDelivery(repo, deliveries) } catch {
           // A failed delivery record cannot abort a launch already written to the log.
@@ -898,10 +916,7 @@ async function begin(input, deps = {}) {
         // A failed skill-use record is skipped so it cannot abort a launch already written to the log.
       }
     }
-    if (launchKind === 'first') {
-      const of = relaunchOf(r.dataDir, session, id, brief)
-      if (of !== null) log.appendEntry(r.dataDir, { kind: 'relaunch', time, session, task: id, of })
-    }
+    if (relaunched !== null) log.appendEntry(r.dataDir, { kind: 'relaunch', time, session, task: id, of: relaunched })
     if (outside !== null) {
       let notice = `Aether delegate task ${id}: the brief names ${outside}, which the copy of the tree does not hold (it lies outside the tree, in another repository, is ignored by git, is a .env file or is one of Aether's folders), so this attempt runs on claude ${args.model} ${args.effort} and no other harness.`
       // Issue 241: the Lead is told about AETHER-TREE: only here, never in its startup text. A path in another worktree
@@ -1047,8 +1062,8 @@ function parsedFindings(findings) {
 
 // spec 066 R13, R14: one delivery line per rule the launch's prompt carries and one per rule the limits left out, all on the
 // launch's job. The selection is what the prompt carries; with no rule to carry and none left out, nothing is written.
-function deliveryLines({ selected, omitted }, { job, task, at }) {
-  const line = (rule, state) => ({ at, job, task, lesson: rule.id, state, via: 'delegate' })
+function deliveryLines({ selected, omitted }, { job, task, attempt, at }) {
+  const line = (rule, state) => ({ at, job, task, attempt, lesson: rule.id, state, via: 'delegate' })
   return [...selected.map((rule) => line(rule, 'delivered')), ...omitted.map((rule) => line(rule, 'omitted'))]
 }
 
@@ -1142,9 +1157,13 @@ async function verdict(input, deps = {}) {
       input: verdictInput, reason: verdictInput.reason, cause: next.cause, next, ignore: ignored.globs, repo, ownsFix,
     })
     if (kind === 'fix' && repo && verdictInput.findings.length > 0) {
+      // A task relaunched under a new id keeps the job of the one it retries (#392).
+      const root = session ? rootTaskOf(r.dataDir, session, task) : task
+      const job = root !== task ? [`job:${delegateJob(session, root)}`] : []
       for (const f of verdictInput.findings) {
         // spec 066 R11: the session of the verdict makes the job of the capture; a task with no session has no job.
-        const evidence = [`task:${task}`, ...(session ? [`session:${session}`] : []), `attempt:${launch.attempt}`]
+        const source = f.line === null ? [] : [`source:${f.file}:${f.line}`]
+        const evidence = [`task:${task}`, ...(session ? [`session:${session}`] : []), `attempt:${launch.attempt}`, ...job, ...source]
         capturePending(repo, { scope: [f.file], rule: f.what, cause: 'verdict-fix', evidence }, { now: r.now() })
       }
     }

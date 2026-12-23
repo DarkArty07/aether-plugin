@@ -8,8 +8,6 @@ const { spawn, spawnSync } = require('node:child_process')
 const { PLUGIN, tempDir, makeRepo, compile } = require('./helpers.js')
 const { task, plan } = require('./plan-fixtures.js')
 const lessons = require('../plugins/aether/lib/lessons.js')
-const cases = require('../plugins/aether/lib/lessons-cases.js')
-const delivery = require('../plugins/aether/lib/lessons-delivery.js')
 const delegateTask = require('../plugins/aether/lib/delegate-task.js')
 const { ensure } = require('../plugins/aether/lib/worktrees.js')
 
@@ -67,6 +65,20 @@ test('R19: a line another session adds during --keep, --drop and a merge is not 
   const rules = lessons.readPending(repo.dir).map((e) => e.rule)
   assert.ok(rules.includes('Late during keep'))
   assert.ok(rules.includes('Late during drop'))
+
+  // A merge another session runs while the list is renamed away, over lines added meanwhile, keeps both lines and its effect.
+  const late = ['Late wording one', 'Late wording two']
+  lessons.ingestPending(repo.dir, {
+    drop: [lessons.pendingFindings(repo.dir).find((f) => f.rule === 'Late during keep').id],
+    afterRename: () => {
+      late.forEach((rule, i) => lessons.capturePending(repo.dir, { scope: ['*'], rule }, { now: BASE + 2e7 + i }))
+      const ids = cli(repo.dir, ['ingest']).json.cases.map((c) => c.id)
+      assert.equal(ids.length, 2)
+      assert.equal(cli(repo.dir, ['case', 'merge', ...ids]).status, 0)
+    },
+  })
+  const merged = cli(repo.dir, ['ingest']).json.cases.find((c) => c.mentions.some((m) => m.rule === late[0]))
+  assert.deepEqual(merged.mentions.map((m) => m.rule).sort(), late)
 })
 
 test('R19: eight case links written in parallel leave eight whole lines', async (t) => {
