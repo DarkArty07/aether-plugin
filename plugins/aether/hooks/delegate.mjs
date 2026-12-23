@@ -133,7 +133,7 @@ async function recordAnswer($, ctx, answerOf, route, result) {
     ]
     began = await nowOf($)
     // Only the start of the process is run again: what it printed is read once, whatever it says.
-    const written = lineOf(await retryTransient(() => runBin($, ctx, args, ANSWER_TIMEOUT_MS)), 'answer')
+    const written = lineOf(await retryTransient(() => runBin($, ctx, args, ANSWER_TIMEOUT_MS), { spawn: true }), 'answer')
     if (written.recorded === true) {
       if (route !== null) route.recorded = true
       return null

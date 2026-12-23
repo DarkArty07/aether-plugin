@@ -468,7 +468,7 @@ test('a transient failure of the answer file or of the start of the bin is run a
 test('a run that ended is never run again, whatever it printed: a printed EAGAIN is no failed start (#326)', async () => {
   const garbled = () => ({ exitCode: 0, stdout: 'EAGAIN: not a JSON line\n', stderr: '' })
   const failed = () => ({ exitCode: 1, stdout: '{"error":"EAGAIN"}\n', stderr: '' })
-  for (const output of [garbled, failed]) {
+  for (const output of [garbled, failed, new Error('process aborted: EAGAIN'), systemError('EMFILE')]) {
     const { calls, faults, end } = await answering({ answer: [output, { recorded: true }] })
     assert.equal((await end()).result.answer, `found it\n\n${ANSWER_WRITE_FAILED}`)
     assert.equal(answersOf(calls).length, 1)
@@ -487,7 +487,7 @@ test('a record that ran out of time is not sent again, and the Lead is told it m
   const stopped = new Error('$.process.run(node) aborted: still running after 30000ms')
   // The engine says it, or the call took the whole limit.
   const slow = (state) => { state.now += 30000; throw new Error('killed') }
-  for (const failure of [stopped, slow]) {
+  for (const failure of [stopped, slow, new Error('still running after 30000ms: EAGAIN')]) {
     const { calls, faults, end } = await answering({ answer: [failure, { recorded: true }] })
     const { result, chunks } = await end()
     assert.equal(result.answer, `found it\n\n${UNCONFIRMED}`)

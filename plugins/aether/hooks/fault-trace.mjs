@@ -79,11 +79,16 @@ export function codeKind(thrown) {
 
 // Runs `action`, and once more when it fails with a transient code. Only for an action that may be repeated safely: a write of a
 // whole file with the same text, or the start of a process that never began. A second failure is the caller's.
-export async function retryTransient(action) {
+export async function retryTransient(action, { spawn = false } = {}) {
   try {
     return await action()
   } catch (err) {
-    if (!TRANSIENT_KINDS.includes(codeKind(err))) throw err
+    // A process can fail after writing its answer. Require an explicit failed spawn
+    // before repeating a non-idempotent verb. A code in stderr is insufficient.
+    const kind = codeKind(err)
+    if (!TRANSIENT_KINDS.includes(kind)) throw err
+    if (spawn && !/^spawn(?:Sync)?\b/.test(String(err?.syscall ?? '')) &&
+      !/^spawn(?:Sync)? (?:\S+ )?E[A-Z0-9]+$/.test(String(err?.message ?? ''))) throw err
     return action()
   }
 }
