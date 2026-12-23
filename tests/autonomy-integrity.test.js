@@ -263,3 +263,33 @@ test('#344: a different session inferred by a time overlap cannot trip the spend
   assert.deepEqual(st.usd, { spent: 3, ceiling: 5, incomplete: true })
   assert.equal(st.stop, null)
 })
+
+for (const inferred of [false, true]) test('#344: a previous swarm cannot hide the next Lead within its window (inferred=' + inferred + ')', (t) => {
+  const { repo, open } = setupRuns(t, { ids: [A, B] })
+  const a = open(A, { usd: 1000 }, T0)
+  const { env } = otherEnvironment(t, repo)
+  const file = path.join(env.AETHER_SHARED_DIR, 'runs.jsonl')
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'))
+  record.launchSession = A
+  record.report.usage = inferred ? { session: B, inferred: true } : { session: A }
+  record.report.lanes.totals.run.totalUsd = 3 + (inferred ? 50 : ONE_REQUEST)
+  fs.writeFileSync(file, JSON.stringify(record) + '\n')
+  if (!inferred) writeUsage(env.AETHER_DATA_DIR, A, [{ agents: {}, entries: [leadEntry(T0 + MIN)] }])
+  assert.equal(autonomy.continueRun(repo.dir, a.run.id, { session: B, now: T0 + 2 * MIN, env }).ok, true)
+  writeUsage(env.AETHER_DATA_DIR, B, [{ agents: {}, entries: [leadEntry(T0 + 3 * MIN)] }])
+  const st = autonomy.status(repo.dir, { session: B, env, now: T0 + 30 * MIN })
+  assert.equal(st.usd.spent, 3 + (inferred ? 1 : 2) * ONE_REQUEST)
+  assert.equal(Boolean(st.usd.incomplete), inferred)
+})
+
+test('#344: returning to a legacy session preserves the earlier prefix exactly once', (t) => {
+  const { repo, open, dataDir, patch } = setupRuns(t, { ids: [A, B] })
+  const a = open(A, { usd: 1000 }, T0)
+  assert.equal(autonomy.continueRun(repo.dir, a.run.id, { session: B, dataDir, now: T0 + 10 * MIN }).ok, true)
+  patch(a.run.id, (run) => { delete run.handovers })
+  assert.equal(autonomy.continueRun(repo.dir, a.run.id, { session: A, dataDir, now: T0 + 20 * MIN }).ok, true)
+  writeUsage(dataDir, A, [{ agents: {}, entries: [leadEntry(T0 + MIN), leadEntry(T0 + 21 * MIN)] }])
+  writeUsage(dataDir, B, [{ agents: {}, entries: [leadEntry(T0 + 11 * MIN)] }])
+  assert.deepEqual(autonomy.status(repo.dir, { session: A, dataDir, now: T0 + HOUR }).usd,
+    { spent: 3 * ONE_REQUEST, ceiling: 1000, incomplete: true })
+})

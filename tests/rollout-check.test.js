@@ -130,7 +130,9 @@ if (args[1] === 'marketplace') {
 }
 `, { mode: 0o755 });
     const result = spawnSync(process.execPath, ['scripts/rollout-check.js'], {
-      cwd: dir, encoding: 'utf8', timeout: 15000,
+      // The outer process runs several checks. Do not cut it off before
+      // its own 30s subprocess deadline on a loaded machine.
+      cwd: dir, encoding: 'utf8', timeout: 60000,
       env: { ...process.env, GIT_CONFIG_GLOBAL: 'outside', XDG_CONFIG_HOME: 'outside', UNRELATED_SETTING: 'outside',
         PATH: dir + path.delimiter + process.env.PATH },
     });

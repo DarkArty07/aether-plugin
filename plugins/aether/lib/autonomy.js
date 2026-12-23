@@ -1474,7 +1474,7 @@ function swarmSpend(mainRoot, run, { dataDir, now, env }) {
         const covered = new Set()
         for (const sessionId of sessionIds) {
           const usage = sessions.get(sessionId)
-          const sessionRuns = [...runsInfo.values()].filter((r) => r.session === sessionId || (!r.session && sessionId === run.session))
+          const sessionRuns = [...runsInfo.values()].filter((r) => !r.inferred && (r.session === sessionId || (!r.session && sessionId === run.session)))
           for (const r of sessionRuns) covered.add(r.id)
           if (usage && Array.isArray(usage.entries)) {
             const sessionWindows = sessionRuns
@@ -1541,9 +1541,10 @@ function swarmSpend(mainRoot, run, { dataDir, now, env }) {
     runs: [...runsInfo.keys()].sort().map((id) => ({ run: id, usd: round2(runsInfo.get(id).totalUsd) })),
     unreadable: [...new Set([...unreadable, ...estimated])].sort(),
     totalUsd,
-    // The windows whose requests the swarm figures count (each run's own window, R32): the Lead's requests in them
-    // are already in those figures, so the Lead's measured spend leaves them out.
-    windows: [...runsInfo.values()].filter((r) => Number.isFinite(r.start) && Number.isFinite(r.end)).map((r) => [r.start, r.end]),
+    // Deduplicate only the session whose native requests the swarm actually
+    // counts. An inferred figure contains lanes alone, even on a handover.
+    windows: [...runsInfo.values()].filter((r) => !r.inferred && Number.isFinite(r.start) && Number.isFinite(r.end))
+      .map((r) => ({ session: r.session, start: r.start, end: r.end })),
     incomplete: !recordsComplete || [...runsInfo.values()].some((info) => info.inferred),
   }
 }
@@ -1604,9 +1605,10 @@ function leadWindows(run, from, end) {
     start = at + 1
   }
   if (run.session && start <= end) windows.push({ session: run.session, from: start, to: end })
-  const known = new Set(windows.map((item) => item.session))
+  // Only the first measured interval could already include this legacy
+  // prefix. Returning to a legacy session later leaves that prefix uncovered.
   for (const session of new Set(previous.slice(0, offset))) {
-    if (session && !known.has(session)) windows.push({ session, from, to: Math.min(times[0] ?? end, end) })
+    if (session && session !== windows[0]?.session) windows.push({ session, from, to: Math.min(times[0] ?? end, end) })
   }
   return { windows, incomplete: offset > 0 || !run.session || Boolean(run.unattributedBefore) }
 }
@@ -1624,7 +1626,8 @@ function leadMeasured(run, dataDir, now, swarmWindows) {
   for (const { session, from: start, to } of windows) {
     if (to < start) continue
     try {
-      const reading = leadSpendReading(dataDir, session, { from: start, to, covered: swarmWindows })
+      const covered = swarmWindows.filter((w) => !w.session || w.session === session).map((w) => [w.start, w.end])
+      const reading = leadSpendReading(dataDir, session, { from: start, to, covered })
       usd += reading.usd
       if (!reading.complete) incomplete = true
     } catch {

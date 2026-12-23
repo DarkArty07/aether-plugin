@@ -87,8 +87,8 @@ export async function retryTransient(action, { spawn = false } = {}) {
     // before repeating a non-idempotent verb. A code in stderr is insufficient.
     const kind = codeKind(err)
     if (!TRANSIENT_KINDS.includes(kind)) throw err
-    if (spawn && !/^spawn(?:Sync)?\b/.test(String(err?.syscall ?? '')) &&
-      !/^spawn(?:Sync)? (?:\S+ )?E[A-Z0-9]+$/.test(String(err?.message ?? ''))) throw err
+    if (spawn && !/^(?:spawnSync|spawn)\b/.test(String(err?.syscall ?? '')) &&
+      !/^(?:spawnSync|spawn) (?:\S+ )?E[A-Z0-9]+$/.test(String(err?.message ?? ''))) throw err
     return action()
   }
 }

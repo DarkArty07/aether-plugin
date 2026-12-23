@@ -294,7 +294,9 @@ test('a refresh whose process is ended by a signal while grok answers over ACP e
   const tmp = path.join(dir, 'tmp')
   fs.mkdirSync(tmp)
   const acpLog = path.join(dir, 'acp.log')
-  const entries = () => (fs.existsSync(acpLog) ? fs.readFileSync(acpLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
+  // The agent creates the log before the first write. While polling, parse
+  // only complete records. A malformed, terminated line still fails (#424).
+  const entries = () => (fs.existsSync(acpLog) ? fs.readFileSync(acpLog, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line)) : [])
   const files = { logFile: path.join(dir, 'unified.jsonl'), lockFile: path.join(dir, 'lock'), sessionsDir: path.join(dir, 'sessions') }
   const env = { HOME: dir, TMPDIR: tmp, AETHER_DATA_DIR: path.join(dir, 'data'), AETHER_FAKE_ACP_MODE: 'stubborn', AETHER_FAKE_ACP_LOG: acpLog }
   const { child, exited } = startRefresh(t, { command: FAKE_ACP, acp: false, files, env })

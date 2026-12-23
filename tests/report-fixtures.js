@@ -57,12 +57,12 @@ function writeUsage(dataDir, session, parts) {
 
 // The run's session, in two parts: main requests before, during and after the run, and one
 // request from each aether agent, at its effort. Another session has main requests during the run.
-function sampleUsage(dataDir) {
+function sampleUsage(dataDir, { session = 'run-session', onlyRun = false } = {}) {
   const implementer = { type: 'aether:implementer', description: 'task-1: implement on haiku medium (attempt 1)' }
-  writeUsage(dataDir, 'run-session', [
+  writeUsage(dataDir, session, [
     {
       agents: { i1: implementer },
-      entries: [entry(-5, OPUS, null, 'input'), entry(1, OPUS, null, 'input'), entry(5, HAIKU, 'i1', 'output', MIN, 'medium')],
+      entries: [...(onlyRun ? [] : [entry(-5, OPUS, null, 'input')]), entry(1, OPUS, null, 'input'), entry(5, HAIKU, 'i1', 'output', MIN, 'medium')],
     },
     {
       agents: {
@@ -70,7 +70,7 @@ function sampleUsage(dataDir) {
         s1: { type: 'aether:supervisor', description: 'task-1: supervise attempt 1 on sonnet xhigh' },
         r1: { type: 'aether:reviewer', description: 'final review' },
       },
-      entries: [entry(10, SONNET, 's1', 'input', 1000, 'xhigh'), entry(20, OPUS, 'r1', 'output', 2 * MIN, 'high'), entry(31, OPUS, null, 'input')],
+      entries: [entry(10, SONNET, 's1', 'input', 1000, 'xhigh'), entry(20, OPUS, 'r1', 'output', 2 * MIN, 'high'), ...(onlyRun ? [] : [entry(31, OPUS, null, 'input')])],
     },
   ])
   writeUsage(dataDir, 'other-session', [{ agents: {}, entries: [entry(2, SONNET, null, 'input'), entry(3, SONNET, null, 'input'), entry(4, SONNET, null, 'input')] }])

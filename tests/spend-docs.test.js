@@ -74,7 +74,7 @@ const declaredCommands = () => {
   const hooksDir = path.join(ROOT, 'plugins', 'aether', 'hooks')
   const registerSrc = fs.readFileSync(path.join(hooksDir, 'register.js'), 'utf8')
   const importedFiles = [...registerSrc.matchAll(/from\s+['"]\.\/([^'"]+)['"]/g)].map((m) => m[1])
-  const files = ['register.js', ...importedFiles]
+  const files = ['register.js', ...importedFiles, '../../aether-ext/hooks/register.mjs']
   const commands = new Set()
   for (const file of files) {
     const full = path.join(hooksDir, file)
@@ -89,8 +89,9 @@ const declaredCommands = () => {
   return commands
 }
 
-test('every slash command the docs name is declared in plugins/aether/hooks/register.js', () => {
+test('every slash command the docs name is declared by Aether or Ext', () => {
   const declared = declaredCommands()
+  assert.ok(declared.has('aeth-ext'), 'Ext status command is declared')
   assert.ok(declared.has('spend'), 'spend is declared')
   assert.ok(declared.has('harnesses'), 'harnesses is declared')
   let foundAny = false
@@ -98,7 +99,7 @@ test('every slash command the docs name is declared in plugins/aether/hooks/regi
     const commands = slashCommandsIn(read(rel))
     for (const name of commands) {
       foundAny = true
-      assert.ok(declared.has(name), `${rel} names \`/${name}\`, which is not declared in plugins/aether/hooks/register.js`)
+      assert.ok(declared.has(name), `${rel} names \`/${name}\`, which neither plugin declares`)
     }
   }
   assert.ok(foundAny, 'found slash commands in docs')

@@ -24,7 +24,13 @@ test('autonomous-runs requires per-part estimates with sources and a ceiling cov
 test('autonomous-runs Cost section describes what the figure really counts and warns on review per launch (#227, #252)', () => {
   assert.match(
     AUTONOMOUS,
-    /The figure adds up every run of `aether-wt` that starts while the run is open: each swarm launch and each attempt of a delegate task on another harness, each with its lanes, the external seats you record, every native agent of the session inside its window, and the Lead's own turns over the whole run, from its start, inside and outside those windows\. Each request counts once even when windows overlap\. A delegate task on Claude counts only inside those windows: the hours ceiling is the real guard\./
+    /The figure adds up every run of `aether-wt` that starts while the run is open: each swarm launch and each attempt of a delegate task on another harness, each with its lanes, the external seats you record, every native agent of the session inside its window, and the Lead's own turns over the whole run, from its start, inside and outside those windows\. Each request counts once even when windows overlap\./
+  )
+  assert.match(AUTONOMOUS, /In a handover each Lead counts during its own interval\./)
+  assert.match(AUTONOMOUS, /Report `usd\.incomplete` with the figure when the meter is missing or a request cannot be read or priced\./)
+  assert.match(
+    AUTONOMOUS,
+    /A delegate task on Claude counts only inside those windows: the hours ceiling is the real guard\./
   )
   assert.match(
     AUTONOMOUS,

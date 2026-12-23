@@ -26,16 +26,24 @@ function setSession(runDir, session) {
 // since an hour before it and each with a 30 dollar ceiling.
 function scenario(t, session) {
   const dataDir = useDataDir(t)
-  sampleUsage(dataDir)
+  // A owns the measured native requests. C has no meter. Keep the fixture's
+  // out-of-swarm Lead requests out of these tests of the swarm subtotal.
+  sampleUsage(dataDir, { session: A, onlyRun: true })
   const { repo, args } = finishedRun(t)
   sampleLaneLog(dataDir, args.runId)
   setSession(args.runDir, session)
   const s = setupRuns(t, { ids: [A, B, C], repo, dataDir })
   const a = s.open(A, { usd: 30 }, T0 - HOUR)
   const b = s.open(B, { usd: 30 }, T0 - HOUR + 1000)
-  const figure = report(repo.dir, args.runId, { dataDir, tests: false }).lanes.totals.run.totalUsd
+  const rep = report(repo.dir, args.runId, { dataDir, tests: false })
+  const { totalUsd: figure, lanesUsd } = rep.lanes.totals.run
+  if (session === A) {
+    assert.equal(rep.usage.session, A)
+    assert.equal(rep.usage.inferred, undefined)
+    assert.ok(figure > lanesUsd)
+  }
   const st = (session, now = T0 + 10 * MIN) => autonomy.status(repo.dir, { session, dataDir, now })
-  return { ...s, args, a, b, figure, st }
+  return { ...s, args, a, b, figure, lanesUsd, st, inferred: rep.usage.inferred }
 }
 
 test('C4: the work of a swarm counts in the run of the session that launched it and not in the other open run', (t) => {
@@ -80,12 +88,17 @@ test('R8: a run with no session counts every swarm in its window, even stamped o
   assert.equal(st.usd.spent, cents(s.figure))
 })
 
-test('C4: a swarm whose launching session has no usage file falls back to report without session', (t) => {
+test('C4, #344: a swarm with no launching meter shows the inferred cost but charges only its lanes', (t) => {
   const s = scenario(t, C)
   const r = s.open(C, { usd: 30 }, T0 - HOUR + 2000)
   const st = s.st(C)
   assert.equal(st.id, r.run.id)
-  assert.deepEqual(st.swarms.runs, [{ run: s.args.runId, usd: cents(s.figure) }])
+  assert.equal(s.inferred, true)
+  assert.ok(s.figure > s.lanesUsd)
+  assert.deepEqual(st.swarms.runs, [{ run: s.args.runId, usd: cents(s.lanesUsd) }])
+  assert.equal(st.usd.spent, cents(s.lanesUsd))
+  assert.equal(st.usd.incomplete, true)
+  assert.equal(st.stop, null)
   assert.deepEqual(st.swarms.unreadable, [])
 })
 
