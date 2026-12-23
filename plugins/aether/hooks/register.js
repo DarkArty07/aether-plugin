@@ -430,7 +430,8 @@ async function fiveHourNow($, state) {
 // The resume hour of a pause (R30). The reset that the pause waited for is a hint, not a guarantee: when the five-hour
 // reading belongs to a window not yet reset and is still at or over the threshold, the check is made again an hour later.
 // A reading whose resetsAt has passed is stale from before the reset and counts as reset. It ends when this session no
-// longer holds the run open (the run ended, or the owner's continue moved it to another session). A failed settings call is
+// longer holds the run open, the owner turns the brake off or explicitly continues the run, or a newer pause takes
+// over. An incidental command after reset may resume the hours meter while the quota is still stale. A failed settings call is
 // treated as unknown and recorded, and the usage check and resume go on. It asks the settings and reads usage: no model call.
 async function resumeDue($, state, run, resumeAt) {
   try {

@@ -56,7 +56,13 @@ const USAGE =
 // Pending functions take the main checkout, whose .aether/ holds the pending list shared by every worktree.
 const lessonsPath = (mainRoot) => path.join(mainRoot, LESSONS_FILE)
 const pendingPath = (mainRoot) => path.join(mainRoot, PENDING_FILE)
-const withLedger = (ledgerRoot, fn) => withLock(lessonsPath(ledgerRoot), fn)
+// A reader may skip a damaged line. A writer must preserve the entire
+// ledger and stop before even the first archive event if a row is unreadable.
+const withLedger = (ledgerRoot, fn) => withLock(lessonsPath(ledgerRoot), () => {
+  readEntries(lessonsPath(ledgerRoot), isLessonEntry, { strict: true })
+  return fn()
+})
+const isLessonEntry = (r) => isObject(r) && isText(r.id) && isText(r.rule)
 const isPendingEntry = (r) => isObject(r) && isText(r.rule)
 
 function normalizeScope(scope) {
@@ -73,25 +79,29 @@ function lessonId(scope, rule) {
   return `les-${crypto.createHash('sha1').update(key).digest('hex').slice(0, 8)}`
 }
 
-function readEntries(file, check) {
+function readEntries(file, check, { strict = false } = {}) {
   const text = readTextOrEmpty(file)
   if (!text) return []
   const items = []
-  for (const line of text.split('\n')) {
+  for (const [index, line] of text.split('\n').entries()) {
     const trimmed = line.trim()
     if (!trimmed) continue
     try {
       const parsed = parseJson(trimmed, file)
-      if (check(parsed)) items.push(parsed)
+      if (check(parsed)) {
+        items.push(parsed)
+        continue
+      }
     } catch {
-      // Ignore malformed JSONL lines instead of halting reads.
+      // Ordinary reads continue to show every other usable line.
     }
+    if (strict) throw new Error('Repair lessons.jsonl at line ' + (index + 1) + ' before saving lessons')
   }
   return items
 }
 
 function readLessons(mainRoot) {
-  return readEntries(lessonsPath(mainRoot), (r) => isObject(r) && isText(r.id) && isText(r.rule))
+  return readEntries(lessonsPath(mainRoot), isLessonEntry)
 }
 
 function readPending(mainRoot) {

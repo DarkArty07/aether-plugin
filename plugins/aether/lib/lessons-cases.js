@@ -244,7 +244,9 @@ function groupWithMeta(findings, events, { roots = [] } = {}) {
     for (const node of nodes) if (isCauseKey(node)) aliases.add(`cas-${node}`)
     for (const member of group) if (nodeOf.get(member.finding.id).startsWith('split:')) aliases.add(splitId(member))
     for (const named of namedCases) if (named.nodes.some((node) => union.find(node) === root)) for (const item of named.cases) aliases.add(item)
-    const keys = [...new Set([...nodes.filter(isCauseKey), ...group.map((member) => member.key)])]
+    // A split member belongs to this group by its finding id. Its former
+    // cause must never be carried into a later merge or a kept rule.
+    const keys = splitOnly ? [...new Set(group.map((member) => member.key))] : nodes.filter(isCauseKey)
     const mixable = group.some((member) => wasMixable(member.finding, { roots }))
     meta.set(id, {
       aliases,
@@ -259,8 +261,10 @@ function groupWithMeta(findings, events, { roots = [] } = {}) {
     out.push({
       id,
       cause: oldest.cause,
-      // The case's scope is relative, as in its key, so a kept rule matches the task paths it is delivered to; each mention keeps its own.
-      scope: (Array.isArray(oldest.scope) ? oldest.scope : [oldest.scope]).map((item) => (typeof item === 'string' ? stripPlace(item, rootsOf(oldest, roots)).trim() || item : item)),
+      // An explicit merge can span several directories. Normalize against
+      // each mention's own checkout before uniting their scopes.
+      scope: [...new Set(ordered.flatMap((m) => scopeList(m).map((item) =>
+        normalizePattern(stripPlace(item, rootsOf(m, roots))) || item)))].sort(),
       jobs: [...new Set(jobs.filter((job) => job !== null))].sort(),
       findings: ordered.map((mention) => mention.id),
       mentions: ordered.map((mention) => ({

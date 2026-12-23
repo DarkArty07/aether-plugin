@@ -185,6 +185,6 @@ test('R11: the swarm fix capture carries run and task, and its job is the run', 
   const { runId } = s.args
   judged(s, 'fix', fix('missing case'))
   const f = lessons.pendingFindings(s.repo.dir)[0]
-  assert.deepEqual(f.evidence, [`run:${runId}`, 'task:task-1'])
+  assert.deepEqual(f.evidence, [`run:${runId}`, 'task:task-1', 'source:src/t1/a.js:3'])
   assert.equal(jobOf(f.evidence), `run:${runId}`)
 })

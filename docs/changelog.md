@@ -25,7 +25,7 @@ Version 1.1.3: spec 073. Resume a swarm from another session and keep lesson his
 
 - **Recovery.** The progress bar follows a relaunched swarm and marks a silent one as stalled. The sweep preserves work in active relaunches. A runner whose stop cannot be verified blocks a competing launch. The gate checks failures confined to external tests once more before asking the Lead for a review.
 - **Lessons.** A changed file location or reordered scope keeps the same cause. HTTP status codes and port numbers stay distinct. Merges respect earlier splits. Restore preserves the prior version. A repeated preparation keeps a single delivery record for each rule and unit.
-- **Validation.** Aether Benchmark 0.4.2 adds 15 comparisons of lesson identity across the three hosts. A short design distinguishes an unreadable exam from a missing one and passes relative file names to the Examiner.
+- **Validation.** Saving a project lesson stops at a malformed ledger row and reports its line number. Aether Benchmark 0.4.2 adds 15 comparisons of lesson identity across the three hosts. A short design distinguishes an unreadable exam from a missing one and passes relative file names to the Examiner.
 
 Version 1.1.2: spec 072. More reliable session records and swarm preparation.
 

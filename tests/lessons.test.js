@@ -216,6 +216,7 @@ test('C3: delegate-task verdict fix, wt-ladder fix, and report.recordFinding cap
     digest: lanes.digest(ladderBody),
   })
   assert.equal(laddered.accepted, true)
+  assert.ok(lessons.readPending(repo.dir).some((row) => row.cause === 'swarm-fix' && row.evidence.includes('source:src/a.js:5')))
 
   // 3) report.recordFinding captures final review ruling cleanly
   const reviewPayload = {
