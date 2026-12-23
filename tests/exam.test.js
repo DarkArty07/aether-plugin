@@ -530,10 +530,16 @@ test('aether-exam ids prints stored test ids and criteria, gives [] when missing
   assert.deepEqual(JSON.parse(present.stdout), {
     feature: FEATURE,
     tests: [
-      { id: 'c1-feature', criterion: 'C1' },
+      { id: 'c1-feature', criterion: 'C1', files: ['c1.js'] },
       { id: 'c2-readme', criterion: 'C2' },
     ],
   })
+
+  const stored = exam.resolveExamDir(repo.dir, FEATURE, data)
+  fs.writeFileSync(path.join(stored, 'exam.json'), '{}')
+  const broken = runBin(['ids', FEATURE])
+  assert.equal(broken.status, 1)
+  assert.match(JSON.parse(broken.stdout).error, /inventory is invalid/)
 
   const extra = runBin(['ids', FEATURE, '--from', '/tmp'])
   assert.equal(extra.status, 1)

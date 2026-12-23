@@ -679,3 +679,12 @@ test('the answer verb reads its text from --input, so a text that starts with --
   const texts = log.readEntries(dataDir, { task: 't1', session: 's1' }).filter((entry) => entry.kind === 'answer').map((entry) => entry.text.slice(0, 4))
   assert.deepEqual(texts, ['---\n', 'aaaa'])
 })
+
+test('#354: an unverified runner never starts a competing Claude rescue', async () => {
+  const { $ } = make({ begin: [{ ...PLAN, external: EXTERNAL }], start: [{ started: false, blocked: true, id: 't1' }] })
+  const delegates = createDelegates()
+  await delegates.toolCall($, EV, recorder().next, CTX)
+  delegates.bind($, { ...EV, model: 'haiku', effort: 'high' }, 'agent-1', CTX)
+  const { result } = await collect(delegates.step($, { index: 0, agentId: 'agent-1', turnId: 't' }, () => assert.fail('duplicate rescue'), CTX))
+  assert.match(result.answer, /BLOCKED.*previous runner/)
+})

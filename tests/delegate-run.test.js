@@ -995,3 +995,16 @@ test('runTask sets AETHER_LANE_CALL so children outside a lane call and lane cal
   assert.equal(isAlive(directChild), false, 'the rescue ends the child spawned outside a lane call')
   assert.equal(isAlive(laneChild), false, 'the rescue also ends the child spawned inside a lane call')
 })
+
+test('#354: an unverified previous runner blocks the next attempt and preserves its files', (t) => {
+  const dataDir = tempDir(t)
+  for (const folder of ['run', 'external']) fs.mkdirSync(path.join(dataDir, 'delegates', folder), { recursive: true })
+  const file = path.join(dataDir, 'delegates', 'run', 't1.json')
+  const before = JSON.stringify({ pid: process.pid, attempt: 1 })
+  fs.writeFileSync(file, before)
+  fs.writeFileSync(path.join(dataDir, 'delegates', 'external', 't1.json'), JSON.stringify({ id: 't1', attempt: 2 }))
+  const out = dr.start({ id: 't1', cwd: dataDir, dataDir }, { spawn: () => assert.fail('duplicate launch') })
+  assert.equal(out.blocked, true)
+  assert.equal(out.started, false)
+  assert.equal(fs.readFileSync(file, 'utf8'), before)
+})

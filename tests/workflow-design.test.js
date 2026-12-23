@@ -2076,7 +2076,7 @@ test('R9: an external Examiner seat that already fell to the native one still ge
 test('R36: short design on tasks.md passes stored exam ids and criteria to the Examiner, or says when none is stored', async () => {
   const shortTasks = { ...SHORT, document: `${FEATURE}/tasks.md` }
   const stored = [
-    { id: 'c1-login', criterion: 'C1' },
+    { id: 'c1-login', criterion: 'C1', files: ['login.js'] },
     { id: 'c3-rate', criterion: 'C3' },
   ]
   const withStored = await go(shortTasks, {
@@ -2087,6 +2087,13 @@ test('R36: short design on tasks.md passes stored exam ids and criteria to the E
   const promptWithStored = withStored.calls.find((c) => c.label === 'exam: examiner').prompt
   assert.ok(promptWithStored.includes('c1-login') && promptWithStored.includes('C1'))
   assert.ok(promptWithStored.includes('c3-rate') && promptWithStored.includes('C3'))
+  assert.ok(promptWithStored.includes('login.js'))
+  const unreadable = await go(shortTasks, {
+    ops: (call, fallback) => (call.command.verb === 'ids' ? { feature: FEATURE, tests: [{}] } : fallback(call)),
+  })
+  const unclear = unreadable.calls.find((c) => c.label === 'exam: examiner').prompt
+  assert.match(unclear, /could not be read/)
+  assert.doesNotMatch(unclear, /no stored exam/)
   assert.match(promptWithStored, /only for the changed criteria/i)
   assert.match(promptWithStored, /reuse an existing id to replace a test/i)
 

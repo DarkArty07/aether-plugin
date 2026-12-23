@@ -153,7 +153,11 @@ function start({ id, session = null, cwd, dataDir }, { spawn = childProcess.spaw
   if (alive !== null && !isObject(readJson(resultFile(dataDir, id, session)).value)) {
     const sameAttempt = alive.attempt === null || attempt === null || alive.attempt === attempt
     if (sameAttempt) return { started: false, alive: true, id, pid: alive.pid }
-    stopRunFile(rFile)
+    const stopped = stopRunFile(rFile)
+    // Preserve the previous owner's markers. A replacement might race a still live writer.
+    if (stopped.reason || liveRun(dataDir, id, session)) {
+      return { started: false, blocked: true, id, reason: 'previous runner could not be verified as stopped' }
+    }
   }
   // With no runner left, the marked processes of the earlier attempt go before the new one launches. A runner that was
   // stopped above swept its own marks already; the marks file of the earlier attempt goes at this launch either way.

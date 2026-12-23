@@ -1003,7 +1003,8 @@ function examinerMessage(storedTests = null) {
       'Write tests only for the changed criteria. Reuse an existing id to replace a test.',
       '',
       'Stored exam tests:',
-      ...storedTests.map((t) => `- ${t.id} (${t.criterion})`),
+      ...storedTests.map((t) => '- ' + t.id + ' (' + t.criterion + ')' +
+        (Array.isArray(t.files) && t.files.length ? ' files ' + JSON.stringify(t.files) : '')),
     ]
   } else if (Array.isArray(storedTests)) {
     scope = ['Stored exam tests: none (no stored exam for this feature yet). Write the whole exam: one test for every criterion of the spec.']
@@ -1320,9 +1321,9 @@ async function examine(author) {
       log(`exam: ids: aether-exam ids did not run: ${idsOut.error}`)
       storedTests = null
     } else {
-      storedTests = Array.isArray(idsOut.tests)
-        ? idsOut.tests.filter((t) => isObject(t) && typeof t.id === 'string' && typeof t.criterion === 'string')
-        : []
+      storedTests = Array.isArray(idsOut.tests) &&
+        idsOut.tests.every((t) => isObject(t) && typeof t.id === 'string' && typeof t.criterion === 'string')
+        ? idsOut.tests : null
     }
   }
   const message = examinerMessage(storedTests)

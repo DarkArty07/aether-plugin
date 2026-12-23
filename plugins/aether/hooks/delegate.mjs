@@ -228,7 +228,9 @@ async function* runExternal($, e, next, ctx, route, answerOf, seen) {
   let end = START_FAILED
   try {
     const started = await delegate($, ctx, ['start', '--id', external.id, '--session', ctx.session], START_TIMEOUT_MS)
-    if (started.started === true || started.alive === true) {
+    if (started.blocked === true) {
+      delivered = 'Aether: BLOCKED. The previous runner could not be verified as stopped. Check it before relaunching this task.'
+    } else if (started.started === true || started.alive === true) {
       end = { status: 'failed', reason: '' }
       const steps = waitSteps($, { root: ctx.root, id: external.id, session: ctx.session })
       for (;;) {
