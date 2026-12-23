@@ -308,7 +308,7 @@ test('status measures the hours and the spend, and stops on time first, then on 
     session: SESSION,
     started: '2026-10-09T20:00:00.000Z',
     hours: { elapsed: 1.5, ceiling: 8, paused: 0 },
-    usd: { spent: 0, ceiling: 50 },
+    usd: { spent: 0, ceiling: 50, incomplete: true },
     swarms: { runs: [], unreadable: [] },
     idleMinutes: 0,
     idle: false,
@@ -824,7 +824,7 @@ test('launchRefusal reports time, cost and quota stops in a Lead session, finds 
   assert.deepEqual(byTime, {
     stop: 'time', id: started.run.id,
     hours: { elapsed: 1, ceiling: 1, paused: 0 },
-    usd: { spent: 0, ceiling: 5 },
+    usd: { spent: 0, ceiling: 5, incomplete: true },
     quota: { paused: false, brakeOff: false, resetsAt: null, resumeAt: null, percentUsed: null },
     message: `autonomous run ${started.run.id} reached its time ceiling (1h / 1h); close it with: aether-autonomy end --outcome ceiling`,
   })
@@ -856,7 +856,7 @@ test('launchRefusal reports time, cost and quota stops in a Lead session, finds 
   const quotaStatus = autonomy.status(mainRoot, { now: t0 + 3000 })
   assert.deepEqual(byQuota, {
     stop: 'quota', id: started.run.id,
-    hours: quotaStatus.hours, usd: { spent: 0, ceiling: 5 },
+    hours: quotaStatus.hours, usd: { spent: 0, ceiling: 5, incomplete: true },
     quota: { paused: true, brakeOff: false, resetsAt, resumeAt: quotaStatus.quota.resumeAt, percentUsed: 80 },
     message: `autonomous run ${started.run.id} is paused by the quota brake (80% used; resumeAt ${quotaStatus.quota.resumeAt}); it is paused, not ended; start nothing of this run and wait until it resumes; and only an old run that another session left open is closed, with: aether-autonomy end --outcome incomplete`,
   })
@@ -878,7 +878,7 @@ test('launchRefusal reports time, cost and quota stops in a Lead session, finds 
   assert.deepEqual(byCost, {
     stop: 'cost', id: startedCost.run.id,
     hours: { elapsed: 0, ceiling: 10, paused: 0 },
-    usd: { spent: 5, ceiling: 5 },
+    usd: { spent: 5, ceiling: 5, incomplete: true },
     quota: { paused: false, brakeOff: false, resetsAt: null, resumeAt: null, percentUsed: null },
     message: `autonomous run ${startedCost.run.id} reached its spend ceiling ($5 / $5); close it with: aether-autonomy end --outcome ceiling`,
   })

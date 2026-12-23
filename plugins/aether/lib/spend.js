@@ -605,15 +605,15 @@ function archivedPast(dirs, id, from) {
 // meter kept with no agent, read from the install whose usage holds the session. A request inside one of the `covered`
 // windows ([start, end] pairs) is left out, since a figure that holds it already counts it (R32). `complete` is false
 // when the figure can be short: a part or a summary that cannot be read, a request with no price or no recorded time,
-// or requests of the window that a prune archived. A session with no record at all reads as a whole zero.
+// or requests of the window that a prune archived. Missing usage cannot establish a measured zero.
 function leadSpendReading(dataDir, id, { from, to, covered = [], prices = loadPrices() } = {}) {
-  if (!isSessionId(id)) return { usd: 0, complete: true }
+  if (!isSessionId(id)) return { usd: 0, complete: false }
   const dirs = run.installDirs(dataDir)
   let complete = !archivedPast(dirs, id, from)
   const home = dirs.find((dir) => fs.existsSync(usageDir(dir, id)))
-  if (home === undefined) return { usd: 0, complete }
+  if (home === undefined) return { usd: 0, complete: false }
   const read = readUsageEvents(home, id, { prices })
-  if (!read.complete || read.vanished) complete = false
+  if (!read.exists || !read.complete || read.vanished) complete = false
   let usd = 0
   for (const event of read.events) {
     if (!event.lead) continue

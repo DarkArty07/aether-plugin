@@ -91,6 +91,7 @@ test('#402: status and the close read the records of the environment they are gi
   const { repo, open } = setupRuns(t, { ids: [A] })
   assert.equal(open(A, { usd: 1000 }, T0).ok, true)
   const { env, runId } = otherEnvironment(t, repo)
+  writeUsage(env.AETHER_DATA_DIR, A, [{ agents: {}, entries: [leadEntry(T0 - MIN)] }])
   const st = autonomy.status(repo.dir, { session: A, env, now: T0 + 30 * MIN })
   assert.deepEqual(st.swarms.runs, [{ run: runId, usd: 3 }])
   assert.deepEqual(st.usd, { spent: 3, ceiling: 1000 })
@@ -125,6 +126,7 @@ test('#344: requests of the window that a prune archived, or a runs.jsonl that c
     fs.mkdirSync(path.dirname(summary), { recursive: true })
     fs.writeFileSync(summary, JSON.stringify({ version: 1, session: A, writtenAt: T0, through: { usage, lanes: null }, tally: emptyTally() }))
   }
+  writeUsage(dataDir, A, [{ agents: {}, entries: [leadEntry(T0 - MIN)] }])
   write(T0 - MIN)
   assert.equal(usd().incomplete, undefined, 'requests archived before the run do not touch its figure')
   write(T0 + MIN)
@@ -142,6 +144,7 @@ test('#354: a session that handed the run over counts its Lead up to the handove
   writeUsage(dataDir, A, [{ agents: {}, entries: [leadEntry(T0 + MIN), leadEntry(T0 + 30 * MIN)] }])
   assert.equal(autonomy.continueRun(repo.dir, a.run.id, { session: B, now: T0 + 10 * MIN, dataDir }).ok, true)
   assert.deepEqual(read(a.run.id).handovers, [{ session: A, at: new Date(T0 + 10 * MIN).toISOString() }])
+  writeUsage(dataDir, B, [{ agents: {}, entries: [leadEntry(T0 + 2 * MIN)] }])
   const st = autonomy.status(repo.dir, { session: B, dataDir, now: T0 + HOUR })
   assert.deepEqual(st.usd, { spent: ONE_REQUEST, ceiling: 1000 })
 })
@@ -221,4 +224,25 @@ test('#354: extend says on stderr which ceiling it left alone, with the environm
   const again = run()
   assert.deepEqual([again.code, again.out.alreadyApplied, again.out.extended.ceilings.hours], [0, true, 16])
   assert.deepEqual(stderr, ["hours not changed: the owner's message of 2026-11-16T10:05:00.000Z already changed it\n"])
+})
+
+test('#344: an unmetered background session cannot claim a measured zero', (t) => {
+  const { repo, open, dataDir } = setupRuns(t, { ids: [A] })
+  open(A, { usd: 1000 }, T0)
+  const opts = { session: A, dataDir, now: T0 + 24 * HOUR }
+  const st = autonomy.status(repo.dir, opts)
+  assert.deepEqual(st.usd, { spent: 0, ceiling: 1000, incomplete: true })
+  assert.equal(autonomy.end(repo.dir, 'done', opts).spendTotals.incomplete, true)
+})
+
+test('#354: A to B to A excludes calls made by the idle session in each interval', (t) => {
+  const { repo, open, dataDir } = setupRuns(t, { ids: [A, B] })
+  const a = open(A, { usd: 1000 }, T0)
+  const entries = [1, 11, 21].map((m) => leadEntry(T0 + m * MIN))
+  for (const session of [A, B]) writeUsage(dataDir, session, [{ agents: {}, entries }])
+  for (const [session, minute] of [[B, 10], [A, 20]]) {
+    assert.equal(autonomy.continueRun(repo.dir, a.run.id, { session, dataDir, now: T0 + minute * MIN }).ok, true)
+  }
+  assert.deepEqual(autonomy.status(repo.dir, { session: A, dataDir, now: T0 + HOUR }).usd,
+    { spent: 3 * ONE_REQUEST, ceiling: 1000 })
 })

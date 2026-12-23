@@ -1578,15 +1578,33 @@ function spendSplitOf(entries, swarms, dedupedSwarmUsd, leadMeasuredUsd) {
   return { seats: round2(seats), lead: round2(lead), spent: round2(seats + lead) }
 }
 
-// When `session` handed the run to another one (continueRun), in ms. Infinity while it holds the run, or when the
-// handover was not recorded (a run written before it was).
-function handedOverAt(run, session) {
-  if (session === run.session) return Infinity
-  const times = (Array.isArray(run.handovers) ? run.handovers : [])
-    .filter((handover) => isObject(handover) && handover.session === session)
-    .map((handover) => Date.parse(handover.at))
-    .filter(Number.isFinite)
-  return times.length ? Math.max(...times) : Infinity
+// Give every session only the intervals during which it held the run, even
+// when the first session resumes it later. Older runs lack handover times,
+// so their earlier sessions retain the legacy interval and an uncertainty flag.
+function leadWindows(run, from, end) {
+  const previous = Array.isArray(run.previousSessions) ? run.previousSessions : []
+  const records = Array.isArray(run.handovers) ? run.handovers : []
+  // Handovers were first stored in 1.1.2. Treat a legacy prefix as
+  // unpartitioned and keep later intervals exact.
+  const offset = previous.length - records.length
+  const times = records.map((entry) => Date.parse(entry?.at))
+  const valid = offset >= 0 && times.every((time, index) =>
+    Number.isFinite(time) && time >= (index ? times[index - 1] : from) &&
+    records[index]?.session === previous[index + offset])
+  if (!valid) return { windows: [...runSessions(run)].map((session) => ({ session, from, to: end })), incomplete: true }
+  const windows = []
+  let start = from
+  for (let i = 0; i < records.length && start <= end; i++) {
+    const at = times[i]
+    windows.push({ session: records[i].session, from: start, to: Math.min(at, end) })
+    start = at + 1
+  }
+  if (run.session && start <= end) windows.push({ session: run.session, from: start, to: end })
+  const known = new Set(windows.map((item) => item.session))
+  for (const session of new Set(previous.slice(0, offset))) {
+    if (session && !known.has(session)) windows.push({ session, from, to: Math.min(times[0] ?? end, end) })
+  }
+  return { windows, incomplete: offset > 0 || !run.session || Boolean(run.unattributedBefore) }
 }
 
 // The Lead's measured spend of the run (R32): the list-price figure of the requests the Lead made in the run's
@@ -1595,14 +1613,14 @@ function handedOverAt(run, session) {
 // to its handover only. No session, no figure. A reading that fails or has a gap makes the figure incomplete and never
 // throws, so status, the gates and the close keep working.
 function leadMeasured(run, dataDir, now, swarmWindows) {
-  const from = Date.parse(run.started)
+  const from = Math.max(Date.parse(run.started), Date.parse(run.unattributedBefore) || 0)
   const end = run.ended ? Date.parse(run.ended) : now
   let usd = 0
-  let incomplete = false
-  for (const session of runSessions(run)) {
+  let { windows, incomplete } = leadWindows(run, from, end)
+  for (const { session, from: start, to } of windows) {
+    if (to < start) continue
     try {
-      const to = Math.min(end, handedOverAt(run, session))
-      const reading = leadSpendReading(dataDir, session, { from, to, covered: swarmWindows })
+      const reading = leadSpendReading(dataDir, session, { from: start, to, covered: swarmWindows })
       usd += reading.usd
       if (!reading.complete) incomplete = true
     } catch {
