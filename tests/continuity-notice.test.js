@@ -181,3 +181,16 @@ test('R7: notice runs no git fetch', (t) => {
   assert.ok(log.includes('rev-parse'), log)
   assert.ok(!/\bfetch\b/.test(log), log)
 })
+
+test('R7: origin/HEAD excludes its local branch even when that branch is ahead', (t) => {
+  const w = world(t)
+  w.repo.git('update-ref', 'refs/remotes/origin/trunk', 'HEAD')
+  w.repo.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk')
+  w.repo.git('switch', '-q', '-c', 'trunk')
+  commitFile(w.repo, 'local.txt')
+  w.repo.git('branch', 'feat/other')
+  w.put({ branch: 'feature/x' })
+  const work = workLine(w)
+  assert.match(work, /feat\/other/)
+  assert.doesNotMatch(work, /trunk/)
+})

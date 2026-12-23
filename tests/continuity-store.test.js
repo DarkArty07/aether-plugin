@@ -132,3 +132,20 @@ test('pruneNotes deletes notes of more than 30 days and of merged work with a ne
   assert.deepEqual(store.pruneNotes(alone, { cwd: repo.dir, now }), [], 'the only note of the project stays')
   assert.deepEqual(store.pruneNotes(path.join(alone, 'missing'), { cwd: repo.dir, now }), [])
 })
+
+for (const branch of ['master', 'main', 'trunk']) {
+  test('pruneNotes uses origin/' + branch + ' ahead of stale local main and preserves the default branch', (t) => {
+    const repo = makeRepo(t)
+    repo.git('switch', '-q', '-c', 'feat/done')
+    repo.git('commit', '-q', '--allow-empty', '-m', 'upstream')
+    const commit = repo.git('rev-parse', 'HEAD')
+    repo.git('update-ref', 'refs/remotes/origin/' + branch, commit)
+    if (branch === 'trunk') repo.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk')
+    const dir = tempDir(t)
+    const now = Date.now()
+    store.writeNote(dir, { session: 'default', commit, branch, updatedAt: now - 2 })
+    store.writeNote(dir, { session: 'done', commit, branch: 'feat/done', updatedAt: now - 1 })
+    store.writeNote(dir, { session: 'new', updatedAt: now })
+    assert.deepEqual(store.pruneNotes(dir, { cwd: repo.dir, now }), ['done'])
+  })
+}

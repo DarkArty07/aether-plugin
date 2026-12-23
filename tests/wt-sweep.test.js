@@ -272,11 +272,15 @@ test('R17: isDelegateRunGraph is told by shape: a swarm graph, a graph with plan
   assert.equal(isDelegateRunGraph(undefined), false)
 })
 
-test('R17: a run with an unreadable graph.json is cleaned without an abandoned record and without throwing', (t) => {
+test('R17: an unreadable graph.json preserves unverified work and leaves no abandoned record', (t) => {
   const { sweepStale } = require('../plugins/aether/lib/worktrees.js')
   const data = tempDir(t, 'aether-data-')
-  const { repo } = delegateRun(t, '{ not json')
+  const { repo, worktree } = delegateRun(t, '{ not json')
+  const unsaved = path.join(worktree, 'unsaved.txt')
+  writeAt(unsaved, 'recover this')
+  ageTree(path.dirname(worktree), 30)
   assert.doesNotThrow(() => sweepStale(repo.dir, { now: Date.now(), dataDir: data }))
+  assert.equal(fs.readFileSync(unsaved, 'utf8'), 'recover this')
   assert.equal(records(data).some((line) => line.status === 'abandoned'), false)
 })
 
@@ -340,4 +344,32 @@ test('a swarm run with no sign of life and no pause is still recorded abandoned'
   const data = tempDir(t, 'aether-data-')
   sweepStale(repo.dir, { now: Date.now(), dataDir: data })
   assert.deepEqual(records(data).map((line) => [line.runId, line.status]), [[args.runId, 'abandoned']])
+})
+
+test('R18: usage of a relaunch protects an otherwise stale swarm', (t) => {
+  const { sweepStale } = require('../plugins/aether/lib/worktrees.js')
+  const { repo, args, one } = unit(t)
+  const data = tempDir(t)
+  writeAt(path.join(args.runDir, 'state.json'), JSON.stringify({ session: 'first', sessions: ['first', 'new'] }))
+  ageRun(args, 30)
+  writeAt(path.join(data, 'usage', 'new', 'part.json'), '{}')
+  assert.deepEqual(sweepStale(repo.dir, { dataDir: data }), { swept: [] })
+  assert.equal(fs.existsSync(one.path), true)
+  assert.deepEqual(records(data), [])
+})
+
+test('R19: preserved patches record the interruption only once across repeated sweeps', (t) => {
+  const { sweepStale } = require('../plugins/aether/lib/worktrees.js')
+  const repo = makeRepo(t)
+  const args = compile(repo, plan([task(1)]))
+  const data = tempDir(t)
+  const patch = path.join(args.runDir, 'patches', 'task-1.patch')
+  writeAt(path.join(args.runDir, 'saved.json'), '{}')
+  writeAt(patch, 'unfinished')
+  for (const now of [Date.now(), Date.now() + 3600000]) {
+    ageRun(args, 30)
+    assert.deepEqual(sweepStale(repo.dir, { now, dataDir: data }), { swept: [] })
+    assert.equal(fs.readFileSync(patch, 'utf8'), 'unfinished')
+  }
+  assert.deepEqual(records(data).map((r) => r.status), ['paused'])
 })
