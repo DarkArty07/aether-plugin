@@ -37,7 +37,10 @@ function metadata(root) {
   const bootstrap = digest(parts.map((p) => p.context).join(''))
   return {
     suite: suiteDigest(), version: manifest.version, revision: git('rev-parse', 'HEAD'), dirty: !!git('status', '--porcelain', '--', '.'),
+    // The marker still authenticates the exact bytes delivered, including part headings and paths.
+    // Compare the rule source before path expansion, independent of the checkout and part boundaries.
     bootstrap, parts: parts.length,
+    bootstrapRules: digest(read(path.join(source, 'skills/using-aether/SKILL.md')).replace(/^---\n[\s\S]*?\n---\n/, '').trim()),
   }
 }
 
@@ -140,7 +143,8 @@ function reachedCap(response, sessionBudgetUsd) {
 const sanitize = (value) => value.replace(/[^A-Za-z0-9]/g, '-')
 function projectFolder(configDir, cwd) {
   const name = sanitize(cwd)
-  if (!name.startsWith(sanitize(os.tmpdir()) + '-lead-eval-')) return null
+  if (path.basename(cwd) !== 'repo' || path.dirname(path.dirname(cwd)) !== os.tmpdir() ||
+    !/^lead-eval-[a-zA-Z0-9]+$/.test(path.basename(path.dirname(cwd)))) return null
   return path.join(configDir, 'projects', name)
 }
 

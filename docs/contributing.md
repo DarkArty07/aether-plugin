@@ -47,6 +47,8 @@ A run spends the account's plan or API credit, and its results go to a `results/
 
 #### The Lead Eval
 
+Compare `bootstrapRules` across checkouts to identify the Lead's instructions before path substitution. `bootstrap` still checks the exact parts that a session received, including local paths. Older reports only have the latter.
+
 `scripts/lead-eval.js` evaluates Aether mode itself, which the suite above cannot start (spec 063). It is a development script: the installed plugin never loads it. Each case runs in a new temporary repository, once per model and repetition, and is graded on three separate questions: which route the Lead took (direct, delegate, swarm, fix, clarify or local), who did the core work (the Lead's own calls are told apart from its agents'), and whether the delivery is right.
 
 - `node scripts/lead-eval.js list [--split pilot|holdout]` lists the cases: twelve `pilot` cases, two per category (direct work, research, implementation, escalation, swarm, exceptions), for tuning the rules, and six `holdout` cases that stay out of the tuning until a candidate is chosen.

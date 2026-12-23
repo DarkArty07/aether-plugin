@@ -775,6 +775,8 @@ test('projectFolder names the case folder under the config dir, and nothing outs
   assert.match(name, /^-.*-lead-eval-abc-repo$/)
   assert.equal(projectFolder('/cfg', cwd), path.join('/cfg', 'projects', name))
   assert.equal(projectFolder('/cfg', '/home/x/repo'), null)
+  assert.equal(projectFolder('/cfg', path.join(os.tmpdir(), 'lead-eval-abc', 'other', 'repo')), null)
+  assert.equal(projectFolder('/cfg', path.join(os.tmpdir(), 'lead-eval-abc', 'notes')), null)
   assert.equal(projectFolder('/cfg', path.join(os.tmpdir(), 'other-abc', 'repo')), null)
 })
 
@@ -804,4 +806,20 @@ test('runCase leaves no case folder in the config dir, whether the row is valid 
     stub(t, { lines: ['not json'], play: writeCaseFolder }).invoke)
   assert.equal(bad.reason, 'invalid-stream')
   assert.equal(fs.existsSync(made), false)
+})
+
+test('the Eval identifies the same rules under a different root and checks the exact delivered bootstrap separately (#379)', (t) => {
+  const copy = tempDir(t)
+  execFileSync('git', ['init', '-q', copy])
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '--allow-empty', '-qm', 'test'], { cwd: copy })
+  for (const dir of ['lib', '.claude-plugin', 'config']) fs.symlinkSync(path.join(pluginRoot, dir), path.join(copy, dir), 'dir')
+  const skill = 'skills/using-aether/SKILL.md'
+  fs.mkdirSync(path.dirname(path.join(copy, skill)), { recursive: true })
+  fs.copyFileSync(path.join(pluginRoot, skill), path.join(copy, skill))
+  const original = metadata(pluginRoot)
+  assert.notEqual(metadata(copy).bootstrap, original.bootstrap)
+  assert.match(original.bootstrapRules, /^[a-f0-9]{64}$/)
+  assert.equal(metadata(copy).bootstrapRules, original.bootstrapRules)
+  fs.appendFileSync(path.join(copy, skill), '\nAdditional rule.\n')
+  assert.notEqual(metadata(copy).bootstrapRules, original.bootstrapRules)
 })
