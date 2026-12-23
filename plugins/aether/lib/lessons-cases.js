@@ -8,7 +8,7 @@
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
-const { isObject, isText, readTextOrEmpty } = require('./common.js')
+const { escapeRegExp, isObject, isText, readTextOrEmpty } = require('./common.js')
 const { normalizePattern } = require('./globs.js')
 
 const CASES_FILE = path.join('.aether', 'lessons-cases.jsonl')
@@ -28,8 +28,6 @@ function normalizeRule(text) {
     .trim()
     .replace(/\s+/g, ' ')
 }
-
-const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 function stripRoots(text, roots) {
   let out = String(text ?? '')

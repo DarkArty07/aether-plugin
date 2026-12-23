@@ -165,7 +165,7 @@ Run `aether-report --spend --session "$CLAUDE_CODE_SESSION_ID" --line` and write
 
 Include `aether-report --skills --line` in the closing report.
 
-Before closing, in the worktree: `aether-lessons ingest` previews cases; `aether-lessons recurrences` checks pending findings: silence is not success; `case merge|split`; `ingest --keep <id>` keeps a rule; to reword, one `aether-lessons record --rule '<rule>' --case <cas-id> --job <job>... --scope <scope>`, then `ingest --drop <cas-id>`; `case link <cas-id> --issue <n>` links an issue; `case close <cas-id>` closes it. Commit `.agents/lessons.jsonl`; promote lessons (`aether-lessons candidates`, `aether-lessons promote`) to a project skill or `AGENTS.md`. Use `aether-memory path` to locate shared memory, `show` to read it, `init-owner` to initialize it and `link` to connect it.
+In the worktree before closing, preview cases with `aether-lessons ingest`. Check `aether-lessons recurrences` while pending, as silence is not success. Use `case merge|split`, `case link <cas-id> --issue <n>`, `case close <cas-id>`. Run `ingest --keep <id>` or `ingest --drop <id>`. To reword, first `aether-lessons record --rule '<rule>' --case <cas-id> --job <job>... --scope <scope>`, then `ingest --drop <cas-id>`. Commit `.agents/lessons.jsonl`. Use `aether-lessons candidates` and `aether-lessons promote` for skills or `AGENTS.md`. Memory uses `aether-memory path`, `show`, `init-owner` and `link`.
 
 After taking work to `main`, `cd` out and run `aether-wt hygiene`; report it.
 

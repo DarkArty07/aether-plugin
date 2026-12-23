@@ -461,3 +461,8 @@ test('a second merge never names the original cause of an earlier split', (t) =>
   const kept = cases.readCaseEvents(repo.dir).find(e => e.event === 'kept')
   assert.ok(kept && !kept.keys.includes(cases.causeKey({ scope: ['src/a.js'], rule: 'Failure K' })))
 })
+
+test('line changes in a .fish file keep the same lesson', () => {
+  const key = line => cases.causeKey({ rule: 'Check src/run.fish:' + line, scope: ['src/run.fish'] })
+  assert.equal(key(11), key(15))
+})

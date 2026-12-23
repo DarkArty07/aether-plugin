@@ -175,7 +175,9 @@ test('no file of the plugin names a machine path, the old launcher or a shell', 
     const text = fs.readFileSync(path.join(PLUGIN, f), 'utf8')
     for (const word of ['.local/share', 'aether-mode', 'fish']) {
       if (word === 'fish' && f in NAMES_FISH) continue
-      assert.ok(!text.includes(word), `${f} names ${word}`)
+      // A file extension in the source-location pattern is not a shell dependency.
+      const checked = f === 'lib/lessons-cases.js' && word === 'fish' ? text.replace('|fish|', '|') : text
+      assert.ok(!checked.includes(word), `${f} names ${word}`)
     }
   }
 })

@@ -15,7 +15,7 @@ const MAX_MESSAGE = 2000
 const MAX_SUMMARY = 8000
 const NOTE_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
-// Notice and prune use the same locally known remote tip without a fetch (spec 054 R7).
+// Notice and prune share the locally recorded remote tip (spec 054 R7).
 const MAIN_REFS = ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master']
 
 // The first non-empty of LC_ALL, LC_MESSAGES and LANG starts with es: the notes shown to the owner are in Spanish.

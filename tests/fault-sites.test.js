@@ -24,7 +24,10 @@ const SOURCES = {
 // is recorded as register.brake-settings-recheck and the resume goes on.
 // The Bash hook for #421 shares register.on-tool-call with the Agent hook.
 // Its fallback forwards the command without recording any of its arguments.
-const CATCH_LINES = { 'register.js': 35, 'delegate.mjs': 5, 'quota-brake.mjs': 1 }
+// runAnswering (#354) passes a held stop through and rethrows the original
+// stream error. It absorbs no error and never records an incomplete answer.
+// tests/delegate-mod.test.js checks the chunk, the same error and no write.
+const CATCH_LINES = { 'register.js': 35, 'delegate.mjs': 6, 'quota-brake.mjs': 1 }
 
 test('every real catch of the audit names its source (R1)', () => {
   for (const [file, sources] of Object.entries(SOURCES)) {
