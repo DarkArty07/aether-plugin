@@ -227,7 +227,7 @@ test('a read-only delegate on Claude goes through the model, and its last answer
   expect(run.argv.slice(run.argv.indexOf('--session'), run.argv.indexOf('--task'))).toEqual(['--session', 's1', '--stop-reason', 'end_turn'])
   expect(run.argv.slice(run.argv.indexOf('--task'), -1)).toEqual(['--task', 't1', '--attempt', '1', '--input'])
   expect(answerText(run, writes)).toBe('found it')
-  expect(run.init.timeoutMs).toBeLessThanOrEqual(15000)
+  expect(run.init.timeoutMs).toBeLessThanOrEqual(30000)
 })
 
 test('a read-only answer the turn cut off records its stop reason, while end_turn keeps its argv', async ($, on) => {
@@ -289,7 +289,7 @@ test('the rescue of an editing external delegate records the end of its attempt 
   expect(answered.length).toBe(1)
   expect(answered[0].argv.slice(answered[0].argv.indexOf('--task'), -1)).toEqual(['--task', 't1', '--attempt', '1', '--input'])
   expect(answerText(answered[0], writes)).toBe('from the model')
-  expect(answered[0].init.timeoutMs).toBeLessThanOrEqual(15000)
+  expect(answered[0].init.timeoutMs).toBeLessThanOrEqual(30000)
 })
 
 test('a failed external end with a reason yields its line as a text chunk before the stop, and the record keeps the model answer', async ($, on) => {
@@ -564,6 +564,36 @@ test('an answer that cannot be written for real appears in the result text the L
     { kind: 'text', index: 1, text: ANSWER_WRITE_FAILED },
     { kind: 'stop', stopReason: 'end_turn', usage: null },
   ])
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const fault = writes.find((w) => w.path.includes('/observe/faults/'))
+  expect(JSON.parse(fault!.text).faults).toEqual([{ time: 1000, source: 'delegate.answer', class: 'write-failed', kind: 'Error' }])
+})
+
+test('#326: an answer that ran out of time is sent once, and the Lead is told it may or may not be recorded', async ($, on) => {
+  const notice = 'Aether: recording the answer of this delegate did not finish in 30 s (handler-timeout); it may or may not be recorded, so check with aether-delegate verdict.'
+  const { runs, writes, toolCalls } = stubs(on, {
+    verbs: { begin: [{ ...PLAN, answerOf: { task: 't1', attempt: 1 } }], answer: [() => ({ deny: '$.process.run(node) aborted: still running after 30000ms' })] },
+    replies: [{ answer: 'found it', stopReason: 'end_turn' }],
+  })
+  await call($, 'AETHER-TASK: t1\nAnswer this.')
+  const spawned = await spawn($, toolCalls[0].prompt)
+  const last = await step($, { index: 1, agentId: spawned.agentId })
+  expect(runs.filter((r) => r.argv[2] === 'answer').length).toBe(1)
+  expect(last.result.answer).toBe(`found it\n\n${notice}`)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const fault = writes.find((w) => w.path.includes('/observe/faults/'))
+  expect(JSON.parse(fault!.text).faults.map((f) => [f.source, f.class])).toEqual([['delegate.answer', 'handler-timeout']])
+})
+
+test('#326: a bin that answers recorded: false is told to the Lead and recorded as write-failed', async ($, on) => {
+  const { writes, toolCalls } = stubs(on, {
+    verbs: { begin: [{ ...PLAN, answerOf: { task: 't1', attempt: 1 } }], answer: [{ recorded: false }] },
+    replies: [{ answer: 'found it', stopReason: 'end_turn' }],
+  })
+  await call($, 'AETHER-TASK: t1\nAnswer this.')
+  const spawned = await spawn($, toolCalls[0].prompt)
+  const last = await step($, { index: 1, agentId: spawned.agentId })
+  expect(last.result.answer).toBe(`found it\n\n${ANSWER_WRITE_FAILED}`)
   await new Promise((resolve) => setTimeout(resolve, 0))
   const fault = writes.find((w) => w.path.includes('/observe/faults/'))
   expect(JSON.parse(fault!.text).faults).toEqual([{ time: 1000, source: 'delegate.answer', class: 'write-failed' }])

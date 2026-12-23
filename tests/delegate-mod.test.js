@@ -23,18 +23,26 @@ const PLAN = { id: 't1', skip: false, step: 'haiku', kind: 'first', attempt: 1, 
 const EXTERNAL = { id: 't1', edits: true, timeoutMs: 570000, pin: null }
 
 // `verbs` answers each verb (argv[2]) from a queue. Every `wait` that says { done: false } moves the clock 540 s.
-function make(verbs) {
+// `answerWriteErrors` are thrown, one each, by the writes of an answer file.
+function make(verbs, { answerWriteErrors = [] } = {}) {
   const calls = { runs: [], writes: [] }
   const queues = Object.fromEntries(Object.entries(verbs).map(([verb, list]) => [verb, [...list]]))
   const state = { now: 1000 }
+  const writeErrors = [...answerWriteErrors]
   const $ = {
     clock: { now: async () => state.now },
-    fs: { write: async (file, text) => { calls.writes.push({ file, text }) } },
+    fs: {
+      write: async (file, text) => {
+        if (file.includes('/delegates/answers/') && writeErrors.length > 0) throw writeErrors.shift()
+        calls.writes.push({ file, text })
+      },
+    },
     process: {
       run: async (argv, init) => {
         calls.runs.push({ argv, init })
         const next = queues[argv[2]]?.shift()
         if (next === undefined) throw new Error(`no answer for ${argv[2]}`)
+        if (typeof next === 'function') return next(state)
         if (next instanceof Error) throw next
         if (argv[2] === 'wait' && next.done === false) state.now += 540000
         return out(next)
@@ -369,7 +377,8 @@ test('a read-only delegate on Claude goes through the model untouched, and its l
   assert.deepEqual(run.argv.slice(run.argv.indexOf('--session'), run.argv.indexOf('--task')), ['--session', 's1', '--stop-reason', 'end_turn'])
   assert.deepEqual(run.argv.slice(run.argv.indexOf('--task'), -1), ['--task', 't1', '--attempt', '1', '--input'])
   assert.equal(answerText(run, calls), 'found it')
-  assert.ok(run.init.timeoutMs <= 15000)
+  // Above the two waits for the log's lock that answer may make (10 s each), and bounded.
+  assert.ok(run.init.timeoutMs > 20000 && run.init.timeoutMs <= 30000)
 })
 
 test('a read-only answer the turn cut off records its stop reason, while end_turn keeps its argv (defect 045)', async () => {
@@ -414,6 +423,143 @@ test('a failing answer record never breaks the step of a read-only delegate on C
   const { result } = await collect(delegates.step($, { index: 3, agentId: 'agent-1', turnId: 't' }, async function* () { return { answer: 'found it', stopReason: 'end_turn' } }, CTX))
   // The step goes on, and the Lead is told that the answer was not recorded (R10).
   assert.equal(result.answer, `found it\n\n${ANSWER_WRITE_FAILED}`)
+})
+
+const UNCONFIRMED = 'Aether: recording the answer of this delegate did not finish in 30 s (handler-timeout); it may or may not be recorded, so check with aether-delegate verdict.'
+const systemError = (code, text = 'ZEBRA') => Object.assign(new Error(`${code}: ${text}`), { code })
+const CLAUDE_READER = { ...PLAN, answerOf: { task: 't1', attempt: 1 } }
+const CLAUDE_EDITOR = { ...PLAN, args: { ...PLAN.args, isolation: 'worktree' }, answerOf: { task: 't1', attempt: 1 } }
+
+// A delegate on Claude that is bound to its agent; `end` runs the step that ends its turn, and `faults` holds what it
+// reported.
+async function answering(verbs, { plan = CLAUDE_READER, answerWriteErrors } = {}) {
+  const { $, calls, state } = make({ begin: [plan], ...verbs }, { answerWriteErrors })
+  const faults = []
+  const ctx = { ...CTX, fault: (...args) => faults.push(args) }
+  const delegates = createDelegates()
+  await delegates.toolCall($, EV, recorder().next, ctx)
+  delegates.bind($, { ...EV, model: 'haiku', effort: 'high' }, 'agent-1', ctx)
+  const end = () => collect(delegates.step($, { index: 1, agentId: 'agent-1', turnId: 't' }, () => streamed({ answer: 'found it', stopReason: 'end_turn' }), ctx))
+  return { calls, faults, end, state }
+}
+
+test('a full disk under the answer file tells the Lead, reports the error, and nothing is sent or tried again (#326)', async () => {
+  const full = systemError('ENOSPC')
+  const { calls, faults, end } = await answering({ answer: [{ recorded: true }] }, { answerWriteErrors: [full, systemError('ENOSPC')] })
+  const { result, chunks } = await end()
+  assert.equal(result.answer, `found it\n\n${ANSWER_WRITE_FAILED}`)
+  assert.deepEqual(chunks.map((c) => c.kind), ['text', 'text', 'stop'])
+  assert.deepEqual(faults, [['delegate.answer', 'write-failed', full]])
+  assert.equal(answersOf(calls).length, 0)
+  assert.equal(calls.writes.filter((w) => w.file.includes('/delegates/answers/')).length, 0, 'the write is not tried again')
+})
+
+test('a transient failure of the answer file or of the start of the bin is run again once, and nothing is reported (#326)', async () => {
+  const { calls, faults, end } = await answering({ answer: [new Error('spawn EAGAIN'), { recorded: true }] }, { answerWriteErrors: [systemError('EMFILE')] })
+  const { result } = await end()
+  assert.equal(result.answer, 'found it')
+  assert.deepEqual(faults, [])
+  const runs = answersOf(calls)
+  assert.equal(runs.length, 2)
+  assert.deepEqual(runs[0].argv, runs[1].argv, 'the same answer file is sent')
+  assert.equal(answerText(runs[1], calls), 'found it')
+})
+
+test('a run that ended is never run again, whatever it printed: a printed EAGAIN is no failed start (#326)', async () => {
+  const garbled = () => ({ exitCode: 0, stdout: 'EAGAIN: not a JSON line\n', stderr: '' })
+  const failed = () => ({ exitCode: 1, stdout: '{"error":"EAGAIN"}\n', stderr: '' })
+  for (const output of [garbled, failed]) {
+    const { calls, faults, end } = await answering({ answer: [output, { recorded: true }] })
+    assert.equal((await end()).result.answer, `found it\n\n${ANSWER_WRITE_FAILED}`)
+    assert.equal(answersOf(calls).length, 1)
+    assert.equal(faults.length, 1)
+  }
+})
+
+test('a start that keeps failing is reported after one retry', async () => {
+  const { calls, faults, end } = await answering({ answer: [new Error('spawn EAGAIN'), new Error('spawn EAGAIN'), { recorded: true }] })
+  assert.equal((await end()).result.answer, `found it\n\n${ANSWER_WRITE_FAILED}`)
+  assert.equal(answersOf(calls).length, 2)
+  assert.deepEqual(faults.map((f) => f.slice(0, 2)), [['delegate.answer', 'write-failed']])
+})
+
+test('a record that ran out of time is not sent again, and the Lead is told it may or may not be there (#326)', async () => {
+  const stopped = new Error('$.process.run(node) aborted: still running after 30000ms')
+  // The engine says it, or the call took the whole limit.
+  const slow = (state) => { state.now += 30000; throw new Error('killed') }
+  for (const failure of [stopped, slow]) {
+    const { calls, faults, end } = await answering({ answer: [failure, { recorded: true }] })
+    const { result, chunks } = await end()
+    assert.equal(result.answer, `found it\n\n${UNCONFIRMED}`)
+    assert.deepEqual(chunks.at(-2), { kind: 'text', index: 1, text: UNCONFIRMED })
+    assert.equal(answersOf(calls).length, 1, 'the line may be in the log already: it is never sent twice')
+    assert.deepEqual(faults.map((f) => f.slice(0, 2)), [['delegate.answer', 'handler-timeout']])
+  }
+})
+
+test('a bin that answers recorded: false is not silent, except for the second end of an editing attempt (#326)', async () => {
+  const reader = await answering({ answer: [{ recorded: false }] })
+  assert.equal((await reader.end()).result.answer, `found it\n\n${ANSWER_WRITE_FAILED}`)
+  // Nothing was thrown, so the fault carries no error.
+  assert.deepEqual(reader.faults, [['delegate.answer', 'write-failed']])
+  // The `ended` line of an editing attempt is written once: a later end of the same agent writes nothing, which is fine.
+  const editor = await answering({ answer: [{ recorded: true }, { recorded: false }] }, { plan: CLAUDE_EDITOR })
+  assert.equal((await editor.end()).result.answer, 'found it')
+  assert.equal((await editor.end()).result.answer, 'found it')
+  assert.deepEqual(editor.faults, [])
+  // A first end that writes nothing is a failure, editing or not.
+  const lost = await answering({ answer: [{ recorded: false }] }, { plan: CLAUDE_EDITOR })
+  assert.equal((await lost.end()).result.answer, `found it\n\n${ANSWER_WRITE_FAILED}`)
+  assert.equal(lost.faults.length, 1)
+})
+
+// The real bin with a data directory of its own, and a $ whose writes and processes are real.
+function realBin(t, session) {
+  const repo = makeRepo(t)
+  const dataDir = tempDir(t, 'aether-e2e-answer-')
+  fs.mkdirSync(path.join(dataDir, 'sessions'), { recursive: true })
+  fs.writeFileSync(path.join(dataDir, 'sessions', `${session}.delegate.json`), JSON.stringify({ lanes: false, harnesses: [], deadlines: { quotaMs: 1 } }))
+  const env = { ...process.env, AETHER_DATA_DIR: dataDir, AETHER_LANES_CONFIG: NO_LANES_CONFIG }
+  const run = (argv, init = {}) => {
+    const r = spawnSync(argv[0], argv.slice(1), { cwd: (init && init.cwd) || repo.dir, env, encoding: 'utf8', timeout: (init && init.timeoutMs) || 30000 })
+    return { exitCode: r.status ?? 1, stdout: r.stdout || '', stderr: r.stderr || '' }
+  }
+  const $ = {
+    clock: { now: async () => Date.now() },
+    fs: { write: async (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text, 'utf8') } },
+    process: { run: async (argv, init) => run(argv, init) },
+  }
+  return { repo, dataDir, run, $ }
+}
+
+test('with the real aether-delegate, a log that refuses the write reaches the Lead as a notice (#326)', { skip: process.getuid?.() === 0 && 'root ignores file modes' }, async (t) => {
+  const { dataDir, $ } = realBin(t, 's-full')
+  const faults = []
+  const ctx = { session: 's-full', dataDir, root: PLUGIN, fault: (...args) => faults.push(args) }
+  const delegates = createDelegates()
+  const brief = 'AETHER-TASK: t-full\nRead the tree and say what is in it.'
+  const seen = []
+  await delegates.toolCall($, { subagent_type: 'general-purpose', description: 'e2e', prompt: brief }, async (event) => (seen.push(event), {}), ctx)
+  delegates.bind($, seen[0], 'agent-1', ctx)
+  const logFile = path.join(dataDir, 'delegates', 'log.jsonl')
+  fs.chmodSync(logFile, 0o444)
+  // The mode is put back here: the data directory is removed before any later hook of the test would run.
+  const { result } = await collect(delegates.step($, { index: 1, agentId: 'agent-1', turnId: 't' }, () => streamed({ answer: 'found it', stopReason: 'end_turn' }), ctx))
+    .finally(() => fs.chmodSync(logFile, 0o644))
+  assert.equal(result.answer, `found it\n\n${ANSWER_WRITE_FAILED}`)
+  assert.deepEqual(faults, [['delegate.answer', 'write-failed']])
+  const kinds = fs.readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line).kind)
+  assert.deepEqual(kinds, ['launch'], 'the answer is not in the log')
+})
+
+test('the real aether-delegate takes an answer that starts with --- as the value of --text (#326, hypothesis a)', (t) => {
+  const { dataDir, run } = realBin(t, 's-text')
+  const bin = [process.execPath, path.join(PLUGIN, 'bin', 'aether-delegate')]
+  const text = '---\n\n--attempt 9 is part of the answer'
+  const out = run([...bin, 'answer', '--session', 's-text', '--task', 't-text', '--attempt', '1', '--text', text])
+  assert.deepEqual(JSON.parse(out.stdout.trim()), { recorded: true })
+  const lines = fs.readFileSync(path.join(dataDir, 'delegates', 'log.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  assert.deepEqual(lines.map((l) => [l.kind, l.attempt, l.text]), [['answer', 1, text]])
 })
 
 test('a later step of the same agent is never taken over', async () => {

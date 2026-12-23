@@ -19,7 +19,9 @@
 // the model's step that ends the turn then yields one line naming the attempt that did not deliver, as a text chunk
 // before its stop. Every later step of an
 // `external` agent and every step of an `answerOf` agent goes through the model unchanged, and the last one records
-// its end with `aether-delegate answer`: read-only answers are checked by `verdict` (R6).
+// its end with `aether-delegate answer`: read-only answers are checked by `verdict` (R6). When the answer cannot be
+// recorded, the Lead is told on the answer it gets. The record is run again only when nothing could have been written
+// (the answer file, or a start of the bin that never happened), so no answer is ever sent twice.
 //
 // A skipped `begin` (`skip: true`) leaves the call as the Lead made it. A `begin` that times out denies the call: it does
 // not run outside the ladder, and the Lead is asked to launch the task again. A failed `begin` (an exception, a non-zero
@@ -32,16 +34,21 @@
 // of those calls, spelled there, and never $ itself. No model is asked here.
 
 import { waitSteps, heartbeatText } from './delegate-wait.mjs'
+import { retryTransient } from './fault-trace.mjs'
 
 const DELEGATE_BIN = 'aether-delegate'
 // begin may ask for the quota of a pair before it answers.
 const BEGIN_TIMEOUT_MS = 25000
 // start launches the run in a process of its own and returns at once.
 const START_TIMEOUT_MS = 15000
-// answer appends one line to the log. The log keeps the text up to its own limit (delegate-log.js MAX_TEXT).
-const ANSWER_TIMEOUT_MS = 15000
+// answer appends a line to the log and, for a read-only task, checks the work and writes its verdict: it takes the log's
+// lock twice, waiting up to 10 s each time (delegate-log.js LOCK_OPTIONS), and reads git. A shorter limit kills a run
+// that was about to succeed. The log keeps the text up to its own limit (delegate-log.js MAX_TEXT).
+const ANSWER_TIMEOUT_MS = 30000
 // The line the Lead gets when the answer could not be recorded.
 const ANSWER_WRITE_FAILED = 'Aether: the answer of this delegate could not be recorded (write-failed); aether-delegate verdict finds no answer for this attempt.'
+// The line it gets when the record ran out of time: the bin was stopped, and the line may or may not be in the log.
+const ANSWER_UNCONFIRMED = `Aether: recording the answer of this delegate did not finish in ${ANSWER_TIMEOUT_MS / 1000} s (handler-timeout); it may or may not be recorded, so check with aether-delegate verdict.`
 // The deny of a call whose begin ran out of time: the Agent call does not run outside the ladder.
 const BEGIN_TIMEOUT_DENY = `aether-delegate begin did not finish in ${BEGIN_TIMEOUT_MS / 1000} s under load; launch the same task again.`
 // The Agent call's fields the plan reads; only the defined ones are written.
@@ -59,11 +66,16 @@ function lastJsonLine(stdout) {
   return value
 }
 
-async function delegate($, ctx, args, timeoutMs) {
-  const out = await $.process.run(['node', `${ctx.root}/bin/${DELEGATE_BIN}`, ...args], { timeoutMs })
-  if (!out || out.exitCode !== 0) throw new Error(`${DELEGATE_BIN} ${args[0]} exited ${out ? out.exitCode : 'without a result'}`)
+// The process of one verb. It rejects only when the process did not run to an end: it never started, or it was stopped.
+const runBin = ($, ctx, args, timeoutMs) => $.process.run(['node', `${ctx.root}/bin/${DELEGATE_BIN}`, ...args], { timeoutMs })
+
+// The line the verb's run printed, or an error when it failed.
+function lineOf(out, verb) {
+  if (!out || out.exitCode !== 0) throw new Error(`${DELEGATE_BIN} ${verb} exited ${out ? out.exitCode : 'without a result'}`)
   return lastJsonLine(out.stdout)
 }
+
+const delegate = async ($, ctx, args, timeoutMs) => lineOf(await runBin($, ctx, args, timeoutMs), args[0])
 
 // What a plan puts on the call, or null when it puts nothing: the model and effort of the step, and the prompt and
 // isolation when the plan carries them.
@@ -82,13 +94,58 @@ let answersWritten = 0
 async function answerFileOf($, ctx, text) {
   answersWritten += 1
   const file = `${ctx.dataDir}/delegates/answers/${await $.clock.now()}-${answersWritten}.json`
-  await $.fs.write(file, JSON.stringify({ text }))
+  const body = JSON.stringify({ text })
+  // The file is written whole, so writing it again is safe.
+  await retryTransient(() => $.fs.write(file, body))
   return file
 }
 
 const notesOf = (plan) => (Array.isArray(plan.notes) ? plan.notes.filter(isText) : [])
 
 const nowOf = ($) => Promise.resolve().then(() => $.clock.now()).then((t) => (Number.isFinite(t) ? t : null), () => null)
+
+// Whether a failed call ran out of its time: the engine says it was still running, or it took the whole limit.
+const ranOutOfTime = (err, began, ended, limitMs) =>
+  /still running after/.test(String(err && err.message)) || (began !== null && ended !== null && ended - began >= limitMs)
+
+// Records the end of a delegate on Claude, its answer in a file: null when it was recorded, else { cls, thrown } for the
+// fault. The bin is run again only when its process never started (a transient code); a timeout or a failed run is not
+// repeated, since the line may be in the log already. `route.recorded` tells the second end of an editing attempt, which
+// the log keeps only once, from a write that failed: the bin answers both with recorded: false.
+async function recordAnswer($, ctx, answerOf, route, result) {
+  let began = null
+  try {
+    const file = await answerFileOf($, ctx, result.answer)
+    const args = [
+      'answer',
+      '--session',
+      ctx.session,
+      // Pass every non-empty stop reason (`end_turn` included) so only an answer
+      // with a truly unknown stop reason is held pending; spaces become underscores
+      // (the CLI takes one token).
+      ...(result.stopReason !== '' ? ['--stop-reason', result.stopReason.replace(/\s+/g, '_')] : []),
+      '--task',
+      answerOf.task,
+      '--attempt',
+      String(answerOf.attempt),
+      '--input',
+      file,
+    ]
+    began = await nowOf($)
+    // Only the start of the process is run again: what it printed is read once, whatever it says.
+    const written = lineOf(await retryTransient(() => runBin($, ctx, args, ANSWER_TIMEOUT_MS)), 'answer')
+    if (written.recorded === true) {
+      if (route !== null) route.recorded = true
+      return null
+    }
+    // An editing attempt's `ended` line is written once: a later end of the same attempt has nothing to write.
+    if (route !== null && route.edits && route.recorded) return null
+    return { cls: 'write-failed' }
+  } catch (err) {
+    const timedOut = began !== null && ranOutOfTime(err, began, await nowOf($), ANSWER_TIMEOUT_MS)
+    return { cls: timedOut ? 'handler-timeout' : 'write-failed', thrown: err }
+  }
+}
 
 function beginFailureNote(failClass, model) {
   const why = failClass === 'handler-timeout' ? 'timed out' : 'failed'
@@ -233,7 +290,7 @@ async function* runAnswering($, e, next, ctx, answerOf, route = null, seen = { t
           seen.top += 1
           yield { kind: 'text', index: seen.top, text: line }
         }
-        // Hold the ending stop until after answer recording so write-failed can be yielded as a text chunk before it.
+        // Hold the ending stop until after answer recording so its notice can be yielded as a text chunk before it.
         endingStop = chunk
         continue
       }
@@ -243,42 +300,22 @@ async function* runAnswering($, e, next, ctx, answerOf, route = null, seen = { t
     // A consumer that stops early closes the model's stream too, as yield* would.
     if (!finished) await stream.return?.()
   }
-  let writeFailed = false
+  let notice = null
   if (answerOf !== null && isObject(result) && typeof result.stopReason === 'string' && result.stopReason !== 'tool_use' && typeof result.answer === 'string') {
-    try {
-      const file = await answerFileOf($, ctx, result.answer)
-      await delegate(
-        $,
-        ctx,
-        [
-          'answer',
-          '--session',
-          ctx.session,
-          // Pass every non-empty stop reason (`end_turn` included) so only an answer
-          // with a truly unknown stop reason is held pending; spaces become underscores
-          // (the CLI takes one token).
-          ...(result.stopReason !== '' ? ['--stop-reason', result.stopReason.replace(/\s+/g, '_')] : []),
-          '--task',
-          answerOf.task,
-          '--attempt',
-          String(answerOf.attempt),
-          '--input',
-          file,
-        ],
-        ANSWER_TIMEOUT_MS,
-      )
-    } catch {
-      writeFailed = true
-      ctx.fault?.('delegate.answer', 'write-failed')
-      // The verdict finds no answer for this attempt; the notice tells the Lead so, on the answer it gets.
+    const failure = await recordAnswer($, ctx, answerOf, route, result)
+    if (failure !== null) {
+      // A fault with nothing thrown has no kind, so none is passed for it.
+      ctx.fault?.('delegate.answer', failure.cls, ...('thrown' in failure ? [failure.thrown] : []))
+      // The notice tells the Lead on the answer it gets, before it judges the attempt.
+      notice = failure.cls === 'handler-timeout' ? ANSWER_UNCONFIRMED : ANSWER_WRITE_FAILED
     }
   }
-  if (writeFailed) {
+  if (notice !== null) {
     seen.top += 1
-    yield { kind: 'text', index: seen.top, text: ANSWER_WRITE_FAILED }
+    yield { kind: 'text', index: seen.top, text: notice }
   }
   if (endingStop !== null) yield endingStop
-  const extra = [line, writeFailed ? ANSWER_WRITE_FAILED : null].filter((text) => text !== null)
+  const extra = [line, notice].filter((text) => text !== null)
   if (extra.length === 0) return result
   const body = typeof result.answer === 'string' ? result.answer : ''
   return { ...result, answer: [body, ...extra].filter((text) => text !== '').join('\n\n') }
@@ -297,8 +334,11 @@ export function createDelegates() {
     const external = isObject(plan.external) && isText(plan.external.id) ? plan.external : null
     const answerOf = isObject(plan.answerOf) && isText(plan.answerOf.task) ? plan.answerOf : null
     if (typeof prompt !== 'string' || !isText(plan.id) || (external === null && answerOf === null)) return null
-    // pair and claude name the attempt for its rescue line; rescue is the line still to put on the route's answer.
-    const routed = { id: plan.id, attempt: plan.attempt, external, answerOf, pair: external === null ? null : pairOf(external), claude: claudeOf(plan), rescue: null }
+    // An editing task works in a worktree: the plan puts that isolation on the call, or names it on the external run.
+    const edits = external?.edits === true || (isObject(plan.args) && plan.args.isolation === 'worktree')
+    // pair and claude name the attempt for its rescue line; rescue is the line still to put on the route's answer;
+    // recorded says that the end of the attempt was written once (recordAnswer).
+    const routed = { id: plan.id, attempt: plan.attempt, external, answerOf, pair: external === null ? null : pairOf(external), claude: claudeOf(plan), rescue: null, edits, recorded: false }
     const waiting = (byPrompt.get(prompt) ?? []).filter((other) => other.id !== routed.id)
     waiting.push(routed)
     byPrompt.set(prompt, waiting)
@@ -330,8 +370,7 @@ export function createDelegates() {
         const begun = await delegate($, ctx, ['begin', '--session', ctx.session, '--input', inputFile], BEGIN_TIMEOUT_MS)
         plan = begun.skip === true ? null : begun
       } catch (err) {
-        const ended = await nowOf($)
-        const timedOut = /still running after/.test(String(err && err.message)) || (began !== null && ended !== null && ended - began >= BEGIN_TIMEOUT_MS)
+        const timedOut = ranOutOfTime(err, began, await nowOf($), BEGIN_TIMEOUT_MS)
         failClass = timedOut ? 'handler-timeout' : 'handler-threw'
         ctx.fault?.('delegate.begin', failClass, err)
         plan = null

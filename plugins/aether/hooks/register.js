@@ -60,7 +60,7 @@ import { registerPanel } from './panel.jsx'
 import { registerSpend } from './spend-panel.jsx'
 import { brakePromptFor, crossingsOf, initialBrakeState, jsonFrom, noticeFromResult, notifyFor, resumePromptFor } from './quota-brake.mjs'
 import { createDelegates } from './delegate.mjs'
-import { FAULT_KINDS, errorKind, readDataDir, recordFault } from './fault-trace.mjs'
+import { codeKind, errorKind, readDataDir, recordFault, retryTransient } from './fault-trace.mjs'
 import { withoutSpawnRule } from './agent-text.mjs'
 import { NO_WORKFLOW_TEXT, NO_WORKFLOW_TITLE, workflowToolState } from './workflow-check.mjs'
 import { registerAwake } from './awake.mjs'
@@ -78,18 +78,6 @@ const TIMED_OUT = 124
 const ANSWERED = 'answered'
 // What node prints when a bin fails to load: a node too old for its syntax, or a missing file.
 const LOAD_FAILURE = /\b(SyntaxError|Cannot find module)\b/
-// System errno codes in FAULT_KINDS: when $.process.run drops .code, recover only a closed-list code from the message (R8).
-const SPAWN_CODES = FAULT_KINDS.filter((kind) => /^E[A-Z0-9]+$/.test(kind))
-
-function opsErrorKind(err) {
-  const kind = errorKind(err)
-  if (SPAWN_CODES.includes(kind)) return kind
-  const message = typeof err?.message === 'string' ? err.message : ''
-  for (const word of message.split(/\W+/)) {
-    if (SPAWN_CODES.includes(word)) return word
-  }
-  return kind
-}
 const SESSION_ID = /^[A-Za-z0-9-]+$/
 // A brake call to aether-autonomy: a small read or write of the run's JSON.
 const BRAKE_TIMEOUT_MS = 10000
@@ -204,7 +192,9 @@ async function writeParts($, state) {
   for (let i = Math.floor(state.written / PART_SIZE); i <= Math.floor((total - 1) / PART_SIZE); i++) {
     const part = where.firstPart + i
     const body = { session: state.id, part, claudeCode: where.claudeCode, agents: state.agents, entries: state.entries.slice(i * PART_SIZE, (i + 1) * PART_SIZE) }
-    await $.fs.write(`${where.dir}/${part}.json`, JSON.stringify(body))
+    const text = JSON.stringify(body)
+    // A part is the whole file, so writing it again is safe: a transient failure is retried once, at once.
+    await retryTransient(() => $.fs.write(`${where.dir}/${part}.json`, text))
   }
   state.written = total
 }
@@ -222,8 +212,8 @@ async function drainWrites($, state) {
       state.pending = false
       await writeParts($, state)
     } while (state.pending)
-  } catch {
-    void recordFault($, state, 'register.flush', 'write-failed')
+  } catch (err) {
+    void recordFault($, state, 'register.flush', 'write-failed', codeKind(err))
     // The entries stay in memory, and the next flush writes them.
   } finally {
     state.writing = null
@@ -255,7 +245,8 @@ async function saveLanePayload($, e, state) {
   try {
     const lane = lanePayload(e)
     if (!lane) return
-    await $.fs.write(lane.path, lane.payload)
+    // Both files are written whole, so writing one again is safe: a transient failure is retried once, at once.
+    await retryTransient(() => $.fs.write(lane.path, lane.payload))
     if (LADDER_PAYLOAD_FILE.test(lane.path)) return
     const workflow = e.workflow || {}
     const spawn = {
@@ -263,9 +254,10 @@ async function saveLanePayload($, e, state) {
       workflowRunId: workflow.runId ?? null,
       agentIndex: workflow.agentIndex ?? null,
     }
-    await $.fs.write(`${lane.path.slice(0, lane.path.lastIndexOf('/'))}/spawn.json`, JSON.stringify(spawn))
-  } catch {
-    void recordFault($, state, 'register.lane-payload', 'write-failed')
+    const record = JSON.stringify(spawn)
+    await retryTransient(() => $.fs.write(`${lane.path.slice(0, lane.path.lastIndexOf('/'))}/spawn.json`, record))
+  } catch (err) {
+    void recordFault($, state, 'register.lane-payload', 'write-failed', codeKind(err))
     // The lane finds no payload and reports it; the spawn goes on.
   }
 }
@@ -329,7 +321,7 @@ async function delegateContext($, state) {
     state.dataDir ??= readDataDir($)
     // A fault given the error it caught carries that error's kind; one given nothing thrown carries none.
     const fault = (source, cls, ...thrown) => {
-      void recordFault($, state, source, cls, thrown.length > 0 ? errorKind(thrown[0]) : undefined)
+      void recordFault($, state, source, cls, thrown.length > 0 ? codeKind(thrown[0]) : undefined)
     }
     return { session: state.id, dataDir: await state.dataDir, root: $.plugin.root, fault }
   } catch {
@@ -804,7 +796,7 @@ export function register(on, options) {
           const error = `${command.bin} ${command.args[0]} was still running after ${command.timeoutMs / 1000} s and was stopped; ${leftBehind(command)}`
           out = { exitCode: TIMED_OUT, stdout: `${JSON.stringify({ error })}\n` }
         } else {
-          void recordFault($, state, 'register.ops-run', 'spawn-failed', opsErrorKind(err))
+          void recordFault($, state, 'register.ops-run', 'spawn-failed', codeKind(err))
         }
       }
       if (out) {

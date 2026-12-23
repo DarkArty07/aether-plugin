@@ -8,7 +8,7 @@ type Write = { path: string; text: string }
 const USAGE = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100, cache_creation_input_tokens: 50 }
 
 // Answers what the meter asks Claude Code for, and keeps every file it writes.
-function stubs(on, { env = { HOME: '/home/u', AETHER_DATA_DIR: '/home/u/aether-data' } as Record<string, string>, existing = [] as string[], failWrites = false, marked = true as boolean | 'deny', toolUses = [] as any[] } = {}) {
+function stubs(on, { env = { HOME: '/home/u', AETHER_DATA_DIR: '/home/u/aether-data' } as Record<string, string>, existing = [] as string[], failWrites = false, marked = true as boolean | 'deny', toolUses = [] as any[], refuse = (path: string): string | undefined => undefined } = {}) {
   const writes: Write[] = []
   mock.clock(on, { now: 1000 })
   mock.env(on, env)
@@ -17,6 +17,8 @@ function stubs(on, { env = { HOME: '/home/u', AETHER_DATA_DIR: '/home/u/aether-d
   on('fs.list', () => ({ value: existing.map((name) => ({ name, kind: 'file', size: 1, mtimeMs: 0, isLink: false })) }))
   on('fs.write', ($, e) => {
     if (failWrites) return { deny: 'disk full' }
+    const refusal = refuse(e.path)
+    if (refusal !== undefined) return { deny: refusal }
     writes.push({ path: e.path, text: e.text })
     return { value: undefined }
   })
@@ -245,6 +247,63 @@ test('a failing payload write does not stop the spawn', async ($, on) => {
   stubs(on, { failWrites: true })
   const answer = await spawnOps($, opsPrompt(MARKER(`${LANE_DIR}/prompt.md`), 'payload'))
   expect(answer.agentId).toBe('agent-1')
+})
+
+// A disk that refuses the writes of the paths ending with `suffix` with these messages, one each, then takes them.
+// `tries` counts the writes of those paths that were asked for.
+function failingDisk(on, suffix: string, messages: string[]) {
+  const tries = { count: 0 }
+  const refuse = (path: string) => {
+    if (!path.endsWith(suffix)) return undefined
+    tries.count += 1
+    return messages.shift()
+  }
+  return { writes: stubs(on, { refuse }), tries }
+}
+
+const faultsOf = (writes: Write[]) => writes.filter((w) => w.path.includes('/observe/faults/')).flatMap((w) => JSON.parse(w.text).faults)
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+test('#401: a transient failure of a usage write is retried at once: the part is written and nothing is recorded', async ($, on) => {
+  const { writes, tries } = failingDisk(on, '/usage/s1/0.json', ['EMFILE: too many open files'])
+  await step($)
+  await endTurn($)
+  await settle()
+  expect(tries.count).toBe(2)
+  expect(files(writes)['/home/u/aether-data/usage/s1/0.json'].entries.length).toBe(1)
+  expect(faultsOf(writes)).toEqual([])
+})
+
+test('#401: a full disk is not retried: the fault names its code, and the next flush writes what was kept', async ($, on) => {
+  const { writes, tries } = failingDisk(on, '/usage/s1/0.json', ["ENOSPC: no space left on device, write '/home/u/secret-worktree'"])
+  await step($)
+  await endTurn($)
+  await settle()
+  expect(tries.count).toBe(1)
+  expect(faultsOf(writes)).toEqual([{ time: 1000, source: 'register.flush', class: 'write-failed', kind: 'ENOSPC' }])
+  expect(writes.some((w) => w.text.includes('secret-worktree'))).toBe(false)
+  await step($, { index: 1 })
+  await endTurn($)
+  expect(files(writes)['/home/u/aether-data/usage/s1/0.json'].entries.length).toBe(2)
+})
+
+test('#400: a transient failure of the payload write is retried, and both files are written with no fault', async ($, on) => {
+  const { writes, tries } = failingDisk(on, '/prompt.md', ['EAGAIN: resource temporarily unavailable'])
+  await spawnOps($, opsPrompt(MARKER(`${LANE_DIR}/prompt.md`), 'payload'))
+  await settle()
+  expect(tries.count).toBe(2)
+  expect(writes.map((w) => w.path)).toEqual([`${LANE_DIR}/prompt.md`, `${LANE_DIR}/spawn.json`])
+  expect(faultsOf(writes)).toEqual([])
+})
+
+test('#400: a lasting failure of the spawn record is recorded with its code after one try, and the spawn goes on', async ($, on) => {
+  const { writes, tries } = failingDisk(on, '/spawn.json', ['EROFS: read-only file system', 'EROFS: read-only file system'])
+  const answer = await spawnOps($, opsPrompt(MARKER(`${LANE_DIR}/prompt.md`), 'payload'))
+  await settle()
+  expect(answer.agentId).toBe('agent-1')
+  expect(tries.count).toBe(1)
+  expect(writes.map((w) => w.path).filter((path) => !path.includes('/observe/'))).toEqual([`${LANE_DIR}/prompt.md`])
+  expect(faultsOf(writes).map(({ source, class: cls, kind }) => ({ source, cls, kind }))).toEqual([{ source: 'register.lane-payload', cls: 'write-failed', kind: 'EROFS' }])
 })
 
 test('a session that is not Aether records nothing and saves no lane payload', async ($, on) => {

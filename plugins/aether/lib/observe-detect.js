@@ -172,17 +172,47 @@ function detectPairFailures(entries = [], cfg = {}) {
   return findings
 }
 
+// The statuses of a result that the mod hands to the Lead as the delegate's answer: done, ok or blocked (lib/delegate-run.js,
+// hooks/delegate.mjs). Any other result is rescued on Claude, so its attempt ends with its `answer` or `ended` line.
+const DELIVERED_STATUSES = new Set(['ok', 'done', 'blocked'])
+// A verdict is written by the Lead or the system on an attempt that has ended.
+const ENDING_KINDS = new Set(['answer', 'ended', 'verdict'])
+
+// Whether the entry ends the attempt of this launch. Only an entry of the launch's own session counts: two sessions can
+// use the same task id.
+function endsAttempt(entry, launch) {
+  if (!entry || entry.session !== launch.session || entry.task !== launch.task || !(entry.time >= launch.time)) return false
+  if (entry.attempt !== undefined && entry.attempt !== launch.attempt) return false
+  return ENDING_KINDS.has(entry.kind) || (entry.kind === 'result' && DELIVERED_STATUSES.has(entry.status))
+}
+
+// Whether a delegate of this session was still running at `time`: the last launch of some task before it (a later launch
+// replaces the attempt before it) had not ended, and the session had not ended since, which a delegate does not outlive.
+function delegateRunning(entries, events, session, time) {
+  const launches = new Map()
+  for (const entry of entries) {
+    if (!entry || entry.kind !== 'launch' || entry.launchKind === 'refused' || !entry.task) continue
+    if (entry.session !== session || !(entry.time < time)) continue
+    const last = launches.get(entry.task)
+    if (!last || entry.time >= last.time) launches.set(entry.task, entry)
+  }
+  return [...launches.values()].some((launch) =>
+    !events.some((event) => event && event.kind === 'SessionEnd' && event.session === session && event.time >= launch.time && event.time < time) &&
+    !entries.some((entry) => entry && entry.time < time && endsAttempt(entry, launch)))
+}
+
 /**
  * detectRuleBroken({ events, delegateEntries }): Finding[]
- * For each event { kind: 'PostToolUse', tool: 'ScheduleWakeup', session, time },
- * checks whether an open delegate task exists in that session at that time: has a launch with an
- * earlier time and its latest verdict prior to time is neither 'approved' nor 'exhausted'.
+ * For each event { kind: 'PostToolUse', tool: 'ScheduleWakeup', session, time } that is not the Lead's summary wakeup,
+ * checks whether a delegate of that session was running at that time: refused launches, attempts that ended or were
+ * cut by the end of their session, and the entries of other sessions do not count.
  * One finding per session: id: 'rule-broken:no-wakeup-for-delegate:<session>', numbers: { count }.
  */
 function detectRuleBroken({ events = [], delegateEntries = [] } = {}) {
   if (!Array.isArray(events) || events.length === 0) return []
 
   const violationsBySession = new Map()
+  const entries = Array.isArray(delegateEntries) ? delegateEntries : []
 
   for (const event of events) {
     if (!event || event.kind !== 'PostToolUse' || event.tool !== 'ScheduleWakeup' || !event.session) continue
@@ -190,50 +220,7 @@ function detectRuleBroken({ events = [], delegateEntries = [] } = {}) {
     if (event.summary === true) continue
 
     const session = event.session
-    const time = event.time
-
-    // Check if any delegate task is open in this session at time
-    const launchedTasks = new Set()
-    for (const entry of delegateEntries || []) {
-      if (
-        entry &&
-        entry.session === session &&
-        entry.time < time &&
-        entry.kind === 'launch' &&
-        entry.launchKind !== 'refused' &&
-        entry.task
-      ) {
-        launchedTasks.add(entry.task)
-      }
-    }
-
-    let hasOpenTask = false
-    for (const task of launchedTasks) {
-      let lastVerdict = null
-      let lastVerdictIndex = -1
-      const entries = delegateEntries || []
-      for (let k = 0; k < entries.length; k++) {
-        const e = entries[k]
-        if (e && e.task === task && e.kind === 'verdict' && e.time < time) {
-          if (!lastVerdict || e.time > lastVerdict.time || (e.time === lastVerdict.time && k > lastVerdictIndex)) {
-            lastVerdict = e
-            lastVerdictIndex = k
-          }
-        }
-      }
-
-      const isClosed = Boolean(
-        lastVerdict &&
-        (lastVerdict.verdict === 'approved' || lastVerdict.verdict === 'exhausted')
-      )
-
-      if (!isClosed) {
-        hasOpenTask = true
-        break
-      }
-    }
-
-    if (hasOpenTask) {
+    if (delegateRunning(entries, events, session, event.time)) {
       if (!violationsBySession.has(session)) violationsBySession.set(session, [])
       violationsBySession.get(session).push(event)
     }
@@ -246,8 +233,8 @@ function detectRuleBroken({ events = [], delegateEntries = [] } = {}) {
       id: `rule-broken:no-wakeup-for-delegate:${session}`,
       kind: 'failure',
       type: 'rule-broken',
-      title: `ScheduleWakeup called while delegate task was open in session ${session}`,
-      evidence: violationEvents.map((e) => `ScheduleWakeup called at time ${e.time} while a delegate task was open`),
+      title: `ScheduleWakeup called while a delegate was running in session ${session}`,
+      evidence: violationEvents.map((e) => `ScheduleWakeup called at time ${e.time} while a delegate was running`),
       numbers: { count: violationEvents.length },
       firstTime: violationEvents[0].time,
       lastTime: violationEvents[violationEvents.length - 1].time,

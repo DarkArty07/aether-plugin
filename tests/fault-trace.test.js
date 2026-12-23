@@ -108,6 +108,44 @@ test('errorKind names the built-in error classes and nothing else, and never rea
   assert.equal(errorKind({ get constructor() { throw new Error('ZEBRA') } }), 'other')
 })
 
+test('a disk error keeps its system code, from the code or else from the message of the engine, and nothing of the message (#401)', async () => {
+  const { codeKind, errorKind, recordFault } = await load()
+  for (const code of ['ENOSPC', 'EDQUOT', 'EROFS', 'EIO', 'EACCES', 'EMFILE']) {
+    assert.equal(errorKind(Object.assign(new Error('ZEBRA'), { code })), code)
+    assert.equal(codeKind(new Error(`${code}: ZEBRA, open '/home/u/secret-worktree/x.json'`)), code)
+  }
+  // A message with no code of the list gives the class, as errorKind does.
+  assert.equal(codeKind(new Error('ZEBRA disk full')), 'Error')
+  assert.equal(codeKind(new TypeError('ZEBRA')), 'TypeError')
+  assert.equal(codeKind('ENOSPC'), 'other')
+  assert.equal(codeKind(undefined), 'other')
+  const { $, writes } = fake()
+  await recordFault($, { id: 's-1', dataDir: '/d' }, 'register.flush', 'write-failed', codeKind(new Error("ENOSPC: no space left on device, write '/home/u/secret-worktree'")))
+  assert.deepEqual(writes[0][1].faults, [{ time: 123, source: 'register.flush', class: 'write-failed', kind: 'ENOSPC' }])
+  assert.equal(JSON.stringify(writes).includes('secret-worktree'), false)
+})
+
+test('retryTransient runs again only after a transient code, once, and gives the error of the second failure (#400, #401)', async () => {
+  const { retryTransient } = await load()
+  const fails = (...errors) => {
+    const calls = { count: 0 }
+    return { calls, action: async () => { calls.count += 1; const next = errors.shift(); if (next) throw next; return 'written' } }
+  }
+  for (const code of ['EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM', 'ETXTBSY']) {
+    const transient = fails(new Error(`spawn ${code}`))
+    assert.equal(await retryTransient(transient.action), 'written', code)
+    assert.equal(transient.calls.count, 2, code)
+  }
+  for (const message of ['ENOSPC: no space left on device', 'EACCES: permission denied', 'EROFS: read-only file system', 'still running after 15000ms', 'ZEBRA']) {
+    const lasting = fails(new Error(message), new Error('second'))
+    await assert.rejects(() => retryTransient(lasting.action), { message })
+    assert.equal(lasting.calls.count, 1, message)
+  }
+  const twice = fails(new Error('EAGAIN: first'), new Error('EAGAIN: second'), new Error('EAGAIN: third'))
+  await assert.rejects(() => retryTransient(twice.action), { message: 'EAGAIN: second' })
+  assert.equal(twice.calls.count, 2, 'one retry and no more')
+})
+
 test('errorKind names a system code of the spawn errors, and never its message (R8)', async () => {
   const { errorKind } = await load()
   const refused = Object.assign(new Error('spawn /repo/x ENOENT ZEBRA'), { code: 'ENOENT' })

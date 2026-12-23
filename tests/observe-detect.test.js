@@ -4,9 +4,11 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const fs = require('node:fs')
-const { PLUGIN } = require('./helpers.js')
+const { tempDir, PLUGIN } = require('./helpers.js')
 
 const d = require(path.join(PLUGIN, 'lib', 'observe-detect.js'))
+const observe = require(path.join(PLUGIN, 'lib', 'observe.js'))
+const { readObservations } = require(path.join(PLUGIN, 'lib', 'observe-read.js'))
 const CFG = { pairFailures: { consecutive: 3 }, blockedByMistake: { repeatBlocks: 2 } }
 
 const launch = (line, task, step, launchKind, time, attempt, session = 's-1') => ({ line, kind: 'launch', time, session, task, step, attempt, launchKind })
@@ -130,6 +132,104 @@ test('a rise with cause exhausted leaves the task open; a verdict of exhausted c
   assert.equal(found[0].numbers.count, 1)
   assert.deepEqual(found[0].sessions, ['s-1'])
   assert.equal(found.some((f) => f.sessions.includes('s-2')), false)
+})
+
+const wake = (time, session = 's-1', extra = {}) => ({ time, session, kind: 'PostToolUse', tool: 'ScheduleWakeup', ...extra })
+const end = (line, kind, task, time, attempt, session = 's-1', extra = {}) => ({ line, kind, time, session, task, attempt, ...extra })
+
+test('an attempt that ended is not waited for: an answer, an ended line or a delivered result, with no verdict yet (#404)', () => {
+  const delivered = [
+    end(2, 'answer', 't1', 150, 1),
+    end(2, 'ended', 't1', 150, 1),
+    end(2, 'result', 't1', 150, 1, 's-1', { status: 'ok' }),
+    end(2, 'result', 't1', 150, 1, 's-1', { status: 'done' }),
+    end(2, 'result', 't1', 150, 1, 's-1', { status: 'blocked' }),
+  ]
+  for (const mark of delivered) {
+    const delegateEntries = [launch(1, 't1', 'haiku', 'first', 100, 1), mark]
+    assert.deepEqual(d.detectRuleBroken({ events: [wake(200)], delegateEntries }), [], `${mark.kind} ${mark.status ?? ''}`)
+    // Before the end, the delegate was running.
+    assert.equal(d.detectRuleBroken({ events: [wake(120)], delegateEntries }).length, 1)
+  }
+})
+
+test('a result that did not deliver is rescued on Claude: the delegate runs until its answer or ended line (#404)', () => {
+  for (const status of ['failed', 'quota', 'violation', 'unavailable']) {
+    const delegateEntries = [launch(1, 't1', 'haiku', 'first', 100, 1), end(2, 'result', 't1', 150, 1, 's-1', { status }), end(3, 'ended', 't1', 300, 1)]
+    assert.equal(d.detectRuleBroken({ events: [wake(200)], delegateEntries }).length, 1, status)
+    assert.deepEqual(d.detectRuleBroken({ events: [wake(400)], delegateEntries }), [], status)
+  }
+})
+
+test('of a blocked task with no verdict and a task with no result, the running one is what a wakeup waits for (#404)', () => {
+  const blocked = [launch(1, 't1', 'haiku', 'first', 100, 1), end(2, 'result', 't1', 150, 1, 's-1', { status: 'blocked' })]
+  assert.deepEqual(d.detectRuleBroken({ events: [wake(200)], delegateEntries: blocked }), [])
+  const running = [...blocked, launch(3, 't2', 'haiku', 'first', 160, 1)]
+  const found = d.detectRuleBroken({ events: [wake(200)], delegateEntries: running })
+  assert.equal(found.length, 1)
+  assert.equal(found[0].numbers.count, 1)
+})
+
+test('a refused launch starts nothing, and a relaunch replaces the attempt before it (#404)', () => {
+  const refused = [{ line: 1, kind: 'launch', time: 100, session: 's-1', task: 't1', step: null, attempt: 1, launchKind: 'refused' }]
+  assert.deepEqual(d.detectRuleBroken({ events: [wake(200)], delegateEntries: refused }), [])
+  // Attempt 1 left no end (its agent was stopped); attempt 2 ended: nothing is running.
+  const replaced = [launch(1, 't1', 'haiku', 'first', 100, 1), launch(2, 't1', 'haiku', 'unjudged', 120, 2), end(3, 'ended', 't1', 150, 2)]
+  assert.deepEqual(d.detectRuleBroken({ events: [wake(200)], delegateEntries: replaced }), [])
+  // A late line of attempt 1 does not end attempt 2.
+  const late = [launch(1, 't1', 'haiku', 'first', 100, 1), launch(2, 't1', 'haiku', 'unjudged', 120, 2), end(3, 'ended', 't1', 150, 1)]
+  assert.equal(d.detectRuleBroken({ events: [wake(200)], delegateEntries: late }).length, 1)
+})
+
+test('a delegate does not outlive its session: after a SessionEnd of its own session it is not waited for (#404)', () => {
+  const delegateEntries = [launch(1, 't1', 'haiku', 'first', 100, 1)]
+  const ended = { time: 150, session: 's-1', kind: 'SessionEnd', reason: 'other' }
+  assert.deepEqual(d.detectRuleBroken({ events: [ended, wake(200)], delegateEntries }), [])
+  // The end of another session interrupts nothing here, and a wakeup before the end is still one.
+  assert.equal(d.detectRuleBroken({ events: [{ ...ended, session: 's-2' }, wake(200)], delegateEntries }).length, 1)
+  assert.equal(d.detectRuleBroken({ events: [wake(120), ended], delegateEntries }).length, 1)
+  // A task launched after the end (the session was resumed) is running again.
+  const resumed = [...delegateEntries, launch(2, 't2', 'haiku', 'first', 160, 1)]
+  assert.equal(d.detectRuleBroken({ events: [ended, wake(200)], delegateEntries: resumed }).length, 1)
+})
+
+test('the same task id in two sessions: each session reads its own lines, so one never hides or raises the other (#404)', () => {
+  // s-2 approves its own t1 while the t1 of s-1 still runs: the wakeup of s-1 is still a broken rule.
+  const hidden = [
+    launch(1, 't1', 'haiku', 'first', 100, 1, 's-1'),
+    launch(2, 't1', 'haiku', 'first', 110, 1, 's-2'),
+    { ...verdict(3, 't1', 'haiku', 'approved', { kind: 'done' }, 150, 's-2'), attempt: 1 },
+  ]
+  assert.deepEqual(d.detectRuleBroken({ events: [wake(200)], delegateEntries: hidden }).map((f) => f.sessions), [['s-1']])
+  // s-1 approved its t1; a later fix of the t1 of s-2 says nothing about s-1.
+  const raised = [
+    launch(1, 't1', 'haiku', 'first', 100, 1, 's-1'),
+    { ...verdict(2, 't1', 'haiku', 'approved', { kind: 'done' }, 150, 's-1'), attempt: 1 },
+    launch(3, 't1', 'haiku', 'first', 160, 1, 's-2'),
+    { ...verdict(4, 't1', 'haiku', 'fix', { kind: 'rise', cause: 'failed', step: 'sonnet' }, 180, 's-2'), attempt: 1 },
+  ]
+  assert.deepEqual(d.detectRuleBroken({ events: [wake(200)], delegateEntries: raised }), [])
+})
+
+test('the reading of a real log and events keeps the fields the rule needs: session, attempt and status (#404)', (t) => {
+  const dataDir = tempDir(t)
+  const file = path.join(dataDir, 'delegates', 'log.jsonl')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const lines = [
+    { kind: 'launch', time: 100, session: 's-1', task: 't1', step: 'haiku', attempt: 1, launchKind: 'first' },
+    { kind: 'result', time: 150, session: 's-1', task: 't1', attempt: 1, ok: false, status: 'blocked', reason: 'ZEBRA' },
+    { kind: 'launch', time: 300, session: 's-1', task: 't2', step: 'haiku', attempt: 1, launchKind: 'first' },
+  ]
+  fs.writeFileSync(file, lines.map((line) => JSON.stringify(line)).join('\n') + '\n')
+  observe.appendEvent(dataDir, wake(200))
+  observe.appendEvent(dataDir, wake(400))
+  const { items } = readObservations({ dataDir, now: 1000, pairs: [], cfg: observe.loadObserveConfig() })
+  const broken = items.filter((item) => item.type === 'rule-broken')
+  assert.equal(broken.length, 1)
+  // Only the wakeup while t2 ran counts; the one after the blocked result of t1 does not.
+  assert.deepEqual(broken[0].numbers, { count: 1 })
+  assert.deepEqual(broken[0].evidence, ['ScheduleWakeup called at time 400 while a delegate was running'])
+  assert.equal(JSON.stringify(broken).includes('ZEBRA'), false)
 })
 
 test('later grants and repeated pending commands are local friction, with unknown mode for old records (E5)', () => {

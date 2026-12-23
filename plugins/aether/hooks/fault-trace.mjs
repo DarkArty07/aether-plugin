@@ -38,10 +38,16 @@ export const FAULT_SOURCES = [
 
 export const FAULT_CLASSES = ['write-failed', 'read-failed', 'settings-unreadable', 'handler-threw', 'handler-timeout', 'spawn-failed']
 
-// The kinds of a caught error: the built-in classes of JavaScript's errors, the system codes of a failed start of a process (ENOENT, EAGAIN,
-// E2BIG...: the code the system gives the error, never its message), and `other` for any class of its own or any value
-// that is not an error. observe.js keeps a copy of this list, word for word (tests/observe-fault-kind.test.js).
-export const FAULT_KINDS = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'ENOENT', 'EACCES', 'EAGAIN', 'E2BIG', 'EMFILE', 'ENFILE', 'ENOMEM', 'ENOTDIR', 'EPERM', 'ETXTBSY', 'EINVAL', 'other']
+// The kinds of a caught error: the built-in classes of JavaScript's errors, the system codes of a failed start of a process or of a failed
+// write (ENOENT, EAGAIN, E2BIG, ENOSPC...: the code the system gives the error, never its message), and `other` for any class of its own or
+// any value that is not an error. observe.js keeps a copy of this list, word for word (tests/observe-fault-kind.test.js).
+export const FAULT_KINDS = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'ENOENT', 'EACCES', 'EAGAIN', 'E2BIG', 'EMFILE', 'ENFILE', 'ENOMEM', 'ENOTDIR', 'EPERM', 'ETXTBSY', 'EINVAL', 'ENOSPC', 'EDQUOT', 'EROFS', 'EIO', 'other']
+
+// The system codes among them.
+const SYSTEM_KINDS = FAULT_KINDS.filter((kind) => /^E[A-Z0-9]+$/.test(kind))
+// The codes of a failure that passes by itself: a full process or file table, short memory, a busy executable. A full disk, a
+// refused permission and any unknown error are not among them: the same call would fail the same way.
+export const TRANSIENT_KINDS = ['EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM', 'ETXTBSY']
 
 const MAX_FAULTS = 100
 
@@ -55,6 +61,30 @@ export function errorKind(thrown) {
     return FAULT_KINDS.includes(name) ? name : 'other'
   } catch {
     return 'other'
+  }
+}
+
+// The kind of a failed call of the engine, which drops the system code: when the error carries none, a system code of
+// FAULT_KINDS is recovered from its message. The word of the closed list is all that is ever returned (R8, R10).
+export function codeKind(thrown) {
+  const kind = errorKind(thrown)
+  if (SYSTEM_KINDS.includes(kind)) return kind
+  try {
+    const words = typeof thrown?.message === 'string' ? thrown.message.split(/\W+/) : []
+    return words.find((word) => SYSTEM_KINDS.includes(word)) ?? kind
+  } catch {
+    return kind
+  }
+}
+
+// Runs `action`, and once more when it fails with a transient code. Only for an action that may be repeated safely: a write of a
+// whole file with the same text, or the start of a process that never began. A second failure is the caller's.
+export async function retryTransient(action) {
+  try {
+    return await action()
+  } catch (err) {
+    if (!TRANSIENT_KINDS.includes(codeKind(err))) throw err
+    return action()
   }
 }
 
