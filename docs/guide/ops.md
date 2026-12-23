@@ -8,6 +8,12 @@ order: 14
 
 In an Aether session the mod runs the workflow's own commands without a model; `ops`, on by default, turns that on (see [Options](options.md#options)).
 
+## Test gates and resumed work
+
+At most two units run their gate at once within a workflow. If the gate reaches its time limit with no other finding, the unit stays unverified. It stops on its current rung before supervision. A failure confined to tests outside the unit's ownership gets one fresh check without another implementation attempt. A persistent failure requires the Lead to check for a regression before proceeding.
+
+The progress bar follows a run into each session that recompiles it. It marks a silent swarm as `stalled` after the configured silence interval. The sweep checks the original session and its relaunches before cleaning a run. It keeps unverified work if it cannot read the graph.
+
 ## How the mod answers
 
 **Ops without a model.** The workflow has no shell, so it hands each of its own `aether-wt` and `aether-lane` commands (`merge`, `salvage`, `remove`, `diff --final`, `sweep`, `aether-wt ladder` with its payload file and digest, `aether-wt gate` under a 10-minute timeout, `stuck` with its payload file and digest, `stuck-tick`, `stuck-end`, and the lane commands) and its `aether-plan check <tasks.md>`, `aether-plan requirements <spec.md>`, `aether-plan skills find <feature>` with zero to three `--topic <topic>`, `aether-plan skills install <feature> <id>` and `aether-plan skills discard <id>` design commands to an `ops` agent. In an Aether session the mod answers that agent itself, with no model request:

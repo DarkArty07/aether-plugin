@@ -383,3 +383,19 @@ test('al continuar se usa el registro elegido y la sesión anterior, no señales
   assert.equal(result.ok, true)
   assert.deepEqual(readAwake(s.repo, a.run.id).gaps, [[T0 + 30 * MIN, T0 + 120 * MIN]])
 })
+
+test('an expired wake grace blocks launch and asks for a recheck before closing', (t) => {
+  const s = setupRuns(t)
+  s.open(A, { hours: 8 }, T0)
+  beatsEvery(s, A, T0, T0 + HOUR)
+  const wake = T0 + 12 * HOUR
+  const gate = (now) => autonomy.launchRefusal(s.repo.dir, { session: A, dataDir: s.dataDir, now })
+  assert.equal(gate(wake), null)
+  assert.equal(gate(wake + 2 * MIN), null)
+  const refused = gate(wake + 2 * MIN + 1)
+  assert.equal(refused.stop, 'time')
+  assert.match(refused.message, /heartbeat is overdue/)
+  assert.doesNotMatch(refused.message, /end --outcome/)
+  autonomy.recordBeat(s.repo.dir, A, wake + 3 * MIN)
+  assert.equal(gate(wake + 3 * MIN), null)
+})

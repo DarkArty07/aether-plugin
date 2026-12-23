@@ -1744,7 +1744,14 @@ function launchRefusal(cwd, { session = null, dataDir, now = Date.now(), env = p
     return { stop: 'unreadable', id: null, message: `a run's state could not be read (${error.message}); set it aside with: aether-autonomy quarantine run ${badId}` }
   }
   let message
-  if (st.stop === 'time') message = `autonomous run ${st.id} reached its time ceiling (${st.hours.elapsed}h / ${st.hours.ceiling}h); close it with: aether-autonomy end --outcome ceiling`
+  if (st.stop === 'time') {
+    const awake = readAwake(runPaths(mainRoot, st.id))
+    const stale = awake && awake.staleSince > awake.last && now - awake.staleSince > 2 * AWAKE_BEAT_MS
+    message = `autonomous run ${st.id} reached its time ceiling (${st.hours.elapsed}h / ${st.hours.ceiling}h)`
+    message += stale
+      ? '. The heartbeat is overdue. Start nothing. Check aether-autonomy status after the next beat to confirm the ceiling before closing.'
+      : '; close it with: aether-autonomy end --outcome ceiling'
+  }
   else if (st.stop === 'cost') message = `autonomous run ${st.id} reached its spend ceiling ($${st.usd.spent} / $${st.usd.ceiling}); close it with: aether-autonomy end --outcome ceiling`
   else if (st.stop === 'quota') {
     const endClause = others.length
