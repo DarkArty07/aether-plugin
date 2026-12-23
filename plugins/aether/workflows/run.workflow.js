@@ -1356,8 +1356,6 @@ function foreignTestSet(findings) {
   return [...new Set(names)].sort()
 }
 
-const sameTestSet = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i])
-
 // One held merge: the merge, the status check and the rerun stay in one turn of the merge queue, so no
 // other unit merges between a cut and its rerun (issue #2). Used by work() and by rescue() (spec 034) without
 // changing its behavior or its labels. Resolves to { done: 'merged' }, to { done: 'blocked', reason } when the
@@ -1509,8 +1507,7 @@ async function work(unit, task) {
   let mergeRetry = false
   let lastPair = null
   let previousBlocked = Boolean(view.blockedCount)
-  let lastForeignTests = null
-  const runGate = () => gated(() => ops(`aether-wt gate ${runId} ${unit.id}`, { phase: 'Supervise', label: `${unit.id}: gate`, long: true }))
+  const gateOnce = () => gated(() => ops(`aether-wt gate ${runId} ${unit.id}`, { phase: 'Supervise', label: `${unit.id}: gate`, long: true }))
 
   for (;;) {
     if (modelAgentsSpent() >= maxAgents) return finish(unit, 'not-run', 'the agent budget is spent')
@@ -1615,6 +1612,19 @@ async function work(unit, task) {
     // (issue 188), so its gate runs before the attempt is judged. Every other round runs the gate after its own checks,
     // where it always ran. A report without a body (no report) has no gate.
     const afterBlock = round.status === 'BLOCKED' || previousBlocked
+    // A transient failure elsewhere should never buy another implementation attempt.
+    // Release the gate slot before retrying, then require a complete answer from the retry.
+    const runGate = async () => {
+      const first = await gateOnce()
+      const foreign = foreignTestSet(gateFindingsOf(first, task))
+      if (!foreign) return first
+      const second = await gateOnce()
+      round.foreignTestRetry = { tests: foreign, passed: second.pass === true && !second.error }
+      if (second.error || typeof second.pass !== 'boolean') {
+        return { ...first, detail: 'could not verify the foreign test failure' }
+      }
+      return second
+    }
     let gate = report && afterBlock ? await runGate() : null
 
     if (afterBlock) {
@@ -1661,11 +1671,12 @@ async function work(unit, task) {
         evidence: f.evidence || gate.detail || '',
       }))
       const foreign = foreignTestSet(findings)
-      if (foreign && sameTestSet(foreign, lastForeignTests)) {
+      if (foreign) {
+        // Even if the failing test changes, neither result establishes a fault in Owns.
+        // A Lead still checks the change for a real cross-module regression before rescue.
         const reason = `blocked-foreign-tests: ${foreign.join(', ')}; these tests are outside Owns (check whether the unit's change caused a regression before widening Owns). ${workLocationHint(unit)}`
         return finish(unit, 'blocked', reason)
       }
-      lastForeignTests = foreign
       const res = await step(unit, 'fix', { findings })
       if (res.blocked) return finish(unit, 'blocked', res.blocked)
       if (res.rejected) return finish(unit, 'blocked', `the ladder rejected the verdict: ${res.rejected}`)
@@ -1674,7 +1685,6 @@ async function work(unit, task) {
       effort = view.effort
       continue
     }
-    lastForeignTests = null
 
     let supervisorTries = 0
     let supervisorFailReason = null
