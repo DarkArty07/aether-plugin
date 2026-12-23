@@ -23,7 +23,8 @@ aether-ext 0.4.1 (issue 387): the external model now receives the nine-section s
 
 Version 1.1.2: spec 072. More reliable session records and swarm preparation.
 
-- **Session records.** Report incomplete spending and inferred session matches. Preserve the specific kind of a failed write without recording its contents. A failed delegate answer distinguishes a timeout from a known write failure.
+- **Autonomous runs.** A grant lock checks the process start time where available. Status and closure share the same meter. A run that returns to a previous session counts only the intervals it controlled. A missing meter leaves an incomplete total. An inferred match from another session cannot consume the native budget.
+- **Session records.** Report incomplete spending and inferred session matches. Preserve the specific kind of a failed write without recording its contents. A failed delegate answer distinguishes a timeout from a known write failure. The answer handler allows 30 seconds for two log locks. A wakeup check considers only attempts still running in its own session.
 - **Swarm.** Transient preparation failures wait one and three seconds before another attempt. `aether-lane start --prepared yes` is internal to the workflow and applies to a prepared implementer worktree. A review-only launch recovers earlier verified merges and reports omitted minor findings.
 - **Evaluation.** Identify the same Lead rules across installations while checking the exact startup messages separately. Keep unrelated model listings out of observation tests.
 
