@@ -825,6 +825,7 @@ function report(cwd, runId, { session = null, tests = true, dataDir = run.dataDi
   const end = saved ? fs.statSync(resultFile).mtimeMs : now
   const sessions = readUsage(dataDir, { since: start })
   let usage = null
+  let inferred = false
   if (session) {
     usage = sessions.get(session) || null
     if (!usage) throw new Error(`usage session ${session} not found in ${path.join(dataDir, 'usage')}`)
@@ -832,6 +833,7 @@ function report(cwd, runId, { session = null, tests = true, dataDir = run.dataDi
     const launching = launchingSessionOf(dir)
     usage = runSession(sessions, launching, start, end)
     if (usage && launching && usage.session !== launching) {
+      inferred = true
       notes.push('The launching session has no usage in this window. Usage was inferred from concurrent activity and may belong to another run. Check --session before using this cost.')
     }
   }
@@ -890,6 +892,7 @@ function report(cwd, runId, { session = null, tests = true, dataDir = run.dataDi
     plan: graph.plan,
     usage: {
       session: usage ? usage.session : null,
+      ...(inferred ? { inferred: true } : {}),
       claudeCode: usage ? usage.claudeCode : null,
       runRequests: inRun.length,
       sessionRequests: usage ? usage.entries.length : 0,

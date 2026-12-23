@@ -1354,15 +1354,19 @@ function swarmSpend(mainRoot, run, { dataDir, now, env }) {
   const runsInfo = new Map()
   const failed = new Set()
   const keep = (id, rep, launchSession = null) => {
-    const totalUsd = rep && rep.lanes && rep.lanes.totals && rep.lanes.totals.run && rep.lanes.totals.run.totalUsd
+    let totalUsd = rep && rep.lanes && rep.lanes.totals && rep.lanes.totals.run && rep.lanes.totals.run.totalUsd
     if (typeof totalUsd !== 'number' || !Number.isFinite(totalUsd)) return
+    const lanesUsd = rep.lanes.totals.run.lanesUsd || 0
+    // A window match is a clue for a human. Never charge another session's
+    // native requests to the owner's ceiling just because it ran concurrently.
+    const inferred = rep.usage?.inferred === true
+    if (inferred) totalUsd = lanesUsd
     const prev = runsInfo.get(id)
-    if (!prev || totalUsd >= prev.totalUsd) {
-      const lanesUsd = (rep.lanes && rep.lanes.totals && rep.lanes.totals.run && rep.lanes.totals.run.lanesUsd) || 0
+    if (!prev || (prev.inferred && !inferred) || (prev.inferred === inferred && totalUsd >= prev.totalUsd)) {
       const start = Date.parse(rep.speed && rep.speed.run && rep.speed.run.start)
       const end = Date.parse(rep.speed && rep.speed.run && rep.speed.run.end)
       const session = launchSession || (rep.usage && rep.usage.session) || null
-      runsInfo.set(id, { id, totalUsd, lanesUsd, start, end, session })
+      runsInfo.set(id, { id, totalUsd, lanesUsd, start, end, session, inferred })
     }
   }
   let ids = []
@@ -1540,7 +1544,7 @@ function swarmSpend(mainRoot, run, { dataDir, now, env }) {
     // The windows whose requests the swarm figures count (each run's own window, R32): the Lead's requests in them
     // are already in those figures, so the Lead's measured spend leaves them out.
     windows: [...runsInfo.values()].filter((r) => Number.isFinite(r.start) && Number.isFinite(r.end)).map((r) => [r.start, r.end]),
-    incomplete: !recordsComplete,
+    incomplete: !recordsComplete || [...runsInfo.values()].some((info) => info.inferred),
   }
 }
 

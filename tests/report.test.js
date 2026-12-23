@@ -167,6 +167,7 @@ test('R33, C4: a launching session with no usage file at all keeps its id as lau
   assert.equal(record.report.usage.session, 'run-session')
   assert.equal(record.session, record.report.usage.session)
   assert.notEqual(record.session, 'ghost-session')
+  assert.equal(record.report.usage.inferred, true)
   assert.ok(record.report.notes.some((note) => note.includes('inferred from concurrent activity')))
   assert.equal(record.launchSession, 'ghost-session')
 })

@@ -246,3 +246,20 @@ test('#354: A to B to A excludes calls made by the idle session in each interval
   assert.deepEqual(autonomy.status(repo.dir, { session: A, dataDir, now: T0 + HOUR }).usd,
     { spent: 3 * ONE_REQUEST, ceiling: 1000 })
 })
+
+test('#344: a different session inferred by a time overlap cannot trip the spend ceiling', (t) => {
+  const { repo, open } = setupRuns(t, { ids: [A] })
+  open(A, { usd: 5 }, T0)
+  const { env } = otherEnvironment(t, repo)
+  const file = path.join(env.AETHER_SHARED_DIR, 'runs.jsonl')
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'))
+  record.launchSession = A
+  record.session = B
+  record.report.usage = { session: B, inferred: true }
+  record.report.lanes.totals.run.totalUsd = 53
+  fs.writeFileSync(file, JSON.stringify(record) + '\n')
+  writeUsage(env.AETHER_DATA_DIR, A, [{ agents: {}, entries: [leadEntry(T0 - MIN)] }])
+  const st = autonomy.status(repo.dir, { session: A, env, now: T0 + 30 * MIN })
+  assert.deepEqual(st.usd, { spent: 3, ceiling: 5, incomplete: true })
+  assert.equal(st.stop, null)
+})
