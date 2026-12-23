@@ -452,3 +452,18 @@ test('effort <level>: a free value such as none is sent as written', async ($, o
   await step($)
   expect(seenPayloads[0].effort).toBe('none')
 })
+
+test('status distinguishes the last completed external request from a later selection and the host label (#331)', async ($, on) => {
+  stubs(on)
+  const status = async () => JSON.stringify(await $.command.run({ command: 'aeth-ext', args: 'status' }))
+  expect(await status()).not.toContain('Last successful')
+  expect((await step($)).result.usage).toBe(null)
+  await $.command.run({ command: 'aeth-ext', args: 'model other-model' })
+  expect(await status()).toContain('External model other-model active')
+  expect(await status()).toContain('Last successful external step requested ext-model.')
+  await step($, { agentId: 'sub' })
+  expect(await status()).toContain('Last successful external step requested ext-model.')
+  await step($)
+  await $.command.run({ command: 'aeth-ext', args: 'off' })
+  expect(await status()).toContain('Last successful external step requested other-model.')
+})

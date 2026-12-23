@@ -23,7 +23,12 @@ const files = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: tr
 function bin(args, { dir, home, cwd = dir, input = '', env = {} }) {
   return spawnSync('node', [BIN, ...args], { input, cwd, encoding: 'utf8', env: { ...process.env, AETHER_DATA_DIR: dir, HOME: home, ...env } })
 }
-function lead(dir, id = 's-1') { write(path.join(dir, 'sessions', `${id}.json`), '{}') }
+function lead(dir, id = 's-1') {
+  write(path.join(dir, 'sessions', `${id}.json`), '{}')
+  // A detached model listing can touch HOME after SessionEnd returns, racing E12 and
+  // cleanup. These tests exercise observation only. Model watch has its own suite.
+  write(path.join(dir, 'model-watch', 'stamp.json'), JSON.stringify({ at: Date.now() }))
+}
 function input(event, transcript, over = {}) {
   return JSON.stringify({
     session_id: 's-1', hook_event_name: event, tool_name: event === 'PostToolUse' ? 'ScheduleWakeup' : 'Bash', is_interrupt: false,

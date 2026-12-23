@@ -437,6 +437,7 @@ export function register(on) {
     needsCompact: false,
     compactGuard: null,
     lastTokens: 0,
+    lastExternalStep: null,
     // Messages (session shape) of the request that produced lastTokens; 0 when there is no reliable measurement.
     usageCount: 0,
     stepMaxIndex: -1,
@@ -486,7 +487,12 @@ export function register(on) {
       setStatus($, undefined)
       return { text: OFF_TEXT }
     }
-    if (raw === 'status') return { text: state.enabled ? activeText(state, cfg) : offStatusText(state, cfg) }
+    if (raw === 'status') {
+      const text = state.enabled ? activeText(state, cfg) : offStatusText(state, cfg)
+      // The host transcript labels intercepted turns with the host model. Keep provenance in
+      // this session only and never feed the external usage into Claude's billing meter.
+      return { text: state.lastExternalStep ? `${text} Last successful external step requested ${state.lastExternalStep}.` : text }
+    }
 
     if (raw === 'models' || raw.startsWith('models ')) {
       const filter = raw.slice('models'.length).trim()
@@ -759,6 +765,7 @@ export function register(on) {
       yield { kind: 'stop', stopReason: final.stopReason, usage: null }
       if (Array.isArray(opaqueItems)) state.continuity.record(payload.messages, opaqueItems)
       recorded = true
+      state.lastExternalStep = payload.model
       return {
         turnId: e.turnId,
         index: e.index,
