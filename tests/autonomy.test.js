@@ -1042,6 +1042,12 @@ const ABSOLUTE_40 = 'el techo es de 40 h'
 const SET_40 = 'amplía a 40 h'
 const BOTH = 'amplío 8 horas y 8 dólares más'
 
+// An extend that applied nothing: it names the ceilings the message had already set, the message's time and the run.
+function assertUnchanged(result, dropped) {
+  assert.deepEqual([result.ok, result.unchanged, result.dropped], [true, true, dropped])
+  assert.ok(result.run.ceilingChanges.some((change) => change.quoteTime === result.quoteTime))
+}
+
 function setupRelative(t, extra = []) {
   const lines = [
     ...OWNER_LINES,
@@ -1087,7 +1093,7 @@ test('R21: the same quote presented twice adds once', (t) => {
   assert.equal(autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 10 }, { configDir, now: T0 }).ok, true)
   assert.equal(autonomy.extend(mainRoot, { hours: 48, quote: MORE_48, session: SESSION }, { configDir, now: T0 + HOUR }).ok, true)
   const again = autonomy.extend(mainRoot, { hours: 48, quote: MORE_48, session: SESSION }, { configDir, now: T0 + 2 * HOUR })
-  assert.deepEqual(again, { ok: true, unchanged: true })
+  assertUnchanged(again, ['hours'])
   assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 58)
   assert.equal(autonomy.selectRun(mainRoot).item.run.ceilingChanges.length, 1)
 })
@@ -1097,7 +1103,7 @@ test('R21: re-reading the quote at resume does not change the ceiling', (t) => {
   const { run } = autonomy.start(mainRoot, { quote: HOURS, session: SESSION, hours: 10 }, { configDir, now: T0 })
   autonomy.extend(mainRoot, { hours: 48, quote: MORE_48, session: SESSION }, { configDir, now: T0 + HOUR })
   const resumed = autonomy.extend(mainRoot, { hours: 48, quote: MORE_48, session: SESSION }, { configDir, now: T0 + 5 * HOUR })
-  assert.deepEqual(resumed, { ok: true, unchanged: true })
+  assertUnchanged(resumed, ['hours'])
   assert.equal(autonomy.status(mainRoot, { now: T0 + 5 * HOUR }).hours.ceiling, 58)
   assert.equal(autonomy.selectRun(mainRoot).item.run.id, run.id)
 })
@@ -1114,7 +1120,7 @@ test('R21: two identical owner messages apply both extensions in order, and a th
   assert.notEqual(second.unchanged, true)
   assert.equal(second.to.hours, 36)
   const third = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + 3 * HOUR })
-  assert.deepEqual(third, { ok: true, unchanged: true })
+  assertUnchanged(third, ['hours'])
   assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 36)
 })
 
@@ -1127,12 +1133,12 @@ test('R21: the latest message with the quote applies once, even from before run.
   assert.equal(before.ok, true)
   assert.equal(before.to.hours, 28)
   const retry = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + 2 * HOUR })
-  assert.deepEqual(retry, { ok: true, unchanged: true })
+  assertUnchanged(retry, ['hours'])
   fs.appendFileSync(transcript(SESSION), human(RELATIVE_8, '2026-10-09T21:30:00.000Z') + '\n')
   const after = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + 3 * HOUR })
   assert.equal(after.to.hours, 36)
   const again = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + 4 * HOUR })
-  assert.deepEqual(again, { ok: true, unchanged: true })
+  assertUnchanged(again, ['hours'])
   assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 36)
 })
 
@@ -1143,7 +1149,7 @@ test('R21: an extend repeated with no new message is unchanged', (t) => {
   assert.equal(first.ok, true)
   assert.equal(first.to.hours, 28)
   const repeated = autonomy.extend(mainRoot, { hours: 8, quote: RELATIVE_8, session: SESSION }, { configDir, now: T0 + 2 * HOUR })
-  assert.deepEqual(repeated, { ok: true, unchanged: true })
+  assertUnchanged(repeated, ['hours'])
   assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 28)
 })
 
@@ -1166,13 +1172,13 @@ test('R21: one message widens each ceiling once, whatever amount is passed again
   assert.equal(first.ok, true)
   assert.equal(first.run.ceilings.hours, 58)
   const reread = autonomy.extend(mainRoot, { hours: 106, quote: MORE_48, session: SESSION }, { configDir, now: T0 + 2 * HOUR })
-  assert.deepEqual(reread, { ok: true, unchanged: true })
+  assertUnchanged(reread, ['hours'])
   assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 58)
   const both = autonomy.extend(mainRoot, { hours: 8, usd: 8, quote: BOTH, session: SESSION }, { configDir, now: T0 + 3 * HOUR })
   assert.equal(both.ok, true)
   assert.deepEqual([both.run.ceilings.hours, both.run.ceilings.usd], [66, 58])
   const retry = autonomy.extend(mainRoot, { hours: 8, quote: BOTH, session: SESSION }, { configDir, now: T0 + 4 * HOUR })
-  assert.deepEqual(retry, { ok: true, unchanged: true })
+  assertUnchanged(retry, ['hours'])
   assert.equal(autonomy.selectRun(mainRoot).item.run.ceilings.hours, 66)
   assert.equal(autonomy.selectRun(mainRoot).item.run.ceilingChanges.length, 2)
 })
@@ -1609,10 +1615,12 @@ test('R31: a pause from 10:00 to 12:00 with the run resumed at 15:00 counts 5 h 
 })
 
 test('R31: a pause not yet resumed counts to now', (t) => {
-  const { pause, runNow } = pausedRun(t)
-  pause(T0 + HOUR, T0 + 6 * HOUR)
-  assert.equal(runNow(T0 + 4 * HOUR).hours.paused, 3)
-  assert.equal(runNow(T0 + 5 * HOUR).hours.paused, 4)
+  const { mainRoot, dataDir, pause, runNow } = pausedRun(t)
+  pause(T0 + HOUR, T0 + 3 * HOUR)
+  assert.equal(runNow(T0 + 2 * HOUR).hours.paused, 1)
+  // Past resumeAt and with no command yet, the pause is still open (a read-only look ends nothing): it counts to now,
+  // not to resumeAt.
+  assert.equal(autonomy.statusPeek(mainRoot, { now: T0 + 8 * HOUR, dataDir }).hours.paused, 7)
 })
 
 test('R31: the first command of the run after resumeAt ends the pause; one before it does not', (t) => {

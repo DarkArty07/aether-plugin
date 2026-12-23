@@ -131,7 +131,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     if (author === null || !quote) throw new Error(USAGE)
     const session = getSession(rest, false, env)
     const targetDataDir = sharedDir(env)
-    const res = autonomy.trustAuthor(targetDataDir, { author, quote, session, remove }, { configDir: env.CLAUDE_CONFIG_DIR })
+    const res = autonomy.trustAuthor(targetDataDir, { author, quote, session, remove }, { configDir: env.CLAUDE_CONFIG_DIR, env })
     if (!res.ok) {
       if (res.reason.startsWith('invalid author')) return { code: 1, out: { error: res.reason } }
       return { code: 2, out: { verified: false, reason: res.reason } }
@@ -140,12 +140,14 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
   }
 
   const { mainRoot, gitCommonDir } = repoPaths(cwd)
+  // The data directory of this environment: every read and write below uses it and `env`, never process.env.
+  const data = env.AETHER_DATA_DIR || dataDir(env)
 
   if (sub === 'beat') {
     // The mark of life of a session's open run (R2); --session is required, the environment is not read.
     const session = value(rest, '--session')
     if (!session) throw new Error(USAGE)
-    return { code: 0, out: autonomy.recordBeat(mainRoot, session, Date.now(), { dataDir: env.AETHER_DATA_DIR || dataDir(env) }) }
+    return { code: 0, out: autonomy.recordBeat(mainRoot, session, Date.now(), { dataDir: data, env }) }
   }
 
   if (sub === 'quarantine') {
@@ -162,7 +164,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     const session = getSession(rest, true, env)
     const scope = value(rest, '--scope') ?? 'repo'
     ensureExcluded(gitCommonDir)
-    const res = autonomy.grant(mainRoot, { class: cls, quote, session, scope })
+    const res = autonomy.grant(mainRoot, { class: cls, quote, session, scope }, { env })
     if (!res.ok) return { code: 2, out: { verified: false, reason: res.reason } }
     return { code: 0, out: { granted: res.grant } }
   }
@@ -173,7 +175,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     if (!cls || !quote) throw new Error(USAGE)
     const session = getSession(rest, true, env)
     ensureExcluded(gitCommonDir)
-    const res = autonomy.revoke(mainRoot, { class: cls, quote, session, all })
+    const res = autonomy.revoke(mainRoot, { class: cls, quote, session, all }, { env })
     if (!res.ok) return { code: 2, out: { verified: false, reason: res.reason } }
     return { code: 0, out: { revoked: res.revocation } }
   }
@@ -182,13 +184,13 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     const cls = rest[0]
     if (cls === undefined || cls.startsWith('--')) throw new Error(USAGE)
     const session = getSession(rest, false, env)
-    const res = autonomy.check(mainRoot, cls, { session })
+    const res = autonomy.check(mainRoot, cls, { session, env })
     if (!res) return { code: 2, out: { covered: false, class: cls } }
     return { code: 0, out: { covered: true, class: cls, grant: res } }
   }
 
   if (sub === 'list') {
-    return { code: 0, out: autonomy.list(mainRoot) }
+    return { code: 0, out: autonomy.list(mainRoot, { env }) }
   }
 
   if (sub === 'start') {
@@ -200,7 +202,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     const usd = rawUsd !== null ? parseNumber(rawUsd, 'ceiling') : null
     const session = getSession(rest, true, env)
     ensureExcluded(gitCommonDir)
-    const res = autonomy.start(mainRoot, { quote, session, hours, usd }, { dataDir: env.AETHER_DATA_DIR || dataDir(env), configDir: env.CLAUDE_CONFIG_DIR })
+    const res = autonomy.start(mainRoot, { quote, session, hours, usd }, { dataDir: data, configDir: env.CLAUDE_CONFIG_DIR, env })
     if (!res.ok) return { code: 2, out: { verified: false, reason: res.reason } }
     const c = res.run.ceilings
     const usdLabel = c.usd === null ? 'unlimited' : c.usd
@@ -228,10 +230,10 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     const usd = rawUsd !== null ? (rawUsd === 'unlimited' ? null : parseNumber(rawUsd, 'ceiling')) : undefined
     const session = getSession(rest, true, env)
     ensureExcluded(gitCommonDir)
-    const res = autonomy.extend(mainRoot, { hours, usd, quote, session })
+    const res = autonomy.extend(mainRoot, { hours, usd, quote, session }, { env })
     if (!res.ok) return quoteFailure(res)
-    // An unchanged extend applied this quote before: the run is read again to show its ceilings.
-    const run = res.unchanged ? autonomy.selectRun(mainRoot, { session }).item.run : res.run
+    for (const key of res.dropped || []) stderr.write(`${key} not changed: the owner's message of ${res.quoteTime} already changed it\n`)
+    const { run } = res
     const out = {
       extended: {
         id: run.id,
@@ -250,14 +252,14 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     const source = value(rest, '--source')
     if (!source) throw new Error(USAGE)
     const session = getSession(rest, false, env)
-    return { code: 0, out: autonomy.spend(mainRoot, amount, source, { session, dataDir: env.AETHER_DATA_DIR || dataDir(env) }) }
+    return { code: 0, out: autonomy.spend(mainRoot, amount, source, { session, dataDir: data, env }) }
   }
 
   if (sub === 'status') {
     assertNoLatePositionals(rest)
     const id = optionalRunId(rest)
     const session = getSession(rest, false, env)
-    return { code: 0, out: autonomy.status(mainRoot, { session, id, dataDir: env.AETHER_DATA_DIR || dataDir(env) }) }
+    return { code: 0, out: autonomy.status(mainRoot, { session, id, dataDir: data, env }) }
   }
 
   if (sub === 'end') {
@@ -266,7 +268,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     const outcome = value(rest, '--outcome')
     if (!outcome) throw new Error(USAGE)
     const session = getSession(rest, false, env)
-    return { code: 0, out: { ended: autonomy.end(mainRoot, outcome, { session, id }) } }
+    return { code: 0, out: { ended: autonomy.end(mainRoot, outcome, { session, id, dataDir: data, env }) } }
   }
 
   if (sub === 'continue') {
@@ -275,7 +277,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     if (id === undefined || id.startsWith('--') || !AUTO_RUN_ID_RE.test(id)) throw new Error(USAGE)
     const session = getSession(rest, false, env)
     ensureExcluded(gitCommonDir)
-    const res = autonomy.continueRun(mainRoot, id, { session, dataDir: env.AETHER_DATA_DIR || dataDir(env) })
+    const res = autonomy.continueRun(mainRoot, id, { session, dataDir: data, env })
     if (!res.ok) return { code: 1, out: { error: res.reason } }
     const continued = {
       id: res.run.id,
@@ -289,7 +291,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
 
   if (sub === 'brake-settings') {
     const session = getSession(rest, false, env)
-    return { code: 0, out: autonomy.brakeSettings(mainRoot, { session, dataDir: env.AETHER_DATA_DIR || dataDir(env) }) }
+    return { code: 0, out: autonomy.brakeSettings(mainRoot, { session, dataDir: data, env }) }
   }
 
   if (sub === 'brake-off') {
@@ -297,7 +299,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     if (!quote) throw new Error(USAGE)
     const session = getSession(rest, true, env)
     ensureExcluded(gitCommonDir)
-    const res = autonomy.brakeOff(mainRoot, { quote, session })
+    const res = autonomy.brakeOff(mainRoot, { quote, session }, { env })
     if (!res.ok) return quoteFailure(res)
     return { code: 0, out: { brakeOff: res.brakeOff } }
   }
@@ -318,7 +320,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     else throw new Error(USAGE)
     ensureExcluded(gitCommonDir)
     const session = getSession(rest, false, env)
-    return { code: 0, out: autonomy.recordCrossing(mainRoot, { kind, percentUsed, resetsAt, threshold, notify }, { dataDir: env.AETHER_DATA_DIR || dataDir(env), session }) }
+    return { code: 0, out: autonomy.recordCrossing(mainRoot, { kind, percentUsed, resetsAt, threshold, notify }, { dataDir: data, session, env }) }
   }
 
   if (sub === 'quota-saved') {
@@ -339,13 +341,12 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     const named = flagValues(rest, '--run')
     const ids = named.length ? namedRuns(named) : inFlightRuns(mainRoot, earliest)
     ensureExcluded(gitCommonDir)
-    const data = env.AETHER_DATA_DIR || dataDir(env)
     const sessions = [...new Set(paused.flatMap(({ run }) => [...autonomy.runSessions(run)]))]
     const chainStop = stopAll(data, { sessions })
-    const settings = autonomy.brakeSettings(mainRoot, { session, dataDir: data })
-    const abandoned = autonomy.abandonedRuns(mainRoot, data)
+    const settings = autonomy.brakeSettings(mainRoot, { session, dataDir: data, env })
+    const abandoned = autonomy.abandonedRuns(mainRoot, data, env)
     const pushOn = settings.push === true
-    const mayPush = pushOn && Boolean(autonomy.check(mainRoot, 'push', { session }))
+    const mayPush = pushOn && Boolean(autonomy.check(mainRoot, 'push', { session, env }))
     const saved = []
     const pushed = []
     const skipped = []

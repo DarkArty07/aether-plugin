@@ -145,7 +145,8 @@ test('#223: concurrent revoke cannot be lost during a grant', (t) => {
       const child = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 5000 })
       assert.equal(child.status, 0, child.stderr)
       const result = JSON.parse(child.stdout)
-      assert.deepEqual(result, { error: 'grants registry is locked; retry the operation' })
+      // #402: the refusal names the lock and its owner, after a short wait.
+      assert.ok(result.error.startsWith(`grants registry is locked; retry the operation (lock: ${lock}, held by process ${process.pid};`), result.error)
       assert.equal(fs.readFileSync(file, 'utf8'), before)
       assert.ok(fs.existsSync(lock), 'contender must not remove the owner lock')
     }
@@ -219,8 +220,8 @@ test('#223: a delayed recoverer preserves the live successor lock and the grants
   }
   try {
     assert.throws(
-      () => autonomy.revoke(repo.dir, { class: 'push', quote: QUOTE, session: B, all: true }, { configDir }),
-      { name: 'Error', message: 'grants registry is locked; retry the operation' },
+      () => autonomy.revoke(repo.dir, { class: 'push', quote: QUOTE, session: B, all: true }, { configDir, lockWaitMs: 50 }),
+      { name: 'Error', message: new RegExp(`^grants registry is locked; retry the operation \\(lock: .*grants\\.json\\.lock, held by process ${process.pid};`) },
     )
   } finally {
     fs.unlinkSync = unlink
