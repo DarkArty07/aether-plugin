@@ -74,7 +74,7 @@ codex plugin add aether-codex@aether-local
 | Swarm with one final review | offline | offline | offline | Workflows on the engine with fake CLIs. |
 | Guard of writes and irreversible commands | offline | offline | offline | `tests/host-agy-adapter.test.js`, `tests/host-codex-guard.test.js`. |
 | Shared memory and lessons | offline | offline | offline | Written from each host and read by the bins of Claude. |
-| Spend of the session | offline | unverified | offline | agy: the adapter can price a transcript but no report calls it, so the Lead's own thread is missing from `aether-report --spend`, and no test covers it. |
+| Spend of the session | offline | offline | offline | agy: `tests/host-agy-adapter.test.js` prices the Lead's transcript and a child's once and marks the figure approximate, because agy does not separate cache creation; not verified live. The native workers that `aether_flow` starts are not in the figure. |
 | Eval reads the host's trace | offline | offline | offline | `tests/lead-eval-hosts.test.js`, on synthetic records in the shapes of agy 1.6.4 and Codex CLI 0.180.0. |
 | The six parity cases with a real model | unverified | unverified | unverified | No live run yet. Claude Code was used live with 1.x, but no run of this tree is recorded. |
 
@@ -102,4 +102,3 @@ The version of each adapter is in `hosts/<id>/host.json` and in its manifest; th
 ## Open follow-ups
 
 - `lib/mcp-tools.js`, `lib/config.js` and `mcp-server.js` are near copies between `hosts/agy/` and `hosts/codex/`. Moving what they share to `hosts/shared/` is a change of its own.
-- The spend of agy's main thread and its approximate mark (the matrix above).

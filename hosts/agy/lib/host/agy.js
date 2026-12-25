@@ -43,6 +43,10 @@ module.exports = {
   dataDir,
   sessionId,
   transcriptHarness: 'agy',
+  // agy has no usage meter: its transcript is read into one before the spend is reported (spec 074, R11).
+  ingestSpend: (options) => require('../agy-spend.js').ingest(options),
+  // Why the spend of this host is approximate (spec 074, E5).
+  spendApproximate: 'agy no separa la creación de caché en su registro de uso',
   // config/pairs.json of this adapter: its `agy` rows are the native ones.
   nativeHarness: 'agy',
   protectedPaths: () => PROTECTED,

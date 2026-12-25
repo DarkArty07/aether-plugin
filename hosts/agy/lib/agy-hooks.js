@@ -11,6 +11,7 @@ const path = require('node:path')
 const { isObject, readJsonOrNull, writeFileAtomic } = require('./common.js')
 const { dataDir: getDataDir } = require('./run.js')
 const guard = require('./agy-guard.js')
+const agySpend = require('./agy-spend.js')
 const quotabrake = require('./agy-quotabrake.js')
 const continuityHook = require('./continuity-hook.js')
 const continuityPosttool = require('./continuity-posttool.js')
@@ -242,10 +243,18 @@ function handlePreInvocation(input, { role, dataDir, env, cwd, now }) {
   return steps.length > 0 ? { injectSteps: steps } : {}
 }
 
+// The Lead's own thread is in no meter on agy: each close of a turn meters its transcript. It never fails a hook.
+function meterSpend(input, { dataDir, env }) {
+  try {
+    agySpend.ingest({ dataDir, session: input.conversationId || input.session_id, transcript: input.transcriptPath, env })
+  } catch {}
+}
+
 function handlePostInvocation(input, { role, dataDir, env, now, exec }) {
   if (role !== 'lead') return {}
   const sessionId = input.conversationId || input.session_id
   if (!sessionId) return {}
+  meterSpend(input, { dataDir, env })
   const res = quotabrake.evaluatePostInvocation({
     dataDir,
     sessionId,
@@ -373,6 +382,7 @@ function handleStop(input, { role, dataDir, env, cwd, now }) {
   if (role !== 'lead') return {}
   const sessionId = input.conversationId || input.session_id
   if (!sessionId) return {}
+  meterSpend(input, { dataDir, env })
 
   const ctx = { dataDir, env, now: now(), home: env.HOME }
   const lastMessage = readLastAssistantMessage(input.transcriptPath)

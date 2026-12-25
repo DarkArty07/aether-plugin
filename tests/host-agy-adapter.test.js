@@ -116,6 +116,53 @@ test('memory and lessons written from agy are read by the bins of Claude', async
   assert.match(claude('aether-memory', 'show').stdout, /OWNER\.md/)
 })
 
+// A transcript of agy as its CLI writes it, under the brain folder of the fixture.
+function transcript(f, id, records) {
+  const file = path.join(f.env.AGY_APP_DATA_DIR, 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, `${records.map((r) => JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-12-25T10:00:00Z', ...r })).join('\n')}\n`)
+  return file
+}
+
+const CHILD = '11111111-2222-4333-8444-555555555555'
+
+// The Lead: 1M input at US$ 3, 1M cached at US$ 0.15 and 0.1M output at US$ 15 (4.65). Its child: 1M input at US$ 1.50.
+function leadAndChild(f) {
+  transcript(f, CHILD, [{ model: 'gemini-4-hydrogen-low', input_tokens: 1000000 }])
+  return transcript(f, 'agy-session', [{ model: 'gemini-4-neon-medium', input_tokens: 1000000, cache_read_tokens: 1000000, output_tokens: 60000, thinking_tokens: 40000, content: `{"conversationId": "${CHILD}"}` }])
+}
+
+const reportBin = (f, ...args) => {
+  const r = spawnSync(process.execPath, [path.join(f.out, 'bin', 'aether-report'), '--spend', ...args], { cwd: f.repo.dir, env: f.env, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  return r.stdout
+}
+
+test('aether-report --spend prices the Lead and its child once however often it is read, marked approximate', (t) => {
+  const f = fixture(t)
+  leadAndChild(f)
+  for (const read of [1, 2]) {
+    const spend = JSON.parse(reportBin(f, '--session', 'agy-session'))
+    assert.deepEqual([spend.usd.toFixed(2), spend.leadUsd.toFixed(2), spend.agentsUsd.toFixed(2), spend.approximate, spend.complete], ['6.15', '4.65', '1.50', true, true], `read ${read}`)
+  }
+  assert.match(reportBin(f, '--session', 'agy-session', '--line'), /US\$ 6\.15 a precio de lista.*Gasto aproximado/)
+  assert.match(reportBin(f, '--line'), /agy-session: US\$ 6\.15/)
+})
+
+test('the Stop and PostInvocation hooks of the Lead meter its transcript, and aether_report says it is approximate', async (t) => {
+  const f = fixture(t)
+  const file = leadAndChild(f)
+  const part = path.join(f.env.AETHER_DATA_DIR, 'usage', 'agy-session', '1.json')
+  for (const event of ['PostInvocation', 'Stop']) {
+    fs.rmSync(part, { force: true })
+    hook(f, 'lead.json', event, { transcriptPath: file })
+    assert.equal(JSON.parse(read(part)).entries.length, 2, event)
+  }
+  const { callTool } = require(path.join(f.out, 'lib', 'mcp-tools.js'))
+  const spend = await callTool('aether_report', { action: 'spend', session: 'agy-session' }, { env: f.env, cwd: f.repo.dir, pluginRoot: f.out })
+  assert.deepEqual([spend.usd.toFixed(2), spend.approximate], ['6.15', true])
+})
+
 test('the worker calls agy with the role\'s agent, the exact model and only flags of the captured help', async (t) => {
   const agy = fakeCli('agy', { json: { response: '{"ok":true}', structured_output: { ok: true } } })
   const f = fixture(t, { PATH: agy.binDir })

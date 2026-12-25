@@ -3,12 +3,13 @@
 
 // Reconstructs list-price spend from Antigravity CLI transcripts (`transcript*.jsonl`)
 // for a top-level conversation and all child subagents / run_workflow agents.
+// agy keeps no usage meter: `ingest` writes those requests as one, which `aether-report --spend` reads.
 // Family: spend.
 
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { isObject } = require('./common.js')
+const { isObject, writeFileAtomic } = require('./common.js')
 const { loadPrices, priceEntry } = require('./prices.js')
 const delegateLog = require('./delegate-log.js')
 
@@ -127,6 +128,8 @@ function readAgyTranscriptEvents(sessionId, { agyDir = null, dataDir = null, env
         time: Number.isFinite(timeMs) ? timeMs : null,
         model: baseModel,
         effort,
+        tokens,
+        agent: isChild ? id : null,
         usd: priceEntry({ model: baseModel, ...tokens, agent: isChild ? id : null }, prices),
         lead: !isChild,
         role: isChild ? role || 'subagent' : 'main',
@@ -168,6 +171,8 @@ function readAgyTranscriptEvents(sessionId, { agyDir = null, dataDir = null, env
           time: typeof entry.time === 'number' && Number.isFinite(entry.time) ? entry.time : null,
           model,
           effort,
+          tokens: { input, output, cacheRead, cacheWrite: 0 },
+          agent: cid || role,
           usd: priceEntry({ model, input, output, cacheRead, cacheWrite: 0, agent: cid || role }, prices),
           lead: false,
           role,
@@ -176,6 +181,33 @@ function readAgyTranscriptEvents(sessionId, { agyDir = null, dataDir = null, env
     }
   }
   return { exists, events, complete, children }
+}
+
+// The folder of agy that holds `transcript`, when it is the session's own transcript where agy writes it.
+function agyDirOf(transcript, session) {
+  if (typeof transcript !== 'string') return null
+  const logs = path.dirname(transcript)
+  const root = path.resolve(logs, '..', '..', '..', '..')
+  return logs === path.join(root, 'brain', session, '.system_generated', 'logs') ? root : null
+}
+
+// Writes the session's requests as the usage part `aether-report --spend` reads. The whole part is rewritten each
+// time, so reading twice counts once. `transcript` is the path a hook of agy names.
+function ingest({ dataDir, session, transcript = null, env = process.env }) {
+  const agyDir = resolveAgyDir(agyDirOf(transcript, session), env)
+  const read = readAgyTranscriptEvents(session, { agyDir, dataDir, env })
+  const dir = path.join(dataDir, 'usage', session)
+  const file = path.join(dir, '1.json')
+  // A transcript agy no longer keeps must not erase the Lead's requests already metered.
+  if (!read.exists || (!transcriptFileFor(agyDir, session) && fs.existsSync(file))) return { complete: read.complete, entries: 0 }
+  const agents = {}
+  const entries = read.events.map(({ time, model, effort, tokens, agent, role }) => {
+    if (agent) agents[agent] = { type: role }
+    return { t: time || 0, model, effort, activity: 0, ...(agent ? { agent } : {}), ...tokens }
+  })
+  fs.mkdirSync(dir, { recursive: true })
+  writeFileAtomic(file, JSON.stringify({ session, part: 1, agents, entries }))
+  return { complete: read.complete, entries: entries.length }
 }
 
 function latestAgySession({ agyDir = null, env = process.env } = {}) {
@@ -210,5 +242,6 @@ module.exports = {
   parseModelAndEffort,
   discoverChildren,
   readAgyTranscriptEvents,
+  ingest,
   latestAgySession,
 }

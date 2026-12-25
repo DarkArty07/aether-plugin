@@ -5,7 +5,8 @@
 // that belongs to the id, priced from config/prices.json and added into one Tally. Spend sources read are usage/, lanes/
 // and the delegate log of every install's data directory (run.installDirs), each record once, and it no longer reads
 // the old router journal. A prune keeps what it deletes as a summary (spend/<id>.json, written by lib/spend-archive.js);
-// the figure is that summary plus what is still on disk. This module only reads. It reads each source on its own:
+// the figure is that summary plus what is still on disk. This module only reads; a host with no usage meter writes
+// one through its port (`ingestSpend`) before the report. It reads each source on its own:
 // readUsageEvents, readLaneEvents, and readOutcomeEvents drop what they cannot read, and a dropped request is a dollar
 // that vanishes.
 // Family: spend.
@@ -17,6 +18,7 @@ const run = require('./run.js')
 const { loadPrices, priceEntry } = require('./prices.js')
 const { laneTokens } = require('./spend-tokens.js')
 const delegateLog = require('./delegate-log.js')
+const { host } = require('./host/index.js')
 
 const SESSION_ID = /^[A-Za-z0-9_-]+$/
 // A gap strictly longer than this between two events of a session is a resumption.
@@ -546,9 +548,13 @@ function shaped(session, recorded, complete, tally, prices) {
 }
 
 // The JSON of `aether-report --spend`: the list-price spend of `session`, or of the one written last. A session with
-// no record at all says so (`recorded: false`, no dollars) and is never reported as zero dollars.
-function spendReport({ dataDir = run.dataDir(), session = null, prices = loadPrices() } = {}) {
+// no record at all says so (`recorded: false`, no dollars) and is never reported as zero dollars. A host whose own
+// record cannot give an exact figure says why (`spendApproximate`), and the report carries it.
+function spendReport({ dataDir = run.dataDir(), session = null, prices = loadPrices(), env = process.env } = {}) {
   if (session !== null && !isSessionId(session)) throw new Error(`bad session id: ${session}`)
+  const port = host()
+  const metering = port.ingestSpend ? (session ?? port.sessionId(env)) : null
+  const metered = isSessionId(metering) ? port.ingestSpend({ dataDir, session: metering, env }) : null
   const id = session ?? latestSession(dataDir)
   if (id === null) return shaped(null, false, true, emptyTally(), prices)
   const stores = gather(dataDir, id, prices)
@@ -560,7 +566,8 @@ function spendReport({ dataDir = run.dataDir(), session = null, prices = loadPri
   const summarized = stores.reduce((tally, store) => (store.summary.readable ? mergeTallies(tally, store.summary.summary.tally) : tally), emptyTally())
   const tally = mergeTallies(summarized, onDisk)
   const complete = stores.every((store) => store.settled && store.usage.complete && store.lanes.complete && (!store.summary.exists || store.summary.readable)) && outcomes.complete && tally.complete
-  return shaped(id, true, complete, tally, prices)
+  const report = shaped(id, true, complete && !(metering === id && metered?.complete === false), tally, prices)
+  return port.spendApproximate ? { ...report, approximate: true, approximateReason: port.spendApproximate } : report
 }
 
 // Formats the closing-report spend sentence from a spendReport() result.
@@ -585,6 +592,9 @@ function spendLine(report, { run: isRun = false } = {}) {
   }
   if (!report.complete) {
     parts.push('El total está incompleto.')
+  }
+  if (report.approximate) {
+    parts.push(`Gasto aproximado: ${report.approximateReason}.`)
   }
   return parts.join(' ')
 }
