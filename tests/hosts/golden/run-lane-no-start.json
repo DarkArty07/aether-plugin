@@ -1,0 +1,204 @@
+{
+  "calls": [
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "d386b69a15ca7228",
+      "label": "task-1: ladder"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "f11e89895930c31e",
+      "label": "task-1: ensure"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "3a968e43a4e04f8b",
+      "label": "task-1: implement on haiku high (attempt 1): pick"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "65e09ee94bcdaf0d",
+      "label": "task-1: implement via agy gemini-3.8-flash on haiku high (attempt 1): start"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "1e186b24d0aee418",
+      "label": "task-1: implement via agy gemini-3.8-flash on haiku high (attempt 1): stop"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "963d5e2a71f5e1d4",
+      "label": "task-1: implement on haiku high (attempt 1): pick"
+    },
+    {
+      "agentType": "aether:implementer",
+      "model": "haiku",
+      "effort": "high",
+      "promptSha": "ea139d91e204fb46",
+      "label": "task-1: implement on haiku high (attempt 1)"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "07132caa09eb651a",
+      "label": "task-1: implement on haiku high (attempt 1): took"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b79378f1020f6c5e",
+      "label": "task-1: gate"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "0eb14324cd13eb3a",
+      "label": "task-1: supervise attempt 1: pick"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "c7bb26abc96e6448",
+      "label": "task-1: supervise via agy gemini-3.8-flash (attempt 1): start"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "64bd9a37544a241f",
+      "label": "task-1: supervise via agy gemini-3.8-flash (attempt 1): stop"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "842e89d07860139e",
+      "label": "task-1: supervise attempt 1: pick"
+    },
+    {
+      "agentType": "aether:supervisor",
+      "model": "sonnet",
+      "effort": "high",
+      "promptSha": "48c50f979e6825b3",
+      "label": "task-1: supervise attempt 1 on sonnet high"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "4f3a2095c7a7959f",
+      "label": "task-1: supervise attempt 1: took"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "12a25c66a8e735dd",
+      "label": "task-1: merge"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b257d707e0ba482e",
+      "label": "task-1: ladder verdict"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b8993e66ea5c508a",
+      "label": "task-1: close"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "f5cfa385bab0f064",
+      "label": "final review: package"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "a7e26b364ca83859",
+      "label": "final review: pick"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "d20e1f764fdd6535",
+      "label": "final review via agy gemini-3.8-flash: start"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "bbd2b908ab6e3446",
+      "label": "final review via agy gemini-3.8-flash: stop"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "ac8e3eb890b8ede2",
+      "label": "final review: pick"
+    },
+    {
+      "agentType": "aether:reviewer",
+      "model": "sonnet",
+      "effort": "high",
+      "promptSha": "fcd648eaf48a5f26",
+      "label": "final review on sonnet high"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "ac9bdf329b7d0e72",
+      "label": "final review: took"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "d59dc632cb9abd4b",
+      "label": "cleanup"
+    }
+  ],
+  "ticks": [],
+  "status": null,
+  "units": [
+    {
+      "id": "task-1",
+      "status": "merged",
+      "attempts": 1
+    }
+  ],
+  "external": {
+    "calls": 0,
+    "ok": 0,
+    "failed": 3,
+    "quota": 0,
+    "violation": 0,
+    "blocked": 0,
+    "unavailable": 0
+  }
+}

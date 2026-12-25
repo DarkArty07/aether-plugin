@@ -1,0 +1,43 @@
+{
+  "calls": [
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "70ead8c1a454e097",
+      "label": "skills: topics"
+    },
+    {
+      "agentType": "aether:skill-scout",
+      "model": "haiku",
+      "effort": "high",
+      "promptSha": "7444932de87fe382",
+      "label": "skills: scout"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "a9b4ea96bb70c969",
+      "label": "design: judge review 1: start"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "3479c3b62b00a3e9",
+      "label": "design: judge review 1: wait 1"
+    },
+    {
+      "agentType": "aether:judge",
+      "model": "opus",
+      "effort": "high",
+      "promptSha": "b5df1970e61e2f69",
+      "label": "design: judge review 1"
+    }
+  ],
+  "ticks": [],
+  "status": "approved",
+  "units": [],
+  "external": null
+}

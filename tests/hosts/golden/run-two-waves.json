@@ -1,0 +1,213 @@
+{
+  "calls": [
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "d386b69a15ca7228",
+      "label": "task-1: ladder"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "0d61912ddaf2a78f",
+      "label": "task-2: ladder"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "f11e89895930c31e",
+      "label": "task-1: ensure"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "25c29dc8c5d2e68b",
+      "label": "task-2: ensure"
+    },
+    {
+      "agentType": "aether:implementer",
+      "model": "haiku",
+      "effort": "high",
+      "promptSha": "034069041c569121",
+      "label": "task-1: implement on haiku high (attempt 1)"
+    },
+    {
+      "agentType": "aether:implementer",
+      "model": "haiku",
+      "effort": "high",
+      "promptSha": "53193983400c3ccf",
+      "label": "task-2: implement on haiku high (attempt 1)"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b79378f1020f6c5e",
+      "label": "task-1: gate"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "1153b816dc53434d",
+      "label": "task-2: gate"
+    },
+    {
+      "agentType": "aether:supervisor",
+      "model": "sonnet",
+      "effort": "high",
+      "promptSha": "48c50f979e6825b3",
+      "label": "task-1: supervise attempt 1 on sonnet high"
+    },
+    {
+      "agentType": "aether:supervisor",
+      "model": "sonnet",
+      "effort": "high",
+      "promptSha": "66c7ea419529cd48",
+      "label": "task-2: supervise attempt 1 on sonnet high"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "12a25c66a8e735dd",
+      "label": "task-1: merge"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b257d707e0ba482e",
+      "label": "task-1: ladder verdict"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "c4dfa79dffece925",
+      "label": "task-2: merge"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "5543ef93d3fd64ba",
+      "label": "task-2: ladder verdict"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b8993e66ea5c508a",
+      "label": "task-1: close"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "244f4f6394e4285f",
+      "label": "task-2: close"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "8d478a5b15f8cdc8",
+      "label": "task-3: ladder"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "f08e39a438cbf41a",
+      "label": "task-3: ensure"
+    },
+    {
+      "agentType": "aether:implementer",
+      "model": "haiku",
+      "effort": "high",
+      "promptSha": "4c98fe5e3d16fb5c",
+      "label": "task-3: implement on haiku high (attempt 1)"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "cc5faab3cd68ca50",
+      "label": "task-3: gate"
+    },
+    {
+      "agentType": "aether:supervisor",
+      "model": "sonnet",
+      "effort": "high",
+      "promptSha": "36a6e0aee791e13b",
+      "label": "task-3: supervise attempt 1 on sonnet high"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "a4fed7f26c162389",
+      "label": "task-3: merge"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "39565957d88c5c76",
+      "label": "task-3: ladder verdict"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b07c8f2f5ab8031e",
+      "label": "task-3: close"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "f5cfa385bab0f064",
+      "label": "final review: package"
+    },
+    {
+      "agentType": "aether:reviewer",
+      "model": "sonnet",
+      "effort": "high",
+      "promptSha": "099993eda692430f",
+      "label": "final review on sonnet high"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "d59dc632cb9abd4b",
+      "label": "cleanup"
+    }
+  ],
+  "ticks": [],
+  "status": null,
+  "units": [
+    {
+      "id": "task-1",
+      "status": "merged",
+      "attempts": 1
+    },
+    {
+      "id": "task-2",
+      "status": "merged",
+      "attempts": 1
+    },
+    {
+      "id": "task-3",
+      "status": "merged",
+      "attempts": 1
+    }
+  ],
+  "external": null
+}

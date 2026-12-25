@@ -1,0 +1,155 @@
+{
+  "calls": [
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "67946f4c5cb75d06",
+      "label": "spec: writer write: start"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "5a79b42f4dd1623a",
+      "label": "spec: writer write: wait 1"
+    },
+    {
+      "agentType": "aether:writer",
+      "model": "sonnet",
+      "effort": "high",
+      "promptSha": "7bed344ecb311eb6",
+      "label": "spec: writer write"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "ab4e2c8a17cb5439",
+      "label": "spec: judge review 1: start"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b1dcdaed5590af3f",
+      "label": "spec: judge review 1: wait 1"
+    },
+    {
+      "agentType": "aether:judge",
+      "model": "opus",
+      "effort": "high",
+      "promptSha": "c6eea26453ab242f",
+      "label": "spec: judge review 1"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "da1a9582f9d6e53c",
+      "label": "skills: topics"
+    },
+    {
+      "agentType": "aether:skill-scout",
+      "model": "haiku",
+      "effort": "high",
+      "promptSha": "7444932de87fe382",
+      "label": "skills: scout"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "5c576dbe6efdd3b7",
+      "label": "plan: requirements"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "581a32ffd640f3a2",
+      "label": "plan: writer write: start"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "362b2dfc1bb71528",
+      "label": "plan: writer write: wait 1"
+    },
+    {
+      "agentType": "aether:writer",
+      "model": "sonnet",
+      "effort": "high",
+      "promptSha": "2b9e5c17b808d648",
+      "label": "plan: writer write"
+    },
+    {
+      "agentType": "aether:writer",
+      "model": "sonnet",
+      "effort": "high",
+      "promptSha": "70c6602c0f7034f3",
+      "label": "plan: writer tasks write"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b0e957bed57935f8",
+      "label": "plan: check"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "879216c1b973e9fd",
+      "label": "plan: judge review 1: start"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b352a26dc6b00940",
+      "label": "plan: judge review 1: wait 1"
+    },
+    {
+      "agentType": "aether:judge",
+      "model": "opus",
+      "effort": "high",
+      "promptSha": "1d6e6356b00c2f85",
+      "label": "plan: judge review 1"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "6658bf024cc555e6",
+      "label": "exam: examiner: start"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "d0ca7d635ca88fac",
+      "label": "exam: examiner: wait 1"
+    },
+    {
+      "agentType": "aether:examiner",
+      "model": "opus",
+      "effort": "high",
+      "promptSha": "d22321fcf53cd5fa",
+      "label": "exam: examiner"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "7bebe5a364b73748",
+      "label": "exam: store"
+    }
+  ],
+  "ticks": [],
+  "status": "approved",
+  "units": [],
+  "external": null
+}

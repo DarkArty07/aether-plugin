@@ -1,0 +1,119 @@
+{
+  "calls": [
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "d386b69a15ca7228",
+      "label": "task-1: ladder"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "f11e89895930c31e",
+      "label": "task-1: ensure"
+    },
+    {
+      "agentType": "aether:implementer",
+      "model": "haiku",
+      "effort": "high",
+      "promptSha": "034069041c569121",
+      "label": "task-1: implement on haiku high (attempt 1)"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b79378f1020f6c5e",
+      "label": "task-1: gate"
+    },
+    {
+      "agentType": "aether:supervisor",
+      "model": "sonnet",
+      "effort": "high",
+      "promptSha": "48c50f979e6825b3",
+      "label": "task-1: supervise attempt 1 on sonnet high"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "cc68905bd711c839",
+      "label": "task-1: ladder verdict"
+    },
+    {
+      "agentType": "aether:implementer",
+      "model": "haiku",
+      "effort": "xhigh",
+      "promptSha": "c6feaeedcd47797d",
+      "label": "task-1: implement on haiku xhigh (attempt 2)"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b79378f1020f6c5e",
+      "label": "task-1: gate"
+    },
+    {
+      "agentType": "aether:supervisor",
+      "model": "sonnet",
+      "effort": "high",
+      "promptSha": "c6264732f64f45a5",
+      "label": "task-1: supervise attempt 2 on sonnet high"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "12a25c66a8e735dd",
+      "label": "task-1: merge"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b257d707e0ba482e",
+      "label": "task-1: ladder verdict"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "b8993e66ea5c508a",
+      "label": "task-1: close"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "f5cfa385bab0f064",
+      "label": "final review: package"
+    },
+    {
+      "agentType": "aether:reviewer",
+      "model": "sonnet",
+      "effort": "high",
+      "promptSha": "2309f0c592eb9a6a",
+      "label": "final review on sonnet high"
+    },
+    {
+      "agentType": "aether:ops",
+      "model": "haiku",
+      "effort": "low",
+      "promptSha": "d59dc632cb9abd4b",
+      "label": "cleanup"
+    }
+  ],
+  "ticks": [],
+  "status": null,
+  "units": [
+    {
+      "id": "task-1",
+      "status": "merged",
+      "attempts": 2
+    }
+  ],
+  "external": null
+}

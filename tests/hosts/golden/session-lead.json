@@ -1,0 +1,35 @@
+[
+  {
+    "args": [],
+    "status": 0,
+    "stdoutSha": "df874e83b3798047",
+    "length": 356
+  },
+  {
+    "args": [
+      "--part",
+      "1"
+    ],
+    "status": 0,
+    "stdoutSha": "e4513cabcc8aaa25",
+    "length": 9015
+  },
+  {
+    "args": [
+      "--part",
+      "2"
+    ],
+    "status": 0,
+    "stdoutSha": "e7a6b3f8df802753",
+    "length": 8578
+  },
+  {
+    "args": [
+      "--part",
+      "3"
+    ],
+    "status": 0,
+    "stdoutSha": "86ed4bee58ab5db7",
+    "length": 7125
+  }
+]
