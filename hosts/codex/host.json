@@ -70,6 +70,7 @@
       "aether:tidy": "tidy",
       "aether:using-aether": "using-aether",
       "CLAUDE_PLUGIN_ROOT": "AETHER_PLUGIN_ROOT",
+      "$CLAUDE_CODE_SESSION_ID": "$CODEX_THREAD_ID",
       "Claude Code": "Codex CLI",
       "AskUserQuestion": "request_user_input",
       "EnterPlanMode": "aether-autonomy propose",

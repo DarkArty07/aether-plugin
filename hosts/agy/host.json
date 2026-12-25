@@ -80,6 +80,7 @@
       "aether:tidy": "tidy",
       "aether:using-aether": "using-aether",
       "CLAUDE_PLUGIN_ROOT": "AETHER_PLUGIN_ROOT",
+      "$CLAUDE_CODE_SESSION_ID": "$ANTIGRAVITY_CONVERSATION_ID",
       "Claude Code": "Antigravity CLI",
       "AskUserQuestion": "ask_question",
       "EnterPlanMode": "aether-autonomy propose",

@@ -58,11 +58,11 @@ function hook(f, event, input = {}, env = {}) {
 }
 
 // The rollout of the thread, where lib/voice.js and the spend reader look for it. `synthetic`: not recorded.
-function rollout(f) {
+function rollout(f, meta = {}) {
   const file = path.join(f.env.CODEX_HOME, 'sessions', '2026', '12', '25', 'rollout-2026-12-25T00-00-00-codex-session.jsonl')
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const add = (type, payload) => fs.appendFileSync(file, `${JSON.stringify({ timestamp: new Date().toISOString(), type, payload })}\n`)
-  if (!fs.existsSync(file)) add('session_meta', { id: 'codex-session', synthetic: true })
+  if (!fs.existsSync(file)) add('session_meta', { id: 'codex-session', synthetic: true, ...meta })
   const message = (role, text) => add('response_item', { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] })
   return { file, add, owner: (text) => message('user', text), model: (text) => message('assistant', text) }
 }

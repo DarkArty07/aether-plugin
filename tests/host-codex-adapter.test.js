@@ -71,6 +71,46 @@ test('a thread that is not of Aether gets nothing: every event answers {} and no
   assert.equal(git(f.repo.dir, 'status', '--porcelain', '--ignored'), '')
 })
 
+// The server runs in the plugin's own folder (.mcp.json `cwd: "."`) and a tool can be called before any hook recorded
+// the thread, as in the live gate of 2.0.0 with the trust of its hooks pending.
+function inFolder(t, dir) {
+  const from = process.cwd()
+  process.chdir(dir)
+  t.after(() => process.chdir(from))
+}
+
+const listsRepo = (out, dir) => out.ok === true && out.stdout.split('\n').includes(`worktree ${fs.realpathSync(dir)}`)
+
+test('with no hook run, an MCP tool takes the folder of its thread from the rollout, never the plugin cache', async (t) => {
+  const f = fixture(t)
+  // A real session_meta carries the base instructions: its line is longer than one read of 64 KiB.
+  rollout(f, { cwd: f.repo.dir, base_instructions: 'x'.repeat(200000) })
+  inFolder(t, f.out)
+  assert.equal(fs.existsSync(path.join(f.env.AETHER_DATA_DIR, 'codex-threads')), false)
+  const call = mcp(f, { cwd: null })
+  const listed = await call('aether_wt', { action: 'list' })
+  assert.ok(listsRepo(listed, f.repo.dir), JSON.stringify(listed))
+  const status = await call('aether_autonomy', { action: 'status' })
+  assert.notEqual(status.ok, false, JSON.stringify(status))
+})
+
+test('without a rollout, the last thread recorded counts only when its folder exists outside the plugin', async (t) => {
+  const f = fixture(t)
+  inFolder(t, f.scratch)
+  const threads = path.join(f.env.AETHER_DATA_DIR, 'codex-threads')
+  fs.mkdirSync(threads, { recursive: true })
+  const call = mcp(f, { cwd: null })
+  const last = (cwd) => {
+    fs.writeFileSync(path.join(threads, 'latest.json'), JSON.stringify({ session: 'other', cwd }))
+    return call('aether_wt', { action: 'list' })
+  }
+  assert.ok(listsRepo(await last(f.repo.dir), f.repo.dir))
+  // Neither is taken: the call stays in the folder of the process, which here is no repository.
+  git(f.out, 'init', '--quiet', path.join(f.out, 'lib'))
+  t.after(() => fs.rmSync(path.join(f.out, 'lib', '.git'), { recursive: true, force: true }))
+  for (const cwd of [path.join(f.out, 'lib'), path.join(f.scratch, 'gone')]) assert.equal((await last(cwd)).ok, false, cwd)
+})
+
 test('C3: the third direct edit of a turn orders a delegate task, in the words of the core', (t) => {
   const f = fixture(t)
   const started = hook(f, 'UserPromptSubmit', { prompt: '$aether-codex:using-aether revisa el proyecto' })
@@ -285,4 +325,14 @@ test('the test commands of the run are sandboxed: they can write, and the review
   // A TAP location of the sandbox is a path of the folder the tests ran in.
   const port = require(path.join(f.out, 'lib', 'host', 'codex.js'))
   assert.equal(port.normalizeTapPath(f.repo.dir, '/work/tests/a.test.js:3:1'), './tests/a.test.js:3:1')
+})
+
+// The closing report's command names the session by the variable this host's shell sets, never the one of another.
+test('no skill of the artifact asks for the session id of another host', () => {
+  const skills = path.join(artifact(), 'skills')
+  for (const name of ['using-aether', 'audit']) {
+    const text = fs.readFileSync(path.join(skills, name, 'SKILL.md'), 'utf8')
+    assert.doesNotMatch(text, /CLAUDE_CODE_SESSION_ID/, name)
+    assert.match(text, /aether-report --spend --session "\$CODEX_THREAD_ID"/, name)
+  }
 })

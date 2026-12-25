@@ -32,4 +32,7 @@ remove codex plugin marketplace remove aether-local
 run codex plugin marketplace add "$out"
 run codex plugin add aether-codex@aether-local
 
-if ((!dry)); then echo "Aether is installed for Codex. Start the Lead with: $out/launcher/aeth-codex"; fi
+if ((!dry)); then
+  echo "Aether is installed for Codex. Start the Lead with: $out/launcher/aeth-codex"
+  echo "Note: after an update from an earlier version, Codex may ask you to confirm the plugin's hooks again when you open the first interactive session. Confirm them: until then \`codex exec\` does not run them."
+fi

@@ -307,6 +307,8 @@ test('the live arguments of each host are flags the captured help of its CLI dec
   }
   assert.match(argsOf('codex').at(-1), /^\$aether-codex:using-aether /)
   assert.equal(argsOf('codex')[0], 'exec')
+  // An option of `codex exec`: the hooks of a plugin just updated are not trusted yet, and they must run.
+  assert.ok(argsOf('codex').indexOf('--dangerously-bypass-hook-trust') > 0)
   assert.ok(argsOf('agy').includes('aether-lead'))
 })
 

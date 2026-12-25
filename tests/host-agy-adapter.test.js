@@ -177,3 +177,13 @@ test('the worker calls agy with the role\'s agent, the exact model and only flag
   assert.deepEqual(answer.result, { ok: true })
   assert.equal(agy.calls().length, 1)
 })
+
+// The closing report's command names the session by the variable this host's shell sets, never the one of another.
+test('no skill of the artifact asks for the session id of another host', () => {
+  const skills = path.join(artifact(), 'skills')
+  for (const name of ['using-aether', 'audit']) {
+    const text = fs.readFileSync(path.join(skills, name, 'SKILL.md'), 'utf8')
+    assert.doesNotMatch(text, /CLAUDE_CODE_SESSION_ID/, name)
+    assert.match(text, /aether-report --spend --session "\$ANTIGRAVITY_CONVERSATION_ID"/, name)
+  }
+})

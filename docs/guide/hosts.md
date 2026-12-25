@@ -43,6 +43,8 @@ bash hosts/codex/install.sh
 
 The script assembles `dist/codex`, removes an earlier `aether-codex` and its local marketplace, adds the folder as the marketplace and adds `aether-codex@aether-local`. Start the Lead with `dist/codex/launcher/aeth-codex`. Keep `dist/codex`: the marketplace points at it.
 
+After an update from an earlier version, Codex may ask you to confirm the plugin's hooks again when you open the first interactive session: it trusts each hook by its hash. Confirm them there. Until then `codex exec`, which cannot ask, does not run them.
+
 From the package instead of a clone:
 
 ```
@@ -93,7 +95,7 @@ A live run spends quota and needs the owner's approval. Name one case: agy and C
 node scripts/lead-eval.js run --host codex --live --split parity --case parity-resume --model MODEL --budget-usd 1 --out report.json
 ```
 
-The plugin must be installed with the version of the tree. agy runs headless with `--dangerously-skip-permissions` inside `--sandbox`. The eval reads only the transcript or rollouts of the case it started, and removes them after.
+The plugin must be installed with the version of the tree. agy runs headless with `--dangerously-skip-permissions` inside `--sandbox`. The eval reads only the transcript or rollouts of the case it started, and removes them after. On Codex it runs `codex exec` with `--dangerously-bypass-hook-trust`, so that the hooks of a version just installed run before anyone confirmed them; the flag also runs every other enabled hook of the profile without that confirmation.
 
 ## Versions
 

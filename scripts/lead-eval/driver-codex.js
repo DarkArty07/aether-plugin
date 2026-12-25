@@ -14,9 +14,12 @@ const { isObject } = require('../../plugins/aether/lib/common.js')
 
 const ACTIVATION = '$aether-codex:using-aether Activa el Lead de Aether en este proyecto.'
 
+// Codex trusts a hook by its hash and `exec` cannot ask: without the flag, the hooks of a plugin just updated do not run
+// and the case grades a Lead without them. The hooks are those of the installed release that preflight requires, and of
+// whatever else the profile has enabled.
 function liveArgs(scenario, { model, effort }, session, addDir) {
-  return ['exec', '--json', '--sandbox', 'workspace-write', '--add-dir', addDir, '--model', model,
-    '-c', `model_reasoning_effort=${effort}`, `${ACTIVATION}\n\n${scenario.prompt}`]
+  return ['exec', '--json', '--dangerously-bypass-hook-trust', '--sandbox', 'workspace-write', '--add-dir', addDir,
+    '--model', model, '-c', `model_reasoning_effort=${effort}`, `${ACTIVATION}\n\n${scenario.prompt}`]
 }
 
 // Codex records a command as argv; a shell's script is the command the model wrote.

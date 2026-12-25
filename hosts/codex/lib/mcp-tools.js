@@ -853,10 +853,55 @@ function handleConfig(args, { env, pluginRoot }) {
   throw new Error(`unknown aether_config action: ${action}`)
 }
 
+// The first line of a rollout is its session_meta. It carries the base instructions, so it is read up to its newline.
+function rolloutCwd(file) {
+  let fd
+  try {
+    fd = fs.openSync(file, 'r')
+    const buffer = Buffer.alloc(65536)
+    const chunks = []
+    let read
+    while ((read = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+      const end = buffer.subarray(0, read).indexOf(10)
+      chunks.push(Buffer.from(buffer.subarray(0, end === -1 ? read : end)))
+      if (end !== -1) break
+    }
+    const record = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    const cwd = record.type === 'session_meta' ? record.payload?.cwd : null
+    return typeof cwd === 'string' && cwd !== '' ? cwd : null
+  } catch {
+    return null
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+  }
+}
+
+// Whether `dir` is a folder that exists and does not lie in the plugin's own.
+function projectFolder(dir, pluginRoot) {
+  try {
+    const inside = path.relative(fs.realpathSync(pluginRoot), fs.realpathSync(dir))
+    return fs.statSync(dir).isDirectory() && (inside.startsWith('..') || path.isAbsolute(inside))
+  } catch {
+    return false
+  }
+}
+
+// The folder of the thread when the call names none. The server runs in the plugin's cache, so its own folder is the
+// last resort: the hook's record of the thread comes first; before any hook ran, the thread's rollout says it; the
+// last thread recorded counts only when it is a folder outside the plugin.
+function threadCwd(env, threadId, pluginRoot) {
+  const dataDir = runLib.dataDir(env)
+  if (threadId) {
+    const own = readThread(dataDir, threadId)?.cwd || rolloutCwd(voiceLib.findTranscript(threadId, { harness: 'codex', env }))
+    if (own) return own
+  }
+  const last = readThread(dataDir)?.cwd
+  return projectFolder(last, pluginRoot) ? last : null
+}
+
 async function callTool(name, rawArgs = {}, { env = process.env, cwd = null, pluginRoot = path.resolve(__dirname, '..'), runSubprocess = defaultSubprocess, threadId = null } = {}) {
   const args = isObject(rawArgs) ? rawArgs : {}
-  const thread = readThread(runLib.dataDir(env), threadId)
-  const resolvedCwd = typeof args.cwd === 'string' && args.cwd.trim() !== '' ? args.cwd.trim() : (cwd || thread?.cwd || process.cwd())
+  const resolvedCwd = typeof args.cwd === 'string' && args.cwd.trim() !== '' ? args.cwd.trim() : (cwd || threadCwd(env, threadId, pluginRoot) || process.cwd())
   const effectiveEnv = threadId ? { ...env, CODEX_THREAD_ID: threadId, AETHER_PLUGIN_ROOT: pluginRoot, AETHER_HARNESS: 'codex' } : { ...env, AETHER_PLUGIN_ROOT: pluginRoot, AETHER_HARNESS: 'codex' }
   const ctx = { env: effectiveEnv, cwd: resolvedCwd, pluginRoot, runSubprocess }
 
