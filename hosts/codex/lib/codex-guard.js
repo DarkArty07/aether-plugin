@@ -6,11 +6,37 @@
 const path = require('node:path')
 const { isObject } = require('./common.js')
 const guard = require('./guard.js')
+const { credentialRead } = require('./codex-credentials.js')
 
 const SHELL = new Set(['Bash', 'shell', 'exec_command', 'shell_command'])
 const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 const PATCH = new Set(['apply_patch', 'ApplyPatch'])
 const READ_ONLY_ROLES = new Set(['judge', 'supervisor', 'reviewer', 'mapper', 'skill-scout', 'skill-reviewer'])
+
+const READ_ONLY_PLAIN = new Set(['grep', 'ls', 'cat', 'head', 'tail', 'wc', 'sed', 'rg', 'find', 'git'])
+const RG_EXEC = /^--(?:pre|pre-glob|hostname-bin)(?:=|$)/
+
+// The shell of a read-only role: read commands and read-only git, writing nothing. From hosts/agy/lib/agy-guard.js.
+function readOnlySegment(segment) {
+  const named = guard.namedOf(segment)
+  const [cmd, ...args] = named
+  if (!READ_ONLY_PLAIN.has(cmd) || segment.nested) return false
+  if (segment.slice(0, segment.length - named.length).some((word) => word.startsWith('-') || /^[A-Za-z_]\w*=/.test(word))) return false
+  if (cmd === 'rg' && args.some((arg) => RG_EXEC.test(arg))) return false
+  if (cmd === 'sed' && args.some((arg) => /^-i|^--in-place|^-[a-z]*i|(^|;)\s*[0-9,$]*\s*w\s/.test(arg))) return false
+  if (cmd === 'find' && args.some((arg) => guard.FIND_WRITE_ACTIONS.has(arg))) return false
+  if (cmd === 'git') {
+    const git = guard.gitCall(named)
+    if (!git || !guard.GIT_READS.has(git.sub) || guard.gitRuns(named, git) || git.args.includes('--ext-diff')) return false
+  }
+  return [...guard.redirectTargets(segment), ...guard.wrapperWrites(segment)].every((target) => target === '/dev/null')
+}
+
+function readOnlyCommand(command) {
+  const shape = guard.lineShape(command)
+  const segments = guard.commandSegments(command)
+  return !shape.substitution && !shape.readWriteRedir && !shape.unbalanced && segments.length > 0 && segments.every(readOnlySegment)
+}
 
 // The files a patch names, or null when it cannot be told.
 function patchFiles(toolInput) {
@@ -51,6 +77,9 @@ function decide(input, { env = process.env } = {}) {
   if (SHELL.has(name)) {
     const command = commandOf(input.tool_input)
     if (typeof command !== 'string') return { reason: 'Aether: this call names no command that can be checked.' }
+    const secret = credentialRead(command, cwd, env)
+    if (secret) return { reason: `Aether: ${secret} holds credentials, and no agent reads it.` }
+    if (READ_ONLY_ROLES.has(role) && !readOnlyCommand(command)) return { reason: `In Aether mode the read-only role ${role} may only run commands that read and write nothing.` }
     return guard.decideBash({ ...base, tool_name: 'Bash', tool_input: { command } }, env)
   }
   return null

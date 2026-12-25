@@ -81,4 +81,6 @@ fi
 
 # Una sola entrada literal para Codex. El proceso conserva la terminal y recibe sus señales.
 # Los hooks del plugin activan el Lead de este hilo al verla.
+# Como los demás lanzadores de Aether, lo irreversible sin permiso se niega.
+export AETHER_IRREVERSIBLE="${AETHER_IRREVERSIBLE:-enforce}"
 AETHER_CODEX_LEAD=1 exec "${launch[@]}"

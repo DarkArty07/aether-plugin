@@ -41,7 +41,7 @@ Origen: `aether-codex` `7d189a8`, leído con `git show`; el árbol sin confirmar
 | `plugins/aether-codex/lib/lead.js` | `7d189a8` | descartado | el diario daba por abierto el trabajo (C5); rigen `lib/approval.js` y `lib/autonomy.js` |
 | `plugins/aether-codex/lib/metrics.js` | `7d189a8` | descartado | gasto del núcleo, con `lib/codex-spend.js` |
 | `plugins/aether-codex/lib/notify.js` | `7d189a8` | descartado | avisos del propio flujo; sin contrato que los pida |
-| `plugins/aether-codex/lib/private-paths.js` | `7d189a8` | descartado | clasificador sobre el texto del comando (C6); lo sustituye la regla sobre rutas resueltas de `lib/codex-guard.js` |
+| `plugins/aether-codex/lib/private-paths.js` | `7d189a8` | descartado | clasificador sobre el texto del comando (C6); lo sustituye la regla sobre rutas resueltas de `lib/codex-credentials.js` |
 | `plugins/aether-codex/lib/project.js` | `7d189a8` | descartado | puerto `lib/host/codex.js` (`dataDir`, `sessionId`) |
 | `plugins/aether-codex/lib/requests.js` | `7d189a8` | descartado | autorización en terminal aparte; la sustituye el recibo (plan.md §6) |
 | `plugins/aether-codex/lib/sandbox.js` | `7d189a8` | adaptador | `lib/codex-sandbox.js` (`runTest`); `workerCommand` se descarta: el trabajador usa el sandbox de `codex exec` |
