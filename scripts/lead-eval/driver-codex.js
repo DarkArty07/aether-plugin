@@ -148,5 +148,6 @@ module.exports = {
   id: 'codex', command: 'codex', liveArgs, collect, preflight, activated,
   parseTrace: (records, options) => parseTrace(translate(records), options),
   hostHome: () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex'),
-  env: (hostHome) => ({ CODEX_HOME: hostHome, AETHER_CODEX_LEAD: '1' }),
+  // The plugin's hook makes the thread a Lead's from the skill the prompt names, as for a thread typed by hand.
+  env: (hostHome) => ({ CODEX_HOME: hostHome }),
 }

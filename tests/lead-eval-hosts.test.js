@@ -20,6 +20,7 @@ const { grade } = require('../scripts/lead-eval/grade.js')
 const { regrade } = require('../scripts/lead-eval/regrade.js')
 const { compare } = require('../scripts/lead-eval/compare.js')
 const { runHostCase } = require('../scripts/lead-eval/runner.js')
+const { assemble } = require('../scripts/assemble.js')
 
 const byId = (id) => parityCases.find((item) => item.id === id)
 const CWD = '/tmp/lead-eval-AbC123/repo'
@@ -313,11 +314,20 @@ test('a live codex case reads the rollout of its own thread and of its children,
   const home = tempDir(t, 'codex-home-')
   const sessions = path.join(home, 'sessions', '2026', '12', '25')
   fs.mkdirSync(sessions, { recursive: true })
+  // The hook of the artifact itself, to check what the prompt of the eval activates.
+  const artifact = path.join(tempDir(t, 'eval-codex-art-'), 'aether-codex')
+  assemble('codex', artifact)
+  const { handle } = require(path.join(artifact, 'lib', 'codex-hooks.js'))
+  const { isAetherSession } = require(path.join(artifact, 'lib', 'session.js'))
   const stranger = path.join(sessions, 'rollout-x-other.jsonl')
   fs.writeFileSync(stranger, JSON.stringify({ type: 'session_meta', payload: { id: 'other', cwd: '/elsewhere' } }) + '\n')
   const invoke = (command, args, { cwd, env }) => {
     assert.equal(command, 'codex')
-    assert.equal(env.AETHER_CODEX_LEAD, '1')
+    // The prompt alone makes the thread a Lead's, for the plugin's own hook.
+    const data = path.join(home, 'hook-data')
+    const prompt = args.at(-1)
+    handle({ hook_event_name: 'UserPromptSubmit', session_id: 'thread-1', cwd, prompt }, { env: { ...env }, dataDir: data })
+    assert.equal(isAetherSession(data, 'thread-1'), true)
     assert.equal(env.CODEX_HOME, home)
     const steps = [['delegate', WORK], { child: [['edit', 'src/a.js']] }, ['say', 'Retomado.']]
     const records = codex([['bash', 'aether-autonomy status'], ...steps])

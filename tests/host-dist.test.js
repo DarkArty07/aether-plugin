@@ -9,6 +9,11 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { execFileSync, spawnSync } = require('node:child_process')
+const { after } = require('node:test')
+
+// Registered while the file loads, so the shared folder outlives the test that fills it.
+const shared = []
+after(() => shared.splice(0).forEach((remove) => remove()))
 
 const { tempDir } = require('./helpers.js')
 const { sha256, walk, LOCK, ROOT } = require('../scripts/assemble.js')
@@ -21,8 +26,8 @@ const json = (file) => JSON.parse(read(file))
 let built = null
 function dist() {
   if (built) return built
-  built = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'aether-dist-'))
-  process.on('exit', () => fs.rmSync(built, { recursive: true, force: true }))
+  // Shared by the tests of this file: removed when the file ends, not with the test that built it.
+  built = tempDir({ after: (remove) => shared.push(remove) }, 'aether-dist-')
   pack(built)
   return built
 }

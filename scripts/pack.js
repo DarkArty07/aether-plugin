@@ -12,9 +12,11 @@ const path = require('node:path')
 const zlib = require('node:zlib')
 const { assemble, walk, sha256, ROOT } = require('./assemble.js')
 
-const HOSTS = ['agy', 'codex']
 const PACKAGE = 'codex.tar.gz'
 const BLOCK = 512
+
+// Every folder of hosts/ with a manifest is a host to build.
+const hostIds = () => fs.readdirSync(path.join(ROOT, 'hosts')).filter((name) => fs.existsSync(path.join(ROOT, 'hosts', name, 'host.json'))).sort()
 
 // A ustar header. A path over 100 bytes is split at a slash into the prefix field.
 function header(name, size, mode) {
@@ -57,7 +59,7 @@ function tarball(dir, name) {
 }
 
 function pack(out) {
-  const built = HOSTS.map((host) => ({ host, ...assemble(host, path.join(out, host)) }))
+  const built = hostIds().map((host) => ({ host, ...assemble(host, path.join(out, host)) }))
   const archive = tarball(path.join(out, 'codex'), 'aether-codex')
   fs.writeFileSync(path.join(out, PACKAGE), archive)
   fs.writeFileSync(path.join(out, `${PACKAGE}.sha256`), `${sha256(archive)}  ${PACKAGE}\n`)
