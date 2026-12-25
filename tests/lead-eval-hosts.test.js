@@ -309,6 +309,10 @@ test('the live arguments of each host are flags the captured help of its CLI dec
   assert.equal(argsOf('codex')[0], 'exec')
   // An option of `codex exec`: the hooks of a plugin just updated are not trusted yet, and they must run.
   assert.ok(argsOf('codex').indexOf('--dangerously-bypass-hook-trust') > 0)
+  // `exec` asks for no approval and refuses an MCP tool that needs one; --approve-for-me has it reviewed, in the
+  // workspace-write sandbox, and Codex 0.180.0 refuses it beside --sandbox.
+  assert.ok(argsOf('codex').includes('--approve-for-me'))
+  assert.ok(!argsOf('codex').includes('--sandbox'))
   assert.ok(argsOf('agy').includes('aether-lead'))
 })
 

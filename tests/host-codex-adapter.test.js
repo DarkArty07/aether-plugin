@@ -336,3 +336,9 @@ test('no skill of the artifact asks for the session id of another host', () => {
     assert.match(text, /aether-report --spend --session "\$CODEX_THREAD_ID"/, name)
   }
 })
+
+// Codex 0.180.0 clamps a longer one and warns about it in every session.
+test('the SessionEnd hook asks for no more time than Codex gives it', () => {
+  const [{ hooks: [end] }] = json(artifact(), 'hooks', 'hooks.json').hooks.SessionEnd
+  assert.equal(end.timeout, 3)
+})

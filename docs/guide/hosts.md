@@ -95,7 +95,7 @@ A live run spends quota and needs the owner's approval. Name one case: agy and C
 node scripts/lead-eval.js run --host codex --live --split parity --case parity-resume --model MODEL --budget-usd 1 --out report.json
 ```
 
-The plugin must be installed with the version of the tree. agy runs headless with `--dangerously-skip-permissions` inside `--sandbox`. The eval reads only the transcript or rollouts of the case it started, and removes them after. On Codex it runs `codex exec` with `--dangerously-bypass-hook-trust`, so that the hooks of a version just installed run before anyone confirmed them; the flag also runs every other enabled hook of the profile without that confirmation.
+The plugin must be installed with the version of the tree. agy runs headless with `--dangerously-skip-permissions` inside `--sandbox`. The eval reads only the transcript or rollouts of the case it started, and removes them after. On Codex it runs `codex exec` with `--dangerously-bypass-hook-trust`, so that the hooks of a version just installed run before anyone confirmed them; the flag also runs every other enabled hook of the profile without that confirmation. It also passes `--approve-for-me`: without it `codex exec` never asks for approval and refuses Aether's MCP tools; with it an automatic review, which spends quota, decides each request in the `workspace-write` sandbox.
 
 ## Versions
 
