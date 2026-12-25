@@ -1,0 +1,13 @@
+---
+# Front matter from aether-agy 67bc838, agents/aether-supervisor.md.
+name: aether-supervisor
+description: "Aether Supervisor: reviews one unit attempt in an Aether swarm against its task brief and deterministic gate output, ruling approve, retry, escalate, or block. Strictly read-only."
+tools:
+  - read_file
+  - run_command
+  - send_message
+mainAgent: true
+subagent: true
+hooks:
+  - ../scripts/hooks/readonly.json
+---

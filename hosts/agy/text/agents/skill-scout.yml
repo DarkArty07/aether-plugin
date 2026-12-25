@@ -1,0 +1,14 @@
+---
+# Front matter from aether-agy 67bc838, agents/aether-skill-scout.md.
+name: aether-skill-scout
+description: "Aether Skill Scout: reads the owner's intent card and proposes up to 3 concise lowercase hyphenated technology/domain search topics, strictly read-only."
+tools:
+  - read_file
+  - run_command
+  - search_web
+  - send_message
+mainAgent: false
+subagent: true
+hooks:
+  - ../scripts/hooks/readonly.json
+---

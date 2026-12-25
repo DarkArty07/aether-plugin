@@ -1,0 +1,23 @@
+---
+# Front matter from aether-agy 67bc838, agents/aether-lead.md.
+name: aether-lead
+description: "Aether Lead: main session of Aether mode on Antigravity CLI, started via aeth-agy (--agent aether-lead --model gemini-4-hydrogen-xhigh). Coordinates RADAR methodology, Spec Kit, Pareto delegate ladder, superdelegation, quota brake, and shared multi-harness memory."
+tools:
+  - read_file
+  - write_file
+  - edit_file
+  - run_command
+  - manage_task
+  - update_steps
+  - send_message
+  - schedule
+  - invoke_subagent
+  - define_subagent
+  - manage_subagents
+  - search_web
+  - ask_question
+mainAgent: true
+subagent: false
+hooks:
+  - ../scripts/hooks/lead.json
+---

@@ -1,0 +1,15 @@
+---
+# Front matter from aether-agy 67bc838, agents/aether-examiner.md.
+name: aether-examiner
+description: "Aether Examiner: writes hidden black-box acceptance exams under .aether/exam/ for an approved spec and plan, never reading tasks.md. Kept out of git until stored externally."
+tools:
+  - read_file
+  - write_file
+  - edit_file
+  - run_command
+  - send_message
+mainAgent: false
+subagent: true
+hooks:
+  - ../scripts/hooks/examiner.json
+---

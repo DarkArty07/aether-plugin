@@ -1,0 +1,134 @@
+#!/bin/sh
+# aether-agy-launcher
+# Launches Antigravity CLI (agy) in opt-in Aether mode without mutating global ~/.gemini/antigravity-cli/settings.json.
+# Taken from aether-agy 67bc838, launcher/aeth-agy.
+
+set -eu
+
+resolve_self() {
+  if command -v readlink >/dev/null 2>&1; then
+    resolved=$(readlink -f "$1" 2>/dev/null || true)
+    if [ -n "$resolved" ]; then
+      printf '%s' "$resolved"
+      return 0
+    fi
+  fi
+  printf '%s' "$1"
+}
+
+SELF_PATH=$(resolve_self "$0")
+LAUNCHER_DIR=$(CDPATH= cd -- "$(dirname -- "$SELF_PATH")" && pwd)
+DEFAULT_PLUGIN_ROOT=$(CDPATH= cd -- "$LAUNCHER_DIR/.." && pwd)
+
+MODEL="${AETHER_AGY_LEAD_MODEL:-gemini-4-hydrogen-xhigh}"
+AGENT="${AETHER_AGY_AGENT:-aether-lead}"
+PLUGIN_DIR=""
+USE_DEV=0
+DRY_RUN=0
+
+# Collect forwarded args in a newline-safe temp or positional array emulation via "$@" reset
+# POSIX sh lacks arrays; store quoted args using positional helper via set -- with sentinel.
+forward_count=0
+append_forward() {
+  forward_count=$((forward_count + 1))
+  eval "FORWARD_${forward_count}=\$1"
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dev)
+      USE_DEV=1
+      shift
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    --model)
+      if [ "$#" -lt 2 ]; then
+        echo "aeth-agy: --model requires a value" >&2
+        exit 2
+      fi
+      MODEL="$2"
+      shift 2
+      ;;
+    --model=*)
+      MODEL="${1#--model=}"
+      shift
+      ;;
+    --agent)
+      if [ "$#" -lt 2 ]; then
+        echo "aeth-agy: --agent requires a value" >&2
+        exit 2
+      fi
+      AGENT="$2"
+      shift 2
+      ;;
+    --agent=*)
+      AGENT="${1#--agent=}"
+      shift
+      ;;
+    --plugin-dir)
+      if [ "$#" -lt 2 ]; then
+        echo "aeth-agy: --plugin-dir requires a value" >&2
+        exit 2
+      fi
+      PLUGIN_DIR="$2"
+      shift 2
+      ;;
+    --plugin-dir=*)
+      PLUGIN_DIR="${1#--plugin-dir=}"
+      shift
+      ;;
+    --)
+      shift
+      while [ "$#" -gt 0 ]; do
+        append_forward "$1"
+        shift
+      done
+      ;;
+    *)
+      append_forward "$1"
+      shift
+      ;;
+  esac
+done
+
+ACTIVE_PLUGIN_ROOT="$DEFAULT_PLUGIN_ROOT"
+if [ -n "$PLUGIN_DIR" ]; then
+  ACTIVE_PLUGIN_ROOT=$(CDPATH= cd -- "$PLUGIN_DIR" && pwd)
+fi
+
+STATUSLINE_SCRIPT="$ACTIVE_PLUGIN_ROOT/scripts/statusline-quota.js"
+ESCAPED_STATUSLINE=$(printf '%s' "$STATUSLINE_SCRIPT" | sed 's/\\/\\\\/g; s/"/\\"/g')
+SETTINGS_JSON="{\"statusLine\":{\"type\":\"command\",\"command\":\"node $ESCAPED_STATUSLINE\",\"stack_with_default\":true}}"
+
+export AETHER_IRREVERSIBLE="${AETHER_IRREVERSIBLE:-enforce}"
+export AETHER_PLUGIN_ROOT="$ACTIVE_PLUGIN_ROOT"
+
+set -- agy --agent "$AGENT" --model "$MODEL" --settings "$SETTINGS_JSON"
+
+# --dev and --plugin-dir are the launcher's own: they choose the tree of the status line and of AETHER_PLUGIN_ROOT. agy has
+# no flag that mounts a plugin folder and stops at one it does not know, so neither of them reaches it (issue #27).
+if [ "$USE_DEV" -eq 1 ] || [ -n "$PLUGIN_DIR" ]; then
+  echo "aeth-agy: only the status line comes from $ACTIVE_PLUGIN_ROOT; agy loads agents, hooks and tools from the plugin it has. To load this tree: agy plugin install \"$ACTIVE_PLUGIN_ROOT\", or list it in .agents/plugins.json" >&2
+fi
+
+i=1
+while [ "$i" -le "$forward_count" ]; do
+  eval "arg=\"\$FORWARD_${i}\""
+  set -- "$@" "$arg"
+  i=$((i + 1))
+done
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  printf '%s' "$1"
+  shift
+  for part in "$@"; do
+    printf ' %s' "$part"
+  done
+  printf '\n'
+  exit 0
+fi
+
+exec "$@"

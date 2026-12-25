@@ -1,0 +1,56 @@
+{
+  "aether-lead-hooks": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ../hook-runner.js --role lead",
+        "timeout": 45
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ../hook-runner.js --role lead",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file|run_command|invoke_subagent|run_workflow|call_mcp_tool|mcp_.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../hook-runner.js --role lead",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file|read_file|run_command|schedule",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../hook-runner.js --role lead",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node ../hook-runner.js --role lead",
+        "timeout": 20
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ../hook-runner.js --role lead",
+        "timeout": 15
+      }
+    ]
+  }
+}

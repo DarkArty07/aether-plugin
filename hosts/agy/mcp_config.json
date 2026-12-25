@@ -1,0 +1,30 @@
+{
+  "mcpServers": {
+    "aether": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/mcp-server.js"
+      ],
+      "env": {
+        "AETHER_DATA_DIR": "${PLUGIN_DATA}",
+        "AETHER_PLUGIN_ROOT": "${PLUGIN_ROOT}",
+        "AETHER_HARNESS": "agy"
+      },
+      "timeoutSeconds": 600,
+      "tools": {
+        "aether_delegate": {
+          "eager": true
+        },
+        "aether_plan": {
+          "eager": true
+        },
+        "aether_wt": {
+          "eager": true
+        },
+        "aether_memory": {
+          "eager": true
+        }
+      }
+    }
+  }
+}

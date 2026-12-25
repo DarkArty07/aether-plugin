@@ -1,0 +1,202 @@
+{
+  "id": "agy",
+  "version": "2.0.0",
+  "manifest": {
+    "path": "plugin.json",
+    "allowedKeys": [
+      "$schema",
+      "name",
+      "displayName",
+      "version",
+      "description",
+      "logo",
+      "suggestedPrompts",
+      "author",
+      "license",
+      "keywords"
+    ]
+  },
+  "files": [
+    "plugin.json",
+    "mcp_config.json",
+    "worker.js",
+    "lib/host/agy.js",
+    "lib/agy-*.js",
+    "lib/config.js",
+    "lib/mcp-tools.js",
+    "scripts/**",
+    "bin/aether-config",
+    "launcher/aeth-agy",
+    "assets/**",
+    "config/agy.json",
+    "config/defaults.json",
+    "config/ladder.json",
+    "config/pairs.json",
+    "config/lanes.json"
+  ],
+  "overrides": [
+    "config/ladder.json",
+    "config/pairs.json",
+    "config/lanes.json"
+  ],
+  "rootVariables": [
+    "PLUGIN_ROOT"
+  ],
+  "text": {
+    "terms": {
+      "/aether:design": "`aether_flow` (design)",
+      "/aether:run": "`aether_flow` (run)",
+      "/aether:setup": "aether-config",
+      "/aether:doctor": "`aether_report` (doctor)",
+      "aether:lead": "aether-lead",
+      "aether:writer": "aether-writer",
+      "aether:judge": "aether-judge",
+      "aether:examiner": "aether-examiner",
+      "aether:mapper": "aether-mapper",
+      "aether:skill-scout": "aether-skill-scout",
+      "aether:skill-reviewer": "aether-skill-reviewer",
+      "aether:implementer": "aether-implementer",
+      "aether:supervisor": "aether-supervisor",
+      "aether:reviewer": "aether-reviewer",
+      "aether:ops": "aether-ops",
+      "aether:art-direction": "art-direction",
+      "aether:audit": "audit",
+      "aether:autonomous-runs": "autonomous-runs",
+      "aether:constitution": "constitution",
+      "aether:designing": "designing",
+      "aether:doctor": "doctor",
+      "aether:help": "help",
+      "aether:models": "models",
+      "aether:plan": "plan",
+      "aether:setup": "setup",
+      "aether:skills": "skills",
+      "aether:specify": "specify",
+      "aether:swarm": "swarm",
+      "aether:tasks": "tasks",
+      "aether:tidy": "tidy",
+      "aether:using-aether": "using-aether",
+      "CLAUDE_PLUGIN_ROOT": "AETHER_PLUGIN_ROOT",
+      "Claude Code": "Antigravity CLI",
+      "AskUserQuestion": "ask_question",
+      "EnterPlanMode": "aether-autonomy propose",
+      "ExitPlanMode": "aether-autonomy approve"
+    },
+    "sections": [
+      {
+        "file": "agents/lead.md",
+        "heading": "---",
+        "sha256": "256b0b511c50817880c844d9c6a51e2890f364ddae83282adb511a1034d73343",
+        "with": "text/agents/lead.yml"
+      },
+      {
+        "file": "agents/writer.md",
+        "heading": "---",
+        "sha256": "301b58e4eb068cacf6be8bc20a85a7ab5cae5732b30c2874e781b7d5835c433c",
+        "with": "text/agents/writer.yml"
+      },
+      {
+        "file": "agents/judge.md",
+        "heading": "---",
+        "sha256": "bdf77dcbc0d59a3ffde8343f9b985f5bb21b22a9bc705da68b9183dd9a20d0f3",
+        "with": "text/agents/judge.yml"
+      },
+      {
+        "file": "agents/examiner.md",
+        "heading": "---",
+        "sha256": "07421ac42c1f7b7fad409978be954daea472295a6d094a0b33373f50e3cfd7bf",
+        "with": "text/agents/examiner.yml"
+      },
+      {
+        "file": "agents/mapper.md",
+        "heading": "---",
+        "sha256": "96674dcc34000513e8a163f34f5bff86538dc7bffe7b53d55122ba5b8f046189",
+        "with": "text/agents/mapper.yml"
+      },
+      {
+        "file": "agents/skill-scout.md",
+        "heading": "---",
+        "sha256": "855af96eb5519e510d65e620ca094caf1e88991721c53c20482e8c2442a7cc37",
+        "with": "text/agents/skill-scout.yml"
+      },
+      {
+        "file": "agents/skill-reviewer.md",
+        "heading": "---",
+        "sha256": "bcce83caaf75b6c73f735976b1efba93f01453afbf9dbf4c4d0ba1e167543991",
+        "with": "text/agents/skill-reviewer.yml"
+      },
+      {
+        "file": "agents/implementer.md",
+        "heading": "---",
+        "sha256": "ab5bb295e32b5ad07c3e23201143b6243c638e561411f67276bb2b07a44a6e2a",
+        "with": "text/agents/implementer.yml"
+      },
+      {
+        "file": "agents/supervisor.md",
+        "heading": "---",
+        "sha256": "f2cfa20b7e40df37b1e5e4706a06ac07bd92586917a30696ca6ddfe51705d829",
+        "with": "text/agents/supervisor.yml"
+      },
+      {
+        "file": "agents/reviewer.md",
+        "heading": "---",
+        "sha256": "25f7346287538cd63a4c4f6027148a2b70909233d22d972b9704ca5a613925cd",
+        "with": "text/agents/reviewer.yml"
+      },
+      {
+        "file": "agents/ops.md",
+        "heading": "---",
+        "sha256": "182c2cc3860c52622ad78984de1cccedceed34c6a107331c4303f4e0085d6aab",
+        "with": "text/agents/ops.yml"
+      },
+      {
+        "file": "skills/using-aether/SKILL.md",
+        "heading": "## Tools",
+        "sha256": "d182bbf785ec3e1645e16f843dc87712d8cfeabb2d0f639177d0f379a5217701",
+        "with": "text/sections/tools.md"
+      },
+      {
+        "file": "skills/using-aether/SKILL.md",
+        "heading": "## Plans",
+        "sha256": "5ddbef37fecb9ffcb4fc01fc3ddba6870d72a848d86bf729d1df87e1be2ac8d2",
+        "with": "text/sections/plans.md"
+      },
+      {
+        "file": "skills/using-aether/SKILL.md",
+        "heading": "## The delegate ladder",
+        "sha256": "215499446480c801b3520d0d587967b3fb74c2e352433c3bee436933ee70f76f",
+        "with": "text/sections/delegate-ladder.md"
+      },
+      {
+        "file": "skills/designing/SKILL.md",
+        "heading": "**Launch `/aether:design`**",
+        "sha256": "3271e53b6b40137f0d8665b21de21742dfb79b35a91cb716f68a2a579e21a98e",
+        "with": "text/sections/design-launch.md"
+      },
+      {
+        "file": "skills/swarm/SKILL.md",
+        "heading": "## 1. Prepare",
+        "sha256": "5057814926029c8e6d653e503467d193afdd43e64294d56c151bcf3f5a6aaadc",
+        "with": "text/sections/swarm-prepare.md"
+      },
+      {
+        "file": "skills/swarm/SKILL.md",
+        "heading": "## 3. Launch",
+        "sha256": "579515257361dcc24caf3fbc68763647e95edabf797e92f70787f996e2813c7e",
+        "with": "text/sections/swarm-launch.md"
+      },
+      {
+        "file": "skills/autonomous-runs/SKILL.md",
+        "heading": "1. In an interactive session",
+        "sha256": "2dc6f42c212f744646c8b449424d015a812a6098bc8a7d95ede49ecdbc919e10",
+        "with": "text/sections/run-plan.md"
+      }
+    ]
+  },
+  "exceptions": [
+    {
+      "path": "config/lanes.json",
+      "term": "Claude Code",
+      "reason": "the external harness claude is the Claude Code CLI, named by its quota group"
+    }
+  ]
+}

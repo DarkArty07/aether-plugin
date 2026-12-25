@@ -1,0 +1,13 @@
+---
+# Front matter from aether-agy 67bc838, agents/aether-reviewer.md.
+name: aether-reviewer
+description: "Aether Final Reviewer: audits the full combined diff of merged units in an Aether swarm against the spec and plan, returning ready, ready-with-fixes, or not-ready. Strictly read-only."
+tools:
+  - read_file
+  - run_command
+  - send_message
+mainAgent: true
+subagent: true
+hooks:
+  - ../scripts/hooks/readonly.json
+---

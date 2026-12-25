@@ -8,6 +8,7 @@
 // Family: observe.
 
 const fs = require('node:fs')
+const { manifestFile } = require('./host/paths.js')
 const os = require('node:os')
 const path = require('node:path')
 const crypto = require('node:crypto')
@@ -17,7 +18,7 @@ const { PLUGIN_ROOT, observeDir, loadObserveConfig, autoIssueOn } = require('./o
 const { redact } = require('./observe-redact.js')
 const { baseOf } = require('./model-listing.js')
 
-const MANIFEST = path.join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json')
+const MANIFEST = manifestFile(PLUGIN_ROOT)
 const BIN = path.join(PLUGIN_ROOT, 'bin', 'aether-observe')
 const LABEL = 'aether-observe'
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/

@@ -20,6 +20,7 @@
 // a file, so the bootstrap goes in parts whose whole output stays within PART_LIMIT.
 
 const crypto = require('node:crypto')
+const { manifestFile } = require('./host/paths.js')
 const fs = require('node:fs')
 const path = require('node:path')
 const PLUGIN_ROOT = path.join(__dirname, '..')
@@ -128,7 +129,7 @@ function bootstrapFingerprint(root) {
 // The plugin's version, read from <root>/.claude-plugin/plugin.json; '' when it cannot be read.
 function pluginVersion(root) {
   try {
-    const { version } = JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin', 'plugin.json'), 'utf8'))
+    const { version } = JSON.parse(fs.readFileSync(manifestFile(root), 'utf8'))
     return typeof version === 'string' ? version.trim() : ''
   } catch {
     return ''

@@ -1,0 +1,13 @@
+---
+# Front matter from aether-agy 67bc838, agents/aether-skill-reviewer.md.
+name: aether-skill-reviewer
+description: "Aether Skill Reviewer: semantically audits downloaded candidate skill files for security, scope, and rule compliance before installation. Strictly read-only."
+tools:
+  - read_file
+  - run_command
+  - send_message
+mainAgent: false
+subagent: true
+hooks:
+  - ../scripts/hooks/readonly.json
+---

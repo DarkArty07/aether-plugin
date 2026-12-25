@@ -7,6 +7,7 @@
 // Family: none.
 
 const fs = require('node:fs')
+const { manifestFile } = require('./host/paths.js')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { repoPaths } = require('./git.js')
@@ -989,7 +990,7 @@ function seatsReport({ dataDir = run.dataDir(), session = null, since = 0, price
 }
 
 function aetherVersion() {
-  return run.readJson(path.join(__dirname, '..', '.claude-plugin', 'plugin.json')).version
+  return run.readJson(manifestFile(path.join(__dirname, '..'))).version
 }
 
 // A whole number from 1 given as a flag's value (a string) or a number.

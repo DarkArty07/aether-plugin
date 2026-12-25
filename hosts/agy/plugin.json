@@ -1,0 +1,25 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "aether-agy",
+  "displayName": "Aether",
+  "version": "2.0.0",
+  "description": "Aether mode for Antigravity CLI: RADAR methodology, Spec Kit, Pareto delegate ladder, multi-harness superdelegation, guards, and verified autonomy.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Design and implement a new feature using Aether RADAR and Spec Kit",
+    "Check Aether setup, quota, memory links, and active project lessons",
+    "Run an audit of open specs, pending findings, and repository cleanliness"
+  ],
+  "author": {
+    "name": "DarkArty07"
+  },
+  "license": "MIT",
+  "keywords": [
+    "aether",
+    "radar",
+    "speckit",
+    "workflow",
+    "pareto",
+    "superdelegation"
+  ]
+}

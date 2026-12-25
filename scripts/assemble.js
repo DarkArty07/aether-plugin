@@ -97,11 +97,22 @@ function adapterProblems(sources) {
   return problems
 }
 
-// The section of a heading: from its line to the next heading of its level or above, outside code fences.
+// The section of a heading: from its line to the next heading of its level or above, outside code fences. Two other
+// names reach what a heading cannot: "---" is the YAML front matter (a role's name, tools and hooks are the host's),
+// and any other text is the one line that starts with it.
 function findSection(text, heading) {
-  const level = /^(#+) /.exec(heading)
-  if (!level) return null
   const lines = text.split(/(?<=\n)/)
+  if (heading === '---') {
+    const front = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text)
+    return front ? { from: 0, to: front[0].length, text: front[0] } : null
+  }
+  const level = /^(#+) /.exec(heading)
+  if (!level) {
+    const found = lines.flatMap((line, i) => (line.startsWith(heading) ? [i] : []))
+    if (found.length !== 1) return null
+    const from = lines.slice(0, found[0]).join('').length
+    return { from, to: from + lines[found[0]].length, text: lines[found[0]] }
+  }
   let fenced = false
   let start = -1
   let end = lines.length

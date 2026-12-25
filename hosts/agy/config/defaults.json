@@ -1,0 +1,11 @@
+{
+  "superdelegation": false,
+  "harnesses": "claude,codex,muse",
+  "deadlines": "quota=3",
+  "quotabrake": 90,
+  "brakepush": false,
+  "observedev": false,
+  "autoissue": false,
+  "leadModel": "gemini-4-hydrogen-xhigh",
+  "delegateMode": "hybrid"
+}

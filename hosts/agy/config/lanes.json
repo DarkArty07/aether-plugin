@@ -1,0 +1,149 @@
+{
+  "reserve": 0.05,
+  "dryMarkMinutes": 60,
+  "harnesses": {
+    "claude": {
+      "command": "claude",
+      "waitSeconds": 540,
+      "quotaLifeMinutes": 10,
+      "timeouts": {
+        "implementer": 2700,
+        "supervisor": 900,
+        "reviewer": 1200,
+        "judge": 1200,
+        "writer": 2700,
+        "examiner": 1800
+      },
+      "groups": {
+        "claude": "Claude Code plan"
+      },
+      "models": {
+        "haiku": {
+          "group": "claude",
+          "roles": ["implementer", "supervisor", "reviewer"]
+        },
+        "sonnet": {
+          "group": "claude",
+          "roles": ["implementer", "supervisor", "reviewer", "judge", "writer", "examiner"]
+        },
+        "opus": {
+          "group": "claude",
+          "roles": ["implementer", "supervisor", "reviewer", "judge", "writer", "examiner"]
+        }
+      }
+    },
+    "agy-3p": {
+      "command": "agy",
+      "waitSeconds": 540,
+      "quotaLifeMinutes": 10,
+      "timeouts": {
+        "implementer": 2700,
+        "supervisor": 900,
+        "reviewer": 1200,
+        "judge": 1200,
+        "writer": 2700,
+        "examiner": 1800
+      },
+      "groups": {
+        "agy-3p": "Claude and GPT models"
+      },
+      "models": {
+        "claude-sonnet-5-5": {
+          "group": "agy-3p",
+          "roles": ["implementer", "supervisor"]
+        },
+        "claude-opus-5-5": {
+          "group": "agy-3p",
+          "roles": ["implementer", "reviewer", "judge"]
+        }
+      }
+    },
+    "codex": {
+      "command": "codex",
+      "waitSeconds": 540,
+      "quotaLifeMinutes": 10,
+      "timeouts": {
+        "implementer": 2700,
+        "supervisor": 900,
+        "reviewer": 1200
+      },
+      "groups": {
+        "codex": "Codex plan"
+      },
+      "models": {
+        "gpt-6.2-sol": {
+          "group": "codex",
+          "roles": ["implementer", "supervisor", "reviewer"]
+        },
+        "gpt-6.1-terra": {
+          "group": "codex",
+          "roles": ["implementer", "supervisor"]
+        },
+        "gpt-6-luna": {
+          "group": "codex",
+          "roles": ["implementer"]
+        }
+      }
+    },
+    "grok": {
+      "command": "grok",
+      "waitSeconds": 540,
+      "quotaLifeMinutes": 30,
+      "timeouts": {
+        "implementer": 2700,
+        "supervisor": 900,
+        "reviewer": 1200
+      },
+      "groups": {
+        "grok": "Grok plan"
+      },
+      "models": {
+        "grok-4.7": {
+          "group": "grok",
+          "roles": ["implementer"]
+        }
+      }
+    },
+    "cursor": {
+      "command": "cursor-agent",
+      "waitSeconds": 540,
+      "quotaLifeMinutes": 10,
+      "timeouts": {
+        "implementer": 2700,
+        "supervisor": 900,
+        "reviewer": 1200
+      },
+      "groups": {
+        "cursor": "Cursor plan"
+      },
+      "models": {}
+    },
+    "muse": {
+      "command": "muse",
+      "waitSeconds": 540,
+      "quotaLifeMinutes": 30,
+      "timeouts": {
+        "implementer": 2700,
+        "supervisor": 900,
+        "reviewer": 1200
+      },
+      "groups": {
+        "muse": "Muse subscription"
+      },
+      "models": {
+        "muse-wonder-full-1.0": {
+          "group": "muse",
+          "roles": ["implementer", "reviewer"]
+        },
+        "muse-spark-1.3": {
+          "group": "muse",
+          "roles": ["implementer", "reviewer"]
+        },
+        "muse-wonder-1.0": {
+          "group": "muse",
+          "roles": ["implementer", "reviewer"]
+        }
+      }
+    }
+  }
+}

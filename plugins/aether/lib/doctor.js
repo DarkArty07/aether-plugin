@@ -8,6 +8,7 @@
 // Family: none.
 
 const fs = require('node:fs')
+const { manifestFile } = require('./host/paths.js')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { isExecutableFile } = require('./common.js')
@@ -33,7 +34,7 @@ const AUTH_TIMEOUT_MS = 5 * 1000
 // A stub is a few lines; a file larger than this is not one, and is not read.
 const MAX_STUB_BYTES = 64 * 1024
 const MAX_SETTINGS_BYTES = 1024 * 1024
-const PLUGIN_JSON = path.join(__dirname, '..', '.claude-plugin', 'plugin.json')
+const PLUGIN_JSON = manifestFile(path.join(__dirname, '..'))
 
 // A failure with the exit code the bin gives: 2 for a usage mistake.
 class DoctorError extends Error {

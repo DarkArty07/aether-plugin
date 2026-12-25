@@ -1441,4 +1441,6 @@ function decideBash(input, env = process.env) {
   } catch { return null }
 }
 
-module.exports = { commandSegments, dropWrappers, nameOf, redirectTargets, decide, decideBash, emptiesTidyFile, irreversibleClass, irreversibleClasses, redactCommand, protectedMention, lineShape, tidyTargetsIn }
+module.exports = { commandSegments, dropWrappers, nameOf, redirectTargets, decide, decideBash, emptiesTidyFile, irreversibleClass, irreversibleClasses, redactCommand, protectedMention, lineShape, tidyTargetsIn,
+  // The shared readers of a segment, for a host adapter's own restrictions (spec 074).
+  gitCall, gitRuns, namedOf, wrapperWrites, GIT_READS, FIND_WRITE_ACTIONS }

@@ -1,0 +1,15 @@
+---
+# Front matter from aether-agy 67bc838, agents/aether-implementer.md.
+name: aether-implementer
+description: "Aether Implementer: executes one unit of a compiled plan inside its isolated git worktree using TDD, self-reviews its diff, and reports structured status."
+tools:
+  - read_file
+  - write_file
+  - edit_file
+  - run_command
+  - send_message
+mainAgent: true
+subagent: true
+hooks:
+  - ../scripts/hooks/implementer.json
+---

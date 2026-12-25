@@ -1,0 +1,15 @@
+---
+# Front matter from aether-agy 67bc838, agents/aether-writer.md.
+name: aether-writer
+description: "Aether Writer: writes spec.md from the owner's intent card, or plan.md and tasks.md of an approved spec in Spec Kit layout with Aether fields, checked with aether-plan."
+tools:
+  - read_file
+  - write_file
+  - edit_file
+  - run_command
+  - send_message
+mainAgent: false
+subagent: true
+hooks:
+  - ../scripts/hooks/writer.json
+---

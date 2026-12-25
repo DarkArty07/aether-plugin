@@ -8,6 +8,7 @@
 // Family: muse.
 
 const childProcess = require('node:child_process')
+const { manifestFile } = require('./host/paths.js')
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -16,7 +17,7 @@ const KILL_GRACE_MS = 500
 
 function pluginVersion() {
   try {
-    const raw = fs.readFileSync(path.join(__dirname, '..', '.claude-plugin', 'plugin.json'), 'utf8')
+    const raw = fs.readFileSync(manifestFile(path.join(__dirname, '..')), 'utf8')
     const parsed = JSON.parse(raw)
     if (parsed && typeof parsed.version === 'string' && parsed.version) return parsed.version
   } catch {}

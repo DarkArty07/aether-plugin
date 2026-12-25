@@ -1,0 +1,14 @@
+{
+  "law": { "candidateEfforts": ["low", "medium", "high", "xhigh"], "minJumpPoints": 1.5 },
+  "supervisorFloor": 4,
+  "repeatBlocked": 2,
+  "rungs": [
+    { "step": "hydrogen-low", "model": "gemini-4-hydrogen", "effort": "low" },
+    { "step": "hydrogen-medium", "model": "gemini-4-hydrogen", "effort": "medium" },
+    { "step": "neon-low", "model": "gemini-4-neon", "effort": "low" },
+    { "step": "hydrogen-high", "model": "gemini-4-hydrogen", "effort": "high" },
+    { "step": "neon-medium", "model": "gemini-4-neon", "effort": "medium" },
+    { "step": "neon-high", "model": "gemini-4-neon", "effort": "high" },
+    { "step": "neon-xhigh", "model": "gemini-4-neon", "effort": "xhigh" }
+  ]
+}
