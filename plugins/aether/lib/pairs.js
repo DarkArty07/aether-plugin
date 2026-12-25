@@ -7,10 +7,12 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { isObject, isNumber } = require('./common.js')
+const { host } = require('./host/index.js')
 
 const CONFIG_FILE = path.join(__dirname, '..', 'config', 'pairs.json')
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
-const NATIVE_HARNESS = 'claude'
+// The harness of the rows that are the host's own models: the port names it when the host has its own pairs table.
+const NATIVE_HARNESS = host().nativeHarness || 'claude'
 
 function pairsPath(env = process.env) {
   return env.AETHER_PAIRS_CONFIG || CONFIG_FILE

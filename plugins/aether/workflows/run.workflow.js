@@ -203,6 +203,8 @@ const { runId, repoRoot, runDir, integration, testCommand, maxAgents, waves, tas
 const earlierUnits = Array.isArray(input.earlierUnits) ? input.earlierUnits : []
 // The run's lanes, or null when every call runs native.
 const lanes = input.lanes || null
+// The host's name for a model the script names itself (args.host.models, spec 074). Without it, Claude's own.
+const hostModel = (name) => (input.host && input.host.models && input.host.models[name]) || name
 // How long a stuck unit waits for the Lead's fix, in seconds (spec 034). Zero turns the wait off.
 const stuckWait = input.stuckWaitSeconds === undefined ? 0 : input.stuckWaitSeconds
 // The bins of the version that compiled the run: implementers run them by path, and the ops
@@ -2009,13 +2011,13 @@ function isRelaunch() {
 // the earlier launches too, so it is never Sonnet.
 function reviewPlan() {
   const highReview = reviewScope().find((u) => reviewOf(u) === 'xhigh' || reviewOf(u) === 'max')
-  if (highReview) return { model: 'opus', effort: 'xhigh', reason: `${highReview.id} reviews at ${reviewOf(highReview)}` }
-  if (isRelaunch()) return { model: 'opus', effort: 'high', reason: 'a relaunch: the final review covers the earlier launches too' }
+  if (highReview) return { model: hostModel('opus'), effort: 'xhigh', reason: `${highReview.id} reviews at ${reviewOf(highReview)}` }
+  if (isRelaunch()) return { model: hostModel('opus'), effort: 'high', reason: 'a relaunch: the final review covers the earlier launches too' }
   const merged = Object.values(units).filter((u) => u.status === 'merged')
   if (merged.length >= 1 && merged.length <= 3 && merged.every((u) => tasks[u.id].review === 'high')) {
-    return { model: 'sonnet', effort: 'high', reason: 'a small run: 1 to 3 merged units, all asking for a high review' }
+    return { model: hostModel('sonnet'), effort: 'high', reason: 'a small run: 1 to 3 merged units, all asking for a high review' }
   }
-  return { model: 'opus', effort: 'high', reason: 'the run is not small: its merged units are not 1 to 3 that all ask for a high review' }
+  return { model: hostModel('opus'), effort: 'high', reason: 'the run is not small: its merged units are not 1 to 3 that all ask for a high review' }
 }
 
 // The final review's answer as the run reports it, with its findings and verdict checked as a supervisor's

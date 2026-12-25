@@ -1,7 +1,7 @@
 'use strict'
 
 // The agy artifact the tests of spec 074 run on, assembled once per test file, and a repository with an isolated
-// environment for it. AETHER_AGY_ROOT points the contracts at another agy plugin (they were first run against
+// environment for it. AGY_CONTRACT_ROOT points the contracts at another agy plugin (they were first run against
 // aether-agy 67bc838).
 
 const fs = require('node:fs')
@@ -12,7 +12,7 @@ const { assemble } = require('../../../../scripts/assemble.js')
 
 let built = null
 function artifact() {
-  if (process.env.AETHER_AGY_ROOT) return process.env.AETHER_AGY_ROOT
+  if (process.env.AGY_CONTRACT_ROOT) return process.env.AGY_CONTRACT_ROOT
   if (built) return built
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-agy-art-'))
   process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }))

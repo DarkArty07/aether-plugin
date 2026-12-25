@@ -1,15 +1,46 @@
 {
   "source": "aether-agy 67bc838, workflows/design.py NATIVE_DEFAULTS and lib/seats.js",
-  "tiers": { "haiku": "gemini-4-hydrogen", "sonnet": "gemini-4-neon", "opus": "gemini-4-neon" },
+  "tiers": {
+    "haiku": "gemini-4-hydrogen",
+    "sonnet": "gemini-4-neon",
+    "opus": "gemini-4-neon"
+  },
   "design": {
-    "tiers": ["gemini-4-hydrogen", "gemini-4-neon"],
+    "tiers": [
+      "gemini-4-hydrogen",
+      "gemini-4-neon"
+    ],
     "roles": {
-      "judge": { "model": "gemini-4-neon", "effort": "high" },
-      "writer": { "model": "gemini-4-hydrogen", "effort": "high" },
-      "examiner": { "model": "gemini-4-neon", "effort": "high" },
-      "mapper": { "model": "gemini-4-hydrogen", "effort": "medium" },
-      "skill-reviewer": { "model": "gemini-4-hydrogen", "effort": "high" },
-      "skill-scout": { "model": "gemini-4-hydrogen", "effort": "low" }
+      "judge": {
+        "model": "gemini-4-neon",
+        "effort": "high"
+      },
+      "writer": {
+        "model": "gemini-4-hydrogen",
+        "effort": "high"
+      },
+      "examiner": {
+        "model": "gemini-4-neon",
+        "effort": "high"
+      },
+      "mapper": {
+        "model": "gemini-4-hydrogen",
+        "effort": "medium"
+      },
+      "skill-reviewer": {
+        "model": "gemini-4-hydrogen",
+        "effort": "high"
+      },
+      "skill-scout": {
+        "model": "gemini-4-hydrogen",
+        "effort": "low"
+      }
+    }
+  },
+  "run": {
+    "models": {
+      "opus": "gemini-4-neon",
+      "sonnet": "gemini-4-neon"
     }
   }
 }

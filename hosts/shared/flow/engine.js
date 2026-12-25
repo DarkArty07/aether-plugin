@@ -165,6 +165,10 @@ function limiter(size) {
 // {result, usage}. Resolves to {result, calls, replayed, usage}.
 async function runFlow({ name, args, id, repoRoot, worker, env = process.env, session = null, log = () => {}, signal }) {
   const workflow = loadWorkflow(name)
+  // A host names its own models (lib/host, `workflowArgs`); args that already carry `host` keep theirs.
+  const port = lib(path.join('host', 'index.js')).host()
+  const own = !args.host && port.workflowArgs ? port.workflowArgs(name) : null
+  const given = own ? { ...args, host: own } : args
   const root = real(repoRoot)
   if (!root) throw new Error(`no repository at ${repoRoot}`)
   if (!lib('run.js').isRunId(id)) throw new Error(`not a flow id: ${id}`)
@@ -279,7 +283,7 @@ async function runFlow({ name, args, id, repoRoot, worker, env = process.env, se
 
   let result
   try {
-    result = await workflow(agent, parallel, pipeline, phase, (text) => log(String(text)), args, NoDate, NoRandomMath, undefined, undefined)
+    result = await workflow(agent, parallel, pipeline, phase, (text) => log(String(text)), given, NoDate, NoRandomMath, undefined, undefined)
   } finally {
     cut()
   }

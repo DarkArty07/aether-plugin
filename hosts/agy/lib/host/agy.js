@@ -7,8 +7,11 @@
 const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
-const { ADAPTER_NAMES } = require('../harness/index.js')
+const { ADAPTER_NAMES, registerAdapter } = require('../harness/index.js')
 const { safeRealpath, toId } = require('./paths.js')
+
+// `claude` is external on this host only, so this port brings its adapter: ADAPTER_NAMES stays the externals of Claude.
+registerAdapter('claude', (options) => require('../harness/claude.js').createClaude(options))
 
 function dataDir(env = process.env, root = path.join(__dirname, '..', '..')) {
   if (env && env.PLUGIN_DATA) return env.PLUGIN_DATA
@@ -40,11 +43,15 @@ module.exports = {
   dataDir,
   sessionId,
   transcriptHarness: 'agy',
+  // config/pairs.json of this adapter: its `agy` rows are the native ones.
+  nativeHarness: 'agy',
   protectedPaths: () => PROTECTED,
   hookInput: (raw) => require('../agy-guard.js').normalizeAgyInput(JSON.parse(raw)),
   hookOutput: (decision) => (decision ? { decision: 'deny', reason: decision.reason } : { decision: 'allow' }),
   runShell: (command, options) => spawnSync('sh', ['-c', command], options),
   gitOptions: () => ({}),
   normalizeTapPath: (dir, location) => location,
+  // The models the workflows run with on agy (flow/engine.js puts them in args.host).
+  workflowArgs: (name) => require('../../config/agy.json')[name],
   externalHarnesses: () => ['claude', ...ADAPTER_NAMES.filter((name) => name !== 'agy')],
 }

@@ -270,15 +270,34 @@ function resolveSession(args, env) {
   return args.session || host().sessionId(env) || agySpend.latestAgySession({ env }) || 'mcp-session'
 }
 
-function decorateBriefPrompt(prompt, owns, tests) {
+// The contract of a delegate has one reader, the core's parseBrief (spec 074, D6): the arguments only complete the
+// message, and arguments that say other than it are refused.
+function briefOf(args) {
+  let prompt = String(args.prompt || '').trim()
+  const said = delegateTask.parseBrief(prompt)
+  const owns = Array.isArray(args.owns) ? args.owns.map((o) => String(o).trim()).filter(Boolean) : []
+  const tests = Array.isArray(args.tests) ? args.tests.join(' && ').trim() : ''
+  const same = (x, y) => [...x].sort().join('\n') === [...y].sort().join('\n')
+  if (owns.length && said.owns.length && !same(owns, said.owns)) return { refusal: `the owns argument (${owns.join(', ')}) and AETHER-OWNS of the message (${said.owns.join(', ')}) differ: send one` }
+  if (tests && said.tests && tests !== said.tests) return { refusal: 'the tests argument and AETHER-TESTS of the message differ: send one' }
+  if (args.readOnly && (owns.length || said.owns.length)) return { refusal: 'a read-only task has no Owns: drop readOnly or the Owns' }
+  if (args.taskId && said.task && args.taskId !== said.task) return { refusal: `taskId ${args.taskId} and AETHER-TASK ${said.task} differ` }
   const lines = []
-  if (Array.isArray(owns) && owns.length > 0 && !/^\s*AETHER-OWNS:/m.test(prompt)) {
-    lines.push(`AETHER-OWNS: ${owns.join(', ')}`)
-  }
-  if (Array.isArray(tests) && tests.length > 0 && !/^\s*AETHER-TESTS:/m.test(prompt)) {
-    lines.push(`AETHER-TESTS: ${tests.join(' && ')}`)
-  }
-  return lines.length > 0 ? `${lines.join('\n')}\n\n${prompt}` : prompt
+  if (args.taskId && !said.task) lines.push(`AETHER-TASK: ${args.taskId}`)
+  if (owns.length && !said.owns.length) lines.push(`AETHER-OWNS: ${owns.join(', ')}`)
+  if (tests && !said.tests) lines.push(`AETHER-TESTS: ${tests}`)
+  if (lines.length) prompt = `${lines.join('\n')}\n\n${prompt}`
+  return { prompt, ...delegateTask.parseBrief(prompt) }
+}
+
+// A worktree given by the caller must be a linked worktree of this repository, never the checkout it works from.
+function linkedWorktree(cwd, given) {
+  const real = (dir) => fs.realpathSync(dir)
+  const repo = repoPaths(cwd)
+  const other = repoPaths(path.resolve(cwd, given))
+  const top = real(other.worktree)
+  if (real(other.mainRoot) !== real(repo.mainRoot) || top === real(repo.mainRoot) || top === real(repo.worktree)) return null
+  return top
 }
 
 function ensureDelegateWorktree(cwd, owns, testsCmd = null) {
@@ -387,12 +406,10 @@ async function handleDelegate(args, { env, cwd, pluginRoot, runSubprocess }) {
         reason: `Quota brake active (${brake.bucket} at ${Math.round(brake.remaining * 100)}%, resets ${brake.resetTime || 'soon'}). Call schedule(DurationSeconds=${brake.waitSeconds}) instead.`,
       }
     }
-    const rawPrompt = String(args.prompt || '').trim()
-    if (!rawPrompt) throw new Error(`${action} requires prompt`)
-    const decorated = decorateBriefPrompt(rawPrompt, args.owns, args.tests)
-    const taskPrompt = args.taskId && !/^\s*AETHER-TASK:/m.test(rawPrompt)
-      ? `AETHER-TASK: ${args.taskId}\n${decorated}`
-      : decorated
+    if (!String(args.prompt || '').trim()) throw new Error(`${action} requires prompt`)
+    const brief = briefOf(args)
+    if (brief.refusal) return { ok: false, refused: 'contract', reason: brief.refusal }
+    const taskPrompt = brief.prompt
     const settings = sessionLib.readDelegateSettings(dataDir, session) || sessionLib.delegateSettingsFrom(env)
     const plan = await delegateTask.begin(
       {
@@ -410,8 +427,8 @@ async function handleDelegate(args, { env, cwd, pluginRoot, runSubprocess }) {
     if (action === 'begin' || plan.skip || plan.kind === 'refused') return { ok: !plan.skip && plan.kind !== 'refused', plan }
 
     // Hybrid execution (`run`): run via external superdelegation OR exact-model `agy -p`.
-    const edits = Array.isArray(args.owns) && args.owns.length > 0 && !args.readOnly
-    const testsCmd = Array.isArray(args.tests) && args.tests.length > 0 ? args.tests.join(' && ') : delegateTask.parseBrief(taskPrompt).tests
+    const edits = brief.owns.length > 0
+    const testsCmd = brief.tests
     const cfg = configLib.loadConfig({ env })
     const pick = plan.external && (plan.external.pair || plan.external.picked)
     const useExternal = Boolean((args.mode === 'external' || (args.mode !== 'native' && cfg.superdelegation)) && pick)
@@ -442,18 +459,16 @@ async function handleDelegate(args, { env, cwd, pluginRoot, runSubprocess }) {
     let unitBranch = null
     if (edits) {
       if (args.worktree) {
-        runCwd = args.worktree
-        unitWorktree = args.worktree
-        unitBranch = currentBranch(args.worktree)
+        unitWorktree = linkedWorktree(cwd, args.worktree)
+        if (!unitWorktree) return { ok: false, refused: 'worktree', reason: `${args.worktree} is not a linked worktree of this repository: a delegate that edits never works in the checkout`, plan }
+        unitBranch = currentBranch(unitWorktree)
       } else {
-        const reused = existingTaskWorktree(dataDir, plan.id, session)
-        const wtInfo = reused || ensureDelegateWorktree(cwd, args.owns, testsCmd)
-        if (wtInfo && wtInfo.path) {
-          runCwd = wtInfo.path
-          unitWorktree = wtInfo.path
-          unitBranch = wtInfo.branch
-        }
+        const wtInfo = existingTaskWorktree(dataDir, plan.id, session) || ensureDelegateWorktree(cwd, brief.owns, testsCmd)
+        if (!wtInfo || !wtInfo.path) return { ok: false, refused: 'worktree', reason: 'no isolated worktree could be made: nothing was started', plan }
+        unitWorktree = wtInfo.path
+        unitBranch = wtInfo.branch
       }
+      runCwd = unitWorktree
     }
 
     const modelFlag = `${plan.args.model}-${plan.args.effort}`
@@ -462,6 +477,8 @@ async function handleDelegate(args, { env, cwd, pluginRoot, runSubprocess }) {
       'agy',
       '-p',
       execPrompt,
+      '--agent',
+      `aether-${edits ? 'implementer' : 'reviewer'}`,
       '--model',
       modelFlag,
       '--output-format',
@@ -469,6 +486,7 @@ async function handleDelegate(args, { env, cwd, pluginRoot, runSubprocess }) {
       '--dangerously-skip-permissions',
       '--disable-slash-commands',
     ]
+    if (!edits) argv.push('--sandbox')
     const sub = await runSubprocess(argv, { cwd: runCwd, env })
     let parsedOut = null
     try {
@@ -516,7 +534,7 @@ async function handleDelegate(args, { env, cwd, pluginRoot, runSubprocess }) {
           const base = checksLib.worktreeBase(unitWorktree, launchBase)
           const files = checksLib.changedFiles(unitWorktree, base)
           const tests = testsCmd ? checksLib.runTests(unitWorktree, testsCmd) : null
-          checks = checksLib.checkEdits({ files, owns: args.owns, tests, generated: readGenerated(unitWorktree) })
+          checks = checksLib.checkEdits({ files, owns: brief.owns, tests, generated: readGenerated(unitWorktree) })
         } catch {}
       }
       delegateLog.appendEntry(dataDir, {
