@@ -1,0 +1,20 @@
+{
+  "source": "plugins/aether",
+  "include": [
+    "lib/**",
+    "bin/**",
+    "config/**",
+    "workflows/**",
+    "agents/**",
+    "skills/**",
+    "speckit/**",
+    "hooks/ops-command.mjs",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "terms": {
+    "claude": ["Claude Code", "EnterPlanMode", "ExitPlanMode", "AskUserQuestion", "CLAUDE_PLUGIN_ROOT"],
+    "agy": ["Antigravity CLI", ".gemini/antigravity"],
+    "codex": ["Codex CLI", ".codex-plugin"]
+  }
+}

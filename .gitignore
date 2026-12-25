@@ -25,3 +25,6 @@ __pycache__/
 
 # Results of claude plugin eval runs
 plugins/aether/evals/results/
+
+# Artifacts assembled for the other hosts (node scripts/assemble.js <host>)
+dist/

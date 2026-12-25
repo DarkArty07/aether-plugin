@@ -141,3 +141,25 @@ test('non-zero exit with none of the accepted warnings is reported as a problem,
   })
   assert.deepEqual(acceptedOnly.problems, [])
 })
+
+test('the adapters of hosts/ are assembled and checked, and a broken one is reported (spec 074)', (t) => {
+  const { validateHosts } = require('../scripts/validate.js')
+  const { tempDir } = require('./helpers.js')
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const root = tempDir(t)
+  assert.deepEqual(validateHosts({ root }), [], 'no hosts folder, nothing to check')
+  const write = (file, value) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+    fs.writeFileSync(path.join(root, file), typeof value === 'string' ? value : JSON.stringify(value))
+  }
+  write('hosts/core.json', { source: 'plugins/aether', include: ['lib/**'], terms: {} })
+  write('plugins/aether/lib/a.js', "'use strict'\n")
+  write('hosts/toy/host.json', { id: 'toy', version: '1.0.0', manifest: { path: 'plugin.json' }, files: ['plugin.json'] })
+  write('hosts/toy/plugin.json', { name: 'toy', version: '1.0.0' })
+  assert.deepEqual(validateHosts({ root }), [{ target: 'hosts/toy', problems: [] }])
+  write('hosts/toy/plugin.json', { name: 'toy', version: '2.0.0' })
+  assert.match(validateHosts({ root })[0].problems[0], /^V6 plugin\.json: its version 2\.0\.0/)
+  write('hosts/toy/run.py', '')
+  assert.match(validateHosts({ root })[0].problems[0], /^V3 run\.py/)
+})
