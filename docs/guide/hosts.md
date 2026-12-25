@@ -1,0 +1,105 @@
+---
+title: Hosts
+description: Aether 2.0 on Claude Code, Antigravity CLI and Codex CLI, how each one installs and what is verified for each
+order: 24
+---
+
+# Hosts
+
+Aether 2.0 is one method on three hosts. The code of the method has one source, `plugins/aether/`; each other host has only an adapter, and its plugin is assembled from both.
+
+| Part | Where | What it holds |
+|---|---|---|
+| Core | `plugins/aether/` | the libraries, bins, workflows, agents, skills and templates. It is also the plugin of Claude Code. |
+| Adapters | `hosts/agy/`, `hosts/codex/` | the manifest, the hooks, the MCP server, the launcher and the texts that differ, and the installer. No workflow and no copy of the core. |
+| Engine | `hosts/shared/flow/` | runs the same `.workflow.js` files on a host that has no workflow tool. |
+| Artifacts | `dist/agy`, `dist/codex` | built by `scripts/assemble.js`, never committed. Each has a `core.lock.json` with its version and the version, commit and hashes of the core. |
+
+```
+npm run assemble
+```
+
+builds both artifacts and `dist/codex.tar.gz` with `dist/codex.tar.gz.sha256`. The same tree gives the same bytes. The installers are Bash scripts, run from a clone, and need Node.js 22 and git.
+
+## Install on Claude Code
+
+As before, with no build step: the marketplace serves `plugins/aether/` and `plugins/aether-ext/` as they are. See [Install and start](../tutorials/install-and-start.md).
+
+## Install on Antigravity CLI
+
+```
+bash hosts/agy/install.sh --dry-run
+bash hosts/agy/install.sh
+```
+
+The script assembles `dist/agy`, runs `agy plugin validate dist/agy --strict`, removes an earlier `aether-agy` and installs that folder. Start the Lead with `dist/agy/launcher/aeth-agy`.
+
+## Install on Codex CLI
+
+```
+bash hosts/codex/install.sh --dry-run
+bash hosts/codex/install.sh
+```
+
+The script assembles `dist/codex`, removes an earlier `aether-codex` and its local marketplace, adds the folder as the marketplace and adds `aether-codex@aether-local`. Start the Lead with `dist/codex/launcher/aeth-codex`. Keep `dist/codex`: the marketplace points at it.
+
+From the package instead of a clone:
+
+```
+sha256sum -c codex.tar.gz.sha256
+tar -xzf codex.tar.gz
+codex plugin marketplace add "$PWD/aether-codex"
+codex plugin add aether-codex@aether-local
+```
+
+## Limits of the hosts
+
+- Antigravity CLI has no plan page under an agent of its own, and Codex CLI has none that code can check: on both, the Lead records a proposal, ends its turn, and the owner answers `apruebo P-XXXXXX`.
+- Neither runs the workflows of Claude Code: the engine of `hosts/shared/flow/` runs the same files.
+- The panels and commands of the mod of Claude Code, and the plugin aether-ext, are not ported.
+- Antigravity CLI does not report cache creation apart, so its spend can only be approximate.
+
+## Evidence matrix
+
+`live` means a session of a real model on that host did it and the run is recorded below. `offline` means tests did it with real bins, git and files, and a fake or no model CLI. `unverified` means neither. Parity is not claimed where the mark is not `live`.
+
+| Capability | claude | agy | codex | Evidence, or why not more |
+|---|---|---|---|---|
+| Install the plugin | offline | offline | offline | Claude: strict validation. agy: strict validation by the real CLI and the installer against a stub; no real install. Codex: the real CLI adds the marketplace in a disposable profile; no install in a real one. |
+| Activate the Lead | offline | offline | offline | Hooks and launchers with synthetic input. Whether Codex trusts and runs the plugin's hooks in a real thread is not verified. |
+| Proposal and approval before hours of work | offline | offline | offline | `tests/approval.test.js`, `tests/host-agy-flow.test.js`, `tests/host-codex-adapter.test.js`. |
+| Delegate tasks on the ladder | offline | offline | offline | `tests/host-agy-delegate.test.js`, `tests/host-codex-adapter.test.js`, against fake CLIs. |
+| Superdelegation to another harness | offline | offline | offline | External and fallback calls against fake CLIs. |
+| Design workflow | offline | offline | offline | `tests/host-agy-flow.test.js`, `tests/host-codex-design.test.js`. |
+| Swarm with one final review | offline | offline | offline | Workflows on the engine with fake CLIs. |
+| Guard of writes and irreversible commands | offline | offline | offline | `tests/host-agy-adapter.test.js`, `tests/host-codex-guard.test.js`. |
+| Shared memory and lessons | offline | offline | offline | Written from each host and read by the bins of Claude. |
+| Spend of the session | offline | unverified | offline | agy: the adapter can price a transcript but no report calls it, so the Lead's own thread is missing from `aether-report --spend`, and no test covers it. |
+| Eval reads the host's trace | offline | offline | offline | `tests/lead-eval-hosts.test.js`, on synthetic records in the shapes of agy 1.6.4 and Codex CLI 0.180.0. |
+| The six parity cases with a real model | unverified | unverified | unverified | No live run yet. Claude Code was used live with 1.x, but no run of this tree is recorded. |
+
+## Recorded live runs
+
+One row per run: host, capability as the matrix names it, date, and the file of the repository that records it.
+
+| Host | Capability | Date | Record |
+|---|---|---|---|
+
+## Running the eval live
+
+A live run spends quota and needs the owner's approval. Name one case: agy and Codex report no cost and take no session cap, so a run stops after its first session.
+
+```
+node scripts/lead-eval.js run --host codex --live --split parity --case parity-resume --model MODEL --budget-usd 1 --out report.json
+```
+
+The plugin must be installed with the version of the tree. agy runs headless with `--dangerously-skip-permissions` inside `--sandbox`. The eval reads only the transcript or rollouts of the case it started, and removes them after.
+
+## Versions
+
+The version of each adapter is in `hosts/<id>/host.json` and in its manifest; the two must agree, and a test holds them to `core.lock.json`. The version of Claude's plugin moves on its own.
+
+## Open follow-ups
+
+- `lib/mcp-tools.js`, `lib/config.js` and `mcp-server.js` are near copies between `hosts/agy/` and `hosts/codex/`. Moving what they share to `hosts/shared/` is a change of its own.
+- The spend of agy's main thread and its approximate mark (the matrix above).

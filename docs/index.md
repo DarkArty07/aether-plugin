@@ -44,6 +44,7 @@ This is where the pages of Aether live, grouped by who is reading. The [README](
 ## If you use Aether
 
 - [Options](guide/options.md): every option the plugin has, its default and how to set it.
+- [Hosts](guide/hosts.md): Aether on Claude Code, Antigravity CLI and Codex CLI, how each one installs and the matrix of what is verified.
 - [Lanes](guide/lanes.md): delegating volume to other harnesses and their models, and how the quota is spent.
 - [Delegates](guide/delegates.md): how a delegate task of the Lead starts on Haiku and climbs to Sonnet and Opus, how a correction works on the work done, who judges it, where it runs and which pair is chosen, and the log.
 - [Audit a project](guide/audit.md): ask the Lead for a read-only audit of the project and get back one list ordered from most to least urgent, then take what you want.

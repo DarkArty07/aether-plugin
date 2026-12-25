@@ -30,6 +30,9 @@
 //     aether-inline         the data directory of a --plugin-dir session
 //     aether-mode           the 0.6 launcher, named as retired in "Upgrading from 0.6"
 //     (the retired decider command)  named as history by docs/changelog.md; the key is built from parts in EXCEPTIONS
+//     aether-flow           the engine's command of an artifact of another host (hosts/shared/flow/, spec 074)
+//     aether-agy            the plugin's name on Antigravity CLI (spec 074)
+//     aether-codex          the plugin's name on Codex CLI (spec 074)
 //   Paths that do not exist (PATH_EXCEPTIONS):
 //     scripts/aether-install.js  the 0.6 installer, named in decision A26
 //     scripts/lane-cupo.js       the script that measured a harness's parallel limit, removed with the limit (decision A74);
@@ -66,7 +69,7 @@ const ROOT = path.join(__dirname, '..')
 const PLUGIN = path.join(ROOT, 'plugins', 'aether')
 const README = 'README.md'
 const PAGES = [
-  'docs/index.md', 'docs/getting-started.md', 'docs/purpose.md', 'docs/methodology.md', 'docs/guide/options.md',
+  'docs/index.md', 'docs/getting-started.md', 'docs/purpose.md', 'docs/methodology.md', 'docs/guide/options.md', 'docs/guide/hosts.md',
   'docs/guide/lanes.md', 'docs/guide/design-seats.md', 'docs/guide/autonomy.md', 'docs/guide/ops.md',
   'docs/guide/maintenance.md', 'docs/guide/troubleshooting.md', 'docs/guide/delegates.md', 'docs/guide/plan-rules.md', 'docs/guide/audit.md', 'docs/guide/project-files-and-skills.md', 'docs/guide/aether-ext.md', 'docs/reference/components.md', 'docs/changelog.md',
   'docs/contributing.md', 'docs/roadmap.md',
@@ -83,6 +86,9 @@ const EXCEPTIONS = {          // commands that are not files of plugins/aether/b
   'aether-aether-plugin': "the plugin's data directory",
   'aether-inline': 'the data directory of a --plugin-dir session',
   'aether-mode': 'the 0.6 launcher, named as retired',
+  'aether-flow': "the engine's command in an artifact of another host (hosts/shared/flow/, spec 074)",
+  'aether-agy': "the plugin's name on Antigravity CLI (spec 074)",
+  'aether-codex': "the plugin's name on Codex CLI (spec 074)",
   ['aether-' + 'route']: 'the retired decider command, named as history by docs/changelog.md',
 }
 const PATH_EXCEPTIONS = {

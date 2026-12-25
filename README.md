@@ -52,6 +52,8 @@ claude plugin install aether --marketplace DarkArty07/aether-plugin
 
 The line of Quick start runs this command and then `/aether:setup`. The setup checks what it can by itself (Claude Code, Node, git, Dynamic workflows, the harness CLIs you have), asks two questions, how `aeth` handles permissions and whether to send work to the other harnesses it found, and puts the short command `aeth` on your `PATH`. Run it again whenever you want to change those answers, and run `/aether:doctor` when something does not work. [Options](docs/guide/options.md#options) has the plugin's eight options and how to set them by hand.
 
+Aether also assembles for Antigravity CLI and Codex CLI from a clone of this repository: [Hosts](docs/guide/hosts.md) has the installers and what is verified on each.
+
 ## First start
 
 `aeth` starts Aether mode in the folder you open it in, and `aeth -c` continues the last conversation. By default it works autonomously: no permission prompts, while aether-guard refuses a push, a merge to `main`, a deploy or a forced delete that you have not said yes to. It also gives that session the plugin's own color theme, Aether, and only that session.
@@ -71,6 +73,7 @@ Plain `claude` is the normal mode, and the plugin is dormant there, unless the r
 - [Step-by-step guides](docs/tutorials/install-and-start.md): install and start, your first request, a whole feature, the brief, working for hours, other harnesses, the spend, updating ([en español](docs/es/index.md)).
 - [What Aether adds](docs/what-aether-adds.md): every command, agent and option it adds, point by point, and a cheat sheet ([en español](docs/es/que-agrega-aether.md)).
 - [Getting started](docs/getting-started.md): the install, the first start, and what the Lead does with your first request.
+- [Hosts](docs/guide/hosts.md): Claude Code, Antigravity CLI and Codex CLI, and the evidence for each capability.
 - [Purpose](docs/purpose.md): why Aether exists, the five goals of RADAR and the principles it follows.
 - [Methodology](docs/methodology.md): the roles, the three paths and the swarm, from your request to a merged result.
 - [Delegates](docs/guide/delegates.md): how independent levels select a model, when a rejected attempt needs a stronger pair and how to read the local evidence.

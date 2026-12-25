@@ -63,13 +63,14 @@ function loadSources(hostId, root = ROOT) {
 }
 
 // What the adapter's folder holds beside host.json: the files it ships and the texts its sections come from. A file
-// that is neither is reported, so nothing is shipped or left out by accident.
+// that is neither is reported, so nothing is shipped or left out by accident. The installer is the clone's tool
+// (it assembles the artifact), so it is not part of it.
 function adapterFiles({ host, hostDir }) {
   const sources = new Set(((host.text && host.text.sections) || []).map((s) => s.with))
   const shipped = []
   const undeclared = []
   for (const file of walk(hostDir)) {
-    if (file === 'host.json' || sources.has(file)) continue
+    if (file === 'host.json' || file === 'install.sh' || sources.has(file)) continue
     if (matchesAny(file, host.files || [])) shipped.push(file)
     else undeclared.push(file)
   }

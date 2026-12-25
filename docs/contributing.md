@@ -131,7 +131,7 @@ To update from 0.56.0 to 1.0.0, run `claude plugin update aether@aether-plugin`.
 
 1. Before a minor release, confirm that it preserves the 1.x contract and that support for new hosts is reserved for major releases.
 2. bump `"version"` in `plugins/aether/.claude-plugin/plugin.json`, the version that `tests/launcher.test.js` pins, the `Version X.Y.Z` line of the README, the first `Version X.Y.Z:` line of the [changelog](changelog.md) and both version labels in `site/index.html` (header and footer). Include any `## Unreleased` entry in that changelog entry. The documentation and site tests check these values.
-3. run `npm run check`;
+3. run `npm run check`; when an adapter changes, its version in `hosts/<id>/host.json` and in its manifest moves too, and `npm run assemble` builds the artifacts ([Hosts](guide/hosts.md#versions));
 4. merge to `main`;
 5. in the main checkout, run `claude plugin tag plugins/aether`, which creates the tag `aether--v<version>`;
 6. push `main` and the tag;

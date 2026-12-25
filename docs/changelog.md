@@ -6,6 +6,10 @@ order: 31
 
 # Changelog
 
+## Unreleased
+
+Aether 2.0 (spec 074): the same method assembles for Antigravity CLI and Codex CLI from `plugins/aether/`, with its installers, a reproducible Codex package and `lead-eval --host`. Claude Code's plugin does not change. No capability of the new hosts is verified in a live session yet: see [Hosts](guide/hosts.md).
+
 ## Status
 
 aether-ext 0.5.3 (issue 331) shows the model ID sent with the last successful external step in `/aeth-ext status`, even after a switch. An intercepted response still leaves the Claude usage meter empty.
