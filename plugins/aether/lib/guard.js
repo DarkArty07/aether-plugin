@@ -44,7 +44,7 @@ const PROTECTED = [
   /(^|\/)specs\/\d{3}-[^/]+\/(spec|plan|tasks)\.md$/,
   /(^|\/)\.specify\/memory\/constitution\.md$/,
 ]
-const AUTONOMY_PROTECTED = /(^|\/)\.aether\/autonomy\/(grants\.json|[^/]+\/(run|awake)\.json)$/
+const AUTONOMY_PROTECTED = /(^|\/)\.aether\/autonomy\/(grants\.json|proposals\.jsonl|[^/]+\/(run|awake)\.json)$/
 const AUTONOMY_DOC = /(^|\/)\.aether\/autonomy\/[^/]+\/(diary|brief)\.md$/
 const LEAD = 'aether:lead'
 const WRITER = 'aether:writer'
@@ -631,9 +631,9 @@ const SHELL_KEYWORDS = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'un
 // The wrappers that run the command after them, and the options of the wrappers and of rm-like commands that take a value.
 const COMMAND_WRAPPERS = new Set(['env', 'sudo', 'nice', 'timeout', 'nohup', 'exec', 'command', 'time', 'builtin'])
 const VALUED_OPTIONS = new Set(['-C', '-u', '-S', '-n', '-s', '-P', '-I', '-d', '-t', '-o', '-g', '-D'])
-// The protected names of the autonomy registry and run states (grants.json, run.json and awake.json, the sleep gaps of a run;
-// trusted.json is checked by trustedWrite).
-const PROTECTED_NAME = /(^|[^A-Za-z0-9_.-])(grants\.json|run\.json|awake\.json)(?![A-Za-z0-9_.-])/
+// The protected names of the autonomy registry and run states (grants.json, proposals.jsonl, run.json and awake.json,
+// the sleep gaps of a run; trusted.json is checked by trustedWrite).
+const PROTECTED_NAME = /(^|[^A-Za-z0-9_.-])(grants\.json|proposals\.jsonl|run\.json|awake\.json)(?![A-Za-z0-9_.-])/
 
 function lineShape(command) {
   let plain = true
@@ -683,7 +683,7 @@ function directoryMention(word, agentType) {
 }
 
 // The paths a wildcard word must not reach: the directory, the registry and a run state.
-const PATTERN_TARGETS = ['.aether/autonomy', '.aether/autonomy/grants.json', '.aether/autonomy/auto-20261009-200000-ab12/run.json']
+const PATTERN_TARGETS = ['.aether/autonomy', '.aether/autonomy/grants.json', '.aether/autonomy/proposals.jsonl', '.aether/autonomy/auto-20261009-200000-ab12/run.json']
 
 // A glob component as a regular expression: * and ** (any run), ? (one character), [...] with ranges and ! or ^
 // negation, everything else literal. It does not expand classes, so its cost does not grow with their number.

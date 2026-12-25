@@ -10,7 +10,9 @@
 // aether-autonomy revoke --class <class> --quote <text> [--session <id>] [--all]
 // aether-autonomy check  <class> [--session <id>]
 // aether-autonomy list
-// aether-autonomy start  --quote <text> [--session <id>] [--hours N] [--usd N]
+// aether-autonomy start  --quote <text> [--session <id>] [--hours N] [--usd N] [--proposal P-XXXXXX]
+// aether-autonomy propose <file> [--session <id>]
+// aether-autonomy approve --proposal P-XXXXXX --quote <text> [--session <id>]
 // aether-autonomy extend --hours N --usd N|unlimited --quote <text> [--session <id>]
 // aether-autonomy spend  <usd> --source <label> [--session <id>]
 // aether-autonomy status [<id>] [--session <id>]
@@ -31,12 +33,16 @@ const { spawnSync } = require('node:child_process')
 const { repoPaths } = require('./git.js')
 const { ensureExcluded, dataDir, sharedDir, isRunId, assertRunId, runDir, launchEndFile } = require('./run.js')
 const autonomy = require('./autonomy.js')
+const approval = require('./approval.js')
 const { stopAll } = require('./delegate-run.js')
 
 const WT_BIN = path.join(__dirname, '..', 'bin', 'aether-wt')
 
 const USAGE =
   'usage: aether-autonomy grant --class <class> --quote <text> [--session <id>] [--scope repo|session] | revoke --class <class> --quote <text> [--session <id>] [--all] | check <class> [--session <id>] | list | start --quote <text> [--session <id>] [--hours N] [--usd N] | extend --hours N --usd N|unlimited --quote <text> [--session <id>] | spend <usd> --source <label> [--session <id>] | status [<id>] [--session <id>] | end [<id>] --outcome done|ceiling|incomplete [--session <id>] | continue <id> [--session <id>] | brake-settings [--session <id>] | brake-off --quote <text> [--session <id>] | brake-crossing --kind five_hour|seven_day --percent <n> --resets-at <iso> --threshold <n> --notify sent|failed [--notify-reason <text>] [--session <id>] | quota-saved --from <saved.json> | quota-brake [--session <id>] [--run <swarmRunId>]… (does not stop workflows or lane calls) | beat --session <id> | quarantine grants|run <id> | trust --author <autor> --quote <texto> [--session <id>] [--remove]'
+
+// The two verbs of the approval receipt have their own usage line (spec 074).
+const PROPOSAL_USAGE = 'usage: aether-autonomy propose <file> [--session <id>] | approve --proposal P-XXXXXX --quote "apruebo P-XXXXXX" [--session <id>] | start --proposal P-XXXXXX --quote "apruebo P-XXXXXX" [--session <id>]'
 
 const AUTO_RUN_ID_RE = /^auto-[0-9]{8}-[0-9]{6}-[0-9a-f]+$/
 
@@ -117,7 +123,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
   const remove = sub === 'trust' && argv.includes('--remove')
   const rest = argv.slice(1).filter((a) => !((sub === 'revoke' && a === '--all') || (sub === 'trust' && a === '--remove')))
 
-  if (!sub || !['grant', 'revoke', 'check', 'list', 'start', 'extend', 'spend', 'status', 'end', 'continue', 'brake-settings', 'brake-off', 'brake-crossing', 'quota-saved', 'quota-brake', 'beat', 'quarantine', 'trust'].includes(sub)) {
+  if (!sub || !['grant', 'revoke', 'check', 'list', 'start', 'extend', 'spend', 'status', 'end', 'continue', 'brake-settings', 'brake-off', 'brake-crossing', 'quota-saved', 'quota-brake', 'beat', 'quarantine', 'trust', 'propose', 'approve'].includes(sub)) {
     throw new Error(USAGE)
   }
 
@@ -142,6 +148,30 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
   const { mainRoot, gitCommonDir } = repoPaths(cwd)
   // The data directory of this environment: every read and write below uses it and `env`, never process.env.
   const data = env.AETHER_DATA_DIR || dataDir(env)
+
+  if (sub === 'propose') {
+    assertNoLatePositionals(rest)
+    const file = rest[0]
+    if (file === undefined || file.startsWith('--')) throw new Error(PROPOSAL_USAGE)
+    const session = getSession(rest, true, env)
+    ensureExcluded(gitCommonDir)
+    const res = approval.propose(file, session, { cwd })
+    if (!res.ok) return { code: 1, out: { error: res.reason } }
+    stderr.write(`Show the owner the proposal and this line, then end your turn: Para aprobar responde: ${res.answer}\n`)
+    const { ok, ...proposed } = res
+    return { code: 0, out: { proposed } }
+  }
+
+  if (sub === 'approve') {
+    const code = value(rest, '--proposal')
+    const quote = value(rest, '--quote')
+    if (!code || !quote) throw new Error(PROPOSAL_USAGE)
+    const session = getSession(rest, true, env)
+    ensureExcluded(gitCommonDir)
+    const res = approval.approve({ code, quote, session }, { cwd, env })
+    if (!res.ok) return { code: 2, out: { verified: false, reason: res.reason } }
+    return { code: 0, out: { approved: { code: res.code, route: res.route, file: res.file, quoteTime: res.quoteTime } } }
+  }
 
   if (sub === 'beat') {
     // The mark of life of a session's open run (R2); --session is required, the environment is not read.
@@ -202,7 +232,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     const usd = rawUsd !== null ? parseNumber(rawUsd, 'ceiling') : null
     const session = getSession(rest, true, env)
     ensureExcluded(gitCommonDir)
-    const res = autonomy.start(mainRoot, { quote, session, hours, usd }, { dataDir: data, configDir: env.CLAUDE_CONFIG_DIR, env })
+    const res = autonomy.start(mainRoot, { quote, session, hours, usd, proposal: value(rest, '--proposal') }, { dataDir: data, configDir: env.CLAUDE_CONFIG_DIR, env, redeem: approval.redeem })
     if (!res.ok) return { code: 2, out: { verified: false, reason: res.reason } }
     const c = res.run.ceilings
     const usdLabel = c.usd === null ? 'unlimited' : c.usd

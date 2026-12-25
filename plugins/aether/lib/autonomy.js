@@ -18,6 +18,7 @@ const { report: reportRun, runStartOf, readUsage } = require('./report.js')
 const { loadPrices, priceEntry } = require('./prices.js')
 const { delegateAttemptWindows, attemptBriefText, readAllEntries, isLaunch } = require('./delegate-log.js')
 const { leadSpendReading } = require('./spend.js')
+const { host: currentHost } = require('./host/index.js')
 
 const CLASSES = ['merge-main', 'push', 'publish', 'deploy', 'delete', 'credentials', 'paid-call', 'skill-install']
 const SCOPES = ['repo', 'session']
@@ -772,13 +773,29 @@ function diarySkeleton(run) {
   ].join('\n')
 }
 
-function start(mainRoot, { quote, session, hours = null, usd = null } = {}, { configDir, dataDir, now = Date.now(), env } = {}) {
+// On a host whose plan approval code can verify (Claude's ExitPlanMode) the owner's quote and the approved plan open
+// the run. On any other, only the receipt of a written proposal does (spec 074 R3). `redeem` is that verifier, of
+// lib/approval.js, which requires this module: the caller hands it in, so lib/ has no cycle.
+function start(mainRoot, { quote, session, hours = null, usd = null, proposal = null } = {}, { configDir, dataDir, now = Date.now(), env, host = currentHost(), redeem } = {}) {
   const defaults = loadCeilings()
   if (hours !== null && hours !== undefined && !isPositive(hours)) throw new Error(`invalid ceiling: ${hours}`)
   if (usd !== null && usd !== undefined && !isPositive(usd)) throw new Error(`invalid ceiling: ${usd}`)
   const sel = selectRun(mainRoot, { session })
   if (sel.ok && (!session || sel.item.run.session === session)) {
     throw new Error(`run ${sel.item.run.id} is already open`)
+  }
+  if (host.nativePlanApproval && proposal) return { ok: false, reason: `${host.productName} approves in plan mode; --proposal is for a host without it` }
+  if (!host.nativePlanApproval) {
+    if (!proposal) return { ok: false, reason: `${host.productName} has no plan approval to verify: record the proposal with aether-autonomy propose <file>, show it, and after the owner answers run start --proposal P-XXXXXX --quote "apruebo P-XXXXXX"` }
+    if (hours !== null || usd !== null) return { ok: false, reason: 'with --proposal the ceilings are those of the approved file; leave out --hours and --usd' }
+    if (!redeem) throw new Error('a start with a proposal needs the receipt verifier of lib/approval.js')
+    const redeemed = redeem(mainRoot, { code: proposal, quote, session, via: 'start' }, (approved) => openRun(mainRoot, {
+      session, quote, quoteTime: approved.quoteTime, now, env,
+      h: ceiling(null, approved.ceilings.hours, defaults.hours),
+      u: ceiling(null, approved.ceilings.usd, defaults.usd),
+      proposal: { code: approved.code, route: approved.route, file: approved.file },
+    }), { env, host, now })
+    return redeemed.ok ? redeemed.result : { ok: false, reason: redeemed.reason }
   }
   const verified = verifyWith(session, quote, id => transcriptLines(id, configDir, env), { starting: true })
   if (!verified.ok) return { ok: false, reason: verified.reason }
@@ -819,12 +836,18 @@ function start(mainRoot, { quote, session, hours = null, usd = null } = {}, { co
       }
     }
   }
+  const out = openRun(mainRoot, { session, quote, quoteTime: verified.time, h, u, now, env })
+  if (notices.length) out.notices = notices
+  return out
+}
+
+function openRun(mainRoot, { session, quote, quoteTime, h, u, now, env, proposal = null }) {
   const run = {
     id: `auto-${newRunId(new Date(now))}`,
     session,
     harness: currentHarness(env),
     quote,
-    quoteTime: verified.time,
+    quoteTime,
     started: new Date(now).toISOString(),
     ceilings: { hours: h.value, usd: u.value, source: { hours: h.source, usd: u.source } },
     ceilingChanges: [],
@@ -835,15 +858,14 @@ function start(mainRoot, { quote, session, hours = null, usd = null } = {}, { co
     ended: null,
     outcome: null,
   }
+  if (proposal) run.proposal = proposal
   const paths = runPaths(mainRoot, run.id)
   fs.mkdirSync(autonomyDir(mainRoot), { recursive: true })
   // Not recursive: an id that already has a folder is an error, never an overwrite.
   fs.mkdirSync(paths.dir)
   writeJsonFile(paths.runFile, run)
   fs.writeFileSync(paths.diary, diarySkeleton(run))
-  const out = { ok: true, run, runFile: paths.runFile, diary: paths.diary }
-  if (notices.length) out.notices = notices
-  return out
+  return { ok: true, run, runFile: paths.runFile, diary: paths.diary }
 }
 
 // R20: a relative quote asks for an amount to add to the current ceiling. The owner's
@@ -2144,6 +2166,9 @@ module.exports = {
   normalize,
   findQuote,
   verifyQuote,
+  occurrenceNegated,
+  NEGATED_REASON,
+  withGrantsLock,
   relativeQuote,
   autonomyDir,
   runPaths,
