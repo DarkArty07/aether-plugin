@@ -5,12 +5,13 @@
 
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
+const { host } = require('./host/index.js')
 
 // stdout and stderr come back trimmed. With raw: true, stdout is returned untrimmed, because
 // leading spaces (porcelain status) and trailing newlines (patches) are part of the data, and
 // `bytes` holds the exact bytes, which decoding them as text could alter.
 function git(args, cwd, { allowFail = false, raw = false } = {}) {
-  const r = spawnSync('git', args, { cwd, encoding: raw ? 'buffer' : 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  const r = spawnSync('git', args, { cwd, encoding: raw ? 'buffer' : 'utf8', maxBuffer: 64 * 1024 * 1024, ...host().gitOptions() })
   if (r.error) throw r.error
   const stdout = raw ? r.stdout.toString('utf8') : r.stdout.trim()
   const stderr = (raw ? r.stderr.toString('utf8') : r.stderr).trim()
@@ -34,7 +35,7 @@ function isRepository(cwd) {
     if (error.code) throw error
   }
   const probe = spawnSync('git', ['rev-parse', '--show-toplevel'], {
-    cwd, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' },
+    cwd, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, ...host().gitOptions(),
   })
   if (probe.error) throw probe.error
   if (probe.status === 128 && /^fatal: not a git repository\b/.test(probe.stderr)) return false

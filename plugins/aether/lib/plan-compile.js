@@ -30,6 +30,7 @@ const baseline = require('./baseline.js')
 const wt = require('./worktrees.js')
 const { loadSwarmConfig } = require('./wt-config.js')
 const { recordTiming } = require('./run-timings.js')
+const { host } = require('./host/index.js')
 
 const USAGE =
   'usage: aether-plan check <plan.md> | aether-plan compile <plan.md> [--run <id>] [--only task-1,task-2] [--allow-main] [--no-lanes] [--no-baseline] | aether-plan next-spec | aether-plan design-args <feature> [--short <document> --intent <text> --author <model>] | aether-plan requirements <spec.md> | aether-plan skills find|install|discard'
@@ -332,7 +333,7 @@ function compile(planArg, rest, { cwd = process.cwd(), stdout = process.stdout, 
   const runValue = flagValue(rest, '--run', '--run needs a run id.', stdout)
 
   const repo = repoPaths(cwd)
-  const refusal = autonomy.launchRefusal(cwd, { session: env.CLAUDE_CODE_SESSION_ID || null, dataDir: run.dataDir(env) })
+  const refusal = autonomy.launchRefusal(cwd, { session: host().sessionId(env), dataDir: run.dataDir(env) })
   if (refusal) fail([refusal.message], [], stdout)
   const branch = currentBranch(cwd)
   if (!branch) fail(['the integration worktree has a detached HEAD; check out the integration branch first'], [], stdout)
@@ -479,7 +480,7 @@ function compile(planArg, rest, { cwd = process.cwd(), stdout = process.stdout, 
     )
     if (unitSkills.length > 0) {
       recordUse(dataDir, {
-        session: env.CLAUDE_CODE_SESSION_ID || null,
+        session: host().sessionId(env),
         kind: 'run',
         run: runId,
         task: id,
@@ -558,7 +559,7 @@ function compile(planArg, rest, { cwd = process.cwd(), stdout = process.stdout, 
         : null
   // Keep the original session for attribution. A resumed Lead can also see this run.
   const sessions = [...new Set([previous?.session, ...(Array.isArray(previous?.sessions) ? previous.sessions : []),
-    env.CLAUDE_CODE_SESSION_ID].filter(id => typeof id === 'string' && id))]
+    host().sessionId(env)].filter(id => typeof id === 'string' && id))]
   run.writeJson(statePath, {
     ...(sessions.length > 1 ? { sessions } : {}),
     runId,
@@ -567,7 +568,7 @@ function compile(planArg, rest, { cwd = process.cwd(), stdout = process.stdout, 
     compiledAt: previous && previous.compiledAt ? previous.compiledAt : new Date().toISOString(),
     launches: previous ? (previous.launches || 1) + 1 : 1,
     selections: [...priorSelections, thisSelection],
-    session: previous && previous.session ? previous.session : (env.CLAUDE_CODE_SESSION_ID || null),
+    session: previous && previous.session ? previous.session : host().sessionId(env),
   })
   const offeredCount = Object.keys(tasks).length
   if (runValue !== null && priorOfferedCount !== null && offeredCount > priorOfferedCount) {

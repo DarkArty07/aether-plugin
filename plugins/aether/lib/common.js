@@ -6,8 +6,8 @@
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { spawnSync } = require('node:child_process')
 const { git } = require('./git.js')
+const { host } = require('./host/index.js')
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -164,7 +164,7 @@ function runShell(command, { cwd, timeoutMs, env = process.env, maxBuffer = 64 *
     try {
       const options = { cwd, env, detached: true, stdio: ['ignore', outFd, errFd], killSignal: 'SIGKILL' }
       if (timeoutMs !== undefined && timeoutMs !== null) options.timeout = timeoutMs
-      result = spawnSync('sh', ['-c', command], options)
+      result = host().runShell(command, options)
     } finally {
       try {
         fs.closeSync(outFd)

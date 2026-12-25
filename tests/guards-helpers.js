@@ -476,6 +476,11 @@ function expectedFamily(rel, declared) {
     return 'harness'
   }
 
+  // The host adapters are a family by their folder, as the harness ones are (spec 074, plan §3).
+  if (normalized.includes('/lib/host/') || normalized.startsWith('lib/host/')) {
+    return 'host'
+  }
+
   if (base.includes('-')) {
     return base.split('-')[0]
   }

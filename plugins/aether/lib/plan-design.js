@@ -6,6 +6,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { git } = require('./git.js')
+const { host } = require('./host/index.js')
 
 const DESIGN_USAGE =
   'usage: aether-plan design-args <feature> [--short <document> --intent <text> --author <model>]'
@@ -90,7 +91,7 @@ function designArgs(
 
   const result = {
     feature,
-    session: env.CLAUDE_CODE_SESSION_ID || '',
+    session: host().sessionId(env) || '',
     repoRoot,
     superdelegation: env.AETHER_SUPERDELEGATION || '',
     harnesses: env.AETHER_LANE_HARNESSES || '',

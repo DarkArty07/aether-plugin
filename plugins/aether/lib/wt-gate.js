@@ -14,6 +14,7 @@ const { failureSignatures, judge } = require('./baseline.js')
 const { matchesAny, ownsCover } = require('./globs.js')
 const { GATE_CUT } = require('./ladder.js')
 const { recordTiming } = require('./run-timings.js')
+const { host } = require('./host/index.js')
 
 const DEFAULT_TIMEOUT_MS = 570000
 const ANSI_COLOR = /\x1b\[[0-9;]*m/g
@@ -81,7 +82,7 @@ function parseTapLocations(output, worktree) {
 function resolveInWorktree(loc, worktree) {
   if (!loc || !worktree) return null
   const wt = path.resolve(worktree)
-  const resolved = path.resolve(wt, loc)
+  const resolved = path.resolve(wt, host().normalizeTapPath(wt, loc))
   let rel = path.relative(wt, resolved)
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
     try {

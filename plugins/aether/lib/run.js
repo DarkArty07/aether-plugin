@@ -8,6 +8,8 @@ const os = require('node:os')
 const path = require('node:path')
 const crypto = require('node:crypto')
 const { readJson, isObject } = require('./common.js')
+const { host } = require('./host/index.js')
+const { safeRealpath, toId } = require('./host/paths.js')
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{4}$/
 const TASK_ID = /^task-\d+$/
@@ -89,39 +91,9 @@ function unitBranch(runId, taskId) {
   return `aether/${runId}/${taskId}`
 }
 
-function toId(s) {
-  return String(s).replace(/[^A-Za-z0-9_-]/g, '-')
-}
-
-function safeRealpath(p) {
-  try {
-    return fs.realpathSync(p)
-  } catch {
-    return p
-  }
-}
-
 function dataDir(env = process.env, root = path.join(__dirname, '..')) {
   if (env && env.AETHER_DATA_DIR) return env.AETHER_DATA_DIR
-
-  const configDir = (env && env.CLAUDE_CONFIG_DIR) || path.join(os.homedir(), '.claude')
-  const pluginsRoot = (env && env.CLAUDE_CODE_PLUGIN_CACHE_DIR) || path.join(configDir, 'plugins')
-
-  const realPluginsRoot = safeRealpath(pluginsRoot)
-  const realPluginRoot = safeRealpath(root)
-  const cacheDir = path.join(realPluginsRoot, 'cache')
-  const rel = path.relative(cacheDir, realPluginRoot)
-
-  let id = toId('aether@inline')
-  if (!rel.startsWith('..') && !path.isAbsolute(rel) && rel !== '') {
-    const parts = rel.split(path.sep)
-    if (parts.length === 3 && parts.every((p) => p && p !== '.' && p !== '..')) {
-      const [marketplace, plugin] = parts
-      id = toId(`${plugin}@${marketplace}`)
-    }
-  }
-
-  return path.join(pluginsRoot, 'data', id)
+  return host().dataDir(env, root)
 }
 
 // The data directories of the installed release and of a development tree. A run relaunched from the other one keeps
@@ -185,7 +157,7 @@ function currentHarness(env = process.env) {
   }
   if (env?.ANTIGRAVITY_CLI_ALIAS || env?.AGY_SESSION_ID || env?.GEMINI_CLI) return 'agy'
   if (env?.CODEX_SESSION_ID) return 'codex'
-  return 'claude'
+  return host().id
 }
 
 // Cross-harness user-level shared directory (~/.aether/), honoring AETHER_SHARED_DIR and AETHER_DATA_DIR isolation.

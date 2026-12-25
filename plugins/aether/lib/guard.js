@@ -35,6 +35,7 @@ const { isObject } = require('./common.js')
 const { dataDir: getDataDir, sharedDir: getSharedDir } = require('./run.js')
 const { classifySkillPath, copyAdvice, installClass, trustedFile } = require('./skill-rules.js')
 const { classifyClaudePath } = require('./tree-paths.js')
+const { host } = require('./host/index.js')
 const { OLD_CLI_NAMES, OLD_CLI_PATTERNS } = require('./tidy-detect.js')
 
 const CHECKED_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -49,8 +50,6 @@ const LEAD = 'aether:lead'
 const WRITER = 'aether:writer'
 const EXAMINER = 'aether:examiner'
 const EXAM_PATH = /(^|\/)(\.aether-exam|\.aether\/exam)\//
-// Claude Code's settings and hooks by their text alone (spec 030 R21). Used only when git cannot classify the path.
-const CLAUDE_CONFIG_TEXT = /(^|\/)\.claude\/(settings\.json|settings\.local\.json|hooks(\/|$))/
 const INTENT_CARD = /(^|\/)specs\/\d{3}-[^/]+\/intent\.md$/
 
 // decide(input, env = process.env) gives null to allow, or { reason } to deny.
@@ -85,7 +84,7 @@ function decide(input, env = process.env) {
 
   if (isClaudeConfigTarget(target, base, normalized)) {
     return {
-      reason: `In Aether mode no agent writes Claude Code's settings or hooks (${target}).`,
+      reason: `In Aether mode no agent writes ${host().productName}'s settings or hooks (${target}).`,
     }
   }
 
@@ -147,15 +146,15 @@ function isTrustedTarget(str, cwd, env = process.env) {
   return /(^|\/)skills\/trusted\.json$/.test(normalized) || /(^|\/)\.aether\/autonomy\/(?:[^/]+\/)?trusted\.json$/.test(normalized)
 }
 
-// Whether a file-tool target is Claude Code's settings or hooks (spec 030 R21). classifyClaudePath throws on a
+// Whether a file-tool target is the host's settings or hooks (spec 030 R21; lib/host). isConfig throws on a
 // broken repository or an ELOOP path. Then the text decides: a path that names the settings or the hooks stays
 // refused, so an unreadable repository cannot open them, and any other path passes, so ordinary writes still work.
 function isClaudeConfigTarget(target, base, normalized) {
+  const protectedPaths = host().protectedPaths()
   try {
-    const claude = classifyClaudePath(target, { cwd: base })
-    return Boolean(claude && claude.kind === 'config')
+    return protectedPaths.isConfig(target, base, classifyClaudePath)
   } catch {
-    return CLAUDE_CONFIG_TEXT.test(normalized)
+    return protectedPaths.text.test(normalized)
   }
 }
 
@@ -1005,10 +1004,8 @@ function leadingAssignments(segment) {
   return out
 }
 
-const CLAUDE_CONFIG = /(?:^|[\s'"`;|&()=,<>])((?:[^\s'"`;|&()=,<>]+\/)?\.claude\/(?:settings\.json|settings\.local\.json|hooks(?:\/[^\s'"`;|&()<>]*)?))(?=$|[\s'"`;|&()=,<>])/
-
 function claudeConfigPath(str) {
-  const m = typeof str === 'string' && str.match(CLAUDE_CONFIG)
+  const m = typeof str === 'string' && str.match(host().protectedPaths().command)
   return m ? m[1] : null
 }
 
@@ -1433,7 +1430,7 @@ function decideBash(input, env = process.env) {
   try { mention = module.exports.protectedMention(command, cwd, input.agent_type) } catch { mention = 'the protected files' }
   if (mention) return { reason: `Aether's autonomy registry and run states are written only by aether-autonomy. Use \`aether-autonomy\` (grant, revoke, start, spend, end, quarantine) instead of editing ${mention}.` }
   const claudeConfig = claudeConfigWrite(command)
-  if (claudeConfig) return { reason: `In Aether mode no agent writes Claude Code's settings or hooks (${claudeConfig}).` }
+  if (claudeConfig) return { reason: `In Aether mode no agent writes ${host().productName}'s settings or hooks (${claudeConfig}).` }
   const trustedMention = trustedWrite(command, cwd, env)
   if (trustedMention) return { reason: `The list of trusted skill authors is written only by aether-autonomy trust. Use \`aether-autonomy trust\` instead of editing ${trustedMention}.` }
   try {
