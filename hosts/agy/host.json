@@ -44,10 +44,14 @@
   ],
   "text": {
     "terms": {
-      "/aether:design": "`aether_flow` (design)",
-      "/aether:run": "`aether_flow` (run)",
+      "`/aether:design`": "`aether_flow` (design)",
+      "/aether:design": "aether_flow (design)",
+      "`/aether:run`": "`aether_flow` (run)",
+      "/aether:run": "aether_flow (run)",
+      "`/aether:setup`": "`aether-config`",
       "/aether:setup": "aether-config",
-      "/aether:doctor": "`aether_report` (doctor)",
+      "`/aether:doctor`": "`aether_report` (doctor)",
+      "/aether:doctor": "aether_report (doctor)",
       "aether:lead": "aether-lead",
       "aether:writer": "aether-writer",
       "aether:judge": "aether-judge",
@@ -189,6 +193,24 @@
         "heading": "1. In an interactive session",
         "sha256": "2dc6f42c212f744646c8b449424d015a812a6098bc8a7d95ede49ecdbc919e10",
         "with": "text/sections/run-plan.md"
+      },
+      {
+        "file": "skills/using-aether/SKILL.md",
+        "heading": "- **In the background:**",
+        "sha256": "b626049fc0630e464e018bb14ba13bc17fbb00abba1cdaa415e5afa3744b2e9a",
+        "with": "text/sections/background.md"
+      },
+      {
+        "file": "skills/autonomous-runs/SKILL.md",
+        "heading": "**The summary.**",
+        "sha256": "7dd91f0e4728049fc13c8697c16aa76465b6b91bd8c4ee3c8eee759e621e7493",
+        "with": "text/sections/run-summary.md"
+      },
+      {
+        "file": "skills/designing/SKILL.md",
+        "heading": "- `failed`:",
+        "sha256": "6bf8fd2ab024b0bc0f0240ca46b68af396f18575b020e9b98314119c480cdf8f",
+        "with": "text/sections/design-failed.md"
       }
     ]
   },

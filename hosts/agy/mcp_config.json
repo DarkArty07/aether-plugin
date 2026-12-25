@@ -23,6 +23,12 @@
         },
         "aether_memory": {
           "eager": true
+        },
+        "aether_flow": {
+          "eager": true
+        },
+        "aether_autonomy": {
+          "eager": true
         }
       }
     }

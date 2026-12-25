@@ -142,6 +142,9 @@ async function runner(repoRoot, id) {
     if (state.name === 'design' && out.result && out.result.status === 'approved') {
       lib('approval.js').recordDesign(repoRoot, { feature: state.args.feature, flow: id })
     }
+    // The swarm's result is where the next batch of the run and aether-report read it: with the workflow tool the
+    // Lead saves it, here the engine does.
+    if (state.name === 'run' && out.result) fs.writeFileSync(fileOf(repoRoot, id, 'result.json'), JSON.stringify(out.result, null, 2))
     end({ status: 'done', result: out.result, calls: out.calls, replayed: out.replayed, usage: out.usage })
   } catch (err) {
     end({ status: 'failed', error: err.message })

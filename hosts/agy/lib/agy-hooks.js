@@ -224,7 +224,7 @@ function handlePreInvocation(input, { role, dataDir, env, cwd, now }) {
     } catch {}
     steps.push({
       systemMessage: {
-        systemMessage: `Aether compaction recovery: follow using-aether rules (use aether_delegate MCP / run_workflow for tasks and swarms; respect guard and quota brake).${noteSummary}`,
+        systemMessage: `Aether compaction recovery: follow using-aether rules (use aether_delegate for tasks and aether_flow for the design and the swarm; respect guard and quota brake).${noteSummary}`,
         metadata: { source: 'aether-compaction-heuristic' },
       },
     })

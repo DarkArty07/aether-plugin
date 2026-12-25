@@ -60,7 +60,7 @@ function decideInvokeSubagent(args) {
     const model = String(item.Model || item.model || '').trim()
     if (PARETO_GUARDED_AGENTS.has(typeName)) {
       return {
-        reason: `Aether Pareto gate: use the aether_delegate MCP tool or run_workflow (/aether-design, /aether-run) instead of calling invoke_subagent(${typeName}) directly.`,
+        reason: `Aether Pareto gate: use the aether_delegate MCP tool, or aether_flow for the design and the swarm, instead of calling invoke_subagent(${typeName}) directly.`,
       }
     }
     if (model && model !== 'inherit') {

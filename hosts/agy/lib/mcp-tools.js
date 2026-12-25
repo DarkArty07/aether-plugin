@@ -68,6 +68,27 @@ const TOOL_DEFINITIONS = [
     },
   },
   {
+    name: 'aether_flow',
+    description: 'Run the design or swarm (run) workflow of Aether in its own process. Actions: start, wait, status, stop, resume. For design give feature (specs/NNN-topic) or full args; for run give planPath or the JSON of aether_plan compile as args.',
+    inputSchema: {
+      type: 'object',
+      required: ['action'],
+      properties: {
+        action: { type: 'string', enum: ['start', 'wait', 'status', 'stop', 'resume'] },
+        name: { type: 'string', enum: ['design', 'run'] },
+        feature: { type: 'string' },
+        planPath: { type: 'string' },
+        only: { type: 'array', items: { type: 'string' } },
+        runId: { type: 'string', description: 'start run: the run a later batch of --only belongs to.' },
+        args: { type: 'object', description: 'Workflow arguments.' },
+        id: { type: 'string', description: 'Flow id, for wait, status, stop and resume.' },
+        maxSeconds: { type: 'number' },
+        session: { type: 'string' },
+        cwd: { type: 'string' },
+      },
+    },
+  },
+  {
     name: 'aether_plan',
     description: 'Check, compile, inspect next spec number, or build design workflow args. Actions: check, compile, next-spec, design-args, requirements.',
     inputSchema: {
@@ -153,7 +174,9 @@ const TOOL_DEFINITIONS = [
       type: 'object',
       required: ['action'],
       properties: {
-        action: { type: 'string', enum: ['grant', 'revoke', 'check', 'list', 'start', 'extend', 'spend', 'status', 'end', 'continue', 'trust', 'voice'] },
+        action: { type: 'string', enum: ['propose', 'approve', 'grant', 'revoke', 'check', 'list', 'start', 'extend', 'spend', 'status', 'end', 'continue', 'trust', 'voice'] },
+        file: { type: 'string', description: 'propose: the proposal file.' },
+        proposal: { type: 'string', description: 'approve and start: the code P-XXXXXX of the proposal.' },
         cls: { type: 'string', description: 'Irreversible class (push, merge-main, publish, deploy, delete, credentials, paid-call, skill-install).' },
         quote: { type: 'string' },
         scope: { type: 'string' },
@@ -576,6 +599,44 @@ async function handleDelegate(args, { env, cwd, pluginRoot, runSubprocess }) {
   throw new Error(`unknown aether_delegate action: ${action}`)
 }
 
+// aether-flow of the artifact (flow/): design args get the session and the repository; agy's models come from the port.
+function handleFlow(args, { env, cwd, pluginRoot }) {
+  const flowDir = path.join(pluginRoot, 'flow')
+  const session = resolveSession(args, env)
+  const known = session && session !== 'mcp-session' ? session : null
+  const flowEnv = known ? { ...env, ANTIGRAVITY_CONVERSATION_ID: known } : env
+  const action = args.action
+  if (action !== 'start') {
+    if (!args.id) throw new Error(`${action} requires id`)
+    const argv = [action, args.id]
+    if (action === 'wait' && Number.isFinite(args.maxSeconds)) argv.push('--max', String(args.maxSeconds))
+    return runBin(flowDir, 'aether-flow', argv, { cwd, env: flowEnv })
+  }
+  const name = args.name
+  if (name !== 'design' && name !== 'run') throw new Error('start requires name: design or run')
+  let flowArgs = isObject(args.args) ? args.args : {}
+  const binDir = path.join(pluginRoot, 'bin')
+  if (name === 'design') {
+    if (args.feature && !flowArgs.repoRoot) {
+      const built = runBin(binDir, 'aether-plan', ['design-args', args.feature], { cwd, env: flowEnv })
+      if (built.ok === false) return built
+      flowArgs = { ...built, ...flowArgs }
+    }
+    if (known && !flowArgs.session) flowArgs.session = known
+  } else if (args.planPath && !flowArgs.plan) {
+    const argv = ['compile', args.planPath]
+    if (Array.isArray(args.only) && args.only.length) argv.push('--only', args.only.join(','))
+    // A later batch of the same run: the engine reviews once, when the plan is complete.
+    if (args.runId) argv.push('--run', args.runId)
+    const built = runBin(binDir, 'aether-plan', argv, { cwd, env: flowEnv })
+    if (built.ok === false) return built
+    flowArgs = { ...built, ...flowArgs }
+  }
+  const argv = ['start', name, '--args', JSON.stringify(flowArgs)]
+  if (known) argv.push('--session', known)
+  return runBin(flowDir, 'aether-flow', argv, { cwd, env: flowEnv })
+}
+
 function handlePlan(args, { env, cwd, pluginRoot }) {
   const binDir = path.join(pluginRoot, 'bin')
   const action = args.action
@@ -688,6 +749,10 @@ function handleAutonomy(args, { env, cwd, pluginRoot }) {
     })
     return { ok: code === 0, transcript: out, error: err || undefined }
   }
+  if (action === 'propose') {
+    if (!args.file) throw new Error('propose requires file')
+    return runBin(binDir, 'aether-autonomy', ['propose', args.file, ...(session ? ['--session', session] : [])], { cwd, env })
+  }
   const argv = [action]
   // Positional parameters must precede flags (`assertNoLatePositionals` in autonomy-command.js).
   if (args.cls) {
@@ -698,6 +763,7 @@ function handleAutonomy(args, { env, cwd, pluginRoot }) {
   if (action === 'spend' && Number.isFinite(args.usd)) {
     argv.push(String(args.usd))
   }
+  if (args.proposal) argv.push('--proposal', args.proposal)
   if (args.quote) argv.push('--quote', args.quote)
   if (args.scope) argv.push('--scope', args.scope)
   if (session && action !== 'list' && !extra.includes('--session')) argv.push('--session', session)
@@ -818,6 +884,7 @@ async function callTool(name, rawArgs = {}, { env = process.env, cwd = null, plu
   const ctx = { env: effectiveEnv, cwd: resolvedCwd, pluginRoot, runSubprocess }
 
   if (name === 'aether_delegate') return handleDelegate(args, ctx)
+  if (name === 'aether_flow') return handleFlow(args, ctx)
   if (name === 'aether_plan') return handlePlan(args, ctx)
   if (name === 'aether_wt') return handleWt(args, ctx)
   if (name === 'aether_memory') return handleMemory(args, ctx)
