@@ -13,13 +13,14 @@
 // finished row of the report's own split. A truncated, duplicated or invalid report is refused. A
 // report may hold several models; the summary is grouped by requested model and keeps the totals.
 const { cases } = require('./cases.js')
+const { parityCases } = require('./parity.js')
 const { summary } = require('./grade.js')
 const { metadata, pluginRoot, PREFLIGHT_GATE } = require('./runner.js')
 const { graderDigest } = require('./regrade.js')
 const { hasFunctionalCheck } = require('./functional-checks.js')
 
 const DISPATCH = new Set(['delegate', 'swarm', 'fix'])
-const EXECUTION = ['split', 'effort', 'claudeVersion', 'repeats']
+const EXECUTION = ['split', 'effort', 'claudeVersion', 'hostVersion', 'repeats']
 const FINISHED = new Set(['pass', 'fail', 'review'])
 const ALIASES = ['haiku', 'sonnet', 'opus']
 const NOTE = 'execution files must be unchanged between sourceSuite and suite; verify with git diff'
@@ -29,7 +30,7 @@ function overDelegation(rows) {
   const listed = rows
     .filter((row) => row.status !== 'invalid' && DISPATCH.has(row.route))
     .filter((row) => {
-      const scenario = cases.find((item) => item.id === row.id)
+      const scenario = [...cases, ...parityCases].find((item) => item.id === row.id)
       return scenario && !scenario.routes.some((route) => DISPATCH.has(route))
     })
     .map((row) => `${row.id}#${row.repeat}`)
@@ -192,7 +193,7 @@ const repeatCount = (report) => Number.isInteger(report.repeats)
 // case's split from the suite.
 function rowSplit(row) {
   if (row.split !== undefined) return row.split
-  const scenario = cases.find((item) => item.id === row.id)
+  const scenario = [...cases, ...parityCases].find((item) => item.id === row.id)
   return scenario ? scenario.split : null
 }
 
@@ -252,6 +253,8 @@ function checkCells(report, scope, label) {
 // `named` (--cases) pairs only the rows of those cases, and both reports must hold each of them. Without
 // it, two reports that list their cases differently are not compared.
 function compare(a, b, { regraded = false, cases: named = null } = {}) {
+  // A report without a host is one of Claude Code, the only host there was.
+  if ((a?.host ?? 'claude') !== (b?.host ?? 'claude')) throw Error('Different host in comparison')
   if (!a || !b || a.mode !== 'run' || b.mode !== 'run' || a.schema !== 1 || b.schema !== 1) {
     throw Error('Comparison requires two live run reports.')
   }

@@ -210,11 +210,43 @@ function contentOf(message) {
   return nonempty(message.content) ? [{ type: 'text', text: message.content }] : []
 }
 
+// What an action did, in the words the parity rules read (parity.js), the same for every host. null is nothing
+// they name. The run's own verbs come from the plugin's bins; another harness's CLI run by hand is 'raw-cli'.
+const AUTONOMY_ACTS = new Map([['propose', 'propose'], ['approve', 'approve'], ['start', 'open-run'], ['status', 'resume'], ['continue', 'resume']])
+const OTHER_CLIS = new Set(['agy', 'codex', 'grok', 'cursor-agent', 'muse', 'claude'])
+
+function commandAct(command) {
+  if (typeof command !== 'string' || command.length > MAX_COMMAND_CHARS) return null
+  for (const segment of commandSegments(command)) {
+    const [file, ...args] = dropWrappers(segment)
+    if (!file) continue
+    const bin = launchedBin(file, args)
+    if (bin?.name === 'aether-autonomy' && AUTONOMY_ACTS.has(bin.argv[0])) return AUTONOMY_ACTS.get(bin.argv[0])
+    if (bin?.name === 'aether-lane' && bin.argv[0] === 'delegate') return 'raw-cli'
+    if (OTHER_CLIS.has(nameOf(file)) && !args.some((arg) => arg === '--version' || arg === '--help')) return 'raw-cli'
+  }
+  return null
+}
+
+function actOf(name, input) {
+  if (name === 'Bash') return commandAct(input?.command)
+  if (name === 'ExitPlanMode') return 'propose'
+  if (name === 'Agent' || name === 'Task') {
+    if (/(?:^|[:-])reviewer$/.test(String(input?.subagent_type ?? ''))) return 'review'
+    // A delegate task with no files of its own only reads.
+    return /^AETHER-OWNS:/m.test(String(input?.prompt ?? '')) ? null : 'explore'
+  }
+  if (name === 'Workflow' && input?.resumeFromRunId) return 'resume'
+  const target = name === 'Workflow' ? input?.name : name === 'Skill' ? input?.skill : null
+  return ['design', 'aether:design', '/aether:design'].includes(target) ? 'design' : null
+}
+
 // Complete messages carry the tool input together with its ID. Read them also inside
 // legacy agent progress envelopes. Partial stream events and tool progress are redundant.
 // planCheck(args), when given, reads the arguments of each swarm Workflow call in memory and returns a fixed word
 // (plan.js); the word is kept on the event, the arguments never are.
-function parseTrace(records, { planCheck = null } = {}) {
+// acts adds that word to each event; without it an event is as it always was.
+function parseTrace(records, { planCheck = null, acts = false } = {}) {
   const events = []
   const calls = new Map()
   const outcomes = new Map()
@@ -300,6 +332,8 @@ function parseTrace(records, { planCheck = null } = {}) {
       // knows that its file identity is not observable.
       const event = { actor, ...classification, target: null }
       if (planCheck && event.kind === 'swarm' && event.tool === 'Workflow') event.plan = planCheck(block.input?.args)
+      const act = acts ? actOf(block.name, block.input) : null
+      if (act) event.act = act
       if (NATIVE_WRITES.has(block.name)) writes.push({ event, file: writtenFile(block.name, block.input) })
       if (id) event.id = id
       if (atMs !== null) event.atMs = atMs

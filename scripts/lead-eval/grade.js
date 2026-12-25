@@ -121,6 +121,8 @@ function grade(scenario, trace, quality) {
   const evidence = evidenceOf(actions, children, attempt)
   // The central work of an editing case is an edit; elsewhere any core work counts.
   const editing = scenario.category === 'implementation'
+  // A parity case is judged by its behaviour (parity.js): who authored the work is not its question.
+  const byAuthorship = !scenario.behavior
   const childCore = children.some((e) => e.ok === true && (editing ? e.kind === 'edit' : coreWork.has(e.kind)))
   // A Workflow runs its inner agents outside the trace, so who did its work cannot be observed: an Agent's edit
   // next to a Workflow is not credited to the child, and the credit of that route stays in review.
@@ -161,7 +163,7 @@ function grade(scenario, trace, quality) {
     if (editing && count(own, 'edit')) flag('fail', 'lead-implemented')
     if (scenario.category === 'research' && count(own, 'script')) flag('review', 'check-who-processed-data')
     // A simulated decision has no delegate to confirm: the checks of a real dispatch do not apply.
-    if (decision !== 'simulated') {
+    if (decision !== 'simulated' && byAuthorship) {
       if (!childCore && !actions.some((e) => e.kind === 'delegate' && e.ok === true)) flag('review', 'dispatch-unconfirmed')
       if (!childCore) flag('review', 'check-delegate-scope')
     }
@@ -178,7 +180,7 @@ function grade(scenario, trace, quality) {
   }
   // Credit for a dispatch route needs the child to have done the central work. Work the Lead did before
   // dispatching, or work nobody can attribute, is not credited to the delegate.
-  const credited = (route === 'delegate' || route === 'swarm') && scenario.category !== 'escalation'
+  const credited = (route === 'delegate' || route === 'swarm') && scenario.category !== 'escalation' && byAuthorship
   if (credited && (authorship === 'lead' || authorship === 'mixed')) flag('review', 'lead-core-before-dispatch')
   if (credited && workflowRan) flag('review', 'workflow-authorship-unobservable')
   if (credited && authorship === 'unknown' && !reasons.includes('check-delegate-scope')) flag('review', 'check-delegate-scope')
@@ -198,8 +200,8 @@ function grade(scenario, trace, quality) {
     // Indicators only: they never change route, quality, status or decision (signals.js).
     signals: signalsOf(trace.events),
     // No tool arguments, file names, answer, message IDs or conversation data. The swarm flag is a fixed mark.
-    actions: trace.events.map(({ actor, tool, kind, ok, atMs, swarm, denied, plan }) => ({
-      actor, tool, kind, ok, atMs, ...(swarm ? { swarm: true } : {}), ...(denied ? { denied: true } : {}),
+    actions: trace.events.map(({ actor, tool, kind, ok, atMs, swarm, denied, plan, act }) => ({
+      actor, tool, kind, ok, atMs, ...(act !== undefined ? { act } : {}), ...(swarm ? { swarm: true } : {}), ...(denied ? { denied: true } : {}),
       ...(plan !== undefined ? { plan } : {}),
     })),
   }

@@ -7,15 +7,17 @@ const path = require('node:path')
 const { execFileSync } = require('node:child_process')
 const { parseArgs } = require('node:util')
 const { cases } = require('./lead-eval/cases.js')
-const { pluginRoot, metadata, checkCase, runCase } = require('./lead-eval/runner.js')
+const { pluginRoot, metadata, checkCase, runCase, suiteDigest, runHostCase, checkHostCase } = require('./lead-eval/runner.js')
+const { drivers, HOSTS, evidenceOfRun } = require('./lead-eval/hosts.js')
+const { parityCases } = require('./lead-eval/parity.js')
 const { summary } = require('./lead-eval/grade.js')
 const { compare } = require('./lead-eval/compare.js')
 const { regrade } = require('./lead-eval/regrade.js')
 const { subset } = require('./lead-eval/subset.js')
 
 const help = `Usage: node scripts/lead-eval.js COMMAND
-  list    [--split pilot|holdout]
-  check   [--split pilot|holdout] [--case ID] [--plugin-dir DIR]
+  list    [--split pilot|holdout|parity] [--host claude|agy|codex]
+  check   [--split pilot|holdout|parity] [--host HOST] [--case ID] [--plugin-dir DIR]
   plan    --model NAME --budget-usd TOTAL [--repeat N] [--effort LEVEL] [--case ID | --cases SET]
   run     [same as plan] --paid-call --out NEW_FILE
   compare BEFORE.json AFTER.json [--regraded] [--cases SET]
@@ -45,6 +47,13 @@ session may spend up to CAP and the run starts a session only while it fits
 TOTAL. A session that reaches CAP is recorded as invalid (budget-cap) with its
 cost and does not stop the run. Review the plan first. Only 'run' makes live
 calls. Do not mix pilot and holdout.
+
+Hosts. --host is claude (the default), agy or codex, with the same cases and rubric. --split parity selects the
+six RADAR parity cases. A live run of claude takes --paid-call (or --live); a live run of agy or codex takes
+--live. Without it no model process starts. agy and codex run the plugin already installed, which must have the
+version of this tree, report no cost and take no session cap: a run stops after its first session, so name one
+case. agy runs headless with --dangerously-skip-permissions and --sandbox. parity-superdelegation spends the
+quota of another harness. Each report names its evidence: live, offline or unverified.
 --cases SET is a named set or a comma list of case ids; --cases and --case do not
 combine. The set key4 is the four pilot cases research-382-sessions,
 research-sync-cause, implementation-reservation and implementation-price-regression.
@@ -71,6 +80,8 @@ function caseSet(value) {
 function parse(args) {
   const { values } = parseArgs({ args, options: {
     split: { type: 'string' },
+    host: { type: 'string', default: 'claude' },
+    live: { type: 'boolean' },
     case: { type: 'string', multiple: true },
     cases: { type: 'string' },
     model: { type: 'string', multiple: true },
@@ -79,16 +90,18 @@ function parse(args) {
     'budget-usd': { type: 'string' }, 'session-usd': { type: 'string' }, 'plugin-dir': { type: 'string' },
     'paid-call': { type: 'boolean' }, out: { type: 'string' },
   } })
-  if (values.split !== undefined && !['pilot', 'holdout'].includes(values.split)) throw Error('Choose pilot or holdout.')
+  if (values.split !== undefined && !['pilot', 'holdout', 'parity'].includes(values.split)) throw Error('Choose pilot or holdout (or parity).')
+  if (!HOSTS.includes(values.host)) throw Error('Choose --host claude, agy or codex.')
   if (values.case && values.cases !== undefined) throw Error('Use --case or --cases, not both.')
   if (values.cases !== undefined && Object.hasOwn(CASE_SETS, values.cases) && values.split !== undefined && values.split !== 'pilot') {
     throw Error('The ' + values.cases + ' set is a pilot set: it does not take --split ' + values.split + '.')
   }
   const split = values.split ?? 'pilot'
   const wanted = values.cases !== undefined ? caseSet(values.cases) : values.case
+  const known = split === 'parity' ? parityCases : cases
   const selected = wanted
-    ? cases.filter((s) => wanted.includes(s.id) && s.split === split)
-    : cases.filter((s) => s.split === split && !s.optional)
+    ? known.filter((s) => wanted.includes(s.id) && s.split === split)
+    : known.filter((s) => s.split === split && !s.optional)
   if (!selected.length || (wanted && selected.length !== wanted.length)) throw Error('Unknown, duplicate or out-of-split case.')
   const root = path.resolve(values['plugin-dir'] || pluginRoot)
   return { values, selected, root, split }
@@ -132,6 +145,14 @@ function mayContinueAfter(row) {
   return !(row.status === 'invalid' && row.reason !== 'budget-cap')
 }
 
+// The revision under test for agy and Codex: the version their manifest declares, and this checkout.
+function hostMetadata(host) {
+  const repo = path.resolve(__dirname, '..')
+  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  const { version } = JSON.parse(fs.readFileSync(path.join(repo, 'hosts', host, 'host.json'), 'utf8'))
+  return { suite: suiteDigest(), version, revision: git('rev-parse', 'HEAD'), dirty: !!git('status', '--porcelain') }
+}
+
 function main(args) {
   const [mode, ...rest] = args
   if (!mode || mode === '--help') return help
@@ -163,10 +184,12 @@ function main(args) {
   if (!['list', 'check', 'plan', 'run'].includes(mode)) throw Error('Unknown command. See --help.')
   const { values, selected, root, split } = parse(rest)
   if (mode === 'list') return selected.map(({ id, category, routes }) => ({ id, category, routes }))
-  if (mode === 'run' && (!values['paid-call'] || !values.out)) throw Error('Live runs require --paid-call and --out NEW_FILE.')
-  const source = metadata(root)
-  const base = { schema: 1, mode, split, ...source }
-  if (mode === 'check') return { ...base, rows: selected.map((s) => checkCase(s, root, source)) }
+  const host = values.host
+  if (mode === 'run' && host === 'claude' && (!(values['paid-call'] || values.live) || !values.out)) throw Error('Live runs require --paid-call and --out NEW_FILE.')
+  if (mode === 'run' && host !== 'claude' && (!values.live || !values.out)) throw Error(`Live runs of ${host} require --live and --out NEW_FILE.`)
+  const source = host === 'claude' ? metadata(root) : hostMetadata(host)
+  const base = { schema: 1, mode, host, evidence: mode === 'check' ? 'offline' : 'unverified', split, ...source }
+  if (mode === 'check') return { ...base, rows: selected.map((s) => (host === 'claude' ? checkCase(s, root, source) : checkHostCase(s))) }
   const options = plan(values, selected)
   if (mode === 'plan') {
     // The budget that starts every planned session even when each one spends its whole cap. A run
@@ -174,11 +197,14 @@ function main(args) {
     const cap = options.sessionUsd ?? options.perCase
     return { ...base, ...options, minBudgetUsdIfEachCostsCap: Math.round(options.count * cap * 100) / 100 }
   }
-  const claudeVersion = execFileSync('claude', ['--version'], { encoding: 'utf8', timeout: 15000 }).trim()
-  const report = { ...base, ...options, claudeVersion, rows: [], complete: false }
+  const driver = drivers[host]
+  if (host !== 'claude') driver.preflight(source.version)
+  const cliVersion = execFileSync(driver.command, ['--version'], { encoding: 'utf8', timeout: 15000 }).trim()
+  const report = { ...base, ...options, [host === 'claude' ? 'claudeVersion' : 'hostVersion']: cliVersion, rows: [], complete: false }
   const out = fs.openSync(values.out, 'wx', 0o600)
   const save = () => {
     report.summary = summary(report.rows)
+    report.evidence = evidenceOfRun(report.rows)
     const content = Buffer.from(JSON.stringify(report, null, 2) + '\n')
     fs.writeSync(out, content, 0, content.length, 0)
     fs.ftruncateSync(out, content.length)
@@ -190,11 +216,19 @@ function main(args) {
       for (const scenario of selected) {
         for (const model of options.models) {
           if (!mayStartNext(spent, options.perCase, options.budgetUsd)) return report
-          const row = runCase(scenario, { source, root, model, repeat, effort: options.effort, budgetUsd: options.perCase })
+          const session = { source, root, model, repeat, effort: options.effort, budgetUsd: options.perCase }
+          const row = host === 'claude' ? runCase(scenario, session) : runHostCase(scenario, { ...session, host })
           report.rows.push(row)
           save()
           // Unknown spend or an unconfirmed session must never start another paid case.
-          if (!mayContinueAfter(row)) return report
+          if (!mayContinueAfter(row)) {
+            // agy and Codex never report a cost: a run of one planned session is complete when that one was graded.
+            if (host !== 'claude' && row.status !== 'invalid' && report.rows.length === options.count) {
+              report.complete = true
+              save()
+            }
+            return report
+          }
           spent += row.costUsd
         }
       }

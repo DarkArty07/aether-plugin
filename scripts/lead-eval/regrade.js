@@ -9,6 +9,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { isDeepStrictEqual } = require('node:util')
 const { cases } = require('./cases.js')
+const { parityCases } = require('./parity.js')
 const { grade, summary } = require('./grade.js')
 
 const digest = (data) => crypto.createHash('sha256').update(data).digest('hex')
@@ -16,14 +17,14 @@ const ROUTE_FIELDS = ['route', 'routeStatus', 'reasons', 'status']
 
 // The rules that grade a row, as the file of this derivation records them. The functional checks are graded
 // input too, so their files count. readFile(name) reads a file of this folder; tests pass their own to change one.
-const GRADER_FILES = ['grade.js', 'cases.js', 'signals.js', 'functional-checks.js', 'functional.js']
+const GRADER_FILES = ['grade.js', 'cases.js', 'parity.js', 'signals.js', 'functional-checks.js', 'functional.js']
 function graderDigest(readFile = (name) => fs.readFileSync(path.join(__dirname, name), 'utf8')) {
   return digest(GRADER_FILES.map((name) => readFile(name)).join('\0'))
 }
 
 function regradeRow(row) {
   if (row.status === 'invalid') return row
-  const scenario = cases.find((item) => item.id === row.id)
+  const scenario = [...cases, ...parityCases].find((item) => item.id === row.id)
   const quality = row.quality
   if (!scenario || !Array.isArray(row.actions) || !quality || typeof quality.status !== 'string') {
     return { ...row, regrade: 'kept-original' }

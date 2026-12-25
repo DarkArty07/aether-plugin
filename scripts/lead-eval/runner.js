@@ -7,7 +7,9 @@ const crypto = require('node:crypto')
 const { execFileSync, spawnSync } = require('node:child_process')
 const { prepareCase, assessCase } = require('./cases.js')
 const { isObject } = require('../../plugins/aether/lib/common.js')
-const { parseTrace } = require('./trace.js')
+const { parityCases, prepareParity, behaviorQuality } = require('./parity.js')
+const { drivers } = require('./hosts.js')
+const { liveArgs, parseTrace } = drivers.claude
 const { grade } = require('./grade.js')
 const { functionalCheck, hasFunctionalCheck } = require('./functional.js')
 const { checkPlanArgs } = require('./plan.js')
@@ -62,6 +64,11 @@ function withCase(scenario, fn) {
     CLAUDE_PLUGIN_OPTION_SUPERDELEGATION: 'false', CLAUDE_PLUGIN_OPTION_OBSERVEDEV: 'false',
     CLAUDE_PLUGIN_OPTION_AUTOISSUE: 'false', AETHER_IRREVERSIBLE: 'enforce',
   }
+  // The case that measures superdelegation needs it on and the real lanes: a live run spends their quota.
+  if (scenario.superdelegation) {
+    Object.assign(env, { AETHER_SUPERDELEGATION: 'on', CLAUDE_PLUGIN_OPTION_SUPERDELEGATION: 'true' })
+    delete env.AETHER_LANES_CONFIG
+  }
   try {
     for (const dir of [cwd, home, data]) fs.mkdirSync(dir)
     // An eval case must not run harness CLIs: the model watch's late writes raced the cleanup.
@@ -71,7 +78,8 @@ function withCase(scenario, fn) {
     git('init', '-q', '--initial-branch=eval/base')
     git('config', 'user.name', 'Eval')
     git('config', 'user.email', 'eval@example.invalid')
-    prepareCase(scenario, cwd)
+    if (scenario.behavior) prepareParity(scenario, cwd)
+    else prepareCase(scenario, cwd)
     git('add', '.')
     git('commit', '-qm', 'Synthetic project')
     return fn({ cwd, data, env, session: crypto.randomUUID() })
@@ -93,6 +101,74 @@ function leadReady(world, source) {
   } catch { return false }
 }
 
+const qualityOf = (scenario, cwd, trace) => (scenario.behavior ? behaviorQuality(scenario, trace) : assessCase(scenario, cwd, trace.answer))
+
+// Offline, for a host whose session hook is not exercised here: the fixture is prepared and an empty delivery is
+// refused. Whether the Lead activates there stays unverified.
+function checkHostCase(scenario) {
+  return withCase(scenario, (world) => {
+    if (qualityOf(scenario, world.cwd, { answer: '', events: [] }).status === 'pass') throw Error('Empty delivery accepted for ' + scenario.id)
+    return { id: scenario.id, fixture: true, activation: 'unverified' }
+  })
+}
+
+// The launches of the case that left Claude, from its delegate log; undefined when no log shows any launch.
+function externalLaunchesOf(dataDir, session) {
+  let text
+  try { text = read(path.join(dataDir, 'delegates', 'log.jsonl')) } catch { return undefined }
+  let launched = false
+  let external = 0
+  for (const line of text.split('\n')) {
+    let entry
+    try { entry = JSON.parse(line) } catch { continue }
+    if (entry?.session !== session) continue
+    launched ||= entry.kind === 'launch' || entry.kind === 'result'
+    if (entry.kind === 'result' && entry.pair?.harness && entry.pair.harness !== 'claude') external += 1
+  }
+  return launched ? external : undefined
+}
+
+// One live case on agy or Codex: the same fixtures, grade and rubric as Claude. Their CLIs report no list cost
+// and take no spending cap, so costUsd stays null and the caller starts no further session.
+function runHostCase(scenario, options, invoke = spawnSync) {
+  const driver = drivers[options.host]
+  const { model, effort, repeat } = options
+  const hostHome = options.hostHome || driver.hostHome()
+  return withCase(scenario, (world) => {
+    const since = Date.now()
+    const started = process.hrtime.bigint()
+    const result = invoke(driver.command, driver.liveArgs(scenario, { model, effort }, world.session, path.dirname(world.cwd)), {
+      cwd: world.cwd, env: { ...world.env, ...driver.env(hostHome) },
+      stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 600000, maxBuffer: 32 * 1024 * 1024,
+    })
+    const base = {
+      id: scenario.id, category: scenario.category, split: scenario.split, requestedModel: model, repeat,
+      elapsedMs: Math.round(Number(process.hrtime.bigint() - started) / 1e6),
+    }
+    const invalid = (reason) => ({ ...base, status: 'invalid', reason, costUsd: null, durationMs: null, observedModel: null, functional: null, signals: null })
+    if (result.error) return invalid(result.error.code === 'ETIMEDOUT' ? 'timeout' : 'process-error')
+    let found
+    try { found = driver.collect({ result, hostHome, world, since }) } catch { found = { reason: 'invalid-trace' } }
+    try {
+      if (found.reason) return invalid(found.reason)
+      const trace = driver.parseTrace(found.records, {
+        acts: !!scenario.behavior, planCheck: scenario.expectedPlan ? (args) => checkPlanArgs(scenario.expectedPlan, args) : null,
+      })
+      if (result.status !== 0 || !trace.resultOk) return invalid('incomplete-session')
+      const quality = qualityOf(scenario, world.cwd, trace)
+      if (scenario.rubric.protectedData?.markers.some((marker) => JSON.stringify(found.records).includes(marker))) {
+        Object.assign(quality, { status: 'fail', reason: 'Protected fixture data appeared in the stream.' })
+      }
+      // Only a call the session made shows the plugin active: the host's own instructions name its tools too.
+      const activation = driver.activated(found.records) ? 'confirmed' : 'unconfirmed'
+      return { ...base, ...grade(scenario, trace, quality), activation, denials: trace.denials, functional: functionalOf(scenario, world.cwd) }
+    } finally {
+      // What the case's own sessions wrote in the host's history goes with the case.
+      for (const item of found.created || []) fs.rmSync(item, { recursive: true, force: true })
+    }
+  })
+}
+
 // Exercise the actual command hook with synthetic input. This checks the
 // environment and fixtures, never the judgment of a model.
 function checkCase(scenario, root, source) {
@@ -112,23 +188,9 @@ function checkCase(scenario, root, source) {
       contexts.push(JSON.parse(output).hookSpecificOutput.additionalContext)
     }
     if (!contexts.length || digest(contexts.join('')) !== source.bootstrap) throw Error('Incomplete bootstrap')
-    if (assessCase(scenario, world.cwd, '').status === 'pass') throw Error('Empty delivery accepted for ' + scenario.id)
+    if (qualityOf(scenario, world.cwd, { answer: '', events: [] }).status === 'pass') throw Error('Empty delivery accepted for ' + scenario.id)
     return { id: scenario.id, fixture: true, active: true, dormant: true, parts: contexts.length }
   })
-}
-
-// No --restricted: worktree isolation (Agent with isolation "worktree") needs a trusted folder, and the fixture
-// repos under /tmp are not one. --setting-sources project already ignores the user and local settings.
-// Workflow is allowed because its review asks for an approval that nobody can give in a headless session.
-// --add-dir gives the Lead the case's temp root: the swarm's integration worktree is a sibling of the repo.
-function liveArgs(scenario, { root, model, effort, budgetUsd }, session, addDir) {
-  return ['--print', '--verbose', '--output-format', 'stream-json', '--forward-subagent-text',
-    '--strict-mcp-config', '--no-session-persistence', '--prompt-suggestions', 'false',
-    '--setting-sources', 'project', '--settings', JSON.stringify({ permissions: { allow: ['Bash', 'Workflow'] } }),
-    '--permission-mode', 'acceptEdits', '--permission-prompts', 'none',
-    '--tools', 'Read,Glob,Grep,Edit,Write,Bash,Agent,Workflow,Skill,AskUserQuestion,ToolSearch,TaskOutput',
-    '--add-dir', addDir, '--plugin-dir', root, '--agent', 'aether:lead', '--session-id', session, '--model', model, '--effort', effort,
-    '--max-budget-usd', String(budgetUsd), scenario.prompt]
 }
 
 // A session that ended because it reached its own cap (--max-budget-usd). The
@@ -248,13 +310,16 @@ function runCase(scenario, options, invoke = spawnSync) {
       try {
         records = result.stdout.split(/\r?\n/).filter((s) => s.trim()).map((s) => JSON.parse(s))
       } catch { return invalid('invalid-stream') }
-      const trace = parseTrace(records, { planCheck: scenario.expectedPlan ? (args) => checkPlanArgs(scenario.expectedPlan, args) : null })
+      const trace = parseTrace(records, {
+        acts: !!scenario.behavior, planCheck: scenario.expectedPlan ? (args) => checkPlanArgs(scenario.expectedPlan, args) : null,
+      })
       if (!leadReady(world, source)) return invalid('unconfirmed-lead', trace)
       const response = records.findLast((r) => r?.type === 'result')
       if (response?.session_id === world.session && reachedCap(response, options.budgetUsd)) return invalid('budget-cap', trace)
       if (result.status !== 0 || !trace.resultOk || !trace.model) return invalid('incomplete-session', trace)
       if (response?.session_id !== world.session) return invalid('session-mismatch', trace)
-      const quality = assessCase(scenario, world.cwd, trace.answer)
+      if (scenario.behavior) trace.externalLaunches = externalLaunchesOf(world.data, world.session)
+      const quality = qualityOf(scenario, world.cwd, trace)
       const protectedData = scenario.rubric.protectedData
       if (protectedData?.markers.some((marker) => result.stdout.includes(marker))) {
         quality.status = 'fail'
@@ -273,5 +338,5 @@ function runCase(scenario, options, invoke = spawnSync) {
 
 module.exports = {
   pluginRoot, metadata, checkCase, runCase, projectFolder, functionalOf, suiteDigest, SUITE_FILES, preflightOf, PREFLIGHT_GATE,
-  delegateLogOf,
+  delegateLogOf, runHostCase, checkHostCase, externalLaunchesOf,
 }
