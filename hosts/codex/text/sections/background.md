@@ -1,0 +1,1 @@
+- **While it works:** `aether_delegate` `action: run` returns when the attempt ends, and a flow is followed with `aether_flow` `action: wait`: schedule no wakeup and poll nothing else. During a long run, write the owner a short summary between waits, about every 30 minutes; it stops when the work ends.

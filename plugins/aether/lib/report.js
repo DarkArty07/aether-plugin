@@ -9,8 +9,8 @@
 const fs = require('node:fs')
 const { manifestFile } = require('./host/paths.js')
 const path = require('node:path')
-const { spawnSync } = require('node:child_process')
 const { repoPaths } = require('./git.js')
+const { host } = require('./host/index.js')
 const run = require('./run.js')
 const { loadPrices, priceEntry } = require('./prices.js')
 const { readAllLogs, quotaConsumed, laneTokens } = require('./lanes.js')
@@ -719,9 +719,8 @@ function baselineOf(dir) {
 // Runs the plan's test command in the integration worktree. It counts as known failures only when it failed
 // and the run's baseline judges its output: every failure it names was failing before the run.
 function runTests(graph, dir) {
-  const r = spawnSync(graph.testCommand, {
+  const r = host().runShell(graph.testCommand, {
     cwd: graph.integration.worktree,
-    shell: true,
     encoding: 'utf8',
     timeout: TEST_TIMEOUT_MS,
     maxBuffer: 64 * 1024 * 1024,

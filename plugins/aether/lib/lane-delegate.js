@@ -15,8 +15,8 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
-const { spawnSync } = require('node:child_process')
 const { git, repoPaths, currentBranch, head } = require('./git.js')
+const { host } = require('./host/index.js')
 const run = require('./run.js')
 const { keepAttemptResults } = require('./common.js')
 const lanes = require('./lanes.js')
@@ -194,7 +194,7 @@ function reviewerPrompt({ implementer, tests }) {
 
 // Runs the charge's test command inside the unit worktree, as merge runs its own.
 function runTests(worktree, command) {
-  const done = spawnSync(command, { cwd: worktree, shell: true, encoding: 'utf8', timeout: TEST_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 })
+  const done = host().runShell(command, { cwd: worktree, encoding: 'utf8', timeout: TEST_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 })
   const output = `${done.stdout || ''}${done.stderr || ''}`
   const passed = done.status === 0
   const failures = !passed ? failureSignatures(output) : []

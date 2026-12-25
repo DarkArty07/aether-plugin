@@ -1,0 +1,1 @@
+**Launch the design** with the `aether_flow` MCP tool: `action: start`, `name: design`, `feature: specs/NNN-<topic>` (in short mode, give `args` with `mode: short`, `document`, `intent` and `author`). Then `action: wait` with the id it answered. The engine records an approved design; the swarm asks for that record.

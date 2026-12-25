@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "aether": {
+      "command": "node",
+      "args": [
+        "scripts/mcp-server.js"
+      ],
+      "cwd": ".",
+      "env_vars": [
+        "CODEX_HOME",
+        "AETHER_DATA_DIR",
+        "AETHER_SHARED_DIR",
+        "AETHER_LANES_CONFIG"
+      ],
+      "tool_timeout_sec": 3600
+    }
+  }
+}

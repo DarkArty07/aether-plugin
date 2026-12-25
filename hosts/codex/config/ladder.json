@@ -1,0 +1,41 @@
+{
+  "law": {
+    "candidateEfforts": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "minJumpPoints": 2
+  },
+  "supervisorFloor": 3,
+  "repeatBlocked": 2,
+  "rungs": [
+    {
+      "step": "terra-low",
+      "model": "gpt-6.1-terra",
+      "effort": "low"
+    },
+    {
+      "step": "sol-low",
+      "model": "gpt-6.2-sol",
+      "effort": "low"
+    },
+    {
+      "step": "sol-medium",
+      "model": "gpt-6.2-sol",
+      "effort": "medium"
+    },
+    {
+      "step": "sol-high",
+      "model": "gpt-6.2-sol",
+      "effort": "high"
+    },
+    {
+      "step": "sol-max",
+      "model": "gpt-6.2-sol",
+      "effort": "max"
+    }
+  ]
+}

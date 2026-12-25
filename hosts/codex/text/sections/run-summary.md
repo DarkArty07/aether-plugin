@@ -1,0 +1,1 @@
+**The summary.** While a flow of the run works, follow it with `aether_flow` `action: wait`; between waits, about every 30 minutes, write the owner a short summary of the run in chat. It stops when the work ends.

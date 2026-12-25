@@ -1,0 +1,148 @@
+{
+  "id": "codex",
+  "version": "2.0.0",
+  "manifest": {
+    "path": ".codex-plugin/plugin.json",
+    "marketplace": ".agents/plugins/marketplace.json"
+  },
+  "files": [
+    ".codex-plugin/plugin.json",
+    ".agents/plugins/marketplace.json",
+    ".mcp.json",
+    "worker.js",
+    "lib/host/codex.js",
+    "lib/codex-*.js",
+    "lib/config.js",
+    "lib/mcp-tools.js",
+    "hooks/hooks.json",
+    "scripts/**",
+    "bin/aether-config",
+    "launcher/aeth-codex",
+    "config/codex.json",
+    "config/defaults.json",
+    "config/ladder.json",
+    "config/lanes.json",
+    "config/pairs.json"
+  ],
+  "overrides": [
+    "config/ladder.json",
+    "config/lanes.json",
+    "config/pairs.json"
+  ],
+  "rootVariables": [
+    "PLUGIN_ROOT"
+  ],
+  "text": {
+    "terms": {
+      "`/aether:design`": "`aether_flow` (design)",
+      "/aether:design": "aether_flow (design)",
+      "`/aether:run`": "`aether_flow` (run)",
+      "/aether:run": "aether_flow (run)",
+      "`/aether:setup`": "`aether-config`",
+      "/aether:setup": "aether-config",
+      "`/aether:doctor`": "`aether_report` (doctor)",
+      "/aether:doctor": "aether_report (doctor)",
+      "aether:lead": "aether-lead",
+      "aether:writer": "aether-writer",
+      "aether:judge": "aether-judge",
+      "aether:examiner": "aether-examiner",
+      "aether:mapper": "aether-mapper",
+      "aether:skill-scout": "aether-skill-scout",
+      "aether:skill-reviewer": "aether-skill-reviewer",
+      "aether:implementer": "aether-implementer",
+      "aether:supervisor": "aether-supervisor",
+      "aether:reviewer": "aether-reviewer",
+      "aether:ops": "aether-ops",
+      "aether:art-direction": "art-direction",
+      "aether:audit": "audit",
+      "aether:autonomous-runs": "autonomous-runs",
+      "aether:constitution": "constitution",
+      "aether:designing": "designing",
+      "aether:doctor": "doctor",
+      "aether:help": "help",
+      "aether:models": "models",
+      "aether:plan": "plan",
+      "aether:setup": "setup",
+      "aether:skills": "skills",
+      "aether:specify": "specify",
+      "aether:swarm": "swarm",
+      "aether:tasks": "tasks",
+      "aether:tidy": "tidy",
+      "aether:using-aether": "using-aether",
+      "CLAUDE_PLUGIN_ROOT": "AETHER_PLUGIN_ROOT",
+      "Claude Code": "Codex CLI",
+      "AskUserQuestion": "request_user_input",
+      "EnterPlanMode": "aether-autonomy propose",
+      "ExitPlanMode": "aether-autonomy approve"
+    },
+    "sections": [
+      {
+        "file": "skills/using-aether/SKILL.md",
+        "heading": "## Tools",
+        "sha256": "d182bbf785ec3e1645e16f843dc87712d8cfeabb2d0f639177d0f379a5217701",
+        "with": "text/sections/tools.md"
+      },
+      {
+        "file": "skills/using-aether/SKILL.md",
+        "heading": "## Plans",
+        "sha256": "5ddbef37fecb9ffcb4fc01fc3ddba6870d72a848d86bf729d1df87e1be2ac8d2",
+        "with": "text/sections/plans.md"
+      },
+      {
+        "file": "skills/using-aether/SKILL.md",
+        "heading": "## The delegate ladder",
+        "sha256": "215499446480c801b3520d0d587967b3fb74c2e352433c3bee436933ee70f76f",
+        "with": "text/sections/delegate-ladder.md"
+      },
+      {
+        "file": "skills/designing/SKILL.md",
+        "heading": "**Launch `/aether:design`**",
+        "sha256": "3271e53b6b40137f0d8665b21de21742dfb79b35a91cb716f68a2a579e21a98e",
+        "with": "text/sections/design-launch.md"
+      },
+      {
+        "file": "skills/swarm/SKILL.md",
+        "heading": "## 1. Prepare",
+        "sha256": "5057814926029c8e6d653e503467d193afdd43e64294d56c151bcf3f5a6aaadc",
+        "with": "text/sections/swarm-prepare.md"
+      },
+      {
+        "file": "skills/swarm/SKILL.md",
+        "heading": "## 3. Launch",
+        "sha256": "579515257361dcc24caf3fbc68763647e95edabf797e92f70787f996e2813c7e",
+        "with": "text/sections/swarm-launch.md"
+      },
+      {
+        "file": "skills/autonomous-runs/SKILL.md",
+        "heading": "1. In an interactive session",
+        "sha256": "2dc6f42c212f744646c8b449424d015a812a6098bc8a7d95ede49ecdbc919e10",
+        "with": "text/sections/run-plan.md"
+      },
+      {
+        "file": "skills/using-aether/SKILL.md",
+        "heading": "- **In the background:**",
+        "sha256": "b626049fc0630e464e018bb14ba13bc17fbb00abba1cdaa415e5afa3744b2e9a",
+        "with": "text/sections/background.md"
+      },
+      {
+        "file": "skills/autonomous-runs/SKILL.md",
+        "heading": "**The summary.**",
+        "sha256": "7dd91f0e4728049fc13c8697c16aa76465b6b91bd8c4ee3c8eee759e621e7493",
+        "with": "text/sections/run-summary.md"
+      },
+      {
+        "file": "skills/designing/SKILL.md",
+        "heading": "- `failed`:",
+        "sha256": "6bf8fd2ab024b0bc0f0240ca46b68af396f18575b020e9b98314119c480cdf8f",
+        "with": "text/sections/design-failed.md"
+      }
+    ]
+  },
+  "exceptions": [
+    {
+      "path": "config/lanes.json",
+      "term": "Claude Code",
+      "reason": "the external harness claude is the Claude Code CLI, named by its quota group"
+    }
+  ]
+}

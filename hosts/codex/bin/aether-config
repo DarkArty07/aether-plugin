@@ -1,0 +1,13 @@
+#!/usr/bin/env node
+'use strict'
+// From aether-codex 67bc838, bin/aether-config.
+
+// aether-config: reads and writes user options for aether-codex (replaces plugin options).
+const path = require('node:path')
+const config = require(path.join(__dirname, '..', 'lib', 'config.js'))
+
+process.exitCode = config.main(process.argv.slice(2), {
+  env: process.env,
+  stdout: process.stdout,
+  stderr: process.stderr,
+})

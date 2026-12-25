@@ -1,0 +1,8 @@
+{
+  "superdelegation": false,
+  "harnesses": "claude,agy,muse",
+  "deadlines": "quota=3",
+  "brakepush": false,
+  "observedev": false,
+  "autoissue": false
+}

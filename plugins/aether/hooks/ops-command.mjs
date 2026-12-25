@@ -30,7 +30,8 @@ const RUN = /^\d{8}-\d{6}-[0-9a-f]{4}$/
 const TASK = /^task-\d+$/
 const CALL = /^(task-\d+-\d+-(implement|supervise)|final-review(-slice-\d+)?)$/
 const ROLES = ['implementer', 'supervisor', 'reviewer']
-const NATIVE_MODEL = /^[a-z][a-z0-9-]*$/
+// A dot is part of the model names of other hosts (gpt-6.1-terra).
+const NATIVE_MODEL = /^[a-z][a-z0-9.-]*$/
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:@/-]*$/
 const DIGEST = /^[0-9a-f]{8}:\d+$/

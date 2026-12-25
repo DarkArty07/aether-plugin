@@ -1,0 +1,22 @@
+{
+  "name": "aether-codex",
+  "version": "2.0.0",
+  "description": "Aether mode for Codex CLI: RADAR, Spec Kit, delegate ladder, swarm, guards and verified autonomy.",
+  "author": {
+    "name": "DarkArty07"
+  },
+  "license": "MIT",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Aether Codex",
+    "shortDescription": "Dirige el diseño y la ejecución de un proyecto con Aether.",
+    "longDescription": "Diseño revisado, delegados en worktrees, swarm y corridas autónomas con recibo de aprobación.",
+    "developerName": "DarkArty07",
+    "category": "Productivity",
+    "defaultPrompt": [
+      "Activa Aether y revisa el estado del proyecto."
+    ]
+  }
+}

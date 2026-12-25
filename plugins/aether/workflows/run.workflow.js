@@ -588,7 +588,7 @@ async function decide({ role, model, effort, id, exclude = [], author = null, ro
     if (!native && !out.picked) return { blocked: 'no route with independent review' }
     return { native, picked: out.picked, route: out.route }
   }
-  if (out.error || !native || !/^[a-z][a-z0-9-]*$/.test(native.model) || !EFFORTS.includes(native.effort)) {
+  if (out.error || !native || !/^[a-z][a-z0-9.-]*$/.test(native.model) || !EFFORTS.includes(native.effort)) {
     log(`${label}: no decision from aether-lane pick, so it runs native on ${model} ${effort}: ${out.error || JSON.stringify(out).slice(0, 200)}`)
     return { picked: null, native: { model, effort, family: null } }
   }

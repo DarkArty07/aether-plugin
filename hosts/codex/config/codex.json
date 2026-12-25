@@ -1,0 +1,46 @@
+{
+  "source": "Artificial Analysis rows of config/pairs.json: intelligence and cost per task",
+  "tiers": {
+    "haiku": "gpt-6.1-terra",
+    "sonnet": "gpt-6.2-sol",
+    "opus": "gpt-6.2-sol"
+  },
+  "design": {
+    "tiers": [
+      "gpt-6.1-terra",
+      "gpt-6.2-sol"
+    ],
+    "roles": {
+      "judge": {
+        "model": "gpt-6.2-sol",
+        "effort": "high"
+      },
+      "writer": {
+        "model": "gpt-6.2-sol",
+        "effort": "medium"
+      },
+      "examiner": {
+        "model": "gpt-6.2-sol",
+        "effort": "high"
+      },
+      "mapper": {
+        "model": "gpt-6.1-terra",
+        "effort": "medium"
+      },
+      "skill-reviewer": {
+        "model": "gpt-6.1-terra",
+        "effort": "high"
+      },
+      "skill-scout": {
+        "model": "gpt-6.1-terra",
+        "effort": "low"
+      }
+    }
+  },
+  "run": {
+    "models": {
+      "opus": "gpt-6.2-sol",
+      "sonnet": "gpt-6.2-sol"
+    }
+  }
+}
