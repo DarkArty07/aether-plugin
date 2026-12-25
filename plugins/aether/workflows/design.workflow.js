@@ -275,7 +275,7 @@ function readArgs(raw) {
   if (!emptyOk && !matches(HARNESSES, input.harnesses)) bad.push('harnesses')
   const mode = absent(input.mode) ? 'full' : input.mode
   if (!MODES.includes(mode)) bad.push('mode')
-  const author = absent(input.author) ? 'sonnet' : input.author
+  const author = absent(input.author) ? (input.host?.roles?.writer?.model ?? 'sonnet') : input.author
   if (mode === 'short') {
     const name = typeof input.document === 'string' && feature !== null && input.document.startsWith(`${feature}/`) ? input.document.slice(feature.length + 1) : null
     if (!hasOwn(SHORT_DOCS, name)) bad.push('document')
@@ -294,6 +294,7 @@ function readArgs(raw) {
     document: mode === 'short' ? input.document : null,
     intent: mode === 'short' ? input.intent : null,
     author,
+    host: input.host,
   }
 }
 
@@ -302,6 +303,14 @@ try {
   input = readArgs(args)
 } catch (err) {
   return { ...failedResult('validation', err.message), skill: 'aether:designing' }
+}
+
+// A host without these Claude models names its own tiers and role pairs (args.host, spec 074). Without it, nothing
+// here changes.
+if (isObject(input.host)) {
+  if (Array.isArray(input.host.tiers)) TIERS.splice(0, TIERS.length, ...input.host.tiers)
+  const pairs = { judge: REFERENCE.judge, writer: REFERENCE.writer, examiner: REFERENCE.examiner, mapper: MAP_PAIR, 'skill-reviewer': SKILL_REVIEW_PAIR, 'skill-scout': SKILL_SCOUT_PAIR }
+  for (const [role, pair] of Object.entries(input.host.roles || {})) if (pairs[role]) Object.assign(pairs[role], pair)
 }
 const { feature, session, repoRoot, mode, binDir } = input
 const SPEC = `${feature}/spec.md`
@@ -529,7 +538,7 @@ function nativeOf(seat, value, author) {
   const named = namedNative(value)
   if (named !== null) return named
   const reference = REFERENCE[seat]
-  if (seat !== 'writer' && isAuthorModel(author, reference.model)) return { model: 'sonnet', effort: reference.effort }
+  if (seat !== 'writer' && isAuthorModel(author, reference.model)) return { model: REFERENCE.writer.model, effort: reference.effort }
   return reference
 }
 

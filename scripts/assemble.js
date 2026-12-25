@@ -215,6 +215,9 @@ function assemble(hostId, outDir, { root = ROOT } = {}) {
     put(file, coreContent(sources, file), from)
   }
   for (const file of adapterFiles(sources).shipped) put(file, fs.readFileSync(path.join(hostDir, file)), path.join(hostDir, file))
+  // The engine of the hosts without a workflow tool (plan §5): shared by their adapters, not core of the Claude plugin.
+  const shared = path.join(sources.root, 'hosts', 'shared', 'flow')
+  for (const file of walk(shared)) put(`flow/${file}`, fs.readFileSync(path.join(shared, file)), path.join(shared, file))
   // lib/host/index.js reads this one to load the adapter.
   put('host.json', fs.readFileSync(path.join(hostDir, 'host.json')))
 

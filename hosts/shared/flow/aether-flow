@@ -1,0 +1,5 @@
+#!/usr/bin/env node
+'use strict'
+
+// The command aether-flow (spec 074): see cli.js.
+require('./cli.js').run(process.argv.slice(2))

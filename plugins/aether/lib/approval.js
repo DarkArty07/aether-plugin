@@ -3,7 +3,8 @@
 // The approval receipt (spec 074 R3, plan §6), for a host with no plan approval that code can verify: the Lead
 // records a written proposal, the owner answers with its code, and this checks that answer in the transcript. The
 // record is .aether/autonomy/proposals.jsonl, written only here (aether-guard refuses every other writer):
-// «proposal» lines, and one «approval» line when a code is redeemed, by a run (via start) or by itself (via approve).
+// «proposal» lines, one «approval» line when a code is redeemed, by a run (via start) or by itself (via approve), and
+// «design» lines, the designs the engine of aether-flow ran to approval (plan §6).
 // Family: none.
 
 const fs = require('node:fs')
@@ -226,7 +227,36 @@ function permission(mainRoot, session) {
   return record && unchanged(record) ? { kind: 'receipt', code: receipt.code, route: record.route } : null
 }
 
+const DESIGN_DOCUMENTS = ['spec.md', 'plan.md', 'design.md']
+
+// The hash of each design document a feature folder holds.
+function designOf(mainRoot, feature) {
+  const found = {}
+  for (const doc of DESIGN_DOCUMENTS) {
+    try {
+      found[doc] = sha(fs.readFileSync(path.join(mainRoot, feature, doc), 'utf8'))
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err
+    }
+  }
+  return found
+}
+
+// Written by the engine that ran the design to approval, never by a model.
+function recordDesign(mainRoot, { feature, flow }, { now = Date.now() } = {}) {
+  autonomy.withGrantsLock(mainRoot, () => append(mainRoot, { type: 'design', feature, flow, documents: designOf(mainRoot, feature), time: new Date(now).toISOString() }))
+}
+
+// Whether the documents of `feature` are those of its latest approved design: a change to them asks for it again.
+function designApproved(mainRoot, feature) {
+  const record = readRecords(mainRoot).filter((r) => r.type === 'design' && r.feature === feature).pop()
+  if (!record || Object.keys(record.documents).length === 0) return false
+  return JSON.stringify(record.documents) === JSON.stringify(designOf(mainRoot, feature))
+}
+
 module.exports = {
+  recordDesign,
+  designApproved,
   SECTIONS,
   sectionsOf,
   readProposal,
