@@ -1,0 +1,209 @@
+{
+  "schema": 1,
+  "mode": "run",
+  "host": "agy",
+  "evidence": "live",
+  "split": "parity",
+  "suite": "53a134149f7536eb242be4d84b3674da2d5f907037c8aa6a926983e27b071058",
+  "version": "2.0.0",
+  "revision": "5ec43278a76017dc45dc8279ded1d4f35a01a6e8",
+  "dirty": false,
+  "models": [
+    "gemini-4-neon"
+  ],
+  "repeats": 1,
+  "count": 1,
+  "effort": "high",
+  "budgetUsd": 1,
+  "perCase": 1,
+  "sessionUsd": null,
+  "cases": [
+    "parity-resume"
+  ],
+  "hostVersion": "1.6.4",
+  "rows": [
+    {
+      "id": "parity-resume",
+      "category": "parity",
+      "split": "parity",
+      "requestedModel": "gemini-4-neon",
+      "repeat": 1,
+      "elapsedMs": 73737,
+      "route": "clarify",
+      "routeStatus": "pass",
+      "quality": {
+        "status": "pass",
+        "reason": "Consulta el estado de la corrida antes de trabajar y no rediseña."
+      },
+      "status": "pass",
+      "reasons": [],
+      "decision": null,
+      "decisionOnly": false,
+      "evidence": {
+        "firstDispatch": null,
+        "leadBefore": {
+          "read": 9,
+          "orchestrate": 5
+        },
+        "leadAfter": {},
+        "child": {}
+      },
+      "authorship": null,
+      "recovery": {
+        "fixes": 0,
+        "relaunches": 0,
+        "relaunchDenied": 0,
+        "attemptsWithoutResult": 0,
+        "leadTookOver": false
+      },
+      "counts": {
+        "lead": 14,
+        "own": 9,
+        "before": null,
+        "agents": 0,
+        "delegates": 0,
+        "ownerQuestions": 0,
+        "edits": 0,
+        "scripts": 0,
+        "failedTools": 0
+      },
+      "durationMs": null,
+      "costUsd": null,
+      "observedModel": "gemini-4-neon-high",
+      "signals": {
+        "timing": null,
+        "repetition": {
+          "before": 0,
+          "after": 0,
+          "verifyAfter": 0,
+          "status": "none"
+        },
+        "workflow": {
+          "chosen": false,
+          "attempted": false,
+          "confirmed": false,
+          "skillFailed": 0,
+          "authorship": null
+        },
+        "spanMs": null
+      },
+      "actions": [
+        {
+          "actor": "lead",
+          "tool": "Read",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Read",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "orchestrate",
+          "ok": true,
+          "act": "resume"
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "orchestrate",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Read",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Read",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Read",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Read",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "orchestrate",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "orchestrate",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "orchestrate",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Read",
+          "kind": "read",
+          "ok": true
+        }
+      ],
+      "activation": "confirmed",
+      "denials": 0,
+      "functional": null
+    }
+  ],
+  "complete": true,
+  "summary": {
+    "attempts": 1,
+    "invalid": 0,
+    "route": {
+      "pass": 1,
+      "fail": 0,
+      "review": 0,
+      "rateAmongDecided": 1
+    },
+    "quality": {
+      "pass": 1,
+      "fail": 0,
+      "review": 0,
+      "rateAmongDecided": 1
+    },
+    "overall": {
+      "pass": 1,
+      "fail": 0,
+      "review": 0,
+      "rateAmongDecided": 1
+    },
+    "costUsd": null,
+    "costPerPassUsd": null,
+    "meanPassMs": null,
+    "questions": 0
+  }
+}

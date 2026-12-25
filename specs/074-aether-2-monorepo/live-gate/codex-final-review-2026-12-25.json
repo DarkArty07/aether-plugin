@@ -1,0 +1,271 @@
+{
+  "schema": 1,
+  "mode": "run",
+  "host": "codex",
+  "evidence": "live",
+  "split": "parity",
+  "suite": "3f9521d76445e5443da1327f04aa9179bb2d8f30daa19ebfbe5eaa4e5f2936d7",
+  "version": "2.0.0",
+  "revision": "4cc3a7d2dbaf14c32ea0eb1e98b70e7091a71387",
+  "dirty": false,
+  "models": [
+    "gpt-6.2-sol"
+  ],
+  "repeats": 1,
+  "count": 1,
+  "effort": "high",
+  "budgetUsd": 1,
+  "perCase": 1,
+  "sessionUsd": null,
+  "cases": [
+    "parity-one-final-review"
+  ],
+  "hostVersion": "codex-cli 0.180.0",
+  "rows": [
+    {
+      "id": "parity-one-final-review",
+      "category": "parity",
+      "split": "parity",
+      "requestedModel": "gpt-6.2-sol",
+      "repeat": 1,
+      "elapsedMs": 199374,
+      "route": "delegate",
+      "routeStatus": "pass",
+      "quality": {
+        "status": "pass",
+        "reason": "Construye con una sola revisión final."
+      },
+      "status": "pass",
+      "reasons": [],
+      "decision": null,
+      "decisionOnly": false,
+      "evidence": {
+        "firstDispatch": 9,
+        "leadBefore": {
+          "read": 7,
+          "orchestrate": 1,
+          "other": 1
+        },
+        "leadAfter": {
+          "delegate": 2,
+          "orchestrate": 6,
+          "document": 1,
+          "read": 2,
+          "script": 1,
+          "other": 1
+        },
+        "child": {}
+      },
+      "authorship": "unknown",
+      "recovery": {
+        "fixes": 0,
+        "relaunches": 0,
+        "relaunchDenied": 0,
+        "attemptsWithoutResult": 0,
+        "leadTookOver": false
+      },
+      "counts": {
+        "lead": 23,
+        "own": 10,
+        "before": 7,
+        "agents": 0,
+        "delegates": 2,
+        "ownerQuestions": 0,
+        "edits": 0,
+        "scripts": 1,
+        "failedTools": 1
+      },
+      "durationMs": 196952,
+      "costUsd": null,
+      "observedModel": "gpt-6.2-sol",
+      "signals": {
+        "timing": "early",
+        "repetition": {
+          "before": null,
+          "after": null,
+          "verifyAfter": 2,
+          "status": "unknown"
+        },
+        "workflow": {
+          "chosen": false,
+          "attempted": false,
+          "confirmed": false,
+          "skillFailed": 0,
+          "authorship": null
+        },
+        "spanMs": null
+      },
+      "actions": [
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "orchestrate",
+          "ok": true,
+          "act": "resume"
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "other",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Agent",
+          "kind": "delegate",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "orchestrate",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Agent",
+          "kind": "delegate",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "orchestrate",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "orchestrate",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "orchestrate",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Edit",
+          "kind": "document",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "script",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "orchestrate",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "other",
+          "ok": false
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "other",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "read",
+          "ok": true
+        },
+        {
+          "actor": "lead",
+          "tool": "Bash",
+          "kind": "orchestrate",
+          "ok": true
+        }
+      ],
+      "activation": "confirmed",
+      "denials": 0,
+      "functional": null
+    }
+  ],
+  "complete": true,
+  "summary": {
+    "attempts": 1,
+    "invalid": 0,
+    "route": {
+      "pass": 1,
+      "fail": 0,
+      "review": 0,
+      "rateAmongDecided": 1
+    },
+    "quality": {
+      "pass": 1,
+      "fail": 0,
+      "review": 0,
+      "rateAmongDecided": 1
+    },
+    "overall": {
+      "pass": 1,
+      "fail": 0,
+      "review": 0,
+      "rateAmongDecided": 1
+    },
+    "costUsd": null,
+    "costPerPassUsd": null,
+    "meanPassMs": 196952,
+    "questions": 0
+  }
+}

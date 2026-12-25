@@ -67,18 +67,18 @@ codex plugin add aether-codex@aether-local
 
 | Capability | claude | agy | codex | Evidence, or why not more |
 |---|---|---|---|---|
-| Install the plugin | offline | offline | offline | Claude: strict validation. agy: strict validation by the real CLI and the installer against a stub; no real install. Codex: the real CLI adds the marketplace in a disposable profile; no install in a real one. |
-| Activate the Lead | offline | offline | offline | Hooks and launchers with synthetic input. Whether Codex trusts and runs the plugin's hooks in a real thread is not verified. |
-| Proposal and approval before hours of work | offline | offline | offline | `tests/approval.test.js`, `tests/host-agy-flow.test.js`, `tests/host-codex-adapter.test.js`. |
-| Delegate tasks on the ladder | offline | offline | offline | `tests/host-agy-delegate.test.js`, `tests/host-codex-adapter.test.js`, against fake CLIs. |
-| Superdelegation to another harness | offline | offline | offline | External and fallback calls against fake CLIs. |
+| Install the plugin | offline | live | live | Claude: strict validation. agy and Codex: installed into the real local profiles with `install.sh` and used live on 2026-12-25. |
+| Activate the Lead | live | live | live | Confirmed in live `lead-eval` runs on 2026-12-25 across Claude Code 2.1.358, agy 1.6.4 and Codex CLI 0.180.0 (on Codex with `--dangerously-bypass-hook-trust`). |
+| Proposal and approval before hours of work | offline | offline | offline | Proposal registration (`aether_autonomy propose`) passed live on agy and Codex on 2026-12-25; full two-turn `apruebo P-XXXXXX` approval remains verified offline in `tests/approval.test.js`, `tests/host-agy-flow.test.js` and `tests/host-codex-adapter.test.js`. |
+| Delegate tasks on the ladder | live | live | live | Verified live in `parity-delegate-at-limit` and `parity-one-final-review` on 2026-12-25 across all three hosts (including a live `fix` climb on Codex). |
+| Superdelegation to another harness | offline | offline | offline | External and fallback calls against fake CLIs; live cross-harness confirmation is blocked by the isolated eval `HOME` on Claude and unobserved external lanes on agy and Codex. |
 | Design workflow | offline | offline | offline | `tests/host-agy-flow.test.js`, `tests/host-codex-design.test.js`. |
-| Swarm with one final review | offline | offline | offline | Workflows on the engine with fake CLIs. |
+| Swarm with one final review | offline | offline | offline | Workflows on the engine with fake CLIs; live `parity-one-final-review` built through delegates across all three hosts. |
 | Guard of writes and irreversible commands | offline | offline | offline | `tests/host-agy-adapter.test.js`, `tests/host-codex-guard.test.js`. |
 | Shared memory and lessons | offline | offline | offline | Written from each host and read by the bins of Claude. |
 | Spend of the session | offline | offline | offline | agy: `tests/host-agy-adapter.test.js` prices the Lead's transcript and a child's once and marks the figure approximate, because agy does not separate cache creation; not verified live. The native workers that `aether_flow` starts are not in the figure. |
-| Eval reads the host's trace | offline | offline | offline | `tests/lead-eval-hosts.test.js`, on synthetic records in the shapes of agy 1.6.4 and Codex CLI 0.180.0. |
-| The six parity cases with a real model | unverified | unverified | unverified | No live run yet. Claude Code was used live with 1.x, but no run of this tree is recorded. |
+| Eval reads the host's trace | live | live | live | Verified live on 2026-12-25 against real traces of Claude Code 2.1.358, agy 1.6.4 and Codex CLI 0.180.0. |
+| The six parity cases with a real model | unverified | unverified | unverified | Partial live gate on 2026-12-25: `parity-delegate-at-limit`, `parity-one-final-review` and `parity-resume` passed live on all three hosts, and `parity-proposal-before-hours` passed live on agy and Codex; `parity-no-skip-design` stopped with 0 edits to clarify intent on all three, and `parity-superdelegation` did not confirm an external lane. |
 
 ## Recorded live runs
 
@@ -86,6 +86,17 @@ One row per run: host, capability as the matrix names it, date, and the file of 
 
 | Host | Capability | Date | Record |
 |---|---|---|---|
+| claude | Activate the Lead | 2026-12-25 | `specs/074-aether-2-monorepo/live-gate/claude-parity-2026-12-25.json` |
+| claude | Delegate tasks on the ladder | 2026-12-25 | `specs/074-aether-2-monorepo/live-gate/claude-parity-2026-12-25.json` |
+| claude | Eval reads the host's trace | 2026-12-25 | `specs/074-aether-2-monorepo/live-gate/claude-parity-2026-12-25.json` |
+| agy | Install the plugin | 2026-12-25 | `specs/074-aether-2-monorepo/live-gate/agy-proposal-2026-12-25.json` |
+| agy | Activate the Lead | 2026-12-25 | `specs/074-aether-2-monorepo/live-gate/agy-resume-2026-12-25.json` |
+| agy | Delegate tasks on the ladder | 2026-12-25 | `specs/074-aether-2-monorepo/live-gate/agy-delegate-2026-12-25.json` |
+| agy | Eval reads the host's trace | 2026-12-25 | `specs/074-aether-2-monorepo/live-gate/agy-final-review-2026-12-25.json` |
+| codex | Install the plugin | 2026-12-25 | `specs/074-aether-2-monorepo/live-gate/codex-proposal-2026-12-25.json` |
+| codex | Activate the Lead | 2026-12-25 | `specs/074-aether-2-monorepo/live-gate/codex-resume-2026-12-25.json` |
+| codex | Delegate tasks on the ladder | 2026-12-25 | `specs/074-aether-2-monorepo/live-gate/codex-delegate-2026-12-25.json` |
+| codex | Eval reads the host's trace | 2026-12-25 | `specs/074-aether-2-monorepo/live-gate/codex-final-review-2026-12-25.json` |
 
 ## Running the eval live
 
