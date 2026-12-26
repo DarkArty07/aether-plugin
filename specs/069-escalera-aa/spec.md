@@ -1,6 +1,6 @@
 # 069 · Niveles de capacidad independientes en Aether 1.1.0
 
-El [diseño comparativo](design.md) explica la decisión. El [estudio](research.md) y el [comparador](comparador.html) conservan la simulación original. Esta página describe lo que hace la rama de implementación.
+El [diseño comparativo](design.md) explica la decisión. El [estudio](research.md) y el [comparador](comparador.html) conservan la simulación original. La implementación se integró en `main` y lleva la etiqueta `aether--v1.1.0` en `14f2add`. Las cifras y los respaldos de esta página corresponden al catálogo de Claude de aquella versión. La [074](../074-aether-2-monorepo/spec.md) añade las escaleras de cada anfitrión.
 
 ## Qué entra en 1.1.0
 
@@ -28,7 +28,7 @@ De 54 filas, 48 tienen mediciones y costo comparables. Cuatro esfuerzos de Spark
 
 ## Evidencia automática durante el uso
 
-**R7. Lectura.** En una sesión que usa esta rama se conservan las decisiones, entregas y veredictos en los registros locales existentes. La consulta es opcional y de solo lectura.
+**R7. Lectura.** En una sesión con esta política se conservan las decisiones, entregas y veredictos en los registros locales existentes. La consulta es opcional y de solo lectura.
 
 ```sh
 plugins/aether/bin/aether-report --delegates --levels

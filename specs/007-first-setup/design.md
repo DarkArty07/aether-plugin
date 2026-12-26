@@ -1,5 +1,7 @@
 # Design: a launcher that installs itself, and the `first-setup` skill
 
+**Shipped in 0.12.4.** [Spec 024](../024-install-launch-learn/spec.md) renamed the skill to `setup` in 0.30.0. The [first-setup tests](../../tests/first-setup.test.js) cover the launcher.
+
 ## Intent
 
 The owner's words: «primero vamos a hacer el lanzador, la skill y lo que se necesite»; «solucionar pragmáticamente que mi lanzador no funciona, que no me sale el tema»; «la skill se debería llamar algo así como aether-first-setup»; «publica el lanzador y la skill para que caiga en la nueva instalación y esté en el repo». The entry screen is out: «dejar la entrada para después».

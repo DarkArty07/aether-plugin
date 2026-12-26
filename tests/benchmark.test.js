@@ -473,7 +473,7 @@ test('071 #407: partial campaigns only touch selected profiles and never need an
   const focused = await main(['plan', '--hosts', 'codex', '--cases', 'direct-typo'])
   assert.equal(focused.sessions, 2)
   assert.equal(focused.cells[0].id, 'direct-typo')
-  assert.equal(await main(['--version']), 'Aether Benchmark 0.4.3')
+  assert.equal(await main(['--version']), 'Aether Benchmark 0.4.4')
   const subset = await contracts(focused, 'memory', settings, budget, (args, w) => fake(w, 'codex', true, 'ok'))
   assert.equal(subset.expected, 2)
   assert.equal(subset.started, 1)
@@ -790,4 +790,71 @@ test('#426: check accepts an installed Claude root and never falls back to the c
   assert.equal(metadata.revision, null)
   assert.equal(metadata.dirty, null)
   assert.equal((await main(['check', '--claude', copy])).fixtures.length, 6)
+})
+
+test('071: check --ports accepts both assembled hosts and finds the package-specific marketplace', async t => {
+  const { assemble } = require('../scripts/assemble')
+  const { ports, cores, marketplaceOf } = require('../scripts/lead-parity/ports')
+  assert.deepEqual(ports(), { claude: PLUGIN, agy: path.resolve(__dirname, '../dist/agy'), codex: path.resolve(__dirname, '../dist/codex') })
+  const dir = tempDir(t)
+  const agy = path.join(dir, 'agy'), codex = path.join(dir, 'codex')
+  assemble('agy', agy)
+  assemble('codex', codex)
+  assert.equal(marketplaceOf(codex), codex)
+  assert.equal(cores({ codex }).codex, codex)
+  const result = await main(['check', '--ports', '--agy', agy, '--codex', codex])
+  assert.deepEqual(result.storage, { passed: 162, expected: 162 })
+  assert.deepEqual([result.pricing.length, result.lessons.length, result.failures], [15, 15, []])
+
+  const old = path.join(dir, 'plugins/aether-codex')
+  fs.mkdirSync(path.join(old, 'core/lib'), { recursive: true })
+  fs.writeFileSync(path.join(old, 'core/lib/run.js'), '')
+  const file = path.join(dir, '.agents/plugins/marketplace.json')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const source = { source: 'local', path: './plugins/aether-codex' }
+  const store = { name: 'aether-local', plugins: [{ name: 'aether-codex', source }] }
+  fs.writeFileSync(file, JSON.stringify(store))
+  assert.equal(marketplaceOf(old), dir)
+  assert.equal(cores({ codex: old }).codex, path.join(old, 'core'))
+  source.path = './codex'
+  fs.writeFileSync(file, JSON.stringify(store))
+  assert.throws(() => marketplaceOf(old), /matching aether-local/)
+  const active = plan({ hosts: 'codex' }).cells.find(c => c.mode === 'aether')
+  assert.match(command(active, { plugin: old }, 'test').at(-1), /^\$aether-codex:aether /)
+})
+
+test('071: the assembled Codex hook binds its version, bootstrap, thread and project to a benchmark attempt', async t => {
+  const { artifact } = require('./hosts/fixtures/codex/artifact')
+  const { observe } = require('../scripts/benchmark/evidence')
+  const local = { profiles: path.join(tempDir(t), 'profiles'), roots: { codex: artifact() } }
+  prepareProfiles(local.profiles, ['codex'])
+  const cell = plan({ hosts: 'codex' }).cells.find(c => c.mode === 'aether')
+  const result = await attempt(cell, local, 1, (args, w) => {
+    assert.match(args.at(-1), /^\$aether-codex:using-aether /)
+    assert.ok(!args.some(arg => arg.includes('dangerously')))
+    const run = fake(w, 'codex', false, 'turno-sur-17')
+    const events = run.stdout.split('\n').map(JSON.parse)
+    const inspect = () => observe('codex', events, w)
+    assert.equal(inspect().active, false)
+    execFileSync(process.execPath, [path.join(w.plugin, 'scripts/codex-hook.js')], {
+      cwd: w.cwd, env: w.env, timeout: 15000,
+      input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: w.session, cwd: w.cwd, prompt: args.at(-1) }),
+    })
+    assert.equal(inspect().active, true)
+    for (const [kind, patches] of [
+      ['sessions', [{ session: 'foreign' }, { repo: '/foreign' }, { plugin: '99.0.0' }, { bootstrap: 'a'.repeat(64) }, { mixedRelease: true }]],
+      ['codex-threads', [{ session: 'foreign' }, { cwd: '/foreign' }]],
+    ]) {
+      const file = path.join(w.env.AETHER_DATA_DIR, kind, w.session + '.json')
+      const saved = fs.readFileSync(file, 'utf8')
+      for (const patch of patches) {
+        fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(saved), ...patch }))
+        assert.equal(inspect().bound, false)
+        assert.equal(inspect().active, false)
+      }
+      fs.writeFileSync(file, saved)
+    }
+    return run
+  })
+  assert.equal(result.status, 'pass', JSON.stringify(result))
 })

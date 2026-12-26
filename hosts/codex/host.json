@@ -1,6 +1,6 @@
 {
   "id": "codex",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "manifest": {
     "path": ".codex-plugin/plugin.json",
     "marketplace": ".agents/plugins/marketplace.json"
@@ -86,7 +86,7 @@
       {
         "file": "skills/using-aether/SKILL.md",
         "heading": "## Plans",
-        "sha256": "5ddbef37fecb9ffcb4fc01fc3ddba6870d72a848d86bf729d1df87e1be2ac8d2",
+        "sha256": "d6fdd2a1f0fdc3aa52cb6d2b027a75d1e81b702eb84111f20ccea3a18ce24fc8",
         "with": "text/sections/plans.md"
       },
       {
@@ -116,7 +116,7 @@
       {
         "file": "skills/autonomous-runs/SKILL.md",
         "heading": "1. In an interactive session",
-        "sha256": "2dc6f42c212f744646c8b449424d015a812a6098bc8a7d95ede49ecdbc919e10",
+        "sha256": "94a9cc64bd2a82a703c16ab6b87f2394000642c2c76baa5c4094dc3b34a6c6a5",
         "with": "text/sections/run-plan.md"
       },
       {

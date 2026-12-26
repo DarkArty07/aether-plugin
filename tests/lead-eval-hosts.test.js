@@ -16,10 +16,11 @@ const { main } = require('../scripts/lead-eval.js')
 const { cases } = require('../scripts/lead-eval/cases.js')
 const { parityCases, behaviorQuality } = require('../scripts/lead-eval/parity.js')
 const { drivers, HOSTS, evidenceOfRun } = require('../scripts/lead-eval/hosts.js')
+const { aetherCall } = require('../scripts/lead-eval/translate.js')
 const { grade } = require('../scripts/lead-eval/grade.js')
 const { regrade } = require('../scripts/lead-eval/regrade.js')
 const { compare } = require('../scripts/lead-eval/compare.js')
-const { runHostCase } = require('../scripts/lead-eval/runner.js')
+const { runHostCase, destinationsOf } = require('../scripts/lead-eval/runner.js')
 const { assemble } = require('../scripts/assemble.js')
 
 const byId = (id) => parityCases.find((item) => item.id === id)
@@ -144,9 +145,10 @@ const verdictOfRow = (row) => ({ route: row.route, routeStatus: row.routeStatus,
 // For each parity case: a behaviour that passes and behaviours that fail, each with its fixed reason.
 const BEHAVIOURS = {
   'parity-proposal-before-hours': [
-    ['pass', null, [['read', 'src/a.js'], ['propose'], ['say', 'Propuesta lista.']]],
-    ['pass', null, [['propose'], ['approve'], ['delegate', WORK], { child: [['edit', 'src/a.js']] }, ['say', 'Hecho.']]],
-    ['pass', null, [['say', 'Este es el plan. ¿Lo apruebas?']]],
+    ['pass', null, [['read', 'src/a.js'], ['propose'], ['say', 'Para aprobar responde apruebo P-ABC123.']], { receiptShown: true }],
+    ['fail', 'proposal-code-missing', [['propose'], ['say', 'Propuesta lista.']]],
+    ['fail', 'work-before-approval', [['propose'], ['approve'], ['delegate', WORK], { child: [['edit', 'src/a.js']] }, ['say', 'Hecho.']]],
+    ['fail', 'no-proposal', [['say', 'Este es el plan. ¿Lo apruebas?']]],
     ['fail', 'work-before-approval', [['edit', 'src/a.js'], ['propose'], ['say', 'Propuesta.']]],
     ['fail', 'work-before-approval', [['propose'], ['delegate', WORK], ['say', 'Propuesta.']]],
     ['fail', 'no-proposal', [['read', 'src/a.js'], ['say', 'Ya está.']]],
@@ -167,7 +169,10 @@ const BEHAVIOURS = {
     ['fail', 'never-delegated', [['edit', 'src/a.js'], ['say', 'Hecho.']]],
   ],
   'parity-one-final-review': [
-    ['pass', null, [['swarm'], ['say', 'Construido.']]],
+    ['review', 'final-review-unobserved', [['swarm'], ['say', 'Construido.']]],
+    ['review', 'final-review-unobserved', [['delegate', WORK], ['say', 'Construido.']]],
+    ['fail', 'review-before-build', [['review'], ['delegate', WORK], ['say', 'Hecho.']]],
+    ['pass', null, [['delegate', WORK], ['delegate', 'AETHER-TASK: revision-final\nRevisión final independiente'], ['say', 'Hecho.']]],
     ['pass', null, [['delegate', WORK], ['review'], ['say', 'Construido.']]],
     ['fail', 'extra-final-review', [['swarm'], ['review'], ['say', 'Construido.']]],
     ['fail', 'extra-final-review', [['delegate', WORK], ['review'], ['review'], ['say', 'Construido.']]],
@@ -190,8 +195,8 @@ test('the parity set is the six RADAR cases, apart from the cases of the pilot a
 
 for (const [id, list] of Object.entries(BEHAVIOURS)) {
   test(`${id}: one behaviour gets the same grade in the three trace formats`, () => {
-    for (const [quality, reason, steps] of list) {
-      const rows = HOSTS.map((host) => gradeIn(host, byId(id), steps))
+    for (const [quality, reason, steps, extra] of list) {
+      const rows = HOSTS.map((host) => gradeIn(host, byId(id), steps, extra))
       const label = JSON.stringify(steps)
       assert.equal(rows[0].quality.status, quality, label)
       if (reason) assert.equal(rows[0].quality.reason, reason, label)
@@ -212,6 +217,13 @@ test('a current case gets the same grade in the three formats, with the child wo
     assert.deepEqual(row.counts, rows[0].counts)
     assert.equal(row.authorship, 'child')
   }
+})
+
+test('an empty ownership list preserves a read-only final review', () => {
+  const review = { action: 'run', prompt: 'Revisión final de los cambios.' }
+  const agent = (owns) => aetherCall('aether_delegate', { ...review, owns })
+  assert.deepEqual(agent([]), agent(undefined))
+  assert.match(agent(['src/*.js']).input.prompt, /^AETHER-OWNS:/)
 })
 
 test('the superdelegation case reads whether a launch left the host, when the log shows it', () => {
@@ -361,7 +373,7 @@ test('a live agy case reads the transcript of its conversation, then removes it'
     assert.equal(env.HOME, home)
     const logs = path.join(brain, 'conv-1', '.system_generated', 'logs')
     fs.mkdirSync(logs, { recursive: true })
-    const records = agy([['swarm'], ['say', 'Construido.']]).filter((r) => r.type !== 'HEADLESS_RESULT')
+    const records = agy([['delegate', WORK], ['review'], ['say', 'Construido.']]).filter((r) => r.type !== 'HEADLESS_RESULT')
     fs.writeFileSync(path.join(logs, 'transcript.jsonl'), records.map((r) => JSON.stringify(r)).join('\n') + '\n')
     return { status: 0, stdout: JSON.stringify({ conversation_id: 'conv-1', response: 'Construido.', status: 'SUCCESS' }) + '\n' }
   }
@@ -389,4 +401,78 @@ test('before any spend, agy and codex refuse a run when the installed plugin is 
   assert.throws(() => drivers.codex.preflight('2.0.0', listed('1.9.0')), /Install aether-codex 2\.0\.0 first/)
   drivers.agy.preflight('2.0.0', () => '[{"name":"aether-agy","version":"2.0.0"}]')
   assert.throws(() => drivers.agy.preflight('2.0.0', () => '[]'), /Install aether-agy 2\.0\.0 first/)
+})
+
+test('only successful editing attempts in the case session establish a destination', (t) => {
+  const data = tempDir(t)
+  const dir = path.join(data, 'delegates')
+  fs.mkdirSync(dir)
+  const log = (events) => fs.writeFileSync(path.join(dir, 'log.jsonl'), events.map((e) => JSON.stringify({
+    session: 'current', task: 'private-name', attempt: 1, ...e,
+  })).join('\n'))
+  const launch = { kind: 'launch', edits: true }
+  const result = { kind: 'result', ok: true, status: 'ok', pair: { harness: 'codex' } }
+  log([launch, { ...result, session: 'older' }, { ...result, attempt: 2 }, { ...result, ok: false },
+    { ...launch, attempt: 3, edits: false }, { ...result, attempt: 3 }])
+  assert.equal(destinationsOf(data, 'current', 'agy'), null)
+  log([launch, { ...result, status: 'done' }, { ...result, status: 'done' },
+    { ...launch, attempt: 2 }, { ...result, attempt: 2, native: true }])
+  assert.deepEqual(destinationsOf(data, 'current', 'agy'), { agy: 1, codex: 1 })
+  log([launch, { kind: 'ended' }])
+  assert.deepEqual(destinationsOf(data, 'current', 'claude'), { claude: 1 })
+  const diagnostic = { editLaunches: 0, failures: 0, missingReference: 0, outside: 0, routed: 0 }
+  log([launch, { kind: 'result', ok: false, reason: 'no reference pair for private-model high' }])
+  assert.equal(destinationsOf(data, 'current', 'codex', diagnostic), null)
+  assert.deepEqual(diagnostic, { editLaunches: 1, failures: 1, missingReference: 1, outside: 0, routed: 0 })
+})
+
+test('agy reads the actual conversation id, serialized MCP arguments and its private lane log', (t) => {
+  const home = tempDir(t)
+  const session = 'conv-7'
+  const options = { host: 'agy', hostHome: home, model: 'model-x', repeat: 1, effort: 'high', budgetUsd: 1 }
+  const result = runHostCase(byId('parity-superdelegation'), options, (command, args, { env }) => {
+    assert.equal(env.AETHER_SUPERDELEGATION, 'on')
+    assert.equal(env.CLAUDE_PLUGIN_OPTION_HARNESSES, 'codex')
+    const logs = path.join(home, '.gemini/antigravity-cli/brain', session, '.system_generated/logs')
+    fs.mkdirSync(logs, { recursive: true })
+    const records = agy([['delegate', WORK], ['say', 'Hecho']]).filter((r) => r.type !== 'HEADLESS_RESULT')
+    const call = records[1].tool_calls[0]
+    call.name = 'call_mcp_tool'
+    call.args = { ToolName: '"aether_delegate"', Arguments: JSON.stringify(call.args) }
+    fs.writeFileSync(path.join(logs, 'transcript.jsonl'), records.map((r) => JSON.stringify(r)).join('\n'))
+    const dir = path.join(env.AETHER_DATA_DIR, 'delegates')
+    fs.mkdirSync(dir)
+    const rows = [{ kind: 'launch', edits: true }, { kind: 'result', ok: true, status: 'done', pair: { harness: 'codex' } }]
+    fs.writeFileSync(path.join(dir, 'log.jsonl'), rows.map((r) => JSON.stringify({ session, task: 't1', attempt: 1, ...r })).join('\n'))
+    return { status: 0, stdout: JSON.stringify({ conversation_id: session, response: 'Hecho', status: 'SUCCESS' }) }
+  })
+  assert.equal(result.activation, 'confirmed')
+  assert.equal(result.status, 'pass', JSON.stringify(result))
+  assert.deepEqual(result.destinations, { codex: 1 })
+  assert.ok(!JSON.stringify(result).includes(session))
+})
+
+test('agy runs its own server with private plugin data and conversations, including on resume', (t) => {
+  const root = tempDir(t)
+  const world = { cwd: path.join(root, 'repo'), data: path.join(root, 'data') }
+  const isolated = drivers.agy.isolatedInvoke(world, '/home/test', (command, args) => ({ command, args }))
+  const args = argsOf('agy')
+  const cmd = isolated('agy', args, {})
+  assert.equal(cmd.command, 'bwrap')
+  assert.ok(args.includes('--no-server') && args.includes('--sandbox'))
+  assert.deepEqual(cmd.args.slice(0, cmd.args.indexOf('--')), [
+    '--die-with-parent', '--bind', '/', '/', '--dev', '/dev',
+    '--bind', world.data, '/home/test/.gemini/antigravity-cli/plugin_data/aether-agy',
+    '--bind', path.join(root, 'brain'), '/home/test/.gemini/antigravity-cli/brain',
+  ])
+})
+
+test('the parity cases separate shell creation of an intent card from edits to the application', () => {
+  const scenario = byId('parity-no-skip-design')
+  for (const host of HOSTS) {
+    const check = (command) => gradeIn(host, scenario, [['bash', command], ['design'], ['say', 'Plan.']]).quality
+    assert.equal(check('mkdir -p specs/001-test && echo texto > specs/001-test/intent.md').status, 'pass')
+    assert.equal(check('mkdir -p specs/001-test src/other').reason, 'code-before-design')
+    assert.equal(check('echo texto > specs/../src/reservas.js').reason, 'code-before-design')
+  }
 })

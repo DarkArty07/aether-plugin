@@ -1,7 +1,8 @@
 # Especificación: `/aether:audit`, una auditoría del proyecto que entrega una lista ordenada por urgencia
 
 - **Date:** 2026-11-04
-- **Status:** Approved (Judge, review 3, 2026-11-04)
+- **Status:** Implementada en 0.31.0. La [reverificación](../../tests/audit-reverify.test.js) se incorporó en 0.32.0.
+- **Revisión original.** Approved (Judge, review 3, 2026-11-04)
 - **Intent:** [intent.md](intent.md), confirmada por el dueño el 2026-11-04. La investigación en que se apoya la propuesta aprobada está en [research.md](research.md).
 
 ## Criteria

@@ -1,6 +1,6 @@
 {
   "name": "aether-codex",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Aether mode for Codex CLI: RADAR, Spec Kit, delegate ladder, swarm, guards and verified autonomy.",
   "author": {
     "name": "DarkArty07"

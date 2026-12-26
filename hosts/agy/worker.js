@@ -9,6 +9,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
 const { createAgy } = require('./lib/harness/agy.js')
+const { extractJsonObject } = require('./lib/harness/structured.js')
 const table = require('./config/agy.json')
 
 // These roles only read. agy's own hooks of their agent deny writes; --sandbox restricts their terminal too.
@@ -57,6 +58,17 @@ function buildPackage(prompt) {
   spawnSync(process.execPath, [own, 'diff', run, unit], { cwd: root, encoding: 'utf8' })
 }
 
+// agy can emit the Complexity table as one string per row even with --json-schema.
+// Only that field of the plan Writer has this representation. Keep all other values
+// for the workflow's schema check, including lists with non-text entries.
+function writerResult(role, schema, result) {
+  if (role !== 'writer' || schema?.properties?.plan?.type !== 'string' || schema.properties.complexity?.type !== 'string') return result
+  const plan = typeof result === 'string' ? extractJsonObject(result) : result
+  const rows = plan?.complexity
+  if (!Array.isArray(rows) || !rows.every(row => typeof row === 'string')) return result
+  return { ...plan, complexity: rows.join('\n') }
+}
+
 async function run({ role, tier, effort, schema, prompt, cwd }) {
   const scratch = schema ? fs.mkdtempSync(path.join(os.tmpdir(), 'aether-agy-schema-')) : null
   try {
@@ -67,10 +79,11 @@ async function run({ role, tier, effort, schema, prompt, cwd }) {
     // An answer that is not clean is handed back as text: the engine retries it once and then fails the call.
     if (answer.exitCode !== 0) throw new Error(`agy ${role}: ${parsed.reason}`)
     if (role === 'implementer') buildPackage(prompt)
-    return { result: schema ? parsed.structured || parsed.response : parsed.response, usage: parsed.usage }
+    const result = schema ? parsed.structured || parsed.response : parsed.response
+    return { result: writerResult(role, schema, result), usage: parsed.usage }
   } finally {
     if (scratch) fs.rmSync(scratch, { recursive: true, force: true })
   }
 }
 
-module.exports = { run, argvOf, modelOf }
+module.exports = { run, argvOf, modelOf, writerResult }

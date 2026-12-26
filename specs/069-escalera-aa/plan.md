@@ -2,7 +2,7 @@
 
 [Diseño](design.md) · [Cifras y ensayo reproducible](research.md) · Decisión del 22 de diciembre de 2026, datos del día 21
 
-**Estado al 22 de diciembre.** El dueño eligió implementar 1.1.0 en una rama separada. La [especificación](spec.md) y las [tareas](tasks.md) describen la entrega. Las secciones siguientes conservan la evaluación que motivó el diseño. La validación con días de uso, el ajuste de objetivos y la personalización quedan aplazados. La publicación requiere una decisión aparte.
+**Estado al 22 de diciembre.** El dueño eligió implementar 1.1.0 en una rama separada. La [especificación](spec.md) y las [tareas](tasks.md) describen la entrega. Las secciones siguientes conservan la evaluación que motivó el diseño. La validación con días de uso, el ajuste de objetivos y la personalización quedan aplazados. La entrega posterior quedó registrada en la etiqueta `aether--v1.1.0` (`14f2add`).
 
 ## El cambio mínimo que vale la pena probar
 

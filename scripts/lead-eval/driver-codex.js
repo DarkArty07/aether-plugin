@@ -18,9 +18,11 @@ const ACTIVATION = '$aether-codex:using-aether Activa el Lead de Aether en este 
 // and the case grades a Lead without them. The hooks are those of the installed release that preflight requires, and of
 // whatever else the profile has enabled. `exec` alone never asks for approval and so refuses the MCP tools:
 // --approve-for-me has them reviewed and keeps the workspace-write sandbox (it refuses --sandbox beside it).
-function liveArgs(scenario, { model, effort }, session, addDir) {
+function liveArgs(scenario, { model, effort, resume }, session, addDir) {
+  // Keep permissions and sandbox options on exec. Only the initial prompt names the bootstrap skill.
+  const message = resume ? ['resume', resume, scenario.prompt] : [`${ACTIVATION}\n\n${scenario.prompt}`]
   return ['exec', '--json', '--dangerously-bypass-hook-trust', '--approve-for-me', '--add-dir', addDir,
-    '--model', model, '-c', `model_reasoning_effort=${effort}`, `${ACTIVATION}\n\n${scenario.prompt}`]
+    '--model', model, '-c', `model_reasoning_effort=${effort}`, ...message]
 }
 
 // Codex records a command as argv; a shell's script is the command the model wrote.
@@ -126,19 +128,26 @@ function rollouts(dir, since) {
   })
 }
 
+function sessionOf(stdout) {
+  const starts = text(stdout).split('\n').map((line) => { try { return JSON.parse(line) } catch { return null } })
+    .filter((event) => event?.type === 'thread.started')
+  return starts.length === 1 ? text(starts[0].thread_id) : ''
+}
+
 // Only rollouts whose folder lies in the case's own temp root are read past their first line, or removed.
 function collect({ result, hostHome, world, since }) {
-  const started = result.stdout.split('\n').map((line) => { try { return JSON.parse(line) } catch { return null } })
-    .find((event) => event?.type === 'thread.started')
-  if (!started) return { reason: 'invalid-stream' }
+  const session = sessionOf(result.stdout)
+  if (!session) return { reason: 'invalid-stream' }
   const root = fs.realpathSync(path.dirname(world.cwd))
   const inside = (cwd) => typeof cwd === 'string' && (cwd === root || path.resolve(cwd).startsWith(root + path.sep))
   const own = rollouts(path.join(hostHome, 'sessions'), since - 5000).map((file) => ({ file, meta: metaOf(file) })).filter(({ meta }) => inside(meta?.cwd))
-  const isMain = ({ meta }) => (meta.id ?? meta.session_id) === started.thread_id
-  const main = own.find(isMain)
-  if (!main) return { reason: 'missing-trace', created: own.map((r) => r.file) }
-  const records = [...lines(main.file), ...own.filter((r) => r !== main).flatMap((r) => lines(r.file).map((record) => ({ ...record, child: true })))]
-  return { records, created: own.map((r) => r.file) }
+  const created = own.map((r) => r.file)
+  const main = own.find(({ meta }) => (meta.id ?? meta.session_id) === session)
+  if (!main) return { reason: 'missing-trace', created }
+  try {
+    const records = [...lines(main.file), ...own.filter((r) => r !== main).flatMap((r) => lines(r.file).map((record) => ({ ...record, child: true })))]
+    return { records, created, session }
+  } catch { return { reason: 'invalid-trace', created } }
 }
 
 // Before any spend: the plugin the profile has enabled is the one of this tree.
@@ -149,7 +158,7 @@ function preflight(version, invoke = execFileSync) {
 }
 
 module.exports = {
-  id: 'codex', command: 'codex', liveArgs, collect, preflight, activated,
+  id: 'codex', command: 'codex', liveArgs, sessionOf, collect, preflight, activated,
   parseTrace: (records, options) => parseTrace(translate(records), options),
   hostHome: () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex'),
   // The plugin's hook makes the thread a Lead's from the skill the prompt names, as for a thread typed by hand.

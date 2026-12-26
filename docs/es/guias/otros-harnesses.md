@@ -8,6 +8,8 @@ order: 206
 
 Al final de esta guía Aether manda el trabajo que no es del Lead a los planes de código que ya pagas, y puedes ver la cuota de cada uno. Toma unos quince minutos, casi todos instalando el CLI e iniciando sesión.
 
+Aquí el Lead sigue en Claude Code y encarga tareas a otro CLI. Para que el propio Lead trabaje en agy o Codex, usa [el lanzador de ese CLI](../index.md#cambiar-de-cli). Puedes hacerlo con la superdelegación apagada.
+
 ## Antes de empezar
 
 - Aether está instalado y `aeth` funciona ([Instalar y arrancar](instalar-y-arrancar.md)).

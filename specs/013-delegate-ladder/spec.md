@@ -1,7 +1,7 @@
 # La escalera de los delegados, sin router
 
 - **Date:** 2026-10-22
-- **Status:** Draft
+- **Status:** Implementada en 0.19.0. La [019](../019-swarm-one-ladder/spec.md) unificó las escaleras. La [069](../069-escalera-aa/spec.md) separa los objetivos de superdelegación.
 - **Intent:** [intent.md](intent.md), confirmada por el dueño el 2026-10-22 («Esta bien lo confirmo, tienes a agentes trabajdo en otras sesiones entonces considera eso»). Los delegados del Lead empiezan siempre en Haiku y suben solo cuando hace falta, corrigiendo sobre el trabajo hecho, con el Lead como juez y sin el router que decide el nivel; y todo delegado, aunque corra en otro harness y aunque edite, aparece como agente trabajando.
 
 ## Criteria

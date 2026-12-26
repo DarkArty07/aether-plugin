@@ -1,7 +1,7 @@
 # Spec 044: turnos del diseño, revisiones y fallas recientes
 
 - **Date:** 2026-11-17 (enmendada el 2026-11-18)
-- **Status:** Enmendada el 2026-11-18 (construida en 0.47.0 el 2026-11-17; enmienda de C7, R26 y R27 en revisión)
+- **Status:** Implementada en 0.47.0. La enmienda de C7, R26 y R27 se integró en 0.47.1. Véanse las [pruebas de reapertura](../../tests/delegate-auto-close.test.js).
 - **Intent:** `specs/044-design-turns-and-reviews/intent.md` (tarjeta de los issues #303, #301, #315, #210, #197, #193 y #196; el dueño aprobó el 2026-11-17, en la página de plan, el plan de esta corrida, con topes de 8 h y US$ 200, y pidió el 2026-11-18 la reapertura de C7/R26 con sus palabras: «hazlo neotnces»).
 
 ## Criteria

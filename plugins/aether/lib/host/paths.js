@@ -19,10 +19,12 @@ function safeRealpath(p) {
   }
 }
 
-// The plugin's manifest: Claude Code's, else the plugin.json an artifact of another host carries at its root.
+// An assembled adapter retains the manifest path its CLI expects.
 function manifestFile(root) {
   const claude = path.join(root, '.claude-plugin', 'plugin.json')
   if (fs.existsSync(claude)) return claude
+  const codex = path.join(root, '.codex-plugin', 'plugin.json')
+  if (fs.existsSync(codex)) return codex
   const other = path.join(root, 'plugin.json')
   return fs.existsSync(other) ? other : claude
 }

@@ -1,7 +1,7 @@
 # Orquestación del Lead
 
 - **Date:** 2026-12-16
-- **Status:** Closed locally on 2026-12-17 under scenario 3. See the [closing report](../../docs/handoff/2026-12-16-eval-orquestacion-informe.md).
+- **Status:** Closed on 2026-12-17 under scenario 3. The Eval and fixes #376 and #377 shipped in 0.54.0. The experimental routing rules stayed out and the six holdout cases remained reserved. See the [closing report](../../docs/handoff/2026-12-16-eval-orquestacion-informe.md).
 - **Intent:** [intent.md](intent.md)
 
 ## Criteria

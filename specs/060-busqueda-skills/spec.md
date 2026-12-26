@@ -1,7 +1,7 @@
 # Búsqueda e instalación autónoma de skills en el proyecto
 
 - Date: 2026-12-15
-- Status: Draft
+- Status: La instalación automática por proyecto se integró en 0.56.0. Las [pruebas locales](../../tests/skill-auto.test.js) usan proyectos de prueba. El resultado de las tres instalaciones de C9 se verifica en cada proyecto.
 - Intent: [intent.md](intent.md)
 
 ## Criteria

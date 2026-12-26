@@ -1,7 +1,7 @@
 # Especificación: la escalera de Pareto (parte 1, Claude)
 
 - Date: 2026-11-10
-- Status: Draft
+- Status: Implementada en 0.37.0. La [069](../069-escalera-aa/spec.md) separa los objetivos de superdelegación de los peldaños nativos.
 - Intent: [intent.md](intent.md) — dejar de escribir a mano la escalera de modelos de Claude y calcularla con una ley fija, la frontera de Pareto de calidad y costo, sobre las cifras de Artificial Analysis; que delegados y enjambre suban de escalón solos; que el supervisor nunca sea más débil que el autor. Cierra #194 y #233; prepara #195.
 
 ## Criteria

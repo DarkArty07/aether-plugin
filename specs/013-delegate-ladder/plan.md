@@ -1,6 +1,6 @@
 # Plan: la escalera de los delegados, sin router
 
-- **Spec:** [spec.md](spec.md) (Draft; sus criterios C1 a C13 y sus requisitos R1 a R23)
+- **Spec:** [spec.md](spec.md) (0.19.0, criterios C1 a C13 y requisitos R1 a R23)
 - **Rama:** `feat/delegate-ladder`, en su worktree `.worktrees/delegate-ladder`. Nada de esto toca el checkout principal ni el plugin instalado (R21).
 
 ## Technical context

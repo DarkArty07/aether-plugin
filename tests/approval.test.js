@@ -175,7 +175,7 @@ test('permission: an approve or an open run lets a session launch a swarm, and n
   assert.deepEqual(approval.permission(f.repo.dir, SESSION), { kind: 'run', id: started.run.id, route: 'spec' })
 })
 
-test('Claude Code keeps plan mode: a receipt neither replaces ExitPlanMode nor is accepted by start', (t) => {
+test('interactive Claude Code keeps plan mode: a receipt neither replaces ExitPlanMode nor is accepted by start', (t) => {
   const f = fixture(t)
   const { code } = f.propose()
   f.say('owner', `apruebo ${code} y trabaja por horas`)
@@ -188,6 +188,118 @@ test('Claude Code keeps plan mode: a receipt neither replaces ExitPlanMode nor i
   const plain = autonomy.start(f.repo.dir, { quote: 'trabaja por horas', session: SESSION }, opts)
   assert.match(plain.reason, /ExitPlanMode/)
   assert.equal(autonomy.openRuns(f.repo.dir).length, 0)
+})
+
+// The actual bins run in separate processes, as they do in Claude's Bash tool and the Agent hook.
+function headlessLead(t, { saved = true } = {}) {
+  const f = fixture(t)
+  const data = path.join(f.home, 'data')
+  const env = { ...f.env, AETHER_DATA_DIR: data, CLAUDE_CODE_SESSION_ID: SESSION }
+  const transcript = FORMATS.claude.file(f.home)
+  const mark = (id = SESSION) => require('../plugins/aether/lib/session.js').markSession(data, id, Date.now(), {
+    repo: f.repo.dir, delegate: { lanes: false, harnesses: [], deadlines: { quotaMs: 1 } },
+  })
+  mark()
+  const say = (who, text, time = new Date(Date.now() + 1000).toISOString(), entrypoint = 'sdk-cli') =>
+    fs.appendFileSync(transcript, JSON.stringify({ ...FORMATS.claude[who](text, time), entrypoint }) + '\n')
+  fs.rmSync(transcript)
+  if (saved) say('owner', 'trabaja por horas', BEFORE)
+  const cli = (...args) => runBin(path.join(PLUGIN, 'bin', 'aether-autonomy'), args, f.repo.dir, env)
+  const begin = (task, { edits = true, session = SESSION, cwd = f.repo.dir } = {}) => {
+    const input = path.join(f.home, 'event.json')
+    const prompt = `AETHER-TASK: ${task}\n${edits ? 'AETHER-OWNS: src/**\nAETHER-TESTS: node --test\nEdit.' : 'Inspect.'}`
+    fs.writeFileSync(input, JSON.stringify({ subagent_type: 'general-purpose', prompt }))
+    const result = runBin(path.join(PLUGIN, 'bin', 'aether-delegate'), ['begin', '--session', session, '--input', input], cwd, env)
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    return result.json
+  }
+  return { ...f, cli, begin, mark, say }
+}
+
+test('#434: a rejected start without session persistence blocks editing delegates before a proposal exists', (t) => {
+  const f = headlessLead(t, { saved: false })
+  const refused = f.cli('start', '--quote', 'trabaja por horas')
+  assert.equal(refused.status, 2)
+  assert.match(refused.json.reason, /no transcript.*propose/)
+  const blocked = f.begin('blocked')
+  assert.deepEqual([blocked.kind, blocked.stop, blocked.args, blocked.external], ['refused', 'approval', null, null])
+  assert.match(blocked.deny, /owner approval/)
+  assert.equal(f.begin('inspect', { edits: false }).kind, 'first')
+  f.mark('another-lead')
+  assert.equal(f.begin('other', { session: 'another-lead' }).kind, 'first')
+  const proposed = f.cli('propose', 'proposal.md')
+  assert.equal(proposed.status, 0)
+  const { code, answer } = proposed.json.proposed
+  assert.match(proposed.stderr, new RegExp(`Para aprobar responde: apruebo ${code}`))
+  assert.equal(f.cli('start', '--proposal', code, '--quote', answer).status, 2)
+  assert.deepEqual(f.cli('status').json, { open: false })
+})
+
+test('#434: a saved headless Lead waits for the owner, opens once at the proposed ceilings and lifts the hold', (t) => {
+  const f = headlessLead(t)
+  const { code, answer } = f.cli('propose', 'proposal.md').json.proposed
+  const start = (...args) => f.cli('start', '--proposal', code, '--quote', answer, ...args)
+  assert.equal(start().status, 2)
+  f.mark() // A refreshed marker preserves the hold on this turn, including from another worktree.
+  const wt = path.join(f.home, 'linked')
+  f.repo.git('worktree', 'add', '-q', '-b', 'feature/y', wt)
+  assert.equal(f.begin('pending', { cwd: wt }).stop, 'approval')
+  f.say('owner', answer, BEFORE)
+  f.say('system', answer)
+  f.say('model', answer)
+  assert.equal(start().status, 2)
+  f.say('owner', `no ${answer}`)
+  assert.equal(start().status, 2)
+  assert.deepEqual(f.cli('status').json, { open: false })
+  assert.equal(f.begin('unapproved').stop, 'approval')
+  f.say('owner', answer)
+  assert.equal(start('--hours', '40').status, 2)
+  const started = start()
+  assert.equal(started.status, 0, started.stdout)
+  assert.deepEqual([started.json.started.ceilings.hours, started.json.started.ceilings.usd], [3, 7])
+  assert.equal(f.begin('approved').kind, 'first')
+  assert.equal(f.cli('end', '--outcome', 'done').status, 0)
+  assert.equal(f.begin('outside-run').kind, 'first')
+  assert.match(start().json.reason, /already used/)
+})
+
+test('#434: a mixed Claude transcript cannot use a headless receipt to skip ExitPlanMode', (t) => {
+  const f = headlessLead(t)
+  const { code, answer } = f.cli('propose', 'proposal.md').json.proposed
+  f.say('owner', answer, undefined, 'cli')
+  assert.match(f.cli('start', '--proposal', code, '--quote', answer).json.reason, /approves in plan mode/)
+  assert.match(f.cli('start', '--quote', 'trabaja por horas').json.reason, /ExitPlanMode/)
+})
+
+test('#434: a proposal by itself does not block unrelated work in an interactive session', (t) => {
+  const f = headlessLead(t, { saved: false })
+  f.say('owner', 'hazme una propuesta', BEFORE, 'cli')
+  assert.equal(f.cli('propose', 'proposal.md').status, 0)
+  assert.equal(f.begin('unrelated').kind, 'first')
+})
+
+test('#434: only another owner turn lifts a refused start for unrelated work, without approving a run', (t) => {
+  const f = headlessLead(t)
+  const { code, answer } = f.cli('propose', 'proposal.md').json.proposed
+  assert.equal(f.cli('start', '--quote', 'trabaja por horas').status, 2)
+  f.say('model', answer)
+  f.say('system', 'cancelled')
+  assert.equal(f.begin('same-turn').stop, 'approval')
+  f.say('owner', 'Cancela la propuesta. Ahora corrige una errata.')
+  assert.equal(f.begin('new-turn').kind, 'first')
+  assert.equal(f.cli('start', '--proposal', code, '--quote', answer).status, 2)
+  assert.deepEqual(f.cli('status').json, { open: false })
+})
+
+test('#434: a verified standalone approval releases a same-turn hold without opening a run', (t) => {
+  const f = headlessLead(t)
+  const { code, answer } = f.cli('propose', 'proposal.md').json.proposed
+  f.say('owner', answer)
+  assert.equal(f.cli('start', '--quote', 'trabaja por horas').status, 2)
+  assert.equal(f.begin('before').stop, 'approval')
+  assert.equal(f.cli('approve', '--proposal', code, '--quote', answer).status, 0)
+  assert.equal(f.begin('after').kind, 'first')
+  assert.deepEqual(f.cli('status').json, { open: false })
 })
 
 test('the guard refuses every other writer of proposals.jsonl', (t) => {

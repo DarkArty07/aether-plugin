@@ -1,7 +1,8 @@
 # 004 · Conciliación de la documentación: propósito, README, metodología y guía de quien acaba de instalar
 
 - **Date:** 2026-10-15
-- **Status:** Approved (revisión 3; el Judge aprobó en la tercera revisión)
+- **Status:** Documentación integrada en 0.11.0. La [comprobación de referencias](../../tests/docs-facts.test.js) sigue en la suite.
+- **Revisión original.** Approved (revisión 3; el Judge aprobó en la tercera revisión)
 - **Intent:** «quiero que despliegues el swarm para que vayan arreglando la documentación incluido el readme, nosotros haremos los sprites, y como aún no sabemos cómo vamos a hacer la landing page solo se encargará el swarm de conciliar documentación, propósito, readme, metodología y documentación para personas que recién lo instalan que irá conectado a la página de documentación que también va conectado a la landing page». Antes, el dueño dividió las piezas así: «en el readme explicamos la instalación que es etc, en el landing page más de lo que es que busca y cómo, y en la página de documentación necesitamos ir manejando cómo se usa, es como la guía de usuario».
 
 ## Criteria

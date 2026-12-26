@@ -41,11 +41,11 @@ const WAIT_MARGIN_SECONDS = 180
 const TEST_TIMEOUT_MS = 15 * 60 * 1000
 const OUTPUT_TAIL_CHARS = 4000
 
-// The reviewer's native reference pair, derived from the model the charge names.
+// The reviewer asks for Sonnet after Haiku and Opus otherwise, at the host's native equivalents.
 function reviewerReference(model) {
-  if (model === 'opus') return { model: 'opus', effort: 'high' }
-  if (model === 'haiku') return { model: 'sonnet', effort: 'high' }
-  return { model: 'opus', effort: 'high' }
+  const tiers = host().workflowArgs?.('tiers') ?? {}
+  const reviewer = model === (tiers.haiku ?? 'haiku') ? 'sonnet' : 'opus'
+  return { model: tiers[reviewer] ?? reviewer, effort: 'high' }
 }
 
 // An Owns entry is a relative path or glob: no absolute path, no ".." segment,

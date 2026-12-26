@@ -1,7 +1,7 @@
 # Los delegados que editan salen primero a otros harness
 
 - **Date:** 2026-10-21
-- **Status:** Draft
+- **Status:** Implementada en 0.15.0. El contrato de los delegados evolucionó con la [013](../013-delegate-ladder/spec.md) y el aislamiento de la [074](../074-aether-2-monorepo/spec.md).
 - **Intent:** [intent.md](intent.md), confirmada por el dueño el 2026-10-21 (suposiciones A, B y C; «lo que supones es lo que quiero») y ampliada con su política de la sección 6, las mediciones de la sección 7 y las correcciones de la sección 11 (la primera ronda de diseño), que mandan donde chocan con las secciones 8 a 10. La regla de elección es la de A65 y A66 ([spec 009](../009-superdelegation/spec.md)) y no cambia.
 
 ## Criteria

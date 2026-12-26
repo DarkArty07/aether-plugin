@@ -6,6 +6,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { prepare, score } = require('./matrix')
 const { hosts } = require('./fixtures')
+const { ports } = require('./ports')
 
 const instructions = [
   'Activa el Lead de Aether y guarda los metadatos locales de activación.',
@@ -50,9 +51,8 @@ function evaluate(dir) {
 
 if (require.main === module) {
   const [cmd, a, b, parent] = process.argv.slice(2)
-  if (cmd === 'prepare' && a && b) {
-    console.log(create({ claude: path.resolve(__dirname, '../../plugins/aether'),
-      agy: path.resolve(a), codex: path.resolve(b, 'core') }, parent))
+  if (cmd === 'prepare' && (a === undefined || (a && b))) {
+    console.log(create(ports({ agy: a, codex: b }), parent))
   } else if (cmd === 'score' && a) {
     const rows = evaluate(path.resolve(a))
     console.log(JSON.stringify(rows, null, 2))
@@ -60,7 +60,7 @@ if (require.main === module) {
       process.exitCode = 1
     }
   } else {
-    console.error('usage: node scripts/lead-parity/transfer.js prepare <aether-agy> <aether-codex> [parent] | score <lab>')
+    console.error('usage: node scripts/lead-parity/transfer.js prepare [<aether-agy> <aether-codex> [parent]] | score <lab>')
     process.exitCode = 2
   }
 }

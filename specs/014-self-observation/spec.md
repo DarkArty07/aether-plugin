@@ -1,7 +1,7 @@
 # El plugin se observa a sí mismo
 
 - **Date:** 2026-10-23
-- **Status:** Draft
+- **Status:** Implementada en 0.20.0. La [015](../015-observe-dev-switch/design.md) y la [020](../020-dev-auto-issue/design.md) precisan las opciones de desarrollo.
 - **Intent:** [intent.md](intent.md), confirmada por el dueño en dos rondas: eligió la opción A de la separación entre versión estándar y de desarrollo («A: con dos metodos de instalacion»), dejó la B al diseño («Eso lo tienes que diseñar tu») y pidió «una propuesta». No es una corrida autónoma: el diseño se detiene en el plan y la construcción espera su sí. Después del diseño el dueño pidió añadir, solo en la instalación de desarrollo, la detección de sus correcciones al Lead («Adelante implmentalo»): C14, E15, R18 y A14.
 
 ## Criteria

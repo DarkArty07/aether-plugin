@@ -1,7 +1,7 @@
 # Aprender de las causas, no del número de avisos
 
 - Date: 2026-12-18
-- Status: Draft
+- Status: Implementada en 0.55.0. La [068](../068-estabilizacion-1-0/spec.md) protege las escrituras concurrentes y la [073](../073-resume-and-lessons/spec.md) conserva el historial de cada causa.
 - Intent: `specs/066-aprendizaje-por-causa/intent.md` (palabras del dueño: «Revisa si hay cosas de utilidad». «Que sugerencia del sistema de aprendizaje recomeindas?» «trabajalo autonomamente»; el dueño aprobó el plan de cinco cambios).
 
 ## Criteria

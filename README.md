@@ -5,15 +5,15 @@
 <!-- hero: Clawd, swamped with tasks, is struck by a cosmic bolt, becomes Aether, hands the work to three subagents and shows a brief -->
 <p align="center"><img src="assets/readme/mascot.gif" alt="Clawd, a pixel mascot, is swamped with tasks. A /aether command and a cosmic bolt turn it into a purple galaxy that hands the work to three subagents, shows a brief on a retro monitor, waits for a yes, merges and goes back to its desk" width="480"></p>
 
-A plugin for Claude Code that adds an opt-in **Aether mode**: an accountable orchestrator, the Lead, that turns the owner's intent into a reviewed spec and plan, builds it with a parallel swarm of agents and with the other coding plans the owner pays for, and reports in one brief.
+Aether adds an opt-in **Aether mode** to Claude Code, Antigravity CLI and Codex CLI. The Lead turns the owner's intent into a reviewed spec and plan, builds it and reports in one brief. The [host guide](docs/guide/hosts.md) compares the commands, approvals and live results.
 
 The Lead writes the owner's intent card and launches `/aether:design`, which runs the Writer and the Judge on their own until the spec, the plan and the tasks are approved. Then the Lead builds the plan itself, through delegate tasks, or with the swarm in parallel.
 
 Plain `claude` stays normal mode.
 
-<p align="center"><img src="https://img.shields.io/badge/version-1.1.3-blue" alt="version 1.1.3"> <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"> <img src="https://img.shields.io/badge/Claude_Code-2.1.294%2B-informational" alt="Claude Code 2.1.294 or later"></p>
+<p align="center"><img src="https://img.shields.io/badge/version-2.0.0-blue" alt="version 2.0.0"> <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"> <img src="https://img.shields.io/badge/Claude_Code-2.1.294%2B-informational" alt="Claude Code 2.1.294 or later"></p>
 
-Version 1.1.3 ([changelog](docs/changelog.md))
+Version 2.0.0 ([changelog](docs/changelog.md))
 
 ## Quick start
 
@@ -52,7 +52,7 @@ claude plugin install aether --marketplace DarkArty07/aether-plugin
 
 The line of Quick start runs this command and then `/aether:setup`. The setup checks what it can by itself (Claude Code, Node, git, Dynamic workflows, the harness CLIs you have), asks two questions, how `aeth` handles permissions and whether to send work to the other harnesses it found, and puts the short command `aeth` on your `PATH`. Run it again whenever you want to change those answers, and run `/aether:doctor` when something does not work. [Options](docs/guide/options.md#options) has the plugin's eight options and how to set them by hand.
 
-Aether also assembles for Antigravity CLI and Codex CLI from a clone of this repository: [Hosts](docs/guide/hosts.md) has the installers and what is verified on each.
+For Antigravity CLI or Codex CLI, use the [installers in the clone](docs/guide/hosts.md). Their launchers are `aeth-agy` and `aeth-codex`. The quick start above installs the Claude Code plugin.
 
 ## First start
 
@@ -74,6 +74,7 @@ Plain `claude` is the normal mode, and the plugin is dormant there, unless the r
 - [What Aether adds](docs/what-aether-adds.md): every command, agent and option it adds, point by point, and a cheat sheet ([en español](docs/es/que-agrega-aether.md)).
 - [Getting started](docs/getting-started.md): the install, the first start, and what the Lead does with your first request.
 - [Hosts](docs/guide/hosts.md): Claude Code, Antigravity CLI and Codex CLI, and the evidence for each capability.
+- [Specification index](specs/README.md) tracks delivery, later changes and tests for each feature.
 - [Purpose](docs/purpose.md): why Aether exists, the five goals of RADAR and the principles it follows.
 - [Methodology](docs/methodology.md): the roles, the three paths and the swarm, from your request to a merged result.
 - [Delegates](docs/guide/delegates.md): how independent levels select a model, when a rejected attempt needs a stronger pair and how to read the local evidence.

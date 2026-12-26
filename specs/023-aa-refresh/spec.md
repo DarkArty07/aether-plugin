@@ -1,5 +1,7 @@
 # Especificación: la tabla de modelos sigue las cifras nuevas de AA (0.28.0)
 
+**Implementada en 0.28.0.** La [038](../038-aa-pages-hydrogen/design.md) sustituyó el uso de la API por las páginas de los modelos.
+
 - **Intención:** [intent.md](intent.md)
 - **Plan:** [plan.md](plan.md); **tareas:** [tasks.md](tasks.md)
 

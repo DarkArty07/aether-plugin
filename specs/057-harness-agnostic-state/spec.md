@@ -1,7 +1,7 @@
 # Spec 057: estándar universal de estado multi-harness
 
 - **Date:** 2026-12-13
-- **Status:** Draft
+- **Status:** Implementada en 0.51.0. La [070](../070-paridad-lead/spec.md) evalúa el acceso entre CLI y la [074](../074-aether-2-monorepo/spec.md) reúne los adaptadores en un núcleo común.
 - **Intent:** `specs/057-harness-agnostic-state/intent.md`
 
 ## Criteria

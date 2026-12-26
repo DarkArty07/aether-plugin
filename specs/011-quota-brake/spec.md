@@ -1,7 +1,7 @@
 # El freno de la cuota de 5 horas y el trabajo que no se pierde
 
 - **Date:** 2026-10-21
-- **Status:** Draft
+- **Status:** Implementada en 0.16.0. La [041](../041-run-per-session/spec.md) separó las corridas por sesión.
 - **Intent:** [intent.md](intent.md), confirmada por el dueño el 2026-10-21: el Lead escribió de vuelta lo que entendía en puntos numerados (el freno, qué se detiene, cómo se retoma, cómo se apaga, el 95 % como opción, la ventana semanal y el guardado del trabajo de un workflow interrumpido) y el dueño respondió «Comienza a trabajar automáticamente en el freno». Una pregunta quedó sin respuesta (si las ramas de trabajo pueden subir a GitHub) y se tomó lo más seguro: la suposición S4 de la tarjeta, recogida abajo en Assumptions. Las mediciones de la sección 4 de la tarjeta (qué puede el mod, qué hace `aether-autonomy`, qué pasó en la 010) mandan sobre cualquier idea previa.
 
 ## Criteria

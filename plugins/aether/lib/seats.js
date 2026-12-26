@@ -8,6 +8,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
 const { git, repoPaths } = require('./git.js')
+const { host } = require('./host/index.js')
 const { killGroup, readJsonOrNull, readTextOrEmpty, removeWorktree } = require('./common.js')
 const run = require('./run.js')
 const lanes = require('./lanes.js')
@@ -36,23 +37,19 @@ const CONTINUATION_LINE = 'An earlier writer began this round. Its partial docum
 // What the next Examiner is told when its worktree already holds an earlier pair's tests. The design quotes this line.
 const EXAMINER_CONTINUATION_LINE = 'An earlier examiner began this exam. Its partial tests are in the worktree. They may be incomplete or wrong. Continue from them after checking them against the spec and the plan.'
 
-// The native pair each seat asks the points of: the Judge and the Examiner review as Opus high, the Writer
-// writes as Sonnet high.
+// Use the native model and effort of the design workflow for each seat, including the Judge the Writer reserves.
+const roles = host().workflowArgs?.('design')?.roles
 const REFERENCE = {
-  judge: { model: 'opus', effort: 'high' },
-  writer: { model: 'sonnet', effort: 'high' },
-  examiner: { model: 'opus', effort: 'high' },
-}
-
-// Each seat's native agent, with the model and effort its agent file sets, and that model's id.
-const NATIVE = {
-  judge: { agent: 'aether:judge', ...REFERENCE.judge, id: 'claude-opus-5-6' },
-  writer: { agent: 'aether:writer', ...REFERENCE.writer, id: 'claude-sonnet-5-6' },
-  examiner: { agent: 'aether:examiner', ...REFERENCE.examiner, id: 'claude-opus-5-6' },
+  judge: roles?.judge ?? { model: 'opus', effort: 'high' },
+  writer: roles?.writer ?? { model: 'sonnet', effort: 'high' },
+  examiner: roles?.examiner ?? { model: 'opus', effort: 'high' },
 }
 
 // The Claude Code model aliases an --author may give, with the ids lane models use for the same model.
 const ALIASES = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6' }
+const NATIVE = Object.fromEntries(Object.entries(REFERENCE).map(([seat, pair]) => [
+  seat, { agent: `aether:${seat}`, ...pair, id: ALIASES[pair.model] ?? pair.model },
+]))
 
 // What a Judge or Examiner round says when the only external pair left is the author's own family (issue 64).
 const SAME_FAMILY_NOTE = 'the same family that wrote the document judged it: no other external pair could'

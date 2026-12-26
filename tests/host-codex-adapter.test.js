@@ -57,6 +57,15 @@ test('the launcher opens a thread that names the skill of the Lead', () => {
   assert.match(r.stdout, /^codex -- .*aether-codex:using-aether/)
 })
 
+test('the Lead records the Codex manifest version and MCP accepts the routing options', (t) => {
+  const f = fixture(t)
+  hook(f, 'UserPromptSubmit', { prompt: '$aether-codex:using-aether estado' })
+  const marker = json(f.env.AETHER_DATA_DIR, 'sessions', 'codex-session.json')
+  assert.equal(marker.plugin, json(f.out, '.codex-plugin', 'plugin.json').version)
+  const keys = json(f.out, '.mcp.json').mcpServers.aether.env_vars
+  for (const name of ['AETHER_SUPERDELEGATION', 'AETHER_LANE_HARNESSES']) assert.ok(keys.includes(name))
+})
+
 test('a thread that is not of Aether gets nothing: every event answers {} and nothing is written', (t) => {
   const f = fixture(t)
   const events = [

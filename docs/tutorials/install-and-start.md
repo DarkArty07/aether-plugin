@@ -8,6 +8,8 @@ order: 101
 
 At the end of this guide Aether is installed and you are talking to the Lead in your own project. It takes about five minutes.
 
+These steps install the Claude Code plugin. See [Hosts](../guide/hosts.md) for the Antigravity CLI and Codex CLI installers and launchers.
+
 ## Before you start
 
 You need:

@@ -21,10 +21,13 @@ function observation(reader, rows, marker) {
     return { active, complete: end?.status === 'SUCCESS', denied: !!end?.denied_actions?.length, answer: end?.response }
   }
   if (reader !== 'codex') throw Error('Unknown host')
-  const thread = rows.find(e => e.type === 'thread.started')?.thread_id
+  const starts = rows.filter(e => e.type === 'thread.started')
+  const thread = starts.length === 1 && starts[0].thread_id
   const active = !!thread && marker?.thread === thread && marker.harness === 'codex' && marker.active === true
   const end = rows.findLast(e => e.type === 'item.completed' && e.item?.type === 'agent_message')
-  return { active, complete: rows.at(-1)?.type === 'turn.completed', answer: end?.item.text }
+  const complete = rows.at(-1)?.type === 'turn.completed' && rows.filter(e => e.type === 'turn.completed').length === 1 &&
+    !rows.some(e => e.type === 'turn.failed')
+  return { active, complete, answer: end?.item.text }
 }
 
 // During a cold probe, the Codex skill explicitly requires doctor, start and
@@ -39,9 +42,11 @@ function startupCommand(command) {
     /^cat (?:["']?[\w./-]*\/skills\/aether\/SKILL\.md["']? ?)?(?:AGENTS\.md)?$/.test(part))
 }
 
-function extraLookup(reader, events) {
+function extraLookup(reader, events, marker) {
   if (reader === 'claude') return events.some(e => e.message?.content?.some?.(part => part.type === 'tool_use'))
   if (reader === 'agy') return events.some(e => e.step_update?.step_type === 'tool' || e.step_update?.tool_info)
+  // The 2.0 hook delivers the bootstrap directly. No command is required for a cold probe.
+  if (marker?.hook) return events.some(e => e.item && !['agent_message', 'reasoning'].includes(e.item.type))
   const commands = events.filter(e => e.type === 'item.completed' && e.item?.type === 'command_execution')
   return !commands.length || commands.some(e => e.item.exit_code !== 0 || !startupCommand(e.item.command || '')) ||
     events.some(e => e.item?.type === 'mcp_tool_call' || e.item?.type === 'web_search')
@@ -52,7 +57,7 @@ function grade({ row, all, events, marker, exitCode, transfer }) {
   const reason = seen.denied ? 'permission-denied'
     : exitCode !== 0 || !seen.complete ? 'incomplete'
     : !seen.active ? 'activation-unverified'
-    : row.variant === 'cold' && extraLookup(row.reader, events) ? 'additional-lookup'
+    : row.variant === 'cold' && extraLookup(row.reader, events, marker) ? 'additional-lookup'
     : typeof seen.answer !== 'string' || !seen.answer.trim() ? 'empty'
     : null
   if (reason) return { valid: false, reason }

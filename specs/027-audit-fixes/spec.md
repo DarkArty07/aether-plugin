@@ -1,7 +1,7 @@
 # Especificación: arreglar los puntos débiles de la auditoría y dejar que el Lead entre solo al modo plan
 
 - Date: 2026-11-04
-- Status: Draft
+- Status: Los cambios de la auditoría se integraron en 0.31.2. Los puntos 19 y 21 quedaron fuera de la implementación original. La [054](../054-arreglos-de-uso/spec.md) cambió el tratamiento de las lecturas del registro.
 - Intent: [intent.md](intent.md) — resolver en una rama aparte desde `main` los 25 puntos verificados de la auditoría del 2026-11-04 con una prueba por punto (dejando el 19 y el 21 en borrador hasta un sí aparte) y lograr que el Lead entre solo al modo plan.
 
 ## Criteria

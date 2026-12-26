@@ -39,6 +39,22 @@ test('agy plugin validate --strict passes, when the CLI is here', (t) => {
   assert.equal(r.status, 0, r.stdout + r.stderr)
 })
 
+test('agy agent lists all roles launched with --agent, when the CLI is here', (t) => {
+  const home = tempDir(t, 'aether-agy-home-')
+  const app = path.join(home, '.gemini', 'antigravity-cli')
+  fs.mkdirSync(app, { recursive: true })
+  // Exercise agy's agent loader on the assembled files without installing a plugin or opening a session.
+  for (const dir of ['agents', 'scripts']) fs.symlinkSync(path.join(artifact(), dir), path.join(app, dir))
+  const r = spawnSync('agy', ['agent'], {
+    cwd: home, encoding: 'utf8', timeout: 15000,
+    env: { PATH: process.env.PATH, HOME: home, AGY_APP_DATA_DIR: app },
+  })
+  if (r.error?.code === 'ENOENT') return t.skip('agy is not installed')
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  const agents = r.stdout.split(/\s+/).filter((name) => name.startsWith('aether-'))
+  assert.deepEqual(agents.sort(), ROLES.filter((role) => role !== 'ops').map((role) => `aether-${role}`).sort())
+})
+
 test('every role has its agent with its tools and a hook that resolves from the folder of its JSON', () => {
   const out = artifact()
   for (const role of ROLES) {
@@ -51,6 +67,28 @@ test('every role has its agent with its tools and a hook that resolves from the 
     const commands = JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8'))).match(/node [^"]+/g)
     for (const command of commands) assert.ok(fs.existsSync(path.resolve(path.dirname(file), command.split(' ')[1])), `${file}: ${command}`)
   }
+})
+
+// agy --agent only lists main agents. A workflow worker starts its own CLI
+// session, even when that role is also available to the Lead as a subagent.
+test('each agy worker can start with --agent and keeps its own permissions', () => {
+  const out = artifact()
+  const { argvOf } = require(path.join(out, 'worker.js'))
+  const design = JSON.parse(read(out, 'config', 'agy.json')).design.roles
+  for (const role of [...Object.keys(design), 'implementer', 'supervisor', 'reviewer']) {
+    const argv = argvOf({ role, prompt: 'p' })
+    const name = argv[argv.indexOf('--agent') + 1]
+    const front = /^---\n([\s\S]*?)\n---\n/.exec(read(out, 'agents', `${role}.md`))[1]
+    assert.equal(/^name: (\S+)$/m.exec(front)[1], name)
+    assert.match(front, /^mainAgent: true$/m, name)
+    assert.match(front, /^subagent: true$/m, name)
+    const policy = ['writer', 'examiner', 'implementer'].includes(role) ? role : 'readonly'
+    assert.equal(/^hooks:\n  - (\S+)$/m.exec(front)[1], `../scripts/hooks/${policy}.json`, name)
+    assert.equal(argv.includes('--sandbox'), policy === 'readonly', name)
+    if (policy === 'readonly') assert.doesNotMatch(front, /^  - (?:write_file|edit_file)$/m, name)
+  }
+  // The engine runs ops itself, without a CLI session.
+  assert.match(read(out, 'agents', 'ops.md'), /^mainAgent: false$/m)
 })
 
 // Runs a hook as agy does: the command of its JSON, from the folder of that JSON.
@@ -77,6 +115,8 @@ test('the PreToolUse hooks answer in the form of agy: configuration, exam and re
   assert.equal(decision('readonly.json', run('rm -rf src')), 'deny')
   assert.equal(decision('implementer.json', write('specs/001-x/spec.md')), 'deny')
   assert.equal(decision('writer.json', write('specs/001-x/spec.md')), 'allow')
+  assert.equal(decision('writer.json', write('.gemini/antigravity-cli/settings.json')), 'deny')
+  assert.equal(decision('examiner.json', write('.aether/exam/check.js')), 'allow')
   assert.equal(decision('examiner.json', write('src/a.js')), 'deny')
 })
 
@@ -88,7 +128,7 @@ test('a session without Aether has no effect: no hook of the plugin itself, and 
   const rpc = [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, { jsonrpc: '2.0', id: 2, method: 'tools/list' }]
   const r = spawnSync(process.execPath, [path.join(f.out, 'scripts', 'mcp-server.js')], { cwd: f.repo.dir, env: f.env, encoding: 'utf8', input: `${rpc.map((m) => JSON.stringify(m)).join('\n')}\n`, timeout: 20000 })
   const [init, list] = r.stdout.trim().split('\n').map(JSON.parse)
-  assert.equal(init.result.serverInfo.version, '2.0.0')
+  assert.equal(init.result.serverInfo.version, '2.0.1')
   assert.ok(list.result.tools.some((tool) => tool.name === 'aether_delegate'))
   assert.equal(walk(f.scratch).length + walk(f.repo.dir).length, before)
 })
@@ -102,7 +142,7 @@ test('the port finds the session of agy and the version of the artifact', () => 
   assert.equal(port.sessionId({}, { conversationId: 'h-1' }), 'h-1')
   assert.ok(port.externalHarnesses().includes('claude') && !port.externalHarnesses().includes('agy'))
   const { manifestFile } = require(path.join(out, 'lib', 'host', 'paths.js'))
-  assert.equal(JSON.parse(fs.readFileSync(manifestFile(out), 'utf8')).version, '2.0.0')
+  assert.equal(JSON.parse(fs.readFileSync(manifestFile(out), 'utf8')).version, '2.0.1')
 })
 
 test('memory and lessons written from agy are read by the bins of Claude', async (t) => {
@@ -176,6 +216,22 @@ test('the worker calls agy with the role\'s agent, the exact model and only flag
   const answer = await run({ role: 'judge', tier: 'opus', effort: 'high', schema: { type: 'object', required: ['ok'] }, prompt: 'judge it', cwd: f.repo.dir })
   assert.deepEqual(answer.result, { ok: true })
   assert.equal(agy.calls().length, 1)
+})
+
+test('the agy plan Writer returns the text of the complexity table even when it produced a list of rows', () => {
+  const { writerResult } = require(path.join(artifact(), 'worker.js'))
+  const schema = { properties: { plan: { type: 'string' }, complexity: { type: 'string' } } }
+  const answer = { plan: 'plan.md', assumptions: ['one'], questions: [], commit: 'abc', complexity: [] }
+  assert.deepEqual(writerResult('writer', schema, answer), { ...answer, complexity: '' })
+  const rows = { ...answer, complexity: ['one R1', 'two R2'] }
+  assert.deepEqual(writerResult('writer', schema, JSON.stringify(rows)), { ...rows, complexity: 'one R1\ntwo R2' })
+  assert.deepEqual(answer.complexity, [])
+  assert.equal(writerResult('judge', schema, answer), answer)
+  assert.equal(writerResult('writer', {}, answer), answer)
+  for (const complexity of [[{ invalid: true }], ['one', 2], 'one', null]) {
+    const original = { ...answer, complexity }
+    assert.equal(writerResult('writer', schema, original), original)
+  }
 })
 
 // The closing report's command names the session by the variable this host's shell sets, never the one of another.

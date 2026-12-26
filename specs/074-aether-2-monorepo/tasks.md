@@ -20,30 +20,32 @@
 
 ## Checklist
 
+Las marcas identifican entregas integradas en `main`. El [registro por fase](plan.md#9-fases-integradas) vincula cada tarea con su commit y sus pruebas. La [verificación con modelos reales](../../docs/guide/hosts.md#evidence-matrix) se acredita por anfitrión y capacidad.
+
 F0: red de seguridad
-- [ ] T001 [P] [US5] Trazas de oro de Claude en `tests/golden-claude.test.js` → Task 1
-- [ ] T002 [P] [US5] Arnés y CLIs falsas en `tests/hosts/` → Task 2
+- [x] T001 [P] [US5] Trazas de oro de Claude en `tests/golden-claude.test.js` → Task 1
+- [x] T002 [P] [US5] Arnés y CLIs falsas en `tests/hosts/` → Task 2
 
 F1: frontera y ensamblado
-- [ ] T003 [US2] Puerto de anfitrión en `plugins/aether/lib/host/` → Task 3
-- [ ] T004 [US4] Ensamblador y validación en `scripts/assemble.js` → Task 4
+- [x] T003 [US2] Puerto de anfitrión en `plugins/aether/lib/host/` → Task 3
+- [x] T004 [US4] Ensamblador y validación en `scripts/assemble.js` → Task 4
 
 F2: motor y aprobación
-- [ ] T005 [US1] Recibo de aprobación en `plugins/aether/lib/approval.js` → Task 6
-- [ ] T006 [US2] Motor `aether-flow` en `hosts/shared/flow/` → Task 5
+- [x] T005 [US1] Recibo de aprobación en `plugins/aether/lib/approval.js` → Task 6
+- [x] T006 [US2] Motor `aether-flow` en `hosts/shared/flow/` → Task 5
 
 F3: agy
-- [ ] T007 [P] [US4] Adaptador en `hosts/agy/` → Task 7
-- [ ] T008 [US3] Delegados, superdelegación y escalera de agy → Task 8
-- [ ] T009 [US1] Diseño, revisión final y corrida autónoma de agy → Task 9
+- [x] T007 [P] [US4] Adaptador en `hosts/agy/` → Task 7
+- [x] T008 [US3] Delegados, superdelegación y escalera de agy → Task 8
+- [x] T009 [US1] Diseño, revisión final y corrida autónoma de agy → Task 9
 
 F4: Codex
-- [ ] T010 [P] [US4] Adaptador en `hosts/codex/` → Task 10
-- [ ] T011 [US2] Ruta de diseño y guard de Codex → Task 11
+- [x] T010 [P] [US4] Adaptador en `hosts/codex/` → Task 10
+- [x] T011 [US2] Ruta de diseño y guard de Codex → Task 11
 
 F5 y F6
-- [ ] T012 [US5] `lead-eval` multianfitrión en `scripts/lead-eval/` → Task 12
-- [ ] T013 [US4] Instaladores, documentos y versiones → Task 13
+- [x] T012 [US5] `lead-eval` multianfitrión en `scripts/lead-eval/` → Task 12
+- [x] T013 [US4] Instaladores, documentos y versiones → Task 13
 
 ### Task 1: Trazas de oro de Claude
 **Aether:**
@@ -221,7 +223,7 @@ F5 y F6
 - D2, D4, D6 repetidos sobre este artefacto con `codex` falso.
 - `aether-report --spend` sobre un rollout de muestra.
 
-**Acceptance:** `node --test tests/host-codex-adapter.test.js` pasa. Antes de empezar, el estado de los cambios sin commit de `aether-codex` está resuelto (plan.md §12).
+**Acceptance:** `node --test tests/host-codex-adapter.test.js` pasa. El [registro de origen](port-ledger-codex.md) identifica la revisión usada y el tratamiento de los cambios sin commit.
 
 ### Task 11: Ruta de diseño y guard de Codex
 **Aether:**

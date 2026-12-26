@@ -1,5 +1,13 @@
 # 070 · Criterios de paridad
 
+**Evaluación histórica del 22 de diciembre de 2026.** El [informe](informe.md) compara Aether 1.1.0 en Claude con los complementos de agy y Codex anteriores al monorepo. Los controles de almacenamiento se incorporaron a 1.1.1. La [074](../074-aether-2-monorepo/spec.md) integra los tres anfitriones y mantiene su propia [matriz de evidencia](../../docs/guide/hosts.md#evidence-matrix).
+
+## Comprobación del núcleo compartido
+
+El 26 de diciembre de 2026 se repitió R1 sin modelos en el árbol de trabajo basado en `7c3ef37`. El [auditor](../../scripts/lead-parity/audit.js) leyó los módulos de `plugins/aether/` y de los artefactos 2.0.0 de agy y Codex, ensamblados en directorios temporales. Pasaron **162 de 162 comprobaciones**. Cada uno de los tres escritores se cruzó con los tres lectores en el checkout principal y en un worktree vinculado, con nueve propiedades por cruce.
+
+La [guía de reproducción](../../scripts/lead-parity/README.md) separa la comprobación local de las sesiones reales. R1 verifica lo que los módulos pueden leer. Para evaluar qué llega al Lead al arrancar, qué aplica y qué puede escribir desde la CLI hacen falta las pruebas de R2 a R6 con cada versión.
+
 ## Requisitos
 
 - **R1. Almacenamiento.** Cruzar cada núcleo escritor con cada núcleo lector en el checkout principal y en un worktree vinculado. Verificar clave y ruta del proyecto, propietario, memoria, nota, alcance de la lección, historial, confianza, directorio compartido y aislamiento frente a un segundo repositorio. Clave y ruta forman una única comprobación.

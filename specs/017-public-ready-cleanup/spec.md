@@ -1,7 +1,7 @@
 # Dejar el proyecto limpio y coherente antes de hacerlo público
 
 - **Date:** 2026-10-26
-- **Status:** Draft
+- **Status:** Implementada en 0.22.0. La [referencia de componentes](../../docs/reference/components.md) recoge la estructura actual.
 - **Intent:** [intent.md](intent.md)
 
 ## Criteria

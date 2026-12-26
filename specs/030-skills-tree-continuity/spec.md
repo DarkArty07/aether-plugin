@@ -1,7 +1,7 @@
 # Especificación: soporte formal de skills, un árbol de archivos ordenado y continuidad entre sesiones
 
 - **Date:** 2026-11-07
-- **Status:** Draft
+- **Status:** Implementada en 0.35.0. Las [ubicaciones compartidas](../057-harness-agnostic-state/spec.md) y la [memoria del proyecto](../059-shared-memory/spec.md) actualizan el diseño inicial.
 - **Intent:** [intent.md](intent.md), confirmada por el dueño el 2026-11-07 («me agrada todo, todo se queda. haz un plan», «y trabaja autonamemte»). Los hechos en que se apoya, con su fuente, están en [research.md](research.md). Issue #125; esta feature también corrige el #186.
 
 La feature es una sola, con cuatro historias de usuario en orden de prioridad. Cada una se puede construir y probar sola, en este orden, y cada una deja el producto utilizable aunque las siguientes no se hagan:

@@ -1,7 +1,7 @@
 # Spec 047: el Lead con otro modelo, sin perder los servicios de Anthropic
 
 - **Date:** 2026-12-01
-- **Status:** Draft
+- **Status:** Implementada en aether-ext 0.1.0. Es un plugin de Claude Code. La [055](../055-ext-compact-recap/design.md) sustituyó R16 y la [067](../067-ext-astra/spec.md) amplió el protocolo.
 - **Intent:** `specs/047-lead-other-model/intent.md` (tarjeta del dueño, 2026-12-01: «vamos con arntrpic, trbajalo enun worktree porque esta trbajando otra seion»).
 
 ## Criteria

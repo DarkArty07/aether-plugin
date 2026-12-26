@@ -1,7 +1,7 @@
 # Spec 041: una corrida autónoma por sesión
 
 - **Date:** 2026-11-16
-- **Status:** Draft
+- **Status:** Implementada en 0.45.0. Las mejoras de [fiabilidad de sesión](../072-session-reliability/spec.md) afinan la atribución del gasto.
 - **Intent:** `specs/041-run-per-session/intent.md` (tarjeta del issue #262; el dueño aprobó dos veces, el 2026-11-16, el plan de esta corrida con el supuesto «#262 se arregla con una corrida por sesión, cada una con sus topes y su diario, en vez de una por proyecto»).
 
 ## Criteria

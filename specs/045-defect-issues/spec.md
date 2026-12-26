@@ -1,7 +1,7 @@
 # Spec 045: los cinco issues de fallos (#318, #317, #316, #314 y #302)
 
 - **Date:** 2026-11-17
-- **Status:** Draft
+- **Status:** Implementada en 0.48.0. La [046](../046-skill-topics-from-card/design.md) complementó la búsqueda por tarjeta y la [060](../060-busqueda-skills/spec.md) amplió la revisión automática.
 - **Intent:** `specs/045-defect-issues/intent.md` (tarjeta de los issues #318, #317, #316, #314 y #302, con la evidencia de cada issue en `specs/045-defect-issues/evidence/issue-<número>.md`; el dueño aprobó el plan en la rama `fix/issues-fallos`, creada desde `feat/codex-gpt-6-2`, sin subir a `main`, sin `push` y sin sacar versión).
 
 ## Criteria

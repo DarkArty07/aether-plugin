@@ -1,7 +1,7 @@
 # Especificación: corregir cómo se comporta el Lead
 
 - Date: 2026-11-09
-- Status: Draft
+- Status: Implementada en 0.36.0. La [064](../064-lead-orchestration/spec.md) evaluó los umbrales y conservó la política de enrutamiento.
 - Intent: [intent.md](intent.md) — dejar de pedirle memoria al Lead pasando al sistema lo que hoy depende de que se acuerde o se mida a sí mismo (el aviso de tareas sin veredicto, el rechazo por topes, el plan obligatorio en modo plan para abrir una corrida en sesión interactiva y el número contable con aviso de ciclo propio), hacer que las partes de las reglas se entiendan en cualquier orden y pesen menos moviendo «Designing» y «Models» a dos skills nuevas, y alinear con el código las frases de #204 y #214, sin ningún comportamiento nuevo más, confirmado por el dueño el 2026-11-09 («vas a corregir como se comprota el lead autnoamente, hazme la propuesta y el plan. Lo demas ya vere», «si lo que dijiste esta bien, basicmaente le quiero dar higieien al comportamiento del lead a los prompts etc catalgoar y ñistar comportamientos esperados por si alguno no se cumple por ingeneiria de prompts y buscar sobreingenieria en los procesos de delegacion que se poueden optimziar para buscar un mejor radar»).
 
 ## Criteria

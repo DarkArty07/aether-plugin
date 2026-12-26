@@ -1,7 +1,7 @@
 # Spec 058: política universal de aprendizaje y registro de errores
 
 - **Date:** 2026-12-14
-- **Status:** Draft
+- **Status:** Implementada en 0.51.0. La [066](../066-aprendizaje-por-causa/spec.md) cuenta trabajos independientes y la [073](../073-resume-and-lessons/spec.md) conserva el historial entre anfitriones.
 - **Intent:** `specs/058-learning-and-errors/intent.md`
 
 ## Criteria

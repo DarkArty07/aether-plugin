@@ -3,13 +3,14 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { observation } = require('../lead-parity/grade')
+const { codexMarker } = require('../lead-parity/codex')
 const { assessCase } = require('../lead-eval/cases')
 const { fixtures } = require('../lead-eval/fixtures')
 const { parseTrace } = require('../lead-eval/trace')
 const { grade } = require('../lead-eval/grade')
 const { functionalOf } = require('../lead-eval/runner')
 const { usageOf, count } = require('./metrics')
-const { hash, word, json, scenario, closing } = require('./plan')
+const { hash, word, scenario, closing } = require('./plan')
 
 function safeFile(base, name) {
   const file = path.join(base, name)
@@ -242,9 +243,8 @@ function observe(host, rows, world) {
     result = rows.findLast(e => e.type === 'turn.completed')
     effort = result?.effort ?? init[0]?.effort
     if (typeof thread === 'string' && /^[\w-]{1,128}$/.test(thread)) {
-      const file = safeFile(world.cwd, '.aether/codex/sessions/' + thread + '.json')
-      if (file) marker = json(file)
-      if (marker && (marker.worktree !== world.cwd || marker.shared !== world.env.AETHER_SHARED_DIR)) bound = false
+      marker = codexMarker(thread, world)
+      if (marker?.bound === false) bound = false
       meta = codexMeta(world.env.CODEX_HOME, thread)
       model = meta.model ?? result?.model ?? init[0]?.model
       effort ??= meta.effort

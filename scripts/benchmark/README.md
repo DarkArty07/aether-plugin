@@ -1,6 +1,6 @@
 # Aether Benchmark
 
-**Versión 0.4.3 · 22 de diciembre de 2026.** El número identifica al evaluador. Los paquetes de cada harness y la versión de sus CLI se registran por separado.
+**Versión 0.4.4 · 26 de diciembre de 2026.** El número identifica al evaluador. Los paquetes de cada harness y la versión de sus CLI se registran por separado.
 
 Compara un encargo nativo y otro con Aether dentro de Claude Code, Antigravity CLI y Codex. El resultado principal refleja cuánto cambian las entregas, el tiempo de espera y el esfuerzo del usuario al activar el plugin. Los contratos de memoria, inactividad y enjambre se comprueban por separado.
 
@@ -18,10 +18,15 @@ node scripts/benchmark.js plan --size pilot --rounds 2
 node --test tests/benchmark*.test.js tests/lead-parity.test.js
 ```
 
-Con los dos proyectos locales de confianza como hermanos de este repositorio se pueden comprobar 162 propiedades de los almacenes, 15 casos del tarifario y 15 propiedades de las lecciones. El segundo comando reproduce los conteos de la certificación histórica, sin abrir modelos ni conversaciones.
+Para comparar los tres anfitriones, ensambla los paquetes de Aether 2.0 con `npm run assemble`. El evaluador usa `plugins/aether`, `dist/agy` y `dist/codex`. La opción `--ports` comprueba 162 propiedades de los almacenes, 15 casos del tarifario y 15 propiedades de las lecciones.
 
 ```sh
 node scripts/benchmark.js check --ports
+```
+
+El comando `replay` reproduce los conteos de la certificación 070 cuando dispones de su evidencia original. Solo acredita las versiones evaluadas en esa campaña.
+
+```sh
 node scripts/benchmark.js replay --evidence /ruta/a/070/evidencia
 ```
 
@@ -61,7 +66,9 @@ node scripts/benchmark.js doctor --profiles "$lab/profiles"
 
 `profiles` crea un árbol nuevo con una carpeta HOME por combinación de `claude`, `agy` y `codex` con `native` y `aether`. La opción explícita `--install-local` registra las copias locales de AGY y Codex solo en sus perfiles de Aether. Para otras rutas se admiten `--claude DIR`, `--agy DIR` y `--codex DIR`. Claude utiliza el árbol seleccionado al arrancar. El verificador compara las huellas de los paquetes con las copias instaladas y detecta instalaciones conocidas en los controles. Verifica CLI y archivos, sin confirmar autenticación ni activación real.
 
-Si el servidor de memoria de Codex requiere `aeth-codex`, se verifica el lanzador del mismo repositorio de origen. La huella queda junto a la del plugin. Solo el perfil con instalación recibe un enlace temporal en su PATH. El control nativo y el directorio de ejecutables del usuario permanecen intactos.
+En Codex 2.0 el propio paquete contiene el marketplace y el servidor MCP. Confirma los hooks del paquete en el perfil de laboratorio de Aether antes de medir. El evaluador invoca `$aether-codex:using-aether` y contrasta el identificador de hilo, el proyecto, la versión y la huella de las instrucciones con los registros de activación del hook. Una sesión sin marca queda sin acreditar.
+
+También se admiten paquetes antiguos con el núcleo en `core/`, la skill `$aether-codex:aether` y la marca en el proyecto. Si el servidor de memoria de Codex requiere `aeth-codex`, se verifica el lanzador del mismo repositorio de origen. La huella queda junto a la del plugin. Solo el perfil con instalación recibe un enlace temporal en su PATH. El control nativo y el directorio de ejecutables del usuario permanecen intactos.
 
 Para sesiones reales, cada perfil necesita su propia sesión autorizada de la CLI. El laboratorio empieza vacío. Usa perfiles de prueba equivalentes con la misma cuenta por pareja y sin instrucciones, plugins o memoria ajenos. Los perfiles pueden guardar credenciales y trazas de la CLI. Consérvalos en privado y fuera del árbol de resultados. El benchmark limita las variables heredadas y usa datos de Aether y repositorios desechables. No proporciona una máquina virtual. Usa únicamente paquetes y escenarios de confianza.
 
@@ -249,6 +256,7 @@ Cada contrato necesita un directorio nuevo. El informe exige evidencia completa 
 
 ## Cambios del evaluador
 
+- **0.4.4** usa los paquetes ensamblados del monorepositorio para AGY y Codex y reconoce las marcas de activación y la revisión final de Codex 2.0. Conserva la lectura de los perfiles anteriores.
 - **0.4.3** permite verificar las tres instalaciones mediante `check --ports --claude DIR --agy DIR --codex DIR`. Una ruta incorrecta produce un error.
 - **0.4.2** añade 15 comprobaciones en `check --ports`. Una lección mantiene el identificador al mover la línea o reordenar el alcance, distingue códigos HTTP y puertos distintos y conserva la misma identidad en los tres núcleos. Se registra cada fallo en `failures`.
 - **0.4.1** verifica en cada núcleo los alias de Claude, los cargos con y sin caché para 5.6 y 5.5 y el tratamiento de un modelo sin precio. Véase [#422](https://github.com/DarkArty07/aether-plugin/issues/422).

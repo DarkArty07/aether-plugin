@@ -85,17 +85,9 @@ test('compile uses the session and the stop from its env argument, not from proc
   const projDir = path.join(configDir, 'projects', 'proj-env')
   fs.mkdirSync(projDir, { recursive: true })
   const t0 = Date.now() - 2 * 3600 * 1000
-  fs.writeFileSync(
-    path.join(projDir, 'A.jsonl'),
-    JSON.stringify({
-      type: 'user',
-      isSidechain: false,
-      origin: { kind: 'human' },
-      entrypoint: 'sdk-cli',
-      timestamp: new Date(t0).toISOString(),
-      message: { role: 'user', content: 'work unattended for 1 hour' },
-    }) + '\n',
-  )
+  const { human, planApproval } = require('./run-session-fixture.js')
+  const transcript = path.join(projDir, 'A.jsonl')
+  fs.writeFileSync(transcript, human('work unattended for 1 hour', new Date(t0 - 1000).toISOString()) + '\n' + planApproval(t0))
   markSession(dataA, 'A', 1000, { repo: repo.dir, claude: null })
   const started = autonomy.start(repo.dir, { quote: 'work unattended for 1 hour', session: 'A', hours: 1, usd: 5 }, { configDir, dataDir: dataA, now: t0 })
   assert.equal(started.ok, true)

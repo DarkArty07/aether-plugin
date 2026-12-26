@@ -10,6 +10,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { isObject } = require('./common.js')
 const configLib = require('./config.js')
+const { designArgs } = require('../flow/design-args.js')
 const runLib = require('./run.js')
 const sessionLib = require('./session.js')
 const delegateTask = require('./delegate-task.js')
@@ -598,7 +599,7 @@ function handleFlow(args, { env, cwd, pluginRoot }) {
   const binDir = path.join(pluginRoot, 'bin')
   if (name === 'design') {
     if (args.feature && !flowArgs.repoRoot) {
-      const built = runBin(binDir, 'aether-plan', ['design-args', args.feature], { cwd, env: flowEnv })
+      const built = handlePlan({ action: 'design-args', feature: args.feature, session: known }, { cwd, env: flowEnv, pluginRoot })
       if (built.ok === false) return built
       flowArgs = { ...built, ...flowArgs }
     }
@@ -623,13 +624,14 @@ function handlePlan(args, { env, cwd, pluginRoot }) {
   const extra = Array.isArray(args.args) ? args.args : []
   const resolvedSession = resolveSession(args, env)
   const planEnv = resolvedSession && resolvedSession !== 'mcp-session'
-    ? { ...env, ANTIGRAVITY_CONVERSATION_ID: env.ANTIGRAVITY_CONVERSATION_ID || resolvedSession }
+    ? { ...env, CODEX_THREAD_ID: env.CODEX_THREAD_ID || resolvedSession }
     : env
   if (action === 'next-spec') return runBin(binDir, 'aether-plan', ['next-spec', ...extra], { cwd, env: planEnv })
   if (action === 'design-args') {
     const argv = ['design-args']
     if (args.feature) argv.push(args.feature)
-    return runBin(binDir, 'aether-plan', [...argv, ...extra], { cwd, env: planEnv })
+    const built = runBin(binDir, 'aether-plan', [...argv, ...extra], { cwd, env: planEnv })
+    return designArgs(built, configLib.loadConfig({ env: planEnv }))
   }
   if (action === 'check' || action === 'compile') {
     const targetPlan = args.planPath || args.file

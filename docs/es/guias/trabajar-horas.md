@@ -8,6 +8,8 @@ order: 205
 
 Al final de esta guía el Lead habrá trabajado en una tarea por su cuenta, y tendrás un brief para leer cuando se detenga. Prepararlo toma unos cinco minutos. La corrida dura lo que dure el trabajo, hasta sus topes.
 
+Estos pasos usan la página de plan de Claude Code interactivo. En agy y Codex, revisa la propuesta y responde con el código exacto en la misma conversación. El [proceso de aprobación](../../guide/autonomy.md#approving-the-plan) también explica qué ocurre con Claude sin interfaz.
+
 ## Antes de empezar
 
 - Aether está instalado y `aeth` lo abre. Si no, empieza por [Instalar y arrancar](instalar-y-arrancar.md).

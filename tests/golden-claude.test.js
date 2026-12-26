@@ -211,9 +211,14 @@ function hookEnv(t) {
 function sessionStart(t, input) {
   const repo = makeRepo(t)
   const { home, data, env } = hookEnv(t)
-  const normalize = normalizer([[repo.dir, '<REPO>'], [home, '<HOME>'], [data, '<DATA>'], [PLUGIN, '<PLUGIN>'], [path.basename(repo.dir), '<REPONAME>']])
+  // The bootstrap accounts for the path's length when choosing section breaks.
+  // Give the part commands a stable path before splitting, even in a short checkout.
+  const partRoot = 'golden-plugin-root'
+  fs.symlinkSync(PLUGIN, path.join(repo.dir, partRoot), 'dir')
+  const normalize = normalizer([[repo.dir, '<REPO>'], [home, '<HOME>'], [data, '<DATA>'], [PLUGIN, '<PLUGIN>'], [partRoot, '<PLUGIN>'], [path.basename(repo.dir), '<REPONAME>']])
   return SESSION_COMMANDS.map((args) => {
-    const r = runSessionStart(repo.dir, env, input, args)
+    const commandEnv = args[0] === '--part' ? { ...env, CLAUDE_PLUGIN_ROOT: partRoot } : env
+    const r = runSessionStart(repo.dir, commandEnv, input, args)
     const stdout = normalize(r.stdout)
     return { args, status: r.status, stdoutSha: stdout === '' ? '' : sha(stdout), length: stdout.length }
   })

@@ -1,7 +1,7 @@
 # Estabilizar Aether 1.0.0 para Claude Code
 
 - Date: 2026-12-20
-- Status: Draft
+- Status: Publicada en 1.0.0. El [informe de cierre](../../docs/handoff/2026-12-21-aether-1.0.0.md) distingue las verificaciones de la versión y los riesgos pendientes. La [074](../074-aether-2-monorepo/spec.md) aborda la integración de los demás anfitriones.
 - Intent: `specs/068-estabilizacion-1-0/intent.md`. Palabras del dueño: «Trabaja autonomamente para lanzar la 1.0.0»; «Quieor dejar de usar claude code como harness pricnipal y migrar a codex.»; «no quiero estar porteando hacia multiharness en minors. Por eso me gustaria hacerlo solo en majors para evitar estar trabjando demas.»
 
 ## Criteria

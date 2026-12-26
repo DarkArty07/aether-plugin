@@ -1,7 +1,7 @@
 # Spec 059: memoria compartida multi-harness (~/.aether/memory y aether-memory)
 
 - **Date:** 2026-12-14
-- **Status:** Draft
+- **Status:** Implementada en 0.52.0. Véanse la [evaluación de transferencia](../070-paridad-lead/spec.md) y la [matriz de anfitriones](../../docs/guide/hosts.md#evidence-matrix).
 - **Intent:** `specs/059-shared-memory/intent.md`
 
 ## Criteria

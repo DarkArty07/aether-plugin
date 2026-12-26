@@ -1,7 +1,8 @@
 # aether:design: el Lead entrega la intención y el diseño corre solo
 
 - Date: 2026-10-15
-- Status: Aprobada por el Juez el 2026-10-15 (revisión 2, tras el `revise` de la revisión 1). La revisión 3 aplica sus tres hallazgos menores (R2, R11 y la clase de la etiqueta), y el Juez los revisa junto con el plan.
+- Status: Implementada en 0.11.0. La [074](../074-aether-2-monorepo/spec.md) reutiliza el flujo en Antigravity y Codex mediante el [motor compartido](../../hosts/shared/flow/).
+- Revisión original. Aprobada por el Juez el 2026-10-15 (revisión 2, tras el `revise` de la revisión 1). La revisión 3 aplica sus tres hallazgos menores (R2, R11 y la clase de la etiqueta), y el Juez los revisa junto con el plan.
 - Intent: que el Lead deje de conducir el diseño. Que entregue la intención del dueño y que el diseño corra solo hasta el plan aprobado, como ya corre la construcción en `aether:run`, sin que vuelva la sobreingeniería. Sale en la versión siguiente. En palabras del dueño (2026-10-15):
   - «el agente principal se sautraba porque tneia que hacer todo entender al usuario orquestar saber que agente entra en cada cosa, y en la arqueictura te doy el trbajao organizate me ocurria que el swarm hacia sobreingnieria»
   - «mi idea original era el lead pasa la tarea el swarm se orgnaiza con supervisor designer judge etc etc. Pero no se si eso haria sobreingienria d eneuvo, lo que quiero es descargar al lead para evitar que falle, acutlmaente no ha fallado pero por experiencia ya me paso antes que el lead tenia tantas responsabilidades que incumnplia algunas»

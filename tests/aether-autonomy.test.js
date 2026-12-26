@@ -12,7 +12,7 @@ const MERGE = 'apruebo merge a main en todas las futuras ocasiones'
 const HOURS = 'trabaja por horas y no cuentes conmigo hasta acabar'
 const REVOKE = 'ya no fusiones a main sin preguntarme'
 const USAGE =
-  'usage: aether-autonomy grant --class <class> --quote <text> [--session <id>] [--scope repo|session] | revoke --class <class> --quote <text> [--session <id>] [--all] | check <class> [--session <id>] | list | start --quote <text> [--session <id>] [--hours N] [--usd N] | extend --hours N --usd N|unlimited --quote <text> [--session <id>] | spend <usd> --source <label> [--session <id>] | status [<id>] [--session <id>] | end [<id>] --outcome done|ceiling|incomplete [--session <id>] | continue <id> [--session <id>] | brake-settings [--session <id>] | brake-off --quote <text> [--session <id>] | brake-crossing --kind five_hour|seven_day --percent <n> --resets-at <iso> --threshold <n> --notify sent|failed [--notify-reason <text>] [--session <id>] | quota-saved --from <saved.json> | quota-brake [--session <id>] [--run <swarmRunId>]… (does not stop workflows or lane calls) | beat --session <id> | quarantine grants|run <id> | trust --author <autor> --quote <texto> [--session <id>] [--remove]'
+  'usage: aether-autonomy grant --class <class> --quote <text> [--session <id>] [--scope repo|session] | revoke --class <class> --quote <text> [--session <id>] [--all] | check <class> [--session <id>] | list | propose <file> [--session <id>] | approve --proposal P-XXXXXX --quote <text> [--session <id>] | start --quote <text> [--session <id>] [--hours N] [--usd N] | start --proposal P-XXXXXX --quote <text> [--session <id>] | extend --hours N --usd N|unlimited --quote <text> [--session <id>] | spend <usd> --source <label> [--session <id>] | status [<id>] [--session <id>] | end [<id>] --outcome done|ceiling|incomplete [--session <id>] | continue <id> [--session <id>] | brake-settings [--session <id>] | brake-off --quote <text> [--session <id>] | brake-crossing --kind five_hour|seven_day --percent <n> --resets-at <iso> --threshold <n> --notify sent|failed [--notify-reason <text>] [--session <id>] | quota-saved --from <saved.json> | quota-brake [--session <id>] [--run <swarmRunId>]… (does not stop workflows or lane calls) | beat --session <id> | quarantine grants|run <id> | trust --author <autor> --quote <texto> [--session <id>] [--remove]'
 
 const human = (text, time, extra = {}) =>
   JSON.stringify({ type: 'user', isSidechain: false, origin: { kind: 'human' }, entrypoint: 'sdk-cli', timestamp: time, message: { role: 'user', content: text }, ...extra })
@@ -189,13 +189,14 @@ test('bin refuses an interactive Lead session without an approved plan', (t) => 
   assert.match(result.json.reason, /plan mode/i)
 })
 
-test('bin opens a run for a headless Lead session without an approved plan', (t) => {
+test('#434: a headless Lead cannot open a run with just the initial request for hours', (t) => {
   const { repo, cli } = setup(t)
   const data = tempDir(t, 'aether-data-')
   require('../plugins/aether/lib/session.js').markSession(data, SESSION, 1000, { repo: repo.dir, claude: null })
   const result = cli(['start', '--quote', HOURS], repo.dir, { AETHER_DATA_DIR: data })
-  assert.equal(result.status, 0, result.stdout + result.stderr)
-  assert.ok(result.json.started.id)
+  assert.equal(result.status, 2, result.stdout + result.stderr)
+  assert.match(result.json.reason, /aether-autonomy propose/)
+  assert.deepEqual(cli(['status']).json, { open: false })
 })
 
 test('start with words the owner did not write exits 2 and opens no run', (t) => {

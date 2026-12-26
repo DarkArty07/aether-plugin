@@ -34,12 +34,14 @@ const { repoPaths } = require('./git.js')
 const { ensureExcluded, dataDir, sharedDir, isRunId, assertRunId, runDir, launchEndFile } = require('./run.js')
 const autonomy = require('./autonomy.js')
 const approval = require('./approval.js')
+const { host } = require('./host/index.js')
+const { isAetherSession, releasePlanHold } = require('./session.js')
 const { stopAll } = require('./delegate-run.js')
 
 const WT_BIN = path.join(__dirname, '..', 'bin', 'aether-wt')
 
 const USAGE =
-  'usage: aether-autonomy grant --class <class> --quote <text> [--session <id>] [--scope repo|session] | revoke --class <class> --quote <text> [--session <id>] [--all] | check <class> [--session <id>] | list | start --quote <text> [--session <id>] [--hours N] [--usd N] | extend --hours N --usd N|unlimited --quote <text> [--session <id>] | spend <usd> --source <label> [--session <id>] | status [<id>] [--session <id>] | end [<id>] --outcome done|ceiling|incomplete [--session <id>] | continue <id> [--session <id>] | brake-settings [--session <id>] | brake-off --quote <text> [--session <id>] | brake-crossing --kind five_hour|seven_day --percent <n> --resets-at <iso> --threshold <n> --notify sent|failed [--notify-reason <text>] [--session <id>] | quota-saved --from <saved.json> | quota-brake [--session <id>] [--run <swarmRunId>]… (does not stop workflows or lane calls) | beat --session <id> | quarantine grants|run <id> | trust --author <autor> --quote <texto> [--session <id>] [--remove]'
+  'usage: aether-autonomy grant --class <class> --quote <text> [--session <id>] [--scope repo|session] | revoke --class <class> --quote <text> [--session <id>] [--all] | check <class> [--session <id>] | list | propose <file> [--session <id>] | approve --proposal P-XXXXXX --quote <text> [--session <id>] | start --quote <text> [--session <id>] [--hours N] [--usd N] | start --proposal P-XXXXXX --quote <text> [--session <id>] | extend --hours N --usd N|unlimited --quote <text> [--session <id>] | spend <usd> --source <label> [--session <id>] | status [<id>] [--session <id>] | end [<id>] --outcome done|ceiling|incomplete [--session <id>] | continue <id> [--session <id>] | brake-settings [--session <id>] | brake-off --quote <text> [--session <id>] | brake-crossing --kind five_hour|seven_day --percent <n> --resets-at <iso> --threshold <n> --notify sent|failed [--notify-reason <text>] [--session <id>] | quota-saved --from <saved.json> | quota-brake [--session <id>] [--run <swarmRunId>]… (does not stop workflows or lane calls) | beat --session <id> | quarantine grants|run <id> | trust --author <autor> --quote <texto> [--session <id>] [--remove]'
 
 // The two verbs of the approval receipt have their own usage line (spec 074).
 const PROPOSAL_USAGE = 'usage: aether-autonomy propose <file> [--session <id>] | approve --proposal P-XXXXXX --quote "apruebo P-XXXXXX" [--session <id>] | start --proposal P-XXXXXX --quote "apruebo P-XXXXXX" [--session <id>]'
@@ -170,6 +172,7 @@ function main(argv, { cwd = process.cwd(), env = process.env, stderr = process.s
     ensureExcluded(gitCommonDir)
     const res = approval.approve({ code, quote, session }, { cwd, env })
     if (!res.ok) return { code: 2, out: { verified: false, reason: res.reason } }
+    if (host().nativePlanApproval && isAetherSession(data, session)) releasePlanHold(data, session, mainRoot)
     return { code: 0, out: { approved: { code: res.code, route: res.route, file: res.file, quoteTime: res.quoteTime } } }
   }
 

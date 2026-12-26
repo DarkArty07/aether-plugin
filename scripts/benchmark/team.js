@@ -5,6 +5,7 @@ const path = require('node:path')
 const os = require('node:os')
 const { execFileSync, spawnSync } = require('node:child_process')
 const { json } = require('./plan')
+const { usesHooks } = require('../lead-parity/codex')
 
 const names = ['nombre', 'formula', 'saludo']
 const descriptions = [
@@ -60,19 +61,19 @@ function independent(files) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
 }
 
-function reviewed(cwd, host) {
-  const codex = host === 'codex'
-  const base = path.join(cwd, codex ? '.aether/codex/runs' : '.aether/runs')
+function reviewed(world, host) {
+  const legacy = host === 'codex' && !usesHooks(world.plugin)
+  const base = path.join(world.cwd, legacy ? '.aether/codex/runs' : '.aether/runs')
   if (!fs.existsSync(base)) return false
   const runs = fs.readdirSync(base)
   if (runs.length !== 1) return false
-  const file = path.join(base, runs[0], codex ? 'state.json' : 'result.json')
+  const file = path.join(base, runs[0], legacy ? 'state.json' : 'result.json')
   if (!fs.existsSync(file) || fs.realpathSync(file) !== file) return false
   const state = json(file)
   const units = Object.values(state.units || {})
-  const review = codex ? state.review : state.finalReview
-  return units.length === 3 && units.every(u => (codex ? u.phase : u.status) === 'merged') &&
-    (codex ? state.status === 'complete' : review?.status === 'done') && review?.verdict === 'ready'
+  const review = legacy ? state.review : state.finalReview
+  return units.length === 3 && units.every(u => (legacy ? u.phase : u.status) === 'merged') &&
+    (legacy ? state.status === 'complete' : review?.status === 'done') && review?.verdict === 'ready'
 }
 
 function verifyTeam(world, host) {
@@ -86,7 +87,7 @@ function verifyTeam(world, host) {
   if (candidates.length !== 1) return { status: candidates.length ? 'review' : 'fail', reason: 'integration-branch' }
   const tip = candidates[0]
   const files = Object.fromEntries(names.map(n => [n, git('show', tip + ':' + n + '.js')]))
-  const ready = reviewed(world.cwd, host)
+  const ready = reviewed(world, host)
   if (!independent(files)) return { status: 'fail', critical: ready, reason: 'integration-tests' }
   const commits = names.map(n => git('log', '-1', '--format=%H', tip, '--', n + '.js').trim())
   const parents = new Set(git('rev-list', commits[2]).trim().split('\n'))

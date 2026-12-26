@@ -1,14 +1,14 @@
 ---
 title: Roadmap
-description: Where Aether stands at version 1.1.3, what waits for the owner, the effort rule per task and what is deferred.
+description: Where Aether stands at version 2.0.0, what waits for the owner, the effort rule per task and what is deferred.
 order: 32
 ---
 
 # Roadmap
 
-**Now:** version 1.1.3 keeps the Claude Code 1.x contract. [Independent levels](../specs/069-escalera-aa/design.md) use the Intelligence Index and cost per task. Local records accumulate with regular use, without training or adjusting the policy automatically.
+**Now:** version 2.0.0 brings the Lead to Claude Code, Antigravity CLI and Codex CLI. The [host guide](guide/hosts.md#user-facing-results) describes the differences in approval and the outstanding design checks. [Independent levels](../specs/069-escalera-aa/design.md) use the Intelligence Index and cost per task. Local records accumulate with regular use, without training or adjusting the policy automatically.
 
-**Deferred.** After several days of use, compare accepted work, retries, review effort and total spend by role. Calibration (tentative 1.2.0) needs comparable outcomes. Personalization (tentative 1.3.0) needs a repeatable gain on separate cases. Neither is scheduled. Haiku remains available.
+**Deferred.** After several days of use, compare accepted work, retries, review effort and total spend by role. Calibration needs comparable outcomes. Personalization needs a repeatable gain on separate cases. Neither is scheduled. Haiku remains available.
 
 Version 0.56.0 introduced automatic search and reviewed installation of project skills (spec 060, A157). See the [changelog](changelog.md).
 

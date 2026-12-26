@@ -1,7 +1,7 @@
 # Spec 054: arreglos del análisis de uso
 
 - **Date:** 2026-12-10
-- **Status:** Draft
+- **Status:** Implementada en 0.50.0. El alcance inicial apartó R42. La decisión posterior A143 incluyó #320 en esa versión. Una respuesta sin motivo de parada queda pendiente de veredicto.
 - **Intent:** `specs/054-arreglos-de-uso/intent.md` (tarjeta del dueño, 2026-12-10: «harias ersos 25 no?», «trbajalo autonomamente»). Cada requisito sale del issue que su criterio cita; el texto de cada issue y sus comentarios se leyeron con `gh issue view <n> --comments` antes de escribirlo.
 
 ## Criteria

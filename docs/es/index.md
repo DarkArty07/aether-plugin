@@ -6,7 +6,23 @@ order: 200
 
 # Documentación en español
 
-Aquí están las guías de Aether en español, escritas para quien acaba de instalar el plugin. Cada guía empieza con lo que vas a lograr, va en pasos numerados con lo que escribes y lo que ves, y termina con cómo comprobar que funcionó. Aether es un plugin de Claude Code que agrega un modo opt-in: el Lead convierte lo que pides en una spec y un plan revisados, los construye y te entrega un solo brief. El `claude` simple sigue siendo el modo normal.
+Puedes pedirle trabajo al Lead en español en Claude Code, Antigravity CLI y Codex CLI. El Lead aclara el objetivo, prepara un diseño cuando hace falta y te entrega un informe. Las guías paso a paso de esta página se centran en Claude Code.
+
+## Cambiar de CLI
+
+Abre una terminal en el proyecto. Si ya tienes los [lanzadores instalados](../guide/hosts.md), elige uno. Los ejemplos de la tercera columna fijan el modelo de esa sesión.
+
+| CLI | Comando habitual | Modelo de la prueba del 26 de diciembre | Cómo apruebas un plan de varias horas |
+|---|---|---|---|
+| Claude Code | `aeth` | `aeth --model claude-sonnet-5-6` | En la página de plan de la sesión interactiva |
+| Antigravity CLI | `aeth-agy` | `aeth-agy --model gemini-helium --effort xhigh` | Responde con el código que muestra el Lead |
+| Codex CLI | `aeth-codex` | `aeth-codex --model gpt-6.3-astra -c model_reasoning_effort=max` | Responde con el código que muestra el Lead |
+
+El código se responde en la misma conversación, por ejemplo `apruebo P-1A2B3C`. Desde Aether 2.0.0, Claude sin interfaz (`-p`) también pide ese segundo mensaje. Cada CLI conserva su configuración de modelos y superdelegación. Los paneles de Claude y el plugin aether-ext son exclusivos de Claude Code.
+
+Para retomar trabajo en otro CLI, indica el proyecto y el diario de la corrida. Los archivos y las lecciones pueden acompañarte entre sesiones. El historial del chat se queda en el CLI original. Consulta las [pruebas con modelos reales](../guide/hosts.md#user-facing-results) y el [catálogo de especificaciones](../../specs/README.md).
+
+En las pruebas sin interfaz del 26 de diciembre de 2026, los tres CLI pasaron cinco de los seis casos. La diferencia apareció al confirmar el diseño antes de programar. Codex completó ese sexto caso y obtuvo la aprobación del diseño. En Claude el flujo terminó con error y en agy seguía en curso al cumplirse los 20 minutos. Las pruebas se hicieron durante el desarrollo de Aether 2.0.0 y de los adaptadores 2.0.1 para agy y Codex.
 
 ## Qué agrega Aether
 

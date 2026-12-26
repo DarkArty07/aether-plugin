@@ -91,6 +91,7 @@ test('C2: a short design with design.md reaches the Judge, and its approval is o
   assert.ok(started.id, JSON.stringify(started))
   const done = await call('aether_flow', { action: 'wait', id: started.id, maxSeconds: 120 })
   assert.equal(done.result?.status, 'approved', JSON.stringify(done))
-  assert.deepEqual(f.codex.calls().filter((c) => c.role === 'judge').map((c) => [c.model, c.effort, c.sandbox]), [['gpt-6.2-sol', 'high', 'read-only']])
+  // Sol wrote the document. The seat chooses the other native family at the Judge's effort.
+  assert.deepEqual(f.codex.calls().filter((c) => c.role === 'judge').map((c) => [c.model, c.effort, c.sandbox]), [['gpt-6.1-terra', 'high', 'read-only']])
   assert.equal(require(path.join(f.out, 'lib', 'approval.js')).designApproved(f.repo.dir, FEATURE), true)
 })

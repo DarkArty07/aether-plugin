@@ -52,6 +52,23 @@ function brakeFile(dataDir, sessionId) {
   return markerFile(dataDir, sessionId).replace(/\.json$/, '.brake.json')
 }
 
+// Keep a refused start separate from the activity marker that hooks refresh on every tool call.
+// It covers the same owner's turn across the worktrees of this repository. No message text is stored.
+const planHoldFile = (dataDir, sessionId) => markerFile(dataDir, sessionId).replace(/\.json$/, '.pending-plan')
+
+function holdForPlan(dataDir, sessionId, mainRoot, at) {
+  writeFileAtomic(planHoldFile(dataDir, sessionId), JSON.stringify({ repo: mainRoot, at }))
+}
+
+function planHold(dataDir, sessionId, mainRoot) {
+  const pending = readJsonOrNull(planHoldFile(dataDir, sessionId))
+  return pending?.repo === mainRoot ? pending : null
+}
+
+function releasePlanHold(dataDir, sessionId, mainRoot) {
+  if (planHold(dataDir, sessionId, mainRoot)) fs.rmSync(planHoldFile(dataDir, sessionId), { force: true })
+}
+
 // A finite number n with 0 < n <= 100, or DEFAULT_THRESHOLD for anything else.
 function parseThreshold(value) {
   if (typeof value !== 'string') return DEFAULT_THRESHOLD
@@ -293,6 +310,7 @@ function pruneSessions(dataDir, { days = 30, now = Date.now() } = {}) {
     fs.rmSync(path.join(dir, `${id}.ops-off`), { force: true })
     fs.rmSync(path.join(dir, `${id}.delegate.json`), { force: true })
     fs.rmSync(path.join(dir, `${id}.brake.json`), { force: true })
+    fs.rmSync(planHoldFile(dataDir, id), { force: true })
     pruned.push(id)
   }
   return pruned
@@ -307,6 +325,9 @@ module.exports = {
   opsOffFile,
   delegateFile,
   brakeFile,
+  holdForPlan,
+  planHold,
+  releasePlanHold,
   parseDeadlines,
   parseThreshold,
   delegateSettingsFrom,

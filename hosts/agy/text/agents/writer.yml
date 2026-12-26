@@ -8,7 +8,7 @@ tools:
   - edit_file
   - run_command
   - send_message
-mainAgent: false
+mainAgent: true
 subagent: true
 hooks:
   - ../scripts/hooks/writer.json

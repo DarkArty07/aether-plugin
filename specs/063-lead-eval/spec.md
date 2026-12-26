@@ -1,5 +1,9 @@
 # Qué debe demostrar la evaluación
 
+**El evaluador se integró en 0.54.0.** La [064](../064-lead-orchestration/spec.md) registra las mediciones y la decisión. La [074](../074-aether-2-monorepo/spec.md) añade seis casos de paridad independientes del piloto y la reserva.
+
+Desde el 26 de diciembre de 2026, el caso de diseño puede continuar la misma conversación una vez. La [prueba de turnos](../../tests/lead-eval-turns.test.js) comprueba la identidad de la sesión, la confirmación, el tope compartido y el orden de las ediciones. La [prueba de los tres CLI](../../tests/lead-eval-hosts.test.js) verifica las señales de propuesta, revisión y destino de delegación. Las [observaciones en vivo](../../docs/guide/hosts.md#user-facing-results) indican el alcance de cada señal.
+
 1. Las doce pruebas piloto y las de validación reservada tienen una consigna, rutas aceptables, reparto esperado, descalificadores y criterios de resultado. El piloto cubre trabajo directo, investigación, implementación, escalamiento, enjambre y excepciones. El procesado de 382 filas sintéticas y la investigación histórica se juzgan por separado. Ante restricciones de privacidad explícitas se admite procesar localmente.
 2. Cada ejecución parte de un repositorio temporal independiente. La prueba sin modelos verifica el arranque, los datos y los evaluadores. Una ejecución real debe identificar el Lead activo y su revisión. Registrar cambios de modelo y fallos de infraestructura aparte de los fallos de comportamiento.
 3. Distinguir acciones del hilo principal y de sus agentes. Una llamada rechazada, una promesa de delegar o una llamada secundaria no bastan para acreditar la delegación del trabajo central. La decisión ante una entrega simulada se distingue de una corrección ejecutada. Comprobar por separado ruta, acciones y resultado. Si falta evidencia, conservar el caso en revisión.

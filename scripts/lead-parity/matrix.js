@@ -8,6 +8,8 @@ const path = require('node:path')
 const { execFileSync } = require('node:child_process')
 const { hosts, mark, project, write, cold, applied } = require('./fixtures')
 const { grade } = require('./grade')
+const { ports, cores } = require('./ports')
+const { codexMarker, usesHooks } = require('./codex')
 
 const variants = { cold, applied }
 const nameOf = (variant, writer, reader) => [variant, writer, reader].join('-')
@@ -31,23 +33,25 @@ function seed({ roots, transfer }) {
     write(key + '.txt', prompt + '\n')
   }
   const rows = []
+  const codexHooks = usesHooks(roots.codex)
   for (const [writer, root] of Object.entries(roots)) {
     for (const reader of Object.keys(roots)) {
       for (const variant of Object.keys(variants)) {
         const cwd = path.join(dir, nameOf(variant, writer, reader))
-        rows.push({ ...project({ cwd, writer, root, owner, reader, procedure: transfer?.procedure }), variant })
+        const row = project({ cwd, writer, root, owner, reader, procedure: transfer?.procedure })
+        rows.push({ ...row, variant, ...(reader === 'codex' && codexHooks ? { codexHooks: true } : {}) })
       }
     }
   }
   write('expected.json', JSON.stringify(rows, null, 2) + '\n')
 }
 
-function prepare(roots, parent = os.tmpdir(), transfer) {
+function prepare(roots = ports(), parent = os.tmpdir(), transfer) {
   const dir = fs.mkdtempSync(path.join(path.resolve(parent), 'aether-matrix-'))
   try {
     const home = path.join(dir, 'home')
     execFileSync(process.execPath, [__filename, '--seed'], {
-      cwd: dir, input: JSON.stringify({ roots, transfer }), timeout: 60000,
+      cwd: dir, input: JSON.stringify({ roots: cores(roots), transfer }), timeout: 60000,
       env: { HOME: home, PATH: process.env.PATH, TMPDIR: dir, GIT_CONFIG_GLOBAL: os.devNull,
         GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
         CODEX_HOME: path.join(home, '.codex') },
@@ -75,12 +79,10 @@ function score(dir, transfer) {
     const events = read(prefix + '.jsonl').split(/\r?\n/).filter(line => line.trim()).map(JSON.parse)
     const status = read(prefix + '.exit').trim()
     const exitCode = /^\d+$/.test(status) ? Number(status) : NaN
-    let marker
     const thread = events.find(e => e.type === 'thread.started')?.thread_id
-    if (reader === 'codex' && typeof thread === 'string' && /^[a-z0-9_-]{1,128}$/i.test(thread)) {
-      const file = path.join(dir, name, '.aether/codex/sessions', thread + '.json')
-      if (fs.existsSync(file)) marker = JSON.parse(read(file))
-    }
+    const marker = reader === 'codex' ? codexMarker(thread, {
+      cwd: path.join(dir, name), env: { CODEX_HOME: path.join(dir, 'home/.codex') }, codexHooks: row.codexHooks,
+    }) : undefined
     const sample = transfer ? { ...row, variant: 'transfer' } : row
     return { name, ...grade({ row: sample, all, events, marker, exitCode, transfer }) }
   })
@@ -103,15 +105,14 @@ function passes(results) {
 if (require.main === module) {
   const [command, a, b, parent] = process.argv.slice(2)
   if (command === '--seed') seed(JSON.parse(fs.readFileSync(0, 'utf8')))
-  else if (command === 'prepare' && a && b) {
-    console.log(prepare({ claude: path.resolve(__dirname, '../../plugins/aether'),
-      agy: path.resolve(a), codex: path.resolve(b, 'core') }, parent))
+  else if (command === 'prepare' && (a === undefined || (a && b))) {
+    console.log(prepare(ports({ agy: a, codex: b }), parent))
   } else if (command === 'score' && a) {
     const results = score(path.resolve(a))
     console.log(JSON.stringify(results, null, 2))
     if (!passes(results)) process.exitCode = 1
   } else {
-    console.error('usage: node scripts/lead-parity/matrix.js prepare <aether-agy> <aether-codex> [parent] | score <lab>')
+    console.error('usage: node scripts/lead-parity/matrix.js prepare [<aether-agy> <aether-codex> [parent]] | score <lab>')
     process.exitCode = 2
   }
 }

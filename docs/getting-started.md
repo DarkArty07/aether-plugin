@@ -10,6 +10,8 @@ This guide is for someone who has just installed Aether, or is about to. At its 
 
 ## Use Aether mode
 
+These steps cover Claude Code. For Antigravity CLI and Codex CLI, see [Hosts](guide/hosts.md) for the installers, launchers and approval steps. You can ask the Lead for the same work in plain language on all three.
+
 Aether mode is opt-in: you install the plugin once, and you choose Aether mode each time you start a session.
 
 ### Requirements

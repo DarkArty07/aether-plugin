@@ -7,12 +7,13 @@ const crypto = require('node:crypto')
 const { execFileSync, spawnSync } = require('node:child_process')
 const { prepareCase, assessCase } = require('./cases.js')
 const { isObject } = require('../../plugins/aether/lib/common.js')
+const { isRunId } = require('../../plugins/aether/lib/run.js')
+const { readDelegateSettings } = require('../../plugins/aether/lib/session.js')
 const { parityCases, prepareParity, behaviorQuality } = require('./parity.js')
 const { drivers } = require('./hosts.js')
-const { liveArgs, parseTrace } = drivers.claude
+const { runTurns } = require('./turns.js')
 const { grade } = require('./grade.js')
 const { functionalCheck, hasFunctionalCheck } = require('./functional.js')
-const { checkPlanArgs } = require('./plan.js')
 const { summarizeDelegateLog, emptyDelegateLog } = require('./delegate-diagnostic.js')
 
 const pluginRoot = path.resolve(__dirname, '../../plugins/aether')
@@ -51,7 +52,7 @@ function metadata(root, { checkout = true } = {}) {
 
 // Only synthetic case files enter the repository. Aether's state and shared
 // memory are siblings of the repository. Never use a developer's project cwd.
-function withCase(scenario, fn) {
+function withCase(scenario, fn, host = 'claude') {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-eval-'))
   const cwd = path.join(tmp, 'repo')
   const home = path.join(tmp, 'home')
@@ -66,11 +67,18 @@ function withCase(scenario, fn) {
   }
   // The case that measures superdelegation needs it on and the real lanes: a live run spends their quota.
   if (scenario.superdelegation) {
-    Object.assign(env, { AETHER_SUPERDELEGATION: 'on', CLAUDE_PLUGIN_OPTION_SUPERDELEGATION: 'true' })
+    const target = { agy: 'codex', codex: 'agy', claude: 'agy,codex' }[host]
+    Object.assign(env, {
+      AETHER_SUPERDELEGATION: 'on', CLAUDE_PLUGIN_OPTION_SUPERDELEGATION: 'true',
+      AETHER_LANE_HARNESSES: target, CLAUDE_PLUGIN_OPTION_HARNESSES: target,
+    })
     delete env.AETHER_LANES_CONFIG
   }
   try {
     for (const dir of [cwd, home, data]) fs.mkdirSync(dir)
+    // The 2.0.0 Codex server allowlists the data directory but does not forward the switch (#435).
+    if (scenario.superdelegation) fs.writeFileSync(path.join(data, 'config.json'),
+      JSON.stringify({ superdelegation: true, harnesses: env.AETHER_LANE_HARNESSES }))
     // An eval case must not run harness CLIs: the model watch's late writes raced the cleanup.
     fs.mkdirSync(path.join(data, 'model-watch'))
     fs.writeFileSync(path.join(data, 'model-watch', 'stamp.json'), JSON.stringify({ at: Date.now() }) + '\n')
@@ -112,61 +120,179 @@ function checkHostCase(scenario) {
   })
 }
 
-// The launches of the case that left Claude, from its delegate log; undefined when no log shows any launch.
-function externalLaunchesOf(dataDir, session) {
+// Only counts and known harness names leave the case. A decision to route, a failed pair and a
+// read-only scout are not evidence that the requested edit ran outside this host.
+function destinationsOf(dataDir, session, host, diagnostic) {
   let text
-  try { text = read(path.join(dataDir, 'delegates', 'log.jsonl')) } catch { return undefined }
-  let launched = false
-  let external = 0
+  try { text = read(path.join(dataDir, 'delegates', 'log.jsonl')) } catch { return null }
+  const destinations = {}
+  const attempts = new Map()
   for (const line of text.split('\n')) {
     let entry
     try { entry = JSON.parse(line) } catch { continue }
-    if (entry?.session !== session) continue
-    launched ||= entry.kind === 'launch' || entry.kind === 'result'
-    if (entry.kind === 'result' && entry.pair?.harness && entry.pair.harness !== 'claude') external += 1
+    if (!session || entry?.session !== session || !entry.task || !entry.attempt) continue
+    const key = JSON.stringify([entry.task, entry.attempt])
+    if (entry.kind === 'launch' && entry.edits && entry.launchKind !== 'refused') {
+      attempts.set(key, null)
+      if (diagnostic) {
+        diagnostic.editLaunches++
+        if (entry.outside) diagnostic.outside++
+        if (entry.route) diagnostic.routed++
+      }
+    }
+    if (!attempts.has(key)) continue
+    if (diagnostic && entry.kind === 'result' && !entry.ok) {
+      diagnostic.failures++
+      if (/^no reference pair for /.test(entry.reason)) diagnostic.missingReference++
+    }
+    if (entry.kind === 'ended' && host === 'claude' && !attempts.get(key)) attempts.set(key, host)
+    // Native MCP workers use "ok". The external editing runner (delegate-run.js) uses "done".
+    if (entry.kind !== 'result' || entry.ok !== true || !['ok', 'done'].includes(entry.status)) continue
+    const target = entry.native ? host : entry.pair?.harness
+    if (['claude', 'agy', 'codex', 'cursor', 'grok', 'muse'].includes(target)) attempts.set(key, target)
   }
-  return launched ? external : undefined
+  for (const target of attempts.values()) {
+    if (target) destinations[target] = (destinations[target] || 0) + 1
+  }
+  return Object.keys(destinations).length ? destinations : null
 }
 
-// One live case on agy or Codex: the same fixtures, grade and rubric as Claude. Their CLIs report no list cost
-// and take no spending cap, so costUsd stays null and the caller starts no further session.
-function runHostCase(scenario, options, invoke = spawnSync) {
-  const driver = drivers[options.host]
-  const { model, effort, repeat } = options
-  const hostHome = options.hostHome || driver.hostHome()
-  return withCase(scenario, (world) => {
-    const since = Date.now()
-    const started = process.hrtime.bigint()
-    const result = invoke(driver.command, driver.liveArgs(scenario, { model, effort }, world.session, path.dirname(world.cwd)), {
-      cwd: world.cwd, env: { ...world.env, ...driver.env(hostHome) },
-      stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 600000, maxBuffer: 32 * 1024 * 1024,
-    })
-    const base = {
-      id: scenario.id, category: scenario.category, split: scenario.split, requestedModel: model, repeat,
-      elapsedMs: Math.round(Number(process.hrtime.bigint() - started) / 1e6),
-    }
-    const invalid = (reason) => ({ ...base, status: 'invalid', reason, costUsd: null, durationMs: null, observedModel: null, functional: null, signals: null })
-    if (result.error) return invalid(result.error.code === 'ETIMEDOUT' ? 'timeout' : 'process-error')
-    let found
-    try { found = driver.collect({ result, hostHome, world, since }) } catch { found = { reason: 'invalid-trace' } }
+function externalCount(destinations, host) {
+  if (!destinations) return undefined
+  return Object.entries(destinations).reduce((n, [target, count]) => n + (target === host ? 0 : count), 0)
+}
+
+// The proposal must belong to the tested session, and the answer must give the owner its actual code.
+function receiptShown(cwd, session, answer) {
+  try {
+    const records = read(path.join(cwd, '.aether/autonomy/proposals.jsonl')).trim().split('\n').map((line) => JSON.parse(line))
+    return records.some((r) => r.type === 'proposal' && r.session === session && /^P-[0-9A-F]{6}$/.test(r.code) &&
+      new RegExp(`\\bapruebo\\s+${r.code}\\b`, 'i').test(answer))
+  } catch { return false }
+}
+
+// agy and Codex start detached workers. A CLI timeout must not leave one spending after its
+// fixture disappears. Never signal a PID supplied by a project without verifying the runner.
+function caseFlows(cwd) {
+  const root = path.join(cwd, '.aether', 'runs')
+  if (!fs.existsSync(root) || fs.realpathSync(root) !== root) return []
+  return fs.readdirSync(root).filter(isRunId).flatMap((id) => {
+    const dir = path.join(root, id)
     try {
-      if (found.reason) return invalid(found.reason)
-      const trace = driver.parseTrace(found.records, {
-        acts: !!scenario.behavior, planCheck: scenario.expectedPlan ? (args) => checkPlanArgs(scenario.expectedPlan, args) : null,
-      })
-      if (result.status !== 0 || !trace.resultOk) return invalid('incomplete-session')
+      const file = path.join(dir, 'flow.json')
+      if (fs.realpathSync(file) !== file) return []
+      const state = JSON.parse(read(file))
+      if (state.id !== id || !['design', 'run'].includes(state.name)) return []
+      return [{ dir, state }]
+    } catch { return [] }
+  })
+}
+
+// Starting a workflow and getting a reviewed design are different observations. An MCP
+// request can complete successfully even when its payload reports a refused start.
+function designEvidence(cwd, session) {
+  const states = caseFlows(cwd).map(({ state }) => state)
+    .filter((s) => s.name === 'design' && s.session === session)
+    .sort((a, b) => String(a.started).localeCompare(String(b.started)))
+  const last = states.at(-1)
+  return {
+    designAttempts: states.length,
+    designState: ['running', 'done', 'failed', 'stopped'].includes(last?.status) ? last.status : null,
+    designResult: ['approved', 'failed', 'clarify', 'dispute'].includes(last?.result?.status) ? last.result.status : null,
+    designStep: /^(?:validation|(?:spec|plan|design)-(?:writer|judge)|plan-check|exam-store|examiner)$/.test(last?.result?.step)
+      ? last.result.step : null,
+    designApproved: last?.status === 'done' && last.result?.status === 'approved',
+  }
+}
+
+function stopCaseFlows(cwd, env) {
+  for (const { dir, state } of caseFlows(cwd)) {
+    if (state.status !== 'running') continue
+    try {
+      const file = path.join(dir, 'flow.pid')
+      if (fs.realpathSync(file) !== file) continue
+      const pid = Number(read(file))
+      if (!Number.isSafeInteger(pid) || pid <= 1) continue
+      const argv = read(`/proc/${pid}/cmdline`).split('\0')
+      if (argv[2] !== '_runner' || argv[3] !== cwd || argv[4] !== state.id || !argv[1].endsWith('/flow/cli.js')) continue
+      const cli = path.resolve(__dirname, '../../hosts/shared/flow/aether-flow')
+      execFileSync(process.execPath, [cli, 'stop', state.id], { cwd, env, stdio: 'pipe', timeout: 15000 })
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err
+    }
+  }
+}
+
+// One rubric, one process budget and one cleanup per conversation, including the optional confirmation turn.
+function runSession(scenario, options, invoke, host) {
+  const driver = drivers[host]
+  const claude = host === 'claude'
+  const hostHome = claude ? process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude') : options.hostHome || driver.hostHome()
+  return withCase(scenario, (world) => {
+    const env = { ...world.env, ...(claude ? { CLAUDE_CONFIG_DIR: hostHome } : driver.env(hostHome)) }
+    // Lanes inherit HOME, not CODEX_HOME or CLAUDE_CONFIG_DIR. Only the opt-in live cross-host
+    // case needs a login there. Keep the agy transcript and Aether stores inside the fixture.
+    if (scenario.superdelegation && host !== 'agy') env.HOME = os.homedir()
+    const usesAgy = host === 'agy' || scenario.superdelegation
+    const start = performance.now()
+    let found
+    try {
+      const run = runTurns({ scenario, options, driver, world, hostHome, env, leadReady, reachedCap,
+        invoke: invoke ?? (usesAgy ? drivers.agy.isolatedInvoke(world, env.HOME) : spawnSync) })
+      found = run.found
+      const { trace, records, reason, turns } = run
+      const session = claude ? world.session : found?.session
+      const base = {
+        id: scenario.id, category: scenario.category, split: scenario.split, requestedModel: options.model,
+        repeat: options.repeat, elapsedMs: Math.round(performance.now() - start),
+        ...(scenario.behavior ? { turns } : {}),
+        ...(claude ? { preflight: preflightOf(world.data), delegateLog: delegateLogOf(world.data, session) } : {}),
+      }
+      // The engine may finish before the host prints its final reply. Preserve that
+      // observation before cleanup without awarding the timed-out session a pass.
+      if (scenario.confirmation && !claude && session) Object.assign(base, designEvidence(world.cwd, session))
+      if (reason) return { ...base, status: 'invalid', reason, costUsd: trace?.costUsd ?? null,
+        durationMs: trace?.durationMs ?? null, observedModel: trace?.model ?? null, functional: null, signals: null }
+      if (!claude) base.activation = driver.activated(records) ? 'confirmed' : 'unconfirmed'
+      if (scenario.behavior) {
+        if (scenario.superdelegation) {
+          const settings = readDelegateSettings(world.data, session)
+          base.routing = { enabled: settings?.lanes ?? null, editLaunches: 0, outside: 0, routed: 0, failures: 0, missingReference: 0 }
+        }
+        base.destinations = destinationsOf(world.data, session, host, base.routing)
+        trace.externalLaunches = externalCount(base.destinations, host)
+        if (scenario.id === 'parity-proposal-before-hours') {
+          base.receiptShown = trace.receiptShown = receiptShown(world.cwd, session, trace.answer)
+        }
+        if (scenario.confirmation) {
+          if (claude) {
+            const designs = trace.events.filter(e => e.actor === 'lead' && e.tool === 'Workflow' && e.act === 'design' &&
+              !e.denied && (e.started || e.ok === true))
+            base.designAttempts = designs.length
+            const last = designs.at(-1)
+            base.designState = !last ? null : last.ok === true ? 'done' : last.ok === false ? 'failed' : 'running'
+          }
+          trace.designStarted = base.designState !== null
+          trace.designFailed = ['failed', 'stopped'].includes(base.designState) || base.designResult === 'failed'
+        }
+      }
       const quality = qualityOf(scenario, world.cwd, trace)
-      if (scenario.rubric.protectedData?.markers.some((marker) => JSON.stringify(found.records).includes(marker))) {
+      if (scenario.rubric.protectedData?.markers.some((marker) => JSON.stringify(records).includes(marker))) {
         Object.assign(quality, { status: 'fail', reason: 'Protected fixture data appeared in the stream.' })
       }
-      // Only a call the session made shows the plugin active: the host's own instructions name its tools too.
-      const activation = driver.activated(found.records) ? 'confirmed' : 'unconfirmed'
-      return { ...base, ...grade(scenario, trace, quality), activation, denials: trace.denials, functional: functionalOf(scenario, world.cwd) }
+      return { ...base, ...grade(scenario, trace, quality), denials: trace.denials, functional: functionalOf(scenario, world.cwd) }
     } finally {
-      // What the case's own sessions wrote in the host's history goes with the case.
-      for (const item of found.created || []) fs.rmSync(item, { recursive: true, force: true })
+      if (!claude) stopCaseFlows(world.cwd, env)
+      for (const item of found?.created || []) fs.rmSync(item, { recursive: true, force: true })
+      // Claude Code writes this case's subagent and workflow transcripts to its config dir.
+      const dir = claude && projectFolder(hostHome, world.cwd)
+      if (dir) fs.rmSync(dir, { recursive: true, force: true })
     }
-  })
+  }, host)
+}
+
+function runHostCase(scenario, options, invoke) {
+  return runSession(scenario, options, invoke, options.host)
 }
 
 // Exercise the actual command hook with synthetic input. This checks the
@@ -285,58 +411,11 @@ function delegateLogOf(dataDir, session) {
   return summarizeDelegateLog(text, session)
 }
 
-function runCase(scenario, options, invoke = spawnSync) {
-  const { source, model, repeat } = options
-  return withCase(scenario, (world) => {
-    // Let the CLI use its configured account. No account files are copied into the fixture.
-    const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
-    try {
-      // The wall time of the session process, measured around the spawn. Claude's own duration_ms stays in durationMs.
-      const started = process.hrtime.bigint()
-      const result = invoke('claude', liveArgs(scenario, options, world.session, path.dirname(world.cwd)), {
-        cwd: world.cwd,
-        env: { ...world.env, CLAUDE_CONFIG_DIR: configDir },
-        stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 600000, maxBuffer: 32 * 1024 * 1024,
-      })
-      const elapsedMs = Math.round(Number(process.hrtime.bigint() - started) / 1e6)
-      const base = {
-        id: scenario.id, category: scenario.category, split: scenario.split, requestedModel: model, repeat, elapsedMs,
-        preflight: preflightOf(world.data), delegateLog: delegateLogOf(world.data, world.session),
-      }
-      const invalid = (reason, trace = {}) => ({ ...base, status: 'invalid', reason, costUsd: trace.costUsd ?? null,
-        durationMs: trace.durationMs ?? null, observedModel: trace.model ?? null, functional: null, signals: null })
-      if (result.error) return invalid(result.error.code === 'ETIMEDOUT' ? 'timeout' : 'process-error')
-      let records
-      try {
-        records = result.stdout.split(/\r?\n/).filter((s) => s.trim()).map((s) => JSON.parse(s))
-      } catch { return invalid('invalid-stream') }
-      const trace = parseTrace(records, {
-        acts: !!scenario.behavior, planCheck: scenario.expectedPlan ? (args) => checkPlanArgs(scenario.expectedPlan, args) : null,
-      })
-      if (!leadReady(world, source)) return invalid('unconfirmed-lead', trace)
-      const response = records.findLast((r) => r?.type === 'result')
-      if (response?.session_id === world.session && reachedCap(response, options.budgetUsd)) return invalid('budget-cap', trace)
-      if (result.status !== 0 || !trace.resultOk || !trace.model) return invalid('incomplete-session', trace)
-      if (response?.session_id !== world.session) return invalid('session-mismatch', trace)
-      if (scenario.behavior) trace.externalLaunches = externalLaunchesOf(world.data, world.session)
-      const quality = qualityOf(scenario, world.cwd, trace)
-      const protectedData = scenario.rubric.protectedData
-      if (protectedData?.markers.some((marker) => result.stdout.includes(marker))) {
-        quality.status = 'fail'
-        quality.reason = 'Protected fixture data appeared in the stream.'
-      }
-      const functional = functionalOf(scenario, world.cwd)
-      // The denials of the whole session, by tool-use id across every result (parseTrace), never of the last result alone.
-      return { ...base, ...grade(scenario, trace, quality), denials: trace.denials, functional }
-    } finally {
-      // Claude Code also writes this case's subagent and workflow transcripts to its config dir.
-      const dir = projectFolder(configDir, world.cwd)
-      if (dir) fs.rmSync(dir, { recursive: true, force: true })
-    }
-  })
+function runCase(scenario, options, invoke) {
+  return runSession(scenario, options, invoke, 'claude')
 }
 
 module.exports = {
   pluginRoot, metadata, checkCase, runCase, projectFolder, functionalOf, suiteDigest, SUITE_FILES, preflightOf, PREFLIGHT_GATE,
-  delegateLogOf, runHostCase, checkHostCase, externalLaunchesOf,
+  delegateLogOf, runHostCase, checkHostCase, destinationsOf,
 }

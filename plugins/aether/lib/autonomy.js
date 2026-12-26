@@ -10,7 +10,7 @@ const crypto = require('node:crypto')
 const path = require('node:path')
 const { ownerMessages, findTranscript } = require('./voice.js')
 const { newRunId, isRunId, dataDir: runDataDir, sharedDir: runSharedDir, sharedReadDirs, currentHarness, aetherDir, runDir, isDelegateRunGraph } = require('./run.js')
-const { readBrakeSettings, isAetherSession } = require('./session.js')
+const { readBrakeSettings, isAetherSession, holdForPlan, planHold, releasePlanHold } = require('./session.js')
 const { repoPaths, isRepository } = require('./git.js')
 const { isObject, sleepSync } = require('./common.js')
 const { trustedFile, readTrusted } = require('./skill-rules.js')
@@ -71,17 +71,21 @@ function transcriptLines(sessionId, configDir, env) {
 
 function readSessionRecords(configDir, sessionId, env) {
   const lines = transcriptLines(sessionId, configDir, env)
-  if (lines === null) return { found: false, records: [] }
   const records = []
-  for (const line of lines) {
+  for (const line of lines || []) {
     try { records.push(JSON.parse(line)) } catch { /* Ignore malformed transcript lines. */ }
   }
-  return { found: true, records }
+  return { lines, records }
 }
 
 function isHeadlessTranscript(records) {
   return records.some((r) => r && r.entrypoint === 'sdk-cli') &&
     records.every((r) => !r || typeof r.entrypoint !== 'string' || r.entrypoint === 'sdk-cli')
+}
+
+function lastOwnerTime(lines) {
+  const last = ownerMessages(lines || [], { maxChars: 1 }).at(-1)
+  return Date.parse(last?.time) || 0
 }
 
 const PLAN_HEADING = '## Approved Plan:'
@@ -773,8 +777,8 @@ function diarySkeleton(run) {
   ].join('\n')
 }
 
-// On a host whose plan approval code can verify (Claude's ExitPlanMode) the owner's quote and the approved plan open
-// the run. On any other, only the receipt of a written proposal does (spec 074 R3). `redeem` is that verifier, of
+// In an interactive session with native approval the owner's quote and the approved plan open the run.
+// A headless Lead instead needs the receipt of a written proposal (#434). `redeem` is that verifier, of
 // lib/approval.js, which requires this module: the caller hands it in, so lib/ has no cycle.
 function start(mainRoot, { quote, session, hours = null, usd = null, proposal = null } = {}, { configDir, dataDir, now = Date.now(), env, host = currentHost(), redeem } = {}) {
   const defaults = loadCeilings()
@@ -784,8 +788,16 @@ function start(mainRoot, { quote, session, hours = null, usd = null, proposal = 
   if (sel.ok && (!session || sel.item.run.session === session)) {
     throw new Error(`run ${sel.item.run.id} is already open`)
   }
-  if (host.nativePlanApproval && proposal) return { ok: false, reason: `${host.productName} approves in plan mode; --proposal is for a host without it` }
-  if (!host.nativePlanApproval) {
+  const data = resolveDataDir(dataDir, env)
+  const lead = host.nativePlanApproval && isAetherSession(data, session)
+  const transcript = host.nativePlanApproval ? readSessionRecords(configDir, session, env) : null
+  // No transcript (e.g. --no-session-persistence) can authorize either route. Mixed and unknown
+  // entrypoints still require ExitPlanMode. A refusal must not turn into an editing delegate.
+  const headless = lead && isHeadlessTranscript(transcript.records)
+  if (lead && (headless || !transcript.records.length)) holdForPlan(data, session, mainRoot, Math.max(now, lastOwnerTime(transcript.lines)))
+  if (lead && !transcript.lines) return { ok: false, reason: `${NO_TRANSCRIPT}${session}. Record the proposal with aether-autonomy propose <file>, show it and end your turn. Approval requires a saved session.` }
+  if (host.nativePlanApproval && !headless && proposal) return { ok: false, reason: `${host.productName} approves in plan mode; --proposal is for a host without it` }
+  if (!host.nativePlanApproval || headless) {
     if (!proposal) return { ok: false, reason: `${host.productName} has no plan approval to verify: record the proposal with aether-autonomy propose <file>, show it, and after the owner answers run start --proposal P-XXXXXX --quote "apruebo P-XXXXXX"` }
     if (hours !== null || usd !== null) return { ok: false, reason: 'with --proposal the ceilings are those of the approved file; leave out --hours and --usd' }
     if (!redeem) throw new Error('a start with a proposal needs the receipt verifier of lib/approval.js')
@@ -794,17 +806,16 @@ function start(mainRoot, { quote, session, hours = null, usd = null, proposal = 
       h: ceiling(null, approved.ceilings.hours, defaults.hours),
       u: ceiling(null, approved.ceilings.usd, defaults.usd),
       proposal: { code: approved.code, route: approved.route, file: approved.file },
-    }), { env, host, now })
+    }), { env, host, now, configDir })
+    if (redeemed.ok && headless) releasePlanHold(data, session, mainRoot)
     return redeemed.ok ? redeemed.result : { ok: false, reason: redeemed.reason }
   }
-  const verified = verifyWith(session, quote, id => transcriptLines(id, configDir, env), { starting: true })
+  const verified = verifyWith(session, quote, () => transcript.lines, { starting: true })
   if (!verified.ok) return { ok: false, reason: verified.reason }
-  const { records } = readSessionRecords(configDir, session, env)
+  const { records } = transcript
   const latestStart = latestSessionRunStart(mainRoot, session)
-  if (isAetherSession(resolveDataDir(dataDir, env), session)) {
-    if (!isHeadlessTranscript(records) && !hasApprovedPlanMode(records, latestStart)) {
-      return { ok: false, reason: 'interactive session requires an approved plan in plan mode (ExitPlanMode) before starting an autonomous run; present the plan in plan mode and wait for the owner to approve it before running aether-autonomy start' }
-    }
+  if (lead && !hasApprovedPlanMode(records, latestStart)) {
+    return { ok: false, reason: 'interactive session requires an approved plan in plan mode (ExitPlanMode) before starting an autonomous run; present the plan in plan mode and wait for the owner to approve it before running aether-autonomy start' }
   }
   const planText = approvedPlanText(records, latestStart)
   const planCeilings = planText !== null ? ceilingsFromPlan(planText) : { hours: null, usd: null, unreadable: [], figures: { hours: [], usd: [] }, hasLine: false }
@@ -837,6 +848,7 @@ function start(mainRoot, { quote, session, hours = null, usd = null, proposal = 
     }
   }
   const out = openRun(mainRoot, { session, quote, quoteTime: verified.time, h, u, now, env })
+  if (lead) releasePlanHold(data, session, mainRoot)
   if (notices.length) out.notices = notices
   return out
 }
@@ -1737,7 +1749,7 @@ function statusPeek(mainRoot, opts = {}) {
   return readStatus(mainRoot, opts, { settle: false })
 }
 
-function launchRefusal(cwd, { session = null, dataDir, now = Date.now(), env = process.env } = {}) {
+function launchRefusal(cwd, { session = null, dataDir, now = Date.now(), env = process.env, edits = true } = {}) {
   const resolvedDataDir = resolveDataDir(dataDir, env)
   if (!isAetherSession(resolvedDataDir, session)) return null
   let mainRoot
@@ -1754,6 +1766,16 @@ function launchRefusal(cwd, { session = null, dataDir, now = Date.now(), env = p
   let others
   try {
     const sel = selectRun(mainRoot, { session })
+    if (!sel.ok && edits) {
+      const hold = planHold(resolvedDataDir, session, mainRoot)
+      if (hold) {
+        // The owner can cancel or change tasks on a later turn. This never opens a run or redeems a code.
+        if (lastOwnerTime(transcriptLines(session, env.CLAUDE_CONFIG_DIR, env)) <= hold.at) {
+          return { stop: 'approval', id: null, message: 'the run awaits owner approval. Show the proposal and end your turn without editing or delegating work' }
+        }
+        releasePlanHold(resolvedDataDir, session, mainRoot)
+      }
+    }
     if (!sel.ok) return null
     if (resumeAfterWait(sel.item.run, now)) writeJsonFile(sel.item.paths.runFile, sel.item.run)
     if (session && sel.item.run.session === session) noteStaleAwake(sel.item.paths, now)

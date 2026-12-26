@@ -1,7 +1,7 @@
 # Una sola escalera para los delegados y el swarm, todo arrancando en Haiku
 
 - **Date:** 2026-10-27
-- **Status:** Draft
+- **Status:** Implementada en 0.24.0. Las [escaleras por anfitrión](../074-aether-2-monorepo/spec.md) conservan la política común. Los nombres de modelo de esta entrega corresponden a Claude.
 - **Intent:** [intent.md](intent.md) (issue #102). El diseño corto que el dueño aprobó es [design.md](design.md); esta spec dice qué debe cumplirse y por qué, y el plan dirá cómo.
 
 ## Criteria

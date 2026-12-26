@@ -280,6 +280,19 @@ const notified = (toolUseId, status, fields = {}) => ({
 })
 const launched = (id) => user([result(id)], { tool_use_result: { status: 'async_launched' } })
 
+test('parity keeps a design launch distinct from a failed background outcome', () => {
+  const event = assistant([call('wf', 'Workflow', { name: 'aether:design' })])
+  const receipt = user([result('wf', { content: 'Workflow launched in background. Task ID: private-123' })])
+  for (const ack of [receipt, launched('wf')]) {
+    const [e] = parseTrace([event, ack, notified('wf', 'failed')], { acts: true }).events
+    assert.equal(e.started, true)
+    assert.equal(e.ok, false)
+    assert.equal(JSON.stringify(e).includes('private-123'), false)
+  }
+  const refused = user([result('wf', { is_error: true })])
+  assert.equal(parseTrace([event, refused], { acts: true }).events[0].started, undefined)
+})
+
 test('a background Workflow is confirmed by its completed task notification, a failed one is not', () => {
   const launch = (id) => [assistant([call(id, 'Workflow', { name: 'aether:run' })]), launched(id)]
   const completed = parseTrace([...launch('wf-ok'), notified('wf-ok', 'completed')])

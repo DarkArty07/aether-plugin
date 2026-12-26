@@ -27,7 +27,7 @@ Probar la preparación y el arranque de todos los casos sin gastar cuota. Valida
 
 Con estas correcciones, una sesión real del caso de enjambre con Sonnet tomó la ruta del enjambre, la entrega quedó correcta en `feat/001-release` y no hubo permisos denegados. Una delegación aislada con Haiku creó su worktree, y `aether-delegate approve` integró el resultado. El costo de la prueba de humo se conserva en el registro local.
 
-**Comprobado sin modelos.** `check` pasa en los 18 casos: la sesión normal queda dormida, la del Lead se marca con su arranque y una entrega vacía no se acepta. Esto prueba el ejecutor, no el comportamiento de un modelo. La línea base por escenario y modelo sigue pendiente de una autorización de gasto.
+**Comprobado sin modelos.** `check` pasa en los 18 casos: la sesión normal queda dormida, la del Lead se marca con su arranque y una entrega vacía no se acepta. Esto prueba el ejecutor, no el comportamiento de un modelo. La [tarea 3 de la 064](../064-lead-orchestration/tasks.md#task-3-medir-cada-corrección-del-paso-8) documenta la línea base posterior de Haiku, Sonnet y Opus. El [informe de cierre](../../docs/handoff/2026-12-16-eval-orquestacion-informe.md) recoge la decisión A154.
 
 **Histórico.** Análisis local con resultados agregados, de 2026-10-15 a 2026-12-16 UTC (fin exclusivo). Claude Code borra las transcripciones con más de 60 días (`cleanupPeriodDays: 60`), así que el conjunto disponible se reduce cada día y estas cifras no pueden reproducirse más adelante:
 

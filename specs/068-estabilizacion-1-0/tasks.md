@@ -28,26 +28,28 @@
 
 ## Checklist
 
-- [ ] T001 [P] [US1] Credit worked time in `recordBeat` so a late beat does not become a suspension in `plugins/aether/lib/autonomy.js` → Task 1
-- [ ] T002 [US2] Keep the run's spend from falling when the swarm is finalized in `plugins/aether/lib/autonomy.js` → Task 2
-- [ ] T003 [US3] Make status and refusal agree at each ceiling and gate in `plugins/aether/lib/autonomy.js` → Task 3
-- [ ] T004 [P] [US4] [US5] Keep an irreversible action denied in enforce when its pending entry cannot be written in `plugins/aether/lib/guard.js` → Task 4
-- [ ] T005 [P] [US6] Lock the pending list so a removal keeps a concurrent entry in `plugins/aether/lib/pending.js` → Task 5
-- [ ] T006 [P] [US7] Lock every read-modify-write of the lessons ledger and its pending list in `plugins/aether/lib/lessons.js` → Task 6
-- [ ] T007 [US8] Restore an archived lesson per working copy and keep the replaced version in `plugins/aether/lib/lessons.js` → Task 7
-- [ ] T008 [P] [US9] Advance a reused unit branch to the integration tip in `plugins/aether/lib/worktrees.js` → Task 8
-- [ ] T009 [P] [US10] Defer the final review until the whole plan is integrated in `plugins/aether/lib/plan-compile.js` → Task 9
-- [ ] T010 [US9] Prepare new and resumed units through `ensure` before counting attempts in `plugins/aether/workflows/run.workflow.js` → Task 10
-- [ ] T011 [US9] [US10] Cover three tasks in two `--only` batches with an interruption in `tests/workflow-resume-batches.test.js` → Task 11
-- [ ] T012 [US11] Verify #344, #223 and #368 in `tests/c5-autonomy.test.js` → Task 12
-- [ ] T013 [P] [US11] Verify #321 in `tests/c5-skills.test.js` → Task 13
-- [ ] T014 [P] [US11] Verify #362 and #385 in `tests/c5-test-env.test.js` → Task 14
-- [ ] T015 [P] [US11] Verify #396 in `tests/c5-codex.test.js` → Task 15
-- [ ] T016 [P] [US11] Verify #360 in `tests/c5-gate-load.test.js` → Task 16
-- [ ] T017 [P] [US13] Cover the non-Lead, direct, delegate and swarm scenarios with simulated agents in `tests/candidate-scenarios.test.js` → Task 17
-- [ ] T018 [P] [US12] [US13] Add the disposable-environment rollout check in `scripts/rollout-check.js` → Task 18
-- [ ] T019 [P] [US12] Declare the 1.x contract, the update and the rollback in `docs/contributing.md` → Task 19
-- [ ] T020 [US12] Set the version to 1.0.0 everywhere it is the current version in `plugins/aether/.claude-plugin/plugin.json` → Task 20
+El [cierre de 1.0.0](../../docs/handoff/2026-12-21-aether-1.0.0.md) confirma la entrega en `3af6fe8`. Para T012 a T016 la marca indica que se hizo la comprobación solicitada. El informe indica qué riesgos quedaron abiertos.
+
+- [x] T001 [P] [US1] Credit worked time in `recordBeat` so a late beat does not become a suspension in `plugins/aether/lib/autonomy.js` → Task 1
+- [x] T002 [US2] Keep the run's spend from falling when the swarm is finalized in `plugins/aether/lib/autonomy.js` → Task 2
+- [x] T003 [US3] Make status and refusal agree at each ceiling and gate in `plugins/aether/lib/autonomy.js` → Task 3
+- [x] T004 [P] [US4] [US5] Keep an irreversible action denied in enforce when its pending entry cannot be written in `plugins/aether/lib/guard.js` → Task 4
+- [x] T005 [P] [US6] Lock the pending list so a removal keeps a concurrent entry in `plugins/aether/lib/pending.js` → Task 5
+- [x] T006 [P] [US7] Lock every read-modify-write of the lessons ledger and its pending list in `plugins/aether/lib/lessons.js` → Task 6
+- [x] T007 [US8] Restore an archived lesson per working copy and keep the replaced version in `plugins/aether/lib/lessons.js` → Task 7
+- [x] T008 [P] [US9] Advance a reused unit branch to the integration tip in `plugins/aether/lib/worktrees.js` → Task 8
+- [x] T009 [P] [US10] Defer the final review until the whole plan is integrated in `plugins/aether/lib/plan-compile.js` → Task 9
+- [x] T010 [US9] Prepare new and resumed units through `ensure` before counting attempts in `plugins/aether/workflows/run.workflow.js` → Task 10
+- [x] T011 [US9] [US10] Cover three tasks in two `--only` batches with an interruption in `tests/workflow-resume-batches.test.js` → Task 11
+- [x] T012 [US11] Verify #344, #223 and #368 in `tests/c5-autonomy.test.js` → Task 12
+- [x] T013 [P] [US11] Verify #321 in `tests/c5-skills.test.js` → Task 13
+- [x] T014 [P] [US11] Verify #362 and #385 in `tests/c5-test-env.test.js` → Task 14
+- [x] T015 [P] [US11] Verify #396 in `tests/c5-codex.test.js` → Task 15
+- [x] T016 [P] [US11] Verify #360 in `tests/c5-gate-load.test.js` → Task 16
+- [x] T017 [P] [US13] Cover the non-Lead, direct, delegate and swarm scenarios with simulated agents in `tests/candidate-scenarios.test.js` → Task 17
+- [x] T018 [P] [US12] [US13] Add the disposable-environment rollout check in `scripts/rollout-check.js` → Task 18
+- [x] T019 [P] [US12] Declare the 1.x contract, the update and the rollback in `docs/contributing.md` → Task 19
+- [x] T020 [US12] Set the version to 1.0.0 everywhere it is the current version in `plugins/aether/.claude-plugin/plugin.json` → Task 20
 
 ### Task 1: Worked time is not a suspension
 

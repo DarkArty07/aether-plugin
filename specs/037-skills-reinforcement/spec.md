@@ -1,7 +1,7 @@
 # Spec 037: reforzar el comportamiento de skills
 
 - Date: 2026-11-13
-- Status: Draft
+- Status: Implementada en 0.43.0. La [060](../060-busqueda-skills/spec.md) amplió la búsqueda y la instalación por proyecto.
 - Intent: `specs/037-skills-reinforcement/intent.md` (tarjeta confirmada por el dueño el 2026-11-13 para el paraguas #269 y sus hijos #270 a #277; la evidencia de cada issue está copiada en `specs/037-skills-reinforcement/evidence/issue-NNN.md`).
 
 ## Criteria

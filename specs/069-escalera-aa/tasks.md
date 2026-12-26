@@ -24,7 +24,7 @@ Estas comprobaciones usan mediciones guardadas y agentes simulados. Las pruebas 
 
 ## Fuera de esta entrega
 
-Quedan pospuestos el análisis de varios días de uso, la calibración del posible 1.2.0 y la personalización del posible 1.3.0. La incorporación a la rama principal y la publicación requieren decisión del dueño.
+Quedan pospuestos el análisis de varios días de uso, la calibración del posible 1.2.0 y la personalización del posible 1.3.0. La implementación quedó en `main` con la etiqueta `aether--v1.1.0` (`14f2add`).
 
 ## Resultado local del 22 de diciembre de 2026
 

@@ -1,7 +1,7 @@
 # Spec 036: issues abiertos, tanda 8
 
 - **Date:** 2026-11-12
-- **Status:** Draft
+- **Status:** Implementada en 0.42.0. Las [pruebas de duración](../../tests/report-timings.test.js) cubren la medición del trabajo por unidad.
 - **Intent:** `specs/036-open-issues-8/intent.md` (tarjeta confirmada por el dueño; la evidencia de cada issue está copiada en `specs/036-open-issues-8/evidence/issue-NNN.md`).
 
 ## Criteria

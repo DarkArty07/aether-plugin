@@ -10,7 +10,9 @@
         "CODEX_HOME",
         "AETHER_DATA_DIR",
         "AETHER_SHARED_DIR",
-        "AETHER_LANES_CONFIG"
+        "AETHER_LANES_CONFIG",
+        "AETHER_SUPERDELEGATION",
+        "AETHER_LANE_HARNESSES"
       ],
       "tool_timeout_sec": 3600
     }

@@ -720,23 +720,15 @@ test('begin refuses to launch a delegate in a Lead session when an open autonomo
   const configDir = tempDir(t, 'aether-cfg-autonomy-')
   const projDir = path.join(configDir, 'projects', 'proj-del')
   fs.mkdirSync(projDir, { recursive: true })
-  fs.writeFileSync(
-    path.join(projDir, 'sess-1.jsonl'),
-    JSON.stringify({
-      type: 'user',
-      isSidechain: false,
-      origin: { kind: 'human' },
-      entrypoint: 'sdk-cli',
-      timestamp: '2026-04-12T10:00:00.000Z',
-      message: { role: 'user', content: 'run unattended for 1 hour' },
-    }) + '\n'
-  )
+  const t0 = Date.parse('2026-04-12T10:00:00.000Z')
+  const { human, planApproval } = require('./run-session-fixture.js')
+  const transcript = path.join(projDir, 'sess-1.jsonl')
+  fs.writeFileSync(transcript, human('run unattended for 1 hour', new Date(t0 - 1000).toISOString()) + '\n' + planApproval(t0))
   markSession(dataDir, 'sess-1', 1000, { repo: repo.dir, claude: null })
   // The run is opened in the main checkout; a Lead that works in a linked worktree must be refused as well.
   const linked = path.join(tempDir(t, 'aether-linked-'), 'wt')
   repo.git('worktree', 'add', '-q', '-b', 'linked/x', linked)
 
-  const t0 = Date.parse('2026-04-12T10:00:00.000Z')
   // The deps are shaped like world(): the native settings, a pickPair and a newId, with the repository as cwd.
   const ask = (session, id, nowMs, cwd = repo.dir) =>
     task.begin(
@@ -803,6 +795,7 @@ test('begin refuses to launch a delegate in a Lead session when an open autonomo
 
   // Cost stop in Lead session (in a fresh run with 10h ceiling)
   autonomy.end(repo.dir, 'incomplete', { now: t0 + 3000 })
+  fs.appendFileSync(transcript, planApproval(t0 + 4000))
   const startedCost = autonomy.start(
     repo.dir,
     { quote: 'run unattended for 1 hour', session: 'sess-1', hours: 10, usd: 5 },

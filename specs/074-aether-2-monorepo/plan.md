@@ -1,6 +1,8 @@
 # Plan: Aether 2.0 en un monorepo
 
-**Spec:** [spec.md](spec.md)
+[Especificación](spec.md) · [Tareas](tasks.md#checklist) · [Evidencia por anfitrión](../../docs/guide/hosts.md#evidence-matrix)
+
+**Plan implementado.** La sección 2 conserva el diagnóstico de los repositorios anteriores. La sección 9 vincula las siete fases con sus commits. La validación en vivo se registra por separado.
 
 ## 1. Resumen
 
@@ -22,7 +24,7 @@ dist/                  ignorado por git
 
 **Por qué no mover el núcleo a `core/`:** unas 500 pruebas y el marketplace apuntan a `plugins/aether/`. Claude instala solo la carpeta del plugin, así que un `core/` externo obligaría a construir también el plugin de Claude. Moverlo arriesga lo que funciona sin dar ninguna garantía extra.
 
-## 2. Estado comprobado
+## 2. Diagnóstico previo a la integración
 
 Leído el 24 de diciembre de 2026. Base: `aether-plugin` 1.1.3 (`69bfede`), `npm test` 6401 de 6401 en verde. `aether-agy` `67bc838`. `aether-codex` `7d189a8`, con cambios sin commit (14 archivos rastreados y otros sin rastrear). CLIs instaladas: claude 2.1.358, codex 0.180.0, agy 1.6.4.
 
@@ -78,7 +80,7 @@ module.exports = {
 }
 ```
 
-Para la superdelegación desde Codex o `agy`, el núcleo suma `lib/harness/claude.js` (hoy solo en el port de `agy`) como carril externo, activo únicamente con `superdelegation`.
+El [adaptador de Claude](../../plugins/aether/lib/harness/claude.js) pasó de la implementación anterior de agy al núcleo. Con `superdelegation` activo, agy y Codex pueden usarlo como carril externo.
 
 El puerto de Claude devuelve exactamente la conducta actual. Los bins nunca preguntan «¿soy agy?»; preguntan al puerto.
 
@@ -114,7 +116,7 @@ Las pruebas actuales ya cargan `run.workflow.js` en Node con `AsyncFunction` (`t
 - Guarda cada llamada en `.aether/runs/<id>/flow.jsonl` para reanudar por repetición, como la herramienta de Claude.
 - `start`, `wait`, `status`, `stop`, `resume`. Se expone por el servidor MCP del anfitrión, en un proceso separado, para que las corridas largas no dependan del límite de tiempo de una herramienta.
 
-**Único cambio en los workflows:** hoy `design.workflow.js` fija `TIERS` y los modelos por rol. Pasarán a leerse de `args.host` cuando exista. Sin ese campo se comportan igual que hoy, y las trazas de oro (§8) lo demuestran.
+El [flujo de diseño](../../plugins/aether/workflows/design.workflow.js) toma de `args.host` los niveles y los modelos por rol. El [flujo de construcción](../../plugins/aether/workflows/run.workflow.js) usa `args.host.models` para la revisión final y admite identificadores de modelo con puntos. Sin esas opciones conserva las referencias de Claude. Las [trazas de referencia](../../tests/golden-claude.test.js) comprueban los dos flujos.
 
 **Alternativa descartada:** dejar `run.py` como puente hacia `agent()` nativo de `agy`. Conserva el árbol de subagentes en la interfaz, pero obliga a elegir entre `inherit`, `flash` y `pro` (fallo D7) y mantiene dos lenguajes. El costo de la decisión: en `agy` se pierde ese árbol; el avance se ve con `status` y con los avisos.
 
@@ -158,44 +160,44 @@ Descartado: un Lead de `agy` sin agente propio (el dueño ya lo rechazó, §4), 
 
 **Capa 1, sin red.** Ensambla cada artefacto y lo ejercita en repositorios temporales. Todo es real salvo las CLIs de modelos: `tests/hosts/fakes/{agy,codex,claude}` registran argumentos, carpeta y entorno, y rechazan lo que no figure en la ayuda capturada de la versión real. Las muestras de transcript y de hooks llevan la marca `recorded` o `synthetic`. Cada contrato de la tabla se corre primero contra el port actual y debe fallar; el resultado rojo queda anotado en el commit.
 
-**Capa 2, en vivo.** `scripts/lead-eval.js --host claude|agy|codex`, con un conductor por anfitrión que traduce la traza a eventos comunes (editar, leer, delegar, proponer, aprobar, abrir corrida, gasto). Casos nuevos: propuesta antes de horas, delegar al límite, no saltarse el diseño, usar de verdad la superdelegación, una sola revisión final y reanudar. La rúbrica es la de `grade.js`. `regrade` sobre trazas guardadas corre sin red.
+**Capa 2, en vivo.** [Lead Eval](../../scripts/lead-eval.js) normaliza las trazas de cada anfitrión. Los [seis casos de paridad](../../scripts/lead-eval/parity.js) se puntúan aparte del piloto y la reserva. `regrade` trabaja sin red sobre trazas guardadas. La [guía de anfitriones](../../docs/guide/hosts.md) documenta el alcance de cada resultado y los permisos de las sesiones reales.
 
-**Compuerta en vivo (pagada, con aprobación aparte), por anfitrión:** hooks y herramientas bajo `-p --agent`; forma real del mensaje del dueño en el transcript; `ask_question`; un swarm mínimo de dos unidades; una corrida corta completa. En Claude, los tres modelos (Haiku, Sonnet, Opus).
+**Alcance previsto de la verificación en vivo, sujeto a aprobación de gasto.** El plan original pide comprobar los hooks y las herramientas bajo `-p --agent`, el mensaje del dueño en el registro de la sesión, `ask_question`, un enjambre de dos unidades y una corrida corta completa. Para Claude incluye Haiku, Sonnet y Opus.
 
-## 9. Fases
+## 9. Fases integradas
 
-| Fase | Entrega | Demuestra |
+Los números de tarea corresponden a los encabezados de [tasks.md](tasks.md). En F2 el recibo se implementó antes del motor que lo consulta.
+
+| Fase | Tarea y commit | Qué se puede comprobar |
 |---|---|---|
-| F0 | Trazas de oro, arnés y CLIs falsas | La base queda fotografiada |
-| F1 | Puerto de anfitrión, ensamblador, validación | Claude idéntico; la deriva ya no pasa |
-| F2 | Motor de workflows y recibo | El mismo workflow corre fuera de Claude |
-| F3 | Adaptador `agy` | D1 a D7 en rojo y luego en verde |
-| F4 | Adaptador Codex | C1 a C6 en rojo y luego en verde |
-| F5 | `lead-eval` multianfitrión | Misma rúbrica; listo para la compuerta |
-| F6 | Instaladores, documentos, versiones | Cada plugin instalable por separado |
+| F0 | 1 · `41a3e1d`, 2 · `57fd80f` | [Trazas de Claude](../../tests/golden-claude.test.js) y [CLI simuladas](../../tests/host-harness.test.js) |
+| F1 | 3 · `2c073af`, 4 · `a0f0f92` | [Interfaz del anfitrión](../../tests/host-port.test.js) y [validación del ensamblado](../../tests/assemble.test.js) |
+| F2 | 6 · `c9f2446`, 5 · `f9bc941` | [Recibo](../../tests/approval.test.js) y [motor de workflows](../../tests/host-flow.test.js) |
+| F3 | 7 · `caa1c8a`, 8 · `49543e8`, 9 · `a9521b0` | [Adaptador de agy](../../tests/host-agy-adapter.test.js), [delegación](../../tests/host-agy-delegate.test.js) y [flujos](../../tests/host-agy-flow.test.js) |
+| F4 | 10 · `3dd31dd`, 11 · `af3a595` | [Adaptador de Codex](../../tests/host-codex-adapter.test.js), [diseño](../../tests/host-codex-design.test.js) y [permisos](../../tests/host-codex-guard.test.js) |
+| F5 | 12 · `7566968` | [Evaluación de trazas de los tres anfitriones](../../tests/lead-eval-hosts.test.js) |
+| F6 | 13 · `ba1eabc` | [Instaladores, versiones, paquete y evidencia](../../tests/host-dist.test.js) |
 
-Cada fase cierra con `npm run check`, commit y un informe corto con el gasto. No se pasa a la siguiente sin visto bueno.
+Los commits documentan qué fallos se reprodujeron en las versiones anteriores. Por ejemplo, D7 afectaba al enjambre de agy. El delegado ya producía siete modelos distintos. En Codex, D2, D4 y D6 se probaron en el artefacto nuevo porque el anterior carecía de esas rutas.
 
-**Estimación:** no doy una cifra en dólares ni en horas; el registro de corridas no guarda costos comparables a mano. Al cerrar F0 reporto el gasto real y proyecto el resto.
+Después de F6 se ajustaron la integración de las pruebas y el empaquetado (`03eb5b6`), el gasto aproximado de agy (`5ec4327`) y la activación de los hooks y herramientas MCP de Codex (`c76391c`, `4cc3a7d`). El primer registro de sesiones reales se incorporó en `7c3ef37`.
 
-## 10. Verification
+## 10. Verificación
 
 - `npm run check` (pruebas, `claude plugin test` de los dos plugins, validación) en cada fase.
 - `node scripts/assemble.js agy --out <tmp>` y `codex`, más `agy plugin validate --strict <tmp>` cuando la CLI esté disponible.
-- Sin despliegue. Publicar, fusionar e instalar quedan para después y con aprobación.
+- La [matriz de evidencia](../../docs/guide/hosts.md#evidence-matrix) recoge por separado la instalación y las capacidades comprobadas con modelos reales.
 
-## 11. Riesgos
+## 11. Riesgos identificados en el diseño
 
 1. **Las CLIs cambian.** `agy` pasó de 1.5 a 1.6 desde las mediciones. Las falsas pueden quedar verdes con una CLI real distinta. Mitigación: ayuda capturada con versión, `doctor` que avisa de una versión no verificada y compuerta en vivo.
 2. **Un anfitrión no permite algo** (por ejemplo, hooks bajo `--agent` en modo sin interfaz). Mitigación: el aislamiento por worktree y los sandboxes no dependen de hooks; si falla, se reporta y la capacidad queda «no verificada».
 3. **Tocar `lib/` para el puerto puede alterar Claude.** Mitigación: trazas de oro primero y cambios mecánicos.
-4. **Trabajo sin commit en `aether-codex`.** Puede perderse al adaptar desde `7d189a8`. Ver §12.
+4. **Trabajo sin commit en `aether-codex`.** El registro de la sección 12 documenta cómo se aisló el contenido de `7d189a8`.
 5. **Obra grande.** 13 tareas; las fases permiten parar con Claude intacto en cualquier punto.
 
-## 12. Decisiones y pendientes
+## 12. Procedencia de los adaptadores
 
-Decisiones tomadas: núcleo sin mover; artefactos en `dist/`; motor de Node en lugar de los `.py` y de la reimplementación de Codex; recibo por código; modelo exacto por CLI; adaptadores traídos sin historial.
+El [registro de agy](port-ledger-agy.md) clasifica los archivos de `67bc838`. La reanudación del enjambre usa el diario de `aether-flow` y el historial de lecciones procede del núcleo.
 
-Al traer los ports, cada archivo distinto se clasifica en `port-ledger-<anfitrión>.md`: se queda en el adaptador, sube al núcleo (solo si corrige un fallo que Claude también tiene, con su prueba) o se descarta. Las mejoras propias de `agy` 0.2.x (reanudación del swarm, historial de lecciones) se comparan antes de descartar.
-
-Pendiente antes de F4: qué hacer con los cambios sin commit de `aether-codex`. Recomendación: que quien los hizo los confirme y adaptar desde ese commit. F0 a F3 no dependen de eso.
+Para Codex se leyó `7d189a8` con `git show`. El [registro de Codex](port-ledger-codex.md) confirma que los cambios sin commit del repositorio anterior quedaron fuera de la integración. El adaptador usa el núcleo compartido y el puerto de anfitrión reemplaza los tres parches de texto del antiguo importador.

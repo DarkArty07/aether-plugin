@@ -12,4 +12,4 @@
 - [x] Reutilizar la referencia de sesiones largas y los pares revisados para estimar costo, sensibilidad y puntos de equilibrio por entorno. Probar cortes, compactaciones, exclusiones y reproducción sin cuota.
 - [ ] Contrastar el contexto neto evitado y el ahorro de tiempo en sesiones largas nativas y con Aether, con controles de entrega equivalentes en cada entorno.
 
-El piloto y las repeticiones diagnósticas se conservan por separado. Siguen pendientes la evaluación estadística entre versiones publicadas y la certificación en vivo de la delegación.
+El piloto y las repeticiones diagnósticas se conservan por separado. Sigue pendiente la evaluación estadística entre versiones publicadas. Las [sesiones de la 074](../../docs/guide/hosts.md#recorded-live-runs) acreditan delegación en casos concretos de los tres anfitriones. El benchmark exige además controles emparejados para comparar entregas, costos y tiempos.

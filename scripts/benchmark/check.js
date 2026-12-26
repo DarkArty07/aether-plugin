@@ -4,7 +4,7 @@ const path = require('node:path')
 const { audit } = require('../lead-parity/audit')
 const { checkCase, metadata } = require('../lead-eval/runner')
 const { selected, scenario, hosts, json } = require('./plan')
-const { ports } = require('./runner')
+const { ports, cores } = require('../lead-parity/ports')
 
 function storage(rows) {
   const names = new Set()
@@ -86,9 +86,8 @@ function check(options) {
   const fixtures = selected.map(id => checkCase(scenario(id), pluginRoot, source))
   const result = { kind: 'offline', fixtures }
   if (options.ports) {
-    const cores = { ...roots, codex: path.join(roots.codex, 'core') }
-    const { rows, pricing } = audit(cores, undefined, { tariffs: true })
-    result.lessons = lessonKeys(cores)
+    const { rows, pricing } = audit(roots, undefined, { tariffs: true })
+    result.lessons = lessonKeys(cores(roots))
     result.storage = storage(rows)
     result.pricing = pricing
     result.failures = [...rows.filter(r => Object.values(r.checks).some(v => !v)), ...pricing.filter(r => !r.pass), ...result.lessons.filter(r => !r.pass)]

@@ -1,8 +1,8 @@
 # Superdelegación: un interruptor que manda todo lo que no es el Lead a otros harness
 
 - **Date:** 2026-10-19
-- **Status:** Draft
-- **Intent:** [intent.md](intent.md), tercera versión, confirmada por el dueño el 2026-10-19 y adaptada a Muse Code (0.13.0, A64) con las citas 14 a 16 y el criterio C16. Cifras de Artificial Analysis: [evidence/README.md](evidence/README.md).
+- **Status:** Implementada en 0.14.0. La [017](../017-public-ready-cleanup/spec.md) retiró las opciones heredadas. La [069](../069-escalera-aa/spec.md) separó los objetivos de las tareas aptas.
+- **Intent:** [intent.md](intent.md), tercera versión, confirmada por el dueño el 2026-10-19 y adaptada a Muse Code (0.13.0, A64) con las citas 14 a 16 y el criterio C16. Las cifras de Artificial Analysis procedían del anexo histórico `evidence/README.md`, retirado del árbol.
 
 ## Criteria
 

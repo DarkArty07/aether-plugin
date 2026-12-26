@@ -8,6 +8,8 @@ order: 106
 
 At the end of this guide Aether sends the work that is not the Lead's to the coding plans you already pay for, and you can see the quota of each one. It takes about fifteen minutes, most of it installing and signing in to the CLI.
 
+This guide keeps the Lead in Claude Code and sends tasks to other CLIs. To run the Lead itself in agy or Codex, use [the launcher for that host](../guide/hosts.md#everyday-use). Superdelegation is optional.
+
 ## Before you start
 
 - Aether is installed and `aeth` works ([Install and start](install-and-start.md)).

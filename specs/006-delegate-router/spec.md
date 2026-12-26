@@ -1,8 +1,8 @@
 # El router de delegados: un decisor elige con qué corre cada delegado
 
 - Date: 2026-10-15
-- Status: Draft
-- Intent: [intent.md](intent.md), la tarjeta que el dueño confirmó el 2026-10-15 con «aja, es muy improtnate que en abse a las ventanas semanalaes mas proximas a renovarse use los mdoelos adecuados de ese ahrness ya comeinza a diseñar esto, a ver si se puede hacer como queremos o vamos a tener que hacer ajustes». Lo medido en la sesión está en [evidence/README.md](evidence/README.md); no es parte de los criterios.
+- Status: Implementado en 0.12.0. La [013](../013-delegate-ladder/spec.md) retiró el decisor en 0.19.0. La [prueba de retirada](../../tests/router-removed.test.js) identifica los archivos eliminados.
+- Intent: [intent.md](intent.md), la tarjeta que el dueño confirmó el 2026-10-15 con «aja, es muy improtnate que en abse a las ventanas semanalaes mas proximas a renovarse use los mdoelos adecuados de ese ahrness ya comeinza a diseñar esto, a ver si se puede hacer como queremos o vamos a tener que hacer ajustes». Las mediciones de la sesión quedaron fuera de los criterios. El anexo histórico `evidence/README.md` se retiró del árbol.
 
 ## Criteria
 

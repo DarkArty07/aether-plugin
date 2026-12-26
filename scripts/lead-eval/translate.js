@@ -47,7 +47,7 @@ function aetherCall(tool, args) {
   const action = word(input.action)
   if (tool === 'aether_delegate') {
     if (action === 'run') {
-      const owns = Array.isArray(input.owns) ? `AETHER-OWNS: ${input.owns.join(',')}\n` : ''
+      const owns = Array.isArray(input.owns) && input.owns.length ? `AETHER-OWNS: ${input.owns.join(',')}\n` : ''
       return { name: 'Agent', input: { subagent_type: 'general-purpose', prompt: owns + text(input.prompt) } }
     }
     const verdict = action === 'verdict' && word(input.verdict) ? ` --verdict ${word(input.verdict)}` : ''

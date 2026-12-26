@@ -10,6 +10,12 @@ Autonomy is how the Lead works for hours on the owner's permission, with standin
 
 ## How the Lead works on its own
 
+### Approving the plan
+
+In interactive Claude Code, review the plan on the plan page. In Antigravity CLI and Codex CLI, the Lead shows the proposal and ends its turn. Read the scope and limits, then send the exact reply shown, such as `apruebo P-1A2B3C`, in the same conversation. A change of scope calls for a new proposal.
+
+In this checkout, headless Claude Code (`claude -p`) also requires a later owner reply with the proposal code. Resume the saved session with `--resume` and its session ID. A session started with `--no-session-persistence` can present a proposal but lacks the transcript needed to redeem it. Approval covers the plan only. The [host comparison](hosts.md) separates this first pause from a completed autonomous run.
+
 ### Autonomy
 
 The Lead decides as the owner's delegate, and the owner's reviews are two: the permission to work at the start, and the brief at the end. See the autonomy spec.

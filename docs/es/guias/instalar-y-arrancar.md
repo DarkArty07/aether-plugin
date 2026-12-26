@@ -8,6 +8,8 @@ order: 201
 
 Al final de esta guía Aether está instalado y estás hablando con el Lead en tu propio proyecto. Toma unos cinco minutos.
 
+Estos pasos instalan Aether en Claude Code. Para abrir el Lead en Antigravity CLI o Codex CLI, consulta [Cambiar de CLI](../index.md#cambiar-de-cli) y los [instaladores del repositorio](../../guide/hosts.md).
+
 ## Antes de empezar
 
 Necesitas:

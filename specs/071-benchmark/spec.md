@@ -1,5 +1,9 @@
 # Aether Benchmark
 
+**Herramienta integrada en 1.1.1.** El [benchmark](../../scripts/benchmark/README.md) compara el modo nativo y Aether dentro de cada CLI. La [074](../074-aether-2-monorepo/spec.md) usa el [Eval de la 063](../063-lead-eval/spec.md) para evaluar el mismo comportamiento en anfitriones distintos.
+
+El 26 de diciembre de 2026, sobre los [artefactos de la comprobación 070](../070-paridad-lead/spec.md#comprobación-del-núcleo-compartido), pasaron las 15 verificaciones de tarifas y las 15 de identidad de las lecciones. También pasaron los seis casos locales de preparación y arranque de Claude. Estas pruebas [sin modelos](../../scripts/benchmark/check.js) dejan abierta la [medición de ahorro en sesiones largas](tasks.md).
+
 1. Cada caso usa dos sesiones nuevas con iguales datos, CLI, modelo solicitado, esfuerzo y tope temporal dentro de un harness. Invertir el orden en cada ronda. El piloto usa seis casos públicos del Eval y conserva cerrada la reserva.
 2. Exigir un perfil separado por entorno y modo. Vincular la respuesta final con su sesión y la activación con su hilo. Separar ruta, entrega funcional, autorización y evidencia faltante.
 3. Mantener el reloj de la sesión, el tiempo API disponible y la duración de generación en campos distintos. Mostrar tasas y ajustes solo si los intervalos de generación son completos, secuenciales, del modelo observado y coherentes con los tokens. La diferencia de pared incluye el volumen adicional de trabajo.

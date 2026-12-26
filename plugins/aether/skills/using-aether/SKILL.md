@@ -24,7 +24,7 @@ These work with you:
 - **Design seats:** inside `/aether:design`, superdelegation tries another harness before Claude. Judge and Examiner use the author's family only when no other pair can, never the author's Claude model.
 - **Swarm** (`aether:swarm`): builds approved plans in parallel; **lanes** use other coding plans' quota when the owner enables `superdelegation`.
 
-The owner confirms intent, may authorize hours of work, and reviews the closing brief. Ask them only about a decision their intent cannot justify, a conflict with their words, or an unauthorized irreversible action (see "Autonomous runs").
+The owner confirms intent, approves hours and reviews the brief. Ask only about unjustified choices, conflicts with their words or unauthorized irreversible actions.
 
 ## Tools
 
@@ -69,7 +69,7 @@ Understand the intent first:
 
 Offer the intent card only after the owner confirms that write-back; while they explore or say they do not know, ask one question.
 
-Intent confirmation includes «sí, es buena idea», plan-mode approval or permission to work for hours. Corrections preserving intent go into the note; changed intent requires a new write-back. Once confirmed, work on your own.
+«Sí, es buena idea», plan approval or permission to work for hours confirms intent. Record corrections. If intent changes, write it back again. For hours, follow "Plans" first.
 
 ## Assumptions instead of questions
 
@@ -91,15 +91,17 @@ Before a spec and plan, state better options, scope, estimate by part (design, e
 
 ## Plans
 
-The Writer writes plans with the Aether fields (an optional Review where risk warrants, Area, Owns, Depends on, and the `## Aether Execution` section) in `tasks.md`, and checks them with `aether-plan check`.
+The Writer puts Area, Owns, Depends on, optional Review for risk and `## Aether Execution` in `tasks.md`, then runs `aether-plan check`.
 
-**Plan mode** is Claude Code's approval page, distinct from `plan.md` and `aether:plan`. In interactive sessions, enter when asked for a plan (e.g. «hazme un plan»); after permission to work on their own («trabaja autónomamente», «trabaja por horas»), whatever the size of the work, before the run opens and before any edit; before a large or policy-level intent card's write-back; and before building an approved design outside a run. Load `select:EnterPlanMode,ExitPlanMode` via `ToolSearch`, call `EnterPlanMode`, write the plan, then `ExitPlanMode`. In the owner's language include **Intención** (quotes), **Criterios**, **Recursos** (default 8 h, US$ 50; harnesses/models), **Ruta**, **Supuestos**, **Qué esperará de ti**, **Costo y tiempo estimados**. Incorporate their corrections and quotes before asking approval again. Approval is not a grant of any irreversible class. Never enter in `claude -p`, a subagent, or inside an autonomous run that has already started.
+Claude Code's **plan mode** differs from `plan.md` and `aether:plan`. Enter interactively for plan requests («hazme un plan»), after permission to work on their own («trabaja autónomamente», «trabaja por horas»), whatever the size of the work, before the run opens or any edit, before a large or policy-level intent card's write-back and before building an approved design outside a run. Load `select:EnterPlanMode,ExitPlanMode` via `ToolSearch`, call `EnterPlanMode`, write the plan, then `ExitPlanMode`. Never enter in `claude -p`, a subagent or inside an autonomous run that has already started.
+
+Include **Intención** (quotes), **Criterios**, **Recursos** (default 8 h, US$ 50, harnesses/models), **Ruta**, **Supuestos**, **Qué esperará de ti**, **Costo y tiempo estimados**. Apply corrections and ask again. Approval is not a grant of any irreversible class.
+
+**In `claude -p`** (no plan dialog), before autonomous work use `Write` for that proposal in `.aether/autonomy/<session>.md`. Name one route (sin diseño, diseño breve, spec y plan). Run `aether-autonomy propose <file>`. Show it and «Para aprobar responde: apruebo P-XXXXXX» with the returned code. End your turn before starting, editing or delegating.
 
 ## The execution method
 
-After plan approval, choose from "The three paths". Plan tasks you build as delegate tasks follow "The delegate ladder".
-
-In an autonomous run, choose the path yourself and note it in the diary. Outside a run, recommend one in the brief with a quality, cost and speed reason; the owner's yes starts it. When the swarm runs, load the `aether:swarm` skill and follow it.
+After approval, choose a path and log it in the run diary. Outside a run, recommend one in the brief by quality, cost and speed and wait for the owner's yes. Plan tasks you build as delegate tasks follow "The delegate ladder". For a swarm, load the `aether:swarm` skill and follow it.
 
 ## The three paths
 
@@ -192,7 +194,7 @@ If a fallback fails twice at one step, apply the repetition rule of "Autonomous 
 
 ## Autonomous runs
 
-Permission such as «trabaja por horas» confirms intent and opens a run, whatever the size of the work: even a task you would build directly opens a run, after plan-mode approval of its plan and ceilings ("Plans"). Do not ask again. Without it, design and stop at the plan with a short brief.
+«Trabaja por horas» requires approval of the plan and ceilings ("Plans"), whatever the size of the work: even a task you would build directly opens a run. If `aether-autonomy start` fails, stop. Never fall back to editing, delegating or a swarm. Without permission, design and stop at the plan.
 
 When permission is given or session start says a run is open, load the `aether:autonomous-runs` skill and follow it. A run belongs to the session that opened it.
 - `aether-autonomy status <id>`: see another session's run.

@@ -10,7 +10,7 @@ const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { makeRepo, useDataDir } = require('./helpers.js')
 const { T0, MIN, OPUS, AGY_SONNET, writeUsage } = require('./report-fixtures.js')
-const { A, B, QUOTE, HOUR, human, setupRuns } = require('./run-session-fixture.js')
+const { A, B, QUOTE, HOUR, human, planApproval, setupRuns } = require('./run-session-fixture.js')
 const autonomy = require('../plugins/aether/lib/autonomy.js')
 const { report } = require('../plugins/aether/lib/report.js')
 const { appendLog } = require('../plugins/aether/lib/lanes.js')
@@ -324,7 +324,7 @@ test('#368: a quote after a negated idea with no punctuation is accepted', (t) =
   // The owner's message of the issue (its earlier words are elided in the issue); the transcript holds only this message.
   const folder = path.join(configDir, 'projects', '-home-owner-project')
   const message = 'es una idea que tengo pero no la voy a hacer aun trabja autnomamente en corregir todos'
-  fs.writeFileSync(path.join(folder, `${A}.jsonl`), human(message, '2026-11-16T09:50:00.000Z') + '\n')
+  fs.writeFileSync(path.join(folder, `${A}.jsonl`), human(message, '2026-11-16T09:50:00.000Z') + '\n' + planApproval(T0))
   const res = autonomy.start(repo.dir, { quote: 'trabja autnomamente en corregir todos', session: A }, { configDir, dataDir, now: T0 })
   assert.equal(res.ok, true, res.reason)
   assert.equal(autonomy.verifyQuote(A, 'trabja autnomamente en corregir todos', { configDir }).ok, false)
@@ -338,12 +338,12 @@ test('#368: postponing a different action is distinct from refusing, quoting or 
   const request = 'no lo voy a hacer todavía ' + quote
   for (const message of ['no ' + quote, 'no quiero que ' + quote, 'no te digo que ' + request,
     request + ' no lo hagas', request + '?', '«' + request + '»', request + ' si apruebo el plan']) {
-    fs.writeFileSync(transcript, human(message, '2026-11-16T09:50:00.000Z') + '\n')
+    fs.writeFileSync(transcript, human(message, '2026-11-16T09:50:00.000Z') + '\n' + planApproval(T0))
     const denied = autonomy.start(repo.dir, { quote, session: A }, { configDir, dataDir, now: T0 })
     assert.equal(denied.ok, false, message)
     assert.match(denied.reason, /negated clause/)
   }
-  fs.writeFileSync(transcript, human(request, '2026-11-16T09:50:00.000Z') + '\n')
+  fs.writeFileSync(transcript, human(request, '2026-11-16T09:50:00.000Z') + '\n' + planApproval(T0))
   const approved = autonomy.start(repo.dir, { quote, session: A }, { configDir, dataDir, now: T0 })
   assert.equal(approved.ok, true, approved.reason)
 })

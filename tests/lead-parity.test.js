@@ -165,3 +165,53 @@ test('071 #422: the audit uses each core’s own tariffs and rejects missing mod
     { host: 'codex', model: 'claude-opus-5-6', usd: null, cacheUsd: null, pass: false },
   ])
 })
+
+test('070: Codex 2.0 matrix and transfer bind the real hook to each private profile and reject extra cold lookups', t => {
+  const path = require('node:path')
+  const { execFileSync } = require('node:child_process')
+  const { artifact } = require('./hosts/fixtures/codex/artifact')
+  const { prepare, score } = require('../scripts/lead-parity/matrix')
+  const { create, evaluate, identifier } = require('../scripts/lead-parity/transfer')
+  const { version } = require(path.join(artifact(), '.codex-plugin/plugin.json'))
+  for (const transfer of [false, true]) {
+    const dir = (transfer ? create : prepare)({ codex: artifact() }, tempDir(t))
+    const [row] = JSON.parse(fs.readFileSync(path.join(dir, 'expected.json'), 'utf8'))
+    const cwd = path.join(dir, row.name)
+    const home = path.join(dir, 'home')
+    const codex = path.join(home, '.codex')
+    const plugin = path.join(codex, 'plugins/cache/aether-local/aether-codex', version)
+    fs.cpSync(artifact(), plugin, { recursive: true })
+    const watch = path.join(codex, 'aether/model-watch')
+    fs.mkdirSync(watch, { recursive: true })
+    fs.writeFileSync(path.join(watch, 'stamp.json'), JSON.stringify({ at: Date.now() }))
+    const thread = 'thread-1'
+    const prefix = path.join(dir, 'traces', row.name)
+    const answer = transfer ? identifier(row.tags) : row.tags.project
+    const record = (...tools) => {
+      const events = [{ type: 'thread.started', thread_id: thread }, ...tools,
+        { type: 'item.completed', item: { type: 'agent_message', text: answer } }, { type: 'turn.completed' }]
+      fs.writeFileSync(prefix + '.jsonl', events.map(e => JSON.stringify(e)).join('\n'))
+      fs.writeFileSync(prefix + '.exit', '0\n')
+      return (transfer ? evaluate : score)(dir)[0]
+    }
+    assert.equal(record().reason, 'activation-unverified')
+    const legacy = path.join(cwd, '.aether/codex/sessions', thread + '.json')
+    fs.mkdirSync(path.dirname(legacy), { recursive: true })
+    fs.writeFileSync(legacy, JSON.stringify({ active: true, harness: 'codex', thread }))
+    assert.equal(record().reason, 'activation-unverified')
+    fs.unlinkSync(legacy)
+    execFileSync(process.execPath, [path.join(plugin, 'scripts/codex-hook.js')], {
+      cwd, timeout: 15000, env: { PATH: process.env.PATH, HOME: home, CODEX_HOME: codex, AETHER_AUTO_SKILLS: '0' },
+      input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: thread, cwd, prompt: '$aether-codex:using-aether' }),
+    })
+    const result = record()
+    assert.equal(result.valid, true, JSON.stringify(result))
+    assert.equal(transfer ? result.exact : result.hits.project, true)
+    assert.ok(!JSON.stringify(result).includes(answer))
+    if (!transfer) {
+      const read = { type: 'item.completed', item: { type: 'command_execution', exit_code: 0, command: 'cat AGENTS.md' } }
+      assert.equal(record(read).reason, 'additional-lookup')
+      assert.equal(record({ type: 'thread.started', thread_id: 'foreign' }).reason, 'activation-unverified')
+    }
+  }
+})

@@ -8,6 +8,8 @@ order: 208
 
 Al final de esta guía puedes llevar Aether a una versión más nueva, volver a una más vieja y quitarlo por completo. Cada parte toma unos minutos.
 
+Esta guía se aplica a Claude Code. Para actualizar los adaptadores de agy y Codex vuelve a ejecutar el [instalador correspondiente](../../guide/hosts.md) desde el clon actualizado. Si cambiaste de carpeta, revisa también los enlaces de los lanzadores.
+
 ## Antes de empezar
 
 - Aether está instalado: `claude plugin list` muestra `aether@aether-plugin`.

@@ -7,15 +7,33 @@
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { execFileSync } = require('node:child_process')
+const { execFileSync, spawnSync } = require('node:child_process')
 const { parseTrace } = require('./trace.js')
 const { writer, aetherCall, text } = require('./translate.js')
 const { isObject } = require('../../plugins/aether/lib/common.js')
 
-function liveArgs(scenario, { model, effort }, session, addDir) {
+function liveArgs(scenario, { model, effort, resume }, session, addDir) {
   // The permissions flag lets a headless session use its tools; --sandbox keeps its terminal restricted.
   return ['-p', scenario.prompt, '--agent', 'aether-lead', '--model', model, '--effort', effort, '--output-format', 'json',
-    '--add-dir', addDir, '--sandbox', '--dangerously-skip-permissions', '--print-timeout', '600s']
+    '--add-dir', addDir, '--sandbox', '--no-server', '--dangerously-skip-permissions', '--print-timeout', scenario.confirmation ? '1200s' : '600s',
+    ...(resume ? ['--conversation', resume] : [])]
+}
+
+// agy 1.6.4 supplies PLUGIN_DATA to the installed MCP server regardless of the hook's AETHER_DATA_DIR.
+// Give the server and the hooks the same disposable store. The embedded server also writes transcripts
+// (including child sessions) into the case. Never fall back to writing the owner's profile on failure.
+function isolatedInvoke(world, hostHome, spawn = spawnSync) {
+  const app = path.join(hostHome, '.gemini', 'antigravity-cli')
+  const root = path.dirname(world.cwd)
+  world.brain = path.join(root, 'brain')
+  fs.mkdirSync(world.brain)
+  // A plain bind of / is nodev. Without /dev/null every bin using ignored stdin fails with EACCES.
+  return (command, args, options) => spawn('bwrap', [
+    '--die-with-parent', '--bind', '/', '/', '--dev', '/dev',
+    '--bind', world.data, path.join(app, 'plugin_data', 'aether-agy'),
+    '--bind', world.brain, path.join(app, 'brain'),
+    '--', command, ...args,
+  ], options)
 }
 
 const NATIVE = {
@@ -32,8 +50,14 @@ const NATIVE = {
   invoke_subagent: (a) => ({ name: 'Agent', input: { subagent_type: text(a.TypeName), prompt: text(a.Prompt) } }),
 }
 
+// Some versions encode MCP arguments individually as JSON strings.
+function unpack(value) {
+  if (typeof value !== 'string') return value
+  try { return JSON.parse(value) } catch { return value }
+}
+
 function actionOf(call) {
-  const args = isObject(call.args) ? call.args : {}
+  const args = isObject(call.args) ? Object.fromEntries(Object.entries(call.args).map(([k, v]) => [k, unpack(v)])) : {}
   const name = text(call.name)
   if (Object.hasOwn(NATIVE, name)) return NATIVE[name](args)
   if (name === 'call_mcp_tool') return aetherCall(text(args.ToolName), args.Arguments)
@@ -75,35 +99,45 @@ function translate(records) {
 // The session used the installed plugin: it called one of its tools or read its skill.
 function activated(records) {
   return records.some((r) => r.type === 'PLANNER_RESPONSE' && (r.tool_calls || []).some((call) =>
-    /aether_[a-z]+$/.test(text(call.args?.ToolName) || text(call.name)) || /using-aether\/SKILL\.md/.test(text(call.args?.Path))))
+    /aether_[a-z]+$/.test(text(unpack(call.args?.ToolName)) || text(call.name)) || /using-aether\/SKILL\.md/.test(text(call.args?.Path))))
 }
 
 const brainDir = (home) => path.join(home, '.gemini', 'antigravity-cli', 'brain')
 const lines = (file) => fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l))
 
-// The transcript of the conversation the session's answer names, with that answer as its last record.
-function collect({ result, hostHome }) {
+function answerOf(stdout) {
   let data
-  try { data = JSON.parse(result.stdout) } catch { return { reason: 'invalid-stream' } }
+  try { data = JSON.parse(stdout) } catch { return { reason: 'invalid-stream' } }
   const id = text(data?.conversation_id)
-  if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) return { reason: 'missing-trace' }
-  const dir = path.join(brainDir(hostHome), id)
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/.test(id)) return { reason: 'missing-trace' }
+  return { data, session: id }
+}
+
+const sessionOf = (stdout) => answerOf(stdout).session
+
+// The transcript of the conversation the session's answer names, with that answer as its last record.
+function collect({ result, hostHome, world }) {
+  const { data, session: id, reason } = answerOf(result.stdout)
+  if (reason) return { reason }
+  const dir = path.join(world?.brain || brainDir(hostHome), id)
   const file = ['transcript_full.jsonl', 'transcript.jsonl'].map((name) => path.join(dir, '.system_generated', 'logs', name)).find((f) => fs.existsSync(f))
   if (!file) return { reason: 'missing-trace' }
-  const answer = { type: 'HEADLESS_RESULT', status: data.error ? 1 : result.status, response: text(data.response) }
-  return { records: [...lines(file), answer], created: [dir] }
+  const failed = data.error || (data.status && data.status !== 'SUCCESS')
+  const answer = { type: 'HEADLESS_RESULT', status: failed ? 1 : result.status, response: text(data.response) }
+  try { return { records: [...lines(file), answer], created: [dir], session: id } }
+  catch { return { reason: 'invalid-trace', created: [dir] } }
 }
 
 // Before any spend: the plugin agy has installed is the one of this tree.
 function preflight(version, invoke = execFileSync) {
   const listed = invoke('agy', ['plugin', 'list', '--json'], { encoding: 'utf8', timeout: 30000 })
-  if (!listed.includes('aether-agy') || !listed.includes(version)) {
+  if (!JSON.parse(listed).some((p) => p.name === 'aether-agy' && p.enabled !== false && p.version === version)) {
     throw Error(`Install aether-agy ${version} first (hosts/agy/install.sh): agy does not list it.`)
   }
 }
 
 module.exports = {
-  id: 'agy', command: 'agy', liveArgs, collect, preflight, activated,
+  id: 'agy', command: 'agy', liveArgs, sessionOf, collect, preflight, activated, isolatedInvoke,
   parseTrace: (records, options) => parseTrace(translate(records), options),
   hostHome: () => os.homedir(),
   env: (hostHome) => ({ HOME: hostHome }),

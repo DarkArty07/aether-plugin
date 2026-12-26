@@ -526,17 +526,9 @@ test('aether-plan compile refuses in a Lead session when an open autonomous run 
   const projDir = path.join(configDir, 'projects', 'proj-plan')
   fs.mkdirSync(projDir, { recursive: true })
   const t0 = Date.now() - 2 * 3600 * 1000
-  fs.writeFileSync(
-    path.join(projDir, 'sess-p.jsonl'),
-    JSON.stringify({
-      type: 'user',
-      isSidechain: false,
-      origin: { kind: 'human' },
-      entrypoint: 'sdk-cli',
-      timestamp: new Date(t0).toISOString(),
-      message: { role: 'user', content: 'work unattended for 1 hour' },
-    }) + '\n'
-  )
+  const { human, planApproval } = require('./run-session-fixture.js')
+  const transcript = path.join(projDir, 'sess-p.jsonl')
+  fs.writeFileSync(transcript, human('work unattended for 1 hour', new Date(t0 - 1000).toISOString()) + '\n' + planApproval(t0))
   markSession(dataDir, 'sess-p', 1000, { repo: repo.dir, claude: null })
 
   const tasksFile = writePlan(repo.dir, plan([task(1), task(2)]))
@@ -573,6 +565,7 @@ test('aether-plan compile refuses in a Lead session when an open autonomous run 
 
   // Quota and cost stops in Lead session
   autonomy.end(repo.dir, 'ceiling', { now: Date.now() - 1000 })
+  fs.appendFileSync(transcript, planApproval(Date.now()))
   const started2 = autonomy.start(
     repo.dir,
     { quote: 'work unattended for 1 hour', session: 'sess-p', hours: 10, usd: 5 },
@@ -602,6 +595,7 @@ test('aether-plan compile refuses in a Lead session when an open autonomous run 
   assert.match(resQuota.json.errors[0], /aether-autonomy end --outcome incomplete/)
 
   autonomy.end(repo.dir, 'incomplete', { now: Date.now() })
+  fs.appendFileSync(transcript, planApproval(Date.now()))
   const started3 = autonomy.start(
     repo.dir,
     { quote: 'work unattended for 1 hour', session: 'sess-p', hours: 10, usd: 5 },

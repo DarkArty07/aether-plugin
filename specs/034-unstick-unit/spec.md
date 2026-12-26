@@ -1,7 +1,7 @@
 # Destrabar en marcha una unidad del enjambre
 
 - **Date:** 2026-11-12
-- **Status:** Draft
+- **Status:** Implementada en 0.40.0. La [035](../035-widen-owns/design.md) permite ampliar los archivos a cargo al entregar el arreglo.
 - **Intent:** `specs/034-unstick-unit/intent.md` (tarjeta de intención confirmada por el dueño; cierra el issue #238, parte 3 de #188).
 
 ## Criteria

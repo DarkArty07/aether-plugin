@@ -7,7 +7,7 @@ tools:
   - run_command
   - search_web
   - send_message
-mainAgent: false
+mainAgent: true
 subagent: true
 hooks:
   - ../scripts/hooks/readonly.json

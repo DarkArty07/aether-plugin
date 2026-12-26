@@ -6,7 +6,9 @@ const os = require('node:os')
 const crypto = require('node:crypto')
 const { spawn, execFileSync } = require('node:child_process')
 const { prepareCase } = require('../lead-eval/cases')
-const { root, positive, hash, treeDigest, scenario, json, hosts, closing } = require('./plan')
+const { ports, marketplaceOf } = require('../lead-parity/ports')
+const { usesHooks } = require('../lead-parity/codex')
+const { positive, hash, treeDigest, scenario, json, hosts, closing } = require('./plan')
 const { assess } = require('./evidence')
 
 const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
@@ -37,16 +39,10 @@ function installLocal(options, selected = hosts) {
     install('agy', 'enable', 'aether-agy')
   }
   if (selected.includes('codex')) {
-    install('codex', 'marketplace', 'add', path.resolve(roots.codex, '../..'), '--json')
+    install('codex', 'marketplace', 'add', marketplaceOf(roots.codex), '--json')
     install('codex', 'add', 'aether-codex@aether-local', '--json')
   }
   return preflight({ ...options, profiles: dir }, selected).packages
-}
-
-function ports(options) {
-  return { claude: path.resolve(options.claude || path.join(root, 'plugins/aether')),
-    agy: path.resolve(options.agy || path.join(root, '../aether-agy/plugins/aether-agy')),
-    codex: path.resolve(options.codex || path.join(root, '../aether-codex/plugins/aether-codex')) }
 }
 
 // Follow auto-updater symlinks once. Use the executable tested by --version
@@ -214,9 +210,10 @@ function command(cell, world, prompt, usd) {
     '--output-format', 'stream-json',
     '--model', model, '--effort', effort,
     ...(active ? ['--agent', 'aether-lead'] : []), '-p', prompt]
+  const skill = usesHooks(world.plugin) ? 'using-aether' : 'aether'
   return ['codex', 'exec', '--json', '--sandbox', 'workspace-write', '--model', model,
     '-c', 'model_reasoning_effort=' + JSON.stringify(effort), '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
-    '--', (active ? '$aether-codex:aether Activa el Lead de Aether en este proyecto.\n\n' : '') + prompt]
+    '--', (active ? '$aether-codex:' + skill + ' Activa el Lead de Aether en este proyecto.\n\n' : '') + prompt]
 }
 
 // Wall clock includes startup, provider waits, edits, tools, and shutdown. End the

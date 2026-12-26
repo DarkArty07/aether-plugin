@@ -7,6 +7,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 const { hosts, project, git, mark, write } = require('./fixtures')
+const { ports, cores } = require('./ports')
 
 function inspect(root, cwd, row, expected, other) {
   const load = name => require(path.join(root, 'lib', name))
@@ -68,14 +69,14 @@ function exercise(base, roots) {
 
 // Child process isolation also covers modules which consult process.env or
 // os.homedir() at import time. Only caller-selected, trusted code runs.
-function audit(roots, temp = os.tmpdir(), { tariffs = false } = {}) {
+function audit(roots = ports(), temp = os.tmpdir(), { tariffs = false } = {}) {
   const base = fs.mkdtempSync(path.join(temp, 'aether-parity-'))
   try {
     const home = path.join(base, 'home')
     fs.mkdirSync(home)
     const output = execFileSync(process.execPath, [__filename, '--worker'], {
       cwd: base,
-      input: JSON.stringify({ roots, tariffs }),
+      input: JSON.stringify({ roots: cores(roots), tariffs }),
       env: { PATH: process.env.PATH, HOME: home, TMPDIR: base, CODEX_HOME: path.join(home, '.codex'),
         CLAUDE_CONFIG_DIR: path.join(home, '.claude'), GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1',
         GIT_TERMINAL_PROMPT: '0', AETHER_AUTO_SKILLS: '0', AETHER_SUPERDELEGATION: 'off' },
@@ -124,12 +125,11 @@ if (require.main === module) {
     process.stdout.write(JSON.stringify(tariffs ? { rows, pricing: pricesOf(roots) } : rows))
   } else {
     const agy = process.argv[2], codex = process.argv[3]
-    if (!agy || !codex || process.argv.length !== 4) {
-      console.error('usage: node scripts/lead-parity/audit.js <aether-agy> <aether-codex>')
+    if (process.argv.length !== 2 && (!agy || !codex || process.argv.length !== 4)) {
+      console.error('usage: node scripts/lead-parity/audit.js [<aether-agy> <aether-codex>]')
       process.exitCode = 2
     } else {
-      const roots = { claude: path.resolve(__dirname, '../../plugins/aether'), agy: path.resolve(agy), codex: path.resolve(codex, 'core') }
-      const rows = audit(roots)
+      const rows = audit(ports({ agy, codex }))
       const failed = rows.filter(row => Object.values(row.checks).includes(false))
       console.log(JSON.stringify({ hosts, rows, failures: failed.length }, null, 2))
       if (failed.length) process.exitCode = 1

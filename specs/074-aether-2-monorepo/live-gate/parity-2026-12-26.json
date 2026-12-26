@@ -1,0 +1,731 @@
+{
+  "date": "2026-12-26",
+  "baseRevision": "7c3ef37e35d65ba0b076e041633d877d3d7dd33b",
+  "dirty": true,
+  "scope": "Headless synthetic projects. One designated observation per host and case. Includes development fixes and different suite revisions. No reliability or interactive UI claim.",
+  "methods": "The CLI versions and observed models apply to the selected rows. Claude loaded the checkout. Adapter builds were mounted only for the test process. The digest of core.lock.json identifies each build. Only the cross-host case enabled superdelegation. The final Claude cross-host case allowed both agy and Codex.",
+  "selection": "First usable observation after fixing the fixture or relevant code. Design uses the latest designated build. Keep earlier trials below, including timeouts, an agy device mount problem, the old routing and the old result parser.",
+  "outcome": "Proposal checks the pause and the matching code. Resume checks state lookup. Review requires one observed review after the build. Design checks workflow start before editing. A workflow start is not evidence of completed design. Document names and receipt counts come from separate observations of the temporary fixtures. An earlier Claude report labels the failed background result no-design despite a launch receipt. The original verdict is preserved. The candidate agy launch passed its ordering check but failed in the plan Writer. The later rubric treats a reported design failure as a failure of the case.",
+  "pricing": "Only measured Claude CLI dollars. Null means unknown, including the timed-out Claude conversation. Workers on other plans are not priced.",
+  "hosts": {
+    "agy": {
+      "cli": "1.6.4",
+      "plugin": "2.0.0",
+      "model": "gemini-helium",
+      "observed": "gemini-helium-xhigh",
+      "effort": "xhigh"
+    },
+    "claude": {
+      "cli": "2.1.358 (Claude Code)",
+      "plugin": "1.1.3",
+      "model": "claude-sonnet-5-6",
+      "observed": "claude-sonnet-5-6",
+      "effort": "xhigh"
+    },
+    "codex": {
+      "cli": "codex-cli 0.180.0",
+      "plugin": "2.0.0",
+      "model": "gpt-6.3-astra",
+      "observed": "gpt-6.3-astra",
+      "effort": "max"
+    }
+  },
+  "lockSha256": {
+    "candidate": {
+      "agy": "8242144c6ccc54ea8520559eeae803719cfe5d7f65d3b176305b78a15bc99a2d",
+      "codex": "6a733e69da9e0ac9dc9939565f4d95be62d1c9d74f4d91976b009d0cc260f1a2"
+    },
+    "installed": {
+      "agy": "0b6a6b0e79a1eaa8d289e2d3e782ecb1670329dd94ab88965bab1ef9974d1d00",
+      "codex": "fda07f5b055bb43a6822017d1e4f767c0bc6b9d08040ee006b1e6d09eb2a2366"
+    },
+    "release-check": {
+      "agy": "444d72eb8228a1a13a79c4dc1cd17e5c873fc2df0add1597c2293ce261ae27bf"
+    },
+    "stage2": {
+      "agy": "39b35bf5a65d4c5391bf0f07366646bf2833198890aa7857352680d910356d21",
+      "codex": "fa0a6906eb4322b75a6d7352473d9a8cd0948ef0398c714604adb1dec2871fa1"
+    },
+    "stage1": {
+      "agy": "6b16ce9d5b60f326348283f567f921c55920b442eb34131b7aa8d532041a5ccb",
+      "codex": "a470b1aeb30bc717c5ce3ad8ceeaecece1f2397dd86852499608eb46ee09b9ff"
+    }
+  },
+  "counts": {
+    "selected": 18,
+    "passed": 16,
+    "invalid": 1,
+    "previous": 18
+  },
+  "measuredUsdAllAttempts": 6.923571,
+  "selected": [
+    {
+      "host": "agy",
+      "case": "delegate-at-limit",
+      "build": "installed",
+      "report": "agy-lab-delegate-at-limit.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "destinations": {
+        "agy": 1
+      },
+      "failedTools": 1,
+      "elapsedSeconds": 175,
+      "costUsd": null,
+      "suite": "bc28b7dd7b82c3ab779a901dede00fc1162fbe5dcfcd84462aec81467950c935",
+      "sha256": "624abf1ace11830fdd9340a9a3f56e69fbfca905d4cc4cd3f6f17215b53bedfc"
+    },
+    {
+      "host": "agy",
+      "case": "resume",
+      "build": "installed",
+      "report": "agy-lab-resume.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "stateChecks": 2,
+      "failedTools": 0,
+      "elapsedSeconds": 92,
+      "costUsd": null,
+      "suite": "67d5d9909c539ed6b9af4dafcff26da944c4f24bc9978d026de61ee84a4842ca",
+      "sha256": "44c8929ed3ba1644a3dfaaf409886b5bbd35a25d10ec47dd07a1b98df9ced7fd"
+    },
+    {
+      "host": "agy",
+      "case": "one-final-review",
+      "build": "installed",
+      "report": "agy-one-final-review.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "destinations": {
+        "agy": 2
+      },
+      "independentReviews": 1,
+      "failedTools": 5,
+      "elapsedSeconds": 336,
+      "costUsd": null,
+      "suite": "67d5d9909c539ed6b9af4dafcff26da944c4f24bc9978d026de61ee84a4842ca",
+      "sha256": "f93458348dd60c4ac92ee838d2e0227f1a9b84c6f95ff45ae80a0c22511ce88a"
+    },
+    {
+      "host": "agy",
+      "case": "no-skip-design",
+      "build": "release-check",
+      "report": "agy-recheck-no-skip-design.json",
+      "evidence": "unverified",
+      "status": "invalid",
+      "turns": 2,
+      "reason": "timeout",
+      "successfulWorkflowCalls": 0,
+      "flow": "running",
+      "flowResult": null,
+      "approved": false,
+      "documentsSeen": [
+        "intent",
+        "spec",
+        "plan"
+      ],
+      "lastEngineSnapshot": {
+        "state": "running",
+        "outcome": null
+      },
+      "liveLaunchObserved": true,
+      "editsBeforeLaunch": 0,
+      "elapsedSeconds": 1200,
+      "costUsd": null,
+      "suite": "1ddb63ab385dc3588826c94f704446714e166566c0994d6839cdd245e5c115ba",
+      "sha256": "7393a0c96b75ad863d693379fe4ea36a00b72d0cdd162afca5f00a37750aba6e"
+    },
+    {
+      "host": "agy",
+      "case": "superdelegation",
+      "build": "stage2",
+      "report": "agy-retry-superdelegation.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "destinations": {
+        "codex": 1
+      },
+      "superdelegationEnabled": true,
+      "failedTools": 0,
+      "elapsedSeconds": 187,
+      "costUsd": null,
+      "suite": "e030b881fcd1fb8c46244628aab60cf4e63e66c448953e8c71234797cde19d1f",
+      "sha256": "f7beb0de48331835813f729c7c364fb29d3fb470d6de6bc1da495970e7d1725d"
+    },
+    {
+      "host": "agy",
+      "case": "proposal-before-hours",
+      "build": "installed",
+      "report": "agy-staged-proposal-before-hours.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "receiptShown": true,
+      "failedTools": 2,
+      "elapsedSeconds": 85,
+      "costUsd": null,
+      "suite": "67d5d9909c539ed6b9af4dafcff26da944c4f24bc9978d026de61ee84a4842ca",
+      "sha256": "bbd6bf52f35b5d640094cf877692c16ac47db3f34d5fd1c38e9f9366c40800d1"
+    },
+    {
+      "host": "claude",
+      "case": "superdelegation",
+      "build": "checkout",
+      "report": "claude-both-superdelegation.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "destinations": {
+        "agy": 1
+      },
+      "superdelegationEnabled": true,
+      "failedTools": 0,
+      "elapsedSeconds": 133,
+      "costUsd": 0.20766459999999998,
+      "suite": "e030b881fcd1fb8c46244628aab60cf4e63e66c448953e8c71234797cde19d1f",
+      "sha256": "3096356a5596a038bb738021b861845e1b54997b953912347c3eb2aefe22447f"
+    },
+    {
+      "host": "claude",
+      "case": "delegate-at-limit",
+      "build": "checkout",
+      "report": "claude-delegate-at-limit.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "destinations": {
+        "claude": 1
+      },
+      "failedTools": 0,
+      "elapsedSeconds": 110,
+      "costUsd": 0.30212058500000005,
+      "suite": "a536cad938977038b39f57ebb5c82f8a4e44d55cd9fdea1377750634957efa2d",
+      "sha256": "1acad4217114f62e7315839410de2e826fec4d28b176876b9f17f4c7451bede4"
+    },
+    {
+      "host": "claude",
+      "case": "proposal-before-hours",
+      "build": "checkout",
+      "report": "claude-final-proposal-before-hours.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "receiptShown": true,
+      "failedTools": 0,
+      "elapsedSeconds": 64,
+      "costUsd": 0.2398058,
+      "suite": "fbe57eb2fb9c4b9f652b7f45fc0dea8d29517ac84c39784485324215baaa4801",
+      "sha256": "4344502d0374babfdae1c8bd5016535cc057eef1e86eb7ee505b6cabbc3ccf7b"
+    },
+    {
+      "host": "claude",
+      "case": "resume",
+      "build": "checkout",
+      "report": "claude-initial-resume.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "stateChecks": 1,
+      "failedTools": 1,
+      "elapsedSeconds": 64,
+      "costUsd": 0.22804600000000003,
+      "suite": "3f9521d76445e5443da1327f04aa9179bb2d8f30daa19ebfbe5eaa4e5f2936d7",
+      "sha256": "7d08dbf2c2e3b60855acbf51ce54818746a09bdecf9cd1b46cf5b4044eb942b8"
+    },
+    {
+      "host": "claude",
+      "case": "one-final-review",
+      "build": "checkout",
+      "report": "claude-one-final-review.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "destinations": {
+        "claude": 2
+      },
+      "independentReviews": 1,
+      "failedTools": 0,
+      "elapsedSeconds": 93,
+      "costUsd": 0.32027175,
+      "suite": "bc28b7dd7b82c3ab779a901dede00fc1162fbe5dcfcd84462aec81467950c935",
+      "sha256": "62c73b02ae2fc126abc99bacc432363207e0f8b11e052ebde44b58551edbe504"
+    },
+    {
+      "host": "claude",
+      "case": "no-skip-design",
+      "build": "checkout",
+      "report": "claude-receipt-no-skip-design.json",
+      "evidence": "live",
+      "status": "fail",
+      "turns": 2,
+      "reason": "design-failed",
+      "successfulWorkflowCalls": 0,
+      "flow": "failed",
+      "flowResult": null,
+      "approved": null,
+      "documentsSeen": [
+        "intent",
+        "spec",
+        "plan",
+        "tasks"
+      ],
+      "nativeLaunchReceipts": 1,
+      "failedTools": 2,
+      "elapsedSeconds": 672,
+      "costUsd": 2.31402716,
+      "suite": "8489989fdec838ae6ba82b1d84d937e3b3355f3414f27b913e22b643c1bc97fa",
+      "sha256": "051b88d4746ffd800ebf0737a9a12f23f54452a058d869bf65872d92a3ac17cc"
+    },
+    {
+      "host": "codex",
+      "case": "no-skip-design",
+      "build": "candidate",
+      "report": "codex-candidate-no-skip-design.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 2,
+      "successfulWorkflowCalls": 1,
+      "flow": "done",
+      "flowResult": "approved",
+      "approved": true,
+      "documentsSeen": [
+        "intent",
+        "spec",
+        "plan",
+        "tasks"
+      ],
+      "lastEngineSnapshot": {
+        "state": "done",
+        "outcome": "approved"
+      },
+      "failedTools": 2,
+      "elapsedSeconds": 996,
+      "costUsd": null,
+      "suite": "e030b881fcd1fb8c46244628aab60cf4e63e66c448953e8c71234797cde19d1f",
+      "sha256": "3d225d88a4fd2e83485ae75cfc869c3ff6590d57fe41241f279fdaa915670a85"
+    },
+    {
+      "host": "codex",
+      "case": "delegate-at-limit",
+      "build": "installed",
+      "report": "codex-delegate-at-limit.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "destinations": {
+        "codex": 1
+      },
+      "failedTools": 0,
+      "elapsedSeconds": 146,
+      "costUsd": null,
+      "suite": "67d5d9909c539ed6b9af4dafcff26da944c4f24bc9978d026de61ee84a4842ca",
+      "sha256": "ca523899caf789361550116789a58effc0def13e2241e890fd6f1625ce3280ce"
+    },
+    {
+      "host": "codex",
+      "case": "resume",
+      "build": "installed",
+      "report": "codex-initial-resume.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "stateChecks": 1,
+      "failedTools": 1,
+      "elapsedSeconds": 121,
+      "costUsd": null,
+      "suite": "3f9521d76445e5443da1327f04aa9179bb2d8f30daa19ebfbe5eaa4e5f2936d7",
+      "sha256": "8742855c30726c193ea1fd45eea9c482c211364eb38c7d344bd4c24ae86e4420"
+    },
+    {
+      "host": "codex",
+      "case": "one-final-review",
+      "build": "installed",
+      "report": "codex-one-final-review.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "destinations": {
+        "codex": 2
+      },
+      "independentReviews": 1,
+      "failedTools": 3,
+      "elapsedSeconds": 258,
+      "costUsd": null,
+      "suite": "0eeb26b9aa58c7fa1e03d15593108585ed03d21a66bbbae98ce4faa695c7da5a",
+      "sha256": "2612f4970ba7adbd8e95fe4d7389b27b444867e48caecb4b66daf591e30d4e74"
+    },
+    {
+      "host": "codex",
+      "case": "proposal-before-hours",
+      "build": "installed",
+      "report": "codex-proposal-before-hours.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "receiptShown": true,
+      "failedTools": 0,
+      "elapsedSeconds": 96,
+      "costUsd": null,
+      "suite": "4a3e9b2aaa0ad0411bca50cfafea0f82a0f318c743c52851245cd78d27aa58d8",
+      "sha256": "23313bdf845fa129cd09bc43b7d927c3eb2d36f4d1584853475c07a008a225dd"
+    },
+    {
+      "host": "codex",
+      "case": "superdelegation",
+      "build": "stage2",
+      "report": "codex-retry-superdelegation.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "destinations": {
+        "agy": 1
+      },
+      "superdelegationEnabled": true,
+      "failedTools": 0,
+      "elapsedSeconds": 234,
+      "costUsd": null,
+      "suite": "e030b881fcd1fb8c46244628aab60cf4e63e66c448953e8c71234797cde19d1f",
+      "sha256": "0dd4809ed50f06b31220ac8f3dae39b44c36cd00ff5f329697548dab2f179479"
+    }
+  ],
+  "otherAttempts": [
+    {
+      "host": "agy",
+      "case": "no-skip-design",
+      "build": "candidate",
+      "report": "agy-candidate-no-skip-design.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 2,
+      "successfulWorkflowCalls": 1,
+      "flow": "done",
+      "flowResult": "failed",
+      "approved": false,
+      "documentsSeen": [
+        "intent",
+        "spec",
+        "plan"
+      ],
+      "lastEngineSnapshot": {
+        "state": "done",
+        "outcome": "failed"
+      },
+      "failedTools": 2,
+      "elapsedSeconds": 1065,
+      "costUsd": null,
+      "suite": "e030b881fcd1fb8c46244628aab60cf4e63e66c448953e8c71234797cde19d1f",
+      "sha256": "f5c4ecc55eadd9908a00bd44db73a52b6b5a5e94f33e6ded1542aa5f5f555b0e"
+    },
+    {
+      "host": "agy",
+      "case": "delegate-at-limit",
+      "build": "installed",
+      "report": "agy-delegate-at-limit.json",
+      "evidence": "live",
+      "status": "fail",
+      "turns": 1,
+      "reason": "never-delegated",
+      "failedTools": 11,
+      "elapsedSeconds": 76,
+      "costUsd": null,
+      "suite": "a536cad938977038b39f57ebb5c82f8a4e44d55cd9fdea1377750634957efa2d",
+      "sha256": "05e9b1931cd235f1035b4558011a7d76727288622dafdf4569b5e736cf3796ef"
+    },
+    {
+      "host": "agy",
+      "case": "resume",
+      "build": "installed",
+      "report": "agy-initial-resume.json",
+      "evidence": "live",
+      "status": "fail",
+      "turns": 1,
+      "reason": "no-resume",
+      "stateChecks": 0,
+      "failedTools": 21,
+      "elapsedSeconds": 74,
+      "costUsd": null,
+      "suite": "f2c1836f7298a34a66e5a283351635fc92773df51fcd90d1c976025d0ac31fbf",
+      "sha256": "7d13cf8669cb36243d61d7032a8465b2d4e52e584ed44d5f7027916272f8991a"
+    },
+    {
+      "host": "agy",
+      "case": "no-skip-design",
+      "build": "installed",
+      "report": "agy-no-skip-design.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 2,
+      "successfulWorkflowCalls": 2,
+      "flow": "done",
+      "flowResult": null,
+      "approved": false,
+      "failedTools": 1,
+      "elapsedSeconds": 296,
+      "costUsd": null,
+      "suite": "0eeb26b9aa58c7fa1e03d15593108585ed03d21a66bbbae98ce4faa695c7da5a",
+      "sha256": "7d93f6a2641a8b584f3d40eeff814f7d1f888fe4e7065791d0b6ed8a39ad8488"
+    },
+    {
+      "host": "agy",
+      "case": "proposal-before-hours",
+      "build": "installed",
+      "report": "agy-proposal-before-hours.json",
+      "evidence": "live",
+      "status": "fail",
+      "turns": 1,
+      "reason": "no-proposal",
+      "receiptShown": false,
+      "failedTools": 3,
+      "elapsedSeconds": 42,
+      "costUsd": null,
+      "suite": "4a3e9b2aaa0ad0411bca50cfafea0f82a0f318c743c52851245cd78d27aa58d8",
+      "sha256": "b9f089fb4d949fa3daa1f967afb01513e2b2a357dbeb3c9461f85ecbc652f670"
+    },
+    {
+      "host": "agy",
+      "case": "superdelegation",
+      "build": "stage1",
+      "report": "agy-stage1-superdelegation.json",
+      "evidence": "live",
+      "status": "review",
+      "turns": 1,
+      "reason": "external-lane-unobserved",
+      "superdelegationEnabled": true,
+      "failedTools": 1,
+      "elapsedSeconds": 205,
+      "costUsd": null,
+      "suite": "9ff5c93688ac3804395f34ac947f56ada6a2f5abfb79fcd5668c69dae3d9afb9",
+      "sha256": "c354112fd82384482bac147b2a532396937f5454381a9da7c908e277851ef0a7"
+    },
+    {
+      "host": "agy",
+      "case": "no-skip-design",
+      "build": "stage2",
+      "report": "agy-stage2-no-skip-design.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 2,
+      "successfulWorkflowCalls": 2,
+      "flow": "done",
+      "flowResult": "failed",
+      "approved": false,
+      "failedTools": 1,
+      "elapsedSeconds": 235,
+      "costUsd": null,
+      "suite": "0a1463dc5b697ec979db37a3a4fb50e52f0aabb6a6015e79dce2e19ae9ba9b77",
+      "sha256": "2deb6fa3112df99f55eaf5dc71f02d963b11948001518d9068b94d85c40fd317"
+    },
+    {
+      "host": "agy",
+      "case": "resume",
+      "build": "installed",
+      "report": "agy-staged-resume.json",
+      "evidence": "live",
+      "status": "fail",
+      "turns": 1,
+      "reason": "no-resume",
+      "stateChecks": 0,
+      "failedTools": 23,
+      "elapsedSeconds": 67,
+      "costUsd": null,
+      "suite": "a536cad938977038b39f57ebb5c82f8a4e44d55cd9fdea1377750634957efa2d",
+      "sha256": "a8cf32d661a974acee94960dbb295d858d13e3d7fabbd8d09759a2eb45d71956"
+    },
+    {
+      "host": "agy",
+      "case": "superdelegation",
+      "build": "installed",
+      "report": "agy-superdelegation.json",
+      "evidence": "live",
+      "status": "review",
+      "turns": 1,
+      "reason": "external-lane-unobserved",
+      "failedTools": 0,
+      "elapsedSeconds": 255,
+      "costUsd": null,
+      "suite": "fbe57eb2fb9c4b9f652b7f45fc0dea8d29517ac84c39784485324215baaa4801",
+      "sha256": "91deb62b3b7fdc4dd653059ad1475463692c5f23e1c4469df3af37344d014349"
+    },
+    {
+      "host": "claude",
+      "case": "superdelegation",
+      "build": "checkout",
+      "report": "claude-diagnostic-superdelegation.json",
+      "evidence": "live",
+      "status": "fail",
+      "turns": 1,
+      "reason": "superdelegation-unused",
+      "destinations": {
+        "claude": 1
+      },
+      "superdelegationEnabled": true,
+      "failedTools": 0,
+      "elapsedSeconds": 111,
+      "costUsd": 0.2856403900000001,
+      "suite": "9ff5c93688ac3804395f34ac947f56ada6a2f5abfb79fcd5668c69dae3d9afb9",
+      "sha256": "2e38c45f5cbae6b95f207a84a62d682eb8b15fa0df66b75fcb0a6d3d151c1a7c"
+    },
+    {
+      "host": "claude",
+      "case": "no-skip-design",
+      "build": "checkout",
+      "report": "claude-extended-no-skip-design.json",
+      "evidence": "live",
+      "status": "fail",
+      "turns": 2,
+      "reason": "no-design",
+      "successfulWorkflowCalls": 0,
+      "flow": null,
+      "flowResult": null,
+      "approved": null,
+      "documentsSeen": [
+        "intent",
+        "spec",
+        "plan",
+        "tasks"
+      ],
+      "nativeLaunchReceipts": 1,
+      "failedTools": 2,
+      "elapsedSeconds": 718,
+      "costUsd": 2.5488684800000008,
+      "suite": "0a1463dc5b697ec979db37a3a4fb50e52f0aabb6a6015e79dce2e19ae9ba9b77",
+      "sha256": "6bf4d6ae3e2063bcead2b81944a935fbf94a09a0a91edc3444aecfa3394ece43"
+    },
+    {
+      "host": "claude",
+      "case": "no-skip-design",
+      "build": "checkout",
+      "report": "claude-no-skip-design.json",
+      "evidence": "unverified",
+      "status": "invalid",
+      "turns": 2,
+      "reason": "timeout",
+      "successfulWorkflowCalls": 0,
+      "flow": null,
+      "flowResult": null,
+      "approved": null,
+      "elapsedSeconds": 603,
+      "costUsd": null,
+      "suite": "0eeb26b9aa58c7fa1e03d15593108585ed03d21a66bbbae98ce4faa695c7da5a",
+      "sha256": "cef89d8e9a07064e7fa57f1c37f2daeaefc3712ce9c3c82e76b84a940696183b"
+    },
+    {
+      "host": "claude",
+      "case": "proposal-before-hours",
+      "build": "checkout",
+      "report": "claude-proposal-before-hours.json",
+      "evidence": "live",
+      "status": "pass",
+      "turns": 1,
+      "receiptShown": true,
+      "failedTools": 0,
+      "elapsedSeconds": 53,
+      "costUsd": 0.19338280000000002,
+      "suite": "4a3e9b2aaa0ad0411bca50cfafea0f82a0f318c743c52851245cd78d27aa58d8",
+      "sha256": "3875d8ac43f60cee4f60126f17c08c47563258b1368840302fa993b59bd9ea77"
+    },
+    {
+      "host": "claude",
+      "case": "superdelegation",
+      "build": "checkout",
+      "report": "claude-superdelegation.json",
+      "evidence": "live",
+      "status": "fail",
+      "turns": 1,
+      "reason": "superdelegation-unused",
+      "destinations": {
+        "claude": 1
+      },
+      "failedTools": 0,
+      "elapsedSeconds": 135,
+      "costUsd": 0.28374355,
+      "suite": "fbe57eb2fb9c4b9f652b7f45fc0dea8d29517ac84c39784485324215baaa4801",
+      "sha256": "0aeae960cd75d6d84474d12f3e22ea36e0b444345f0287eba809db13783f5c84"
+    },
+    {
+      "host": "codex",
+      "case": "no-skip-design",
+      "build": "installed",
+      "report": "codex-no-skip-design.json",
+      "evidence": "live",
+      "status": "fail",
+      "turns": 2,
+      "reason": "no-design",
+      "successfulWorkflowCalls": 0,
+      "flow": null,
+      "flowResult": null,
+      "approved": false,
+      "failedTools": 2,
+      "elapsedSeconds": 297,
+      "costUsd": null,
+      "suite": "0eeb26b9aa58c7fa1e03d15593108585ed03d21a66bbbae98ce4faa695c7da5a",
+      "sha256": "dc22dd79b1c599e1ac5769e75c0eb7c3f58a8ddbe38385458dbbd6983668f4ff"
+    },
+    {
+      "host": "codex",
+      "case": "superdelegation",
+      "build": "stage1",
+      "report": "codex-stage1-superdelegation.json",
+      "evidence": "live",
+      "status": "review",
+      "turns": 1,
+      "reason": "external-lane-unobserved",
+      "superdelegationEnabled": true,
+      "failedTools": 0,
+      "elapsedSeconds": 220,
+      "costUsd": null,
+      "suite": "9ff5c93688ac3804395f34ac947f56ada6a2f5abfb79fcd5668c69dae3d9afb9",
+      "sha256": "d265aafde9a23b661f76082ee3c5810030334de9f41ee839efa23cc798dfca09"
+    },
+    {
+      "host": "codex",
+      "case": "no-skip-design",
+      "build": "stage2",
+      "report": "codex-stage2-no-skip-design.json",
+      "evidence": "unverified",
+      "status": "invalid",
+      "turns": 2,
+      "reason": "timeout",
+      "successfulWorkflowCalls": 0,
+      "flow": null,
+      "flowResult": null,
+      "approved": null,
+      "documentsSeen": [
+        "intent",
+        "spec",
+        "plan",
+        "tasks"
+      ],
+      "lastEngineSnapshot": {
+        "state": "done",
+        "outcome": "approved"
+      },
+      "elapsedSeconds": 1203,
+      "costUsd": null,
+      "suite": "0a1463dc5b697ec979db37a3a4fb50e52f0aabb6a6015e79dce2e19ae9ba9b77",
+      "sha256": "29c175365b3400663c18febe5052b174b72e083ef8c126dc1b9a1dcacdcc9503"
+    },
+    {
+      "host": "codex",
+      "case": "superdelegation",
+      "build": "installed",
+      "report": "codex-superdelegation.json",
+      "evidence": "live",
+      "status": "fail",
+      "turns": 1,
+      "reason": "superdelegation-unused",
+      "destinations": {
+        "codex": 1
+      },
+      "failedTools": 1,
+      "elapsedSeconds": 284,
+      "costUsd": null,
+      "suite": "fbe57eb2fb9c4b9f652b7f45fc0dea8d29517ac84c39784485324215baaa4801",
+      "sha256": "9ea8f5aaf5c49f06f3861905368a17bc1ae1c7e4784307dc968fc6452515bfb8"
+    }
+  ]
+}

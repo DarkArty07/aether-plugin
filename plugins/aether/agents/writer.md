@@ -109,7 +109,7 @@ When the message asks for the structured output, give only the fields of the sha
 - `tasks`: the path of `tasks.md`.
 - `commit`: the commit that holds `plan.md` and `tasks.md`.
 - `check`: what `aether-plan check` printed.
-- `complexity`: the text of each row of the plan's `## Complexity` table, each naming the requirement it serves.
+- `complexity`: one JSON string with the rows of the plan's `## Complexity` table separated by newlines. Each row names the requirement it serves. Use `""` for an empty table.
 - `assumptions`: each reversible default you recorded under `## Assumptions` in `plan.md`.
 - `questions`: each open question for the Lead.
 - `disagreements`: each Judge finding you did not apply, with why.
@@ -119,7 +119,7 @@ When the message asks for the structured output, give only the fields of the sha
 - `commit`: the commit that holds `plan.md` (and `art-direction.md` when written).
 - `assumptions`: each reversible default you recorded under `## Assumptions` in `plan.md`.
 - `questions`: each open question for the Lead.
-- `complexity`: the text of each row of the plan's `## Complexity` table, each naming the requirement it serves.
+- `complexity`: one JSON string with the rows of the plan's `## Complexity` table separated by newlines. Each row names the requirement it serves. Use `""` for an empty table.
 
 **After tasks.md only:**
 - `tasks`: the path of `tasks.md`.

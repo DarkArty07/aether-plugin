@@ -1,7 +1,7 @@
 # Spec 043: aviso de modelos nuevos y arreglos de las corridas largas
 
 - **Date:** 2026-11-16
-- **Status:** Draft
+- **Status:** Implementada en 0.46.0. La [048](../048-model-watch-neon/design.md) añadió avisos persistentes y marcas por falta de pago.
 - **Intent:** `specs/043-new-models-and-run-fixes/intent.md` (tarjeta de los issues #267, #293, #299, #295, #298, #297 y #300; el dueño aprobó el 2026-11-16, en la página de plan, el plan de esta corrida, con topes de 10 h y US$ 300 que él mismo eligió).
 
 ## Criteria

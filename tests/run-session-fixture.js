@@ -18,10 +18,21 @@ const HOUR = 60 * MIN
 const T0 = Date.parse('2026-11-16T10:00:00.000Z')
 
 const human = (text, time) =>
-  JSON.stringify({ type: 'user', isSidechain: false, origin: { kind: 'human' }, entrypoint: 'sdk-cli', timestamp: time, message: { role: 'user', content: text } })
+  JSON.stringify({ type: 'user', isSidechain: false, origin: { kind: 'human' }, entrypoint: 'cli', timestamp: time, message: { role: 'user', content: text } })
+
+// A fresh interactive approval for tests of the ceilings and state of an already approved run.
+function planApproval(now) {
+  const id = `plan-${now}`
+  const timestamp = new Date(now).toISOString()
+  const row = (type, block) => JSON.stringify({ type, entrypoint: 'cli', timestamp, message: { role: type, content: [block] } })
+  return [
+    row('assistant', { type: 'tool_use', name: 'ExitPlanMode', id, input: {} }),
+    row('user', { type: 'tool_result', tool_use_id: id, content: 'User has approved your plan.' }),
+  ].join('\n') + '\n'
+}
 
 // A project, a data directory where every session is marked as a Lead session, and a Claude config directory with one
-// headless transcript per session holding the owner's two quotes. open(id) starts a run for that session.
+// interactive transcript per session holding the owner's two quotes and plan approval. open(id) starts its run.
 function setupRuns(t, { ids = [A, B, C], repo = makeRepo(t), dataDir = useDataDir(t) } = {}) {
   const configDir = tempDir(t, 'aether-claude-')
   const folder = path.join(configDir, 'projects', '-home-owner-project')
@@ -29,7 +40,7 @@ function setupRuns(t, { ids = [A, B, C], repo = makeRepo(t), dataDir = useDataDi
   for (const id of ids) {
     markSession(dataDir, id, 1000, { repo: repo.dir, claude: null })
     const lines = [human(QUOTE, '2026-11-16T09:50:00.000Z'), human(OFF_QUOTE, '2026-11-16T09:51:00.000Z')]
-    fs.writeFileSync(path.join(folder, `${id}.jsonl`), lines.join('\n') + '\n')
+    fs.writeFileSync(path.join(folder, `${id}.jsonl`), lines.join('\n') + '\n' + planApproval(T0 - MIN))
   }
   let tick = 0
   const open = (id, extra = {}, now = T0 + 1000 * tick++) =>
@@ -46,4 +57,4 @@ function setupRuns(t, { ids = [A, B, C], repo = makeRepo(t), dataDir = useDataDi
   return { repo, dataDir, configDir, open, read, raw, patch }
 }
 
-module.exports = { A, B, C, QUOTE, OFF_QUOTE, MIN, HOUR, T0, human, setupRuns }
+module.exports = { A, B, C, QUOTE, OFF_QUOTE, MIN, HOUR, T0, human, planApproval, setupRuns }

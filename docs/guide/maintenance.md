@@ -20,6 +20,8 @@ This page covers what keeping an installed Aether running involves: where it run
 
 ### Update, pin, roll back and uninstall
 
+Aether 2.0.0 adds two hosts. To upgrade Claude from 1.1.3, update the marketplace and the plugin, then start a fresh session. If you pin the marketplace, use `aether--v2.0.0`. The [other hosts](hosts.md#versions) have separate installers and version numbers.
+
 The 1.x compatible contract covers the `aether-*` bins (including `aether-plan`), the formats of spec, plan and tasks, the `userConfig` options, and the formats of `~/.aether/` and `.agents/`. Minor releases preserve this contract. Only a major release may break it or add support for another host.
 
 To update from 0.56.0 to 1.0.0, run the update command below. If the marketplace is pinned, first change its `ref` to `aether--v1.0.0` or remove it, then start a session to refresh the marketplace before running the command. For rollback to 0.56.0, set the marketplace ref to `aether--v0.56.0` and reinstall 0.56.0 using the pin procedure below. Start a new session after either operation to load the selected version. Data written by 1.0.0 is only guaranteed readable to the extent that 0.56.0 already reads its format.

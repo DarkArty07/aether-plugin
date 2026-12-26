@@ -26,7 +26,8 @@ function setup(t) {
   const configDir = tempDir(t, 'aether-claude-')
   const folder = path.join(configDir, 'projects', '-home-owner-project')
   fs.mkdirSync(folder, { recursive: true })
-  fs.writeFileSync(path.join(folder, `${SESSION}.jsonl`), human(QUOTE, '2026-10-09T19:50:00.000Z') + '\n')
+  const { human, planApproval } = require('./run-session-fixture.js')
+  fs.writeFileSync(path.join(folder, `${SESSION}.jsonl`), human(QUOTE, '2026-10-09T19:50:00.000Z') + '\n' + planApproval(Date.parse('2026-10-09T19:56:00.000Z')))
   return { repo, dataDir, configDir }
 }
 

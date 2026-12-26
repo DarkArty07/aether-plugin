@@ -1,7 +1,7 @@
 # Plan 056: los issues abiertos de prioridad alta y media
 
 - **Date:** 2026-12-11
-- **Status:** Draft
+- **Status:** Plan de la entrega 0.51.0. Véase el [estado de la especificación](spec.md).
 - **Spec:** `specs/056-arreglos-alta-media/spec.md` (C1 a C14, R1 a R22). Este plan no repite la spec: cada decisión nombra los requisitos y criterios que sirve.
 
 ## Technical context

@@ -49,6 +49,8 @@ A run spends the account's plan or API credit, and its results go to a `results/
 
 Compare `bootstrapRules` across checkouts to identify the Lead's instructions before path substitution. `bootstrap` still checks the exact parts that a session received, including local paths. Older reports only have the latter.
 
+For a user-facing comparison, run `node scripts/lead-eval.js check --host HOST --split parity` for each of `claude`, `agy` and `codex`. The six cases share prompts and grading. [Hosts](guide/hosts.md#running-the-eval-live) describes the extra permissions and quotas for live calls, the second turn of design and the evidence each case requires. An offline check exercises the fixtures. It cannot establish how a model behaves.
+
 `scripts/lead-eval.js` evaluates Aether mode itself, which the suite above cannot start (spec 063). It is a development script: the installed plugin never loads it. Each case runs in a new temporary repository, once per model and repetition, and is graded on three separate questions: which route the Lead took (direct, delegate, swarm, fix, clarify or local), who did the core work (the Lead's own calls are told apart from its agents'), and whether the delivery is right.
 
 - `node scripts/lead-eval.js list [--split pilot|holdout]` lists the cases: twelve `pilot` cases, two per category (direct work, research, implementation, escalation, swarm, exceptions), for tuning the rules, and six `holdout` cases that stay out of the tuning until a candidate is chosen.
@@ -66,7 +68,7 @@ Take the number of a new `docs/decisions.md` entry when the change is integrated
 
 #### Aether Benchmark
 
-[The benchmark guide](../scripts/benchmark/README.md) covers the paired native and Aether trials on Claude Code, AGY and Codex. Run `node scripts/benchmark.js check` without models. The optional `--ports` check also loads two trusted sibling projects. Live trials need dedicated laboratory profiles, explicit limits and `--paid-call`. The benchmark keeps session duration separate from measured decoding speed and preserves the Lead Eval's historical comparisons.
+[The benchmark guide](../scripts/benchmark/README.md) covers the paired native and Aether trials on Claude Code, agy and Codex. Run `node scripts/benchmark.js check` without models. The optional `--ports` check loads the assembled adapters in `dist/agy` and `dist/codex` or trusted directories named by `--agy` and `--codex`. Live trials need dedicated laboratory profiles, explicit limits and `--paid-call`. The benchmark keeps session duration separate from measured decoding speed and preserves the Lead Eval's historical comparisons.
 
 ### Check the plan format
 
@@ -130,8 +132,8 @@ For the update from 1.0.0 to 1.1.0, finish open work with its originating catalo
 To update from 0.56.0 to 1.0.0, run `claude plugin update aether@aether-plugin`. If the marketplace is pinned, first change its `ref` to `aether--v1.0.0` or remove it, then start a session to refresh the marketplace before running the command. To roll back, pin `aether--v0.56.0` and reinstall 0.56.0. Start a new session after either operation to load the selected version. Data written by 1.0.0 is only guaranteed readable to the extent that 0.56.0 already reads its format. See the [maintenance guide for the pin procedure](guide/maintenance.md#update-pin-roll-back-and-uninstall).
 
 1. Before a minor release, confirm that it preserves the 1.x contract and that support for new hosts is reserved for major releases.
-2. bump `"version"` in `plugins/aether/.claude-plugin/plugin.json`, the version that `tests/launcher.test.js` pins, the `Version X.Y.Z` line of the README, the first `Version X.Y.Z:` line of the [changelog](changelog.md) and both version labels in `site/index.html` (header and footer). Include any `## Unreleased` entry in that changelog entry. The documentation and site tests check these values.
-3. run `npm run check`; when an adapter changes, its version in `hosts/<id>/host.json` and in its manifest moves too, and `npm run assemble` builds the artifacts ([Hosts](guide/hosts.md#versions));
+2. bump `"version"` in `plugins/aether/.claude-plugin/plugin.json`, the versions that `tests/launcher.test.js` and `tests/codex-release.test.js` pin, the current release in `docs/roadmap.md`, the `Version X.Y.Z` line of the README, the first `Version X.Y.Z:` line of the [changelog](changelog.md) and both version labels in `site/index.html` (header and footer). Include any `## Unreleased` entry in that changelog entry. The documentation and site tests check these values.
+3. run `npm run check`; when an adapter changes, its version in `hosts/<id>/host.json` and in its manifest moves too, along with the version checks in `tests/host-agy-adapter.test.js` for agy, and `npm run assemble` builds the artifacts ([Hosts](guide/hosts.md#versions));
 4. merge to `main`;
 5. in the main checkout, run `claude plugin tag plugins/aether`, which creates the tag `aether--v<version>`;
 6. push `main` and the tag;

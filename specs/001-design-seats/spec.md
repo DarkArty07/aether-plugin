@@ -1,7 +1,8 @@
 # Asientos de diseño: el Judge, el Writer y el Examinador en cualquier harness
 
 - Date: 2026-10-13
-- Status: Built in 0.9.0 (2026-10-13). The names in this spec follow what was built: the option is `seats`, with `native`, `balanced` and `robust`, and the lists live in `designSeats` of the lane table.
+- Status: Implementada en 0.9.0. La [009](../009-superdelegation/spec.md) sustituyó los perfiles de `seats` por `superdelegation`. La [017](../017-public-ready-cleanup/spec.md) retiró las opciones antiguas.
+- Revisión original. Built in 0.9.0 (2026-10-13). The names in this spec follow what was built: the option is `seats`, with `native`, `balanced` and `robust`, and the lists live in `designSeats` of the lane table.
 - Intent: que los modelos más capaces de otros proveedores y otros harnesses ocupen los asientos donde se decide la calidad del diseño, elegidos por configuración y no fijos en el código, con el agente nativo como respaldo. En palabras del dueño:
   - «ese modelo SI puede ser un designer, estoy buscando las maneras de aprovechar los futuros super modelos de anthropic o los frontera que superen a argon»
   - «después vemos como resolvemos lo del designer que pueda ser ocupado por otros harness»

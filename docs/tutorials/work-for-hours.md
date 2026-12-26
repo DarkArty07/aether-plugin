@@ -8,6 +8,8 @@ order: 105
 
 At the end of this guide the Lead will have worked on a job by itself, and you will have a brief to read when it stops. Setting it up takes about five minutes. The run lasts as long as the job does, up to its ceilings.
 
+These steps use interactive Claude Code. For agy, Codex and headless Claude, see [Approving the plan](../guide/autonomy.md#approving-the-plan) for the same-session reply and proposal code.
+
 ## Before you start
 
 - Aether is installed and `aeth` opens it. If not, start with [Install and start](install-and-start.md).

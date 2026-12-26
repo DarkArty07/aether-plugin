@@ -1,7 +1,7 @@
 # 067 · Continuidad y fidelidad de Astra en aeth-ext
 
 - Date: 2026-12-18
-- Status: Draft
+- Status: Implementada en aether-ext 0.5.0. La versión 0.5.1 de la extensión cambió el umbral de compactación. Véase la [guía actual](../../docs/guide/aether-ext.md).
 - Intent: `specs/067-ext-astra/intent.md` (la tarjeta de intención con las palabras del dueño y lo que confirmó al aprobar el plan; issues #388, #389, #390 y #391).
 
 ## Criteria

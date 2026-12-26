@@ -6,11 +6,16 @@ order: 31
 
 # Changelog
 
-## Unreleased
-
-Aether 2.0 (spec 074): the same method assembles for Antigravity CLI and Codex CLI from `plugins/aether/`, with its installers, a reproducible Codex package and `lead-eval --host`. Claude Code's plugin does not change. No capability of the new hosts is verified in a live session yet: see [Hosts](guide/hosts.md).
-
 ## Status
+
+Version 2.0.0: [spec 074](../specs/074-aether-2-monorepo/spec.md). Aether now supports Claude Code, Antigravity CLI and Codex CLI in one repository. The agy and Codex adapters ship as 2.0.1. Each has an installer. The Codex package is reproducible.
+
+- Headless Claude Code asks for a proposal code before hours of work. Interactive approval still uses the plan page ([#434](https://github.com/DarkArty07/aether-plugin/issues/434)).
+- The Lead Eval can continue a design conversation, verify proposal codes, count final reviews and identify the worker that actually completed an edit ([#435](https://github.com/DarkArty07/aether-plugin/issues/435)). [Hosts](guide/hosts.md#user-facing-results) records the live results and their limits.
+- The adapters supply the design workflow with the effective configuration and select a native review reference for external edits. When agy's plan Writer returns the complexity table as a list of text rows, the adapter joins the rows before checking the plan schema.
+- The [specification index](../specs/README.md) links the historical designs to their tests.
+
+## Aether Ext
 
 aether-ext 0.5.3 (issue 331) shows the model ID sent with the last successful external step in `/aeth-ext status`, even after a switch. An intercepted response still leaves the Claude usage meter empty.
 
@@ -24,6 +29,8 @@ aether-ext 0.5.0 (spec 067, issues 388–391): [Astra sessions](guide/aether-ext
 - **Tools.** Optional arguments stay optional, and ToolSearch passes the names of the tools it loaded to the model.
 
 aether-ext 0.4.1 (issue 387): the external model now receives the nine-section summary instructions adapted from Claude Code 2.1.352. They ask for the user's requests and constraints, errors and fixes, check results, and where work stopped. Only the instructions changed. The model, compaction triggers and 2,000-character limit per tool input or result stay the same.
+
+## Earlier versions of Aether
 
 Version 1.1.3: spec 073. Resume a swarm from another session and keep lesson history across hosts.
 

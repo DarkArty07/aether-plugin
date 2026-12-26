@@ -52,8 +52,10 @@ Hosts. --host is claude (the default), agy or codex, with the same cases and rub
 six RADAR parity cases. A live run of claude takes --paid-call (or --live); a live run of agy or codex takes
 --live. Without it no model process starts. agy and codex run the plugin already installed, which must have the
 version of this tree, report no cost and take no session cap: a run stops after its first session, so name one
-case. agy runs headless with --dangerously-skip-permissions and --sandbox. parity-superdelegation spends the
-quota of another harness. Each report names its evidence: live, offline or unverified.
+case. parity-no-skip-design can resume the same conversation once to confirm the design within the same
+clock and Claude budget. agy uses --dangerously-skip-permissions with --sandbox and an isolated server.
+Live agy and parity-superdelegation require Linux bubblewrap (bwrap). The latter enables a second harness
+for the case and can spend its quota. Each report names its evidence: live, offline or unverified.
 --cases SET is a named set or a comma list of case ids; --cases and --case do not
 combine. The set key4 is the four pilot cases research-382-sessions,
 research-sync-cause, implementation-reservation and implementation-price-regression.

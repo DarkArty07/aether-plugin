@@ -1,7 +1,8 @@
 # El modelo y el esfuerzo de cada rol, lo más barato que alcance
 
 - **Date:** 2026-10-26
-- **Status:** Approved (el diseño corto, [design.md](design.md), lo aprobó el Judge en la segunda ronda; esta spec, el plan y las tareas lo bajan a requisitos sin cambiarlo)
+- **Status:** Implementada en 0.21.0. La [019](../019-swarm-one-ladder/spec.md) y la [032](../032-pareto-ladder/spec.md) modificaron la escalera.
+- **Revisión original.** Approved (el diseño corto, [design.md](design.md), lo aprobó el Judge en la segunda ronda; esta spec, el plan y las tareas lo bajan a requisitos sin cambiarlo)
 - **Intent:** [intent.md](intent.md): 14 citas del dueño, nueve supuestos y lo medido el 2026-10-26. El dueño dio permiso para trabajar por horas («Quiero TODO DOCUMENTADO, no estare disponible»).
 
 ## Criteria

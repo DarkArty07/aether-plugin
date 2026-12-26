@@ -1,5 +1,7 @@
 # 072 · Criterios
 
+**Implementada en 1.1.2.** La [073](../073-resume-and-lessons/spec.md) amplía la recuperación de trabajos interrumpidos.
+
 - R1. Conservar la atribución del trabajo y distinguir los registros incompletos de una medición de cero dólares.
 - R2. Repetir solo operaciones seguras ante fallos transitorios. Avisar si se desconoce el resultado de registrar una respuesta. Conservar únicamente clases de error conocidas.
 - R3. Contar una vez cada unidad integrada, incluidas las recuperadas por el compilador. Distinguir avisos de resumen de las esperas de un delegado activo.

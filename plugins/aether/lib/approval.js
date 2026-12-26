@@ -154,9 +154,9 @@ function approvalIn(text, code) {
 const INJECTED = /^\s*(?:<|# AGENTS\.md instructions)/
 
 // The owner's message that approves `record` with `quote`, sent after the proposal was recorded.
-function findApproval(record, quote, { env = process.env, host = currentHost() } = {}) {
+function findApproval(record, quote, { env = process.env, host = currentHost(), configDir = env.CLAUDE_CONFIG_DIR } = {}) {
   const harness = host.transcriptHarness
-  const file = findTranscript(record.session, { env, harness, ...(harness === 'claude' ? { configDir: env.CLAUDE_CONFIG_DIR } : {}) })
+  const file = findTranscript(record.session, { env, harness, ...(harness === 'claude' ? { configDir } : {}) })
   let text = null
   try {
     if (file) text = fs.readFileSync(file, 'utf8')
@@ -184,7 +184,7 @@ function findApproval(record, quote, { env = process.env, host = currentHost() }
 
 // Verifies `code` and `quote`, runs `action` on the approved proposal and, when it returns, records the code as used:
 // one lock holds the three, so a code opens one thing.
-function redeem(mainRoot, { code, quote, session, via }, action, { env = process.env, host, now = Date.now() } = {}) {
+function redeem(mainRoot, { code, quote, session, via }, action, { env = process.env, host, now = Date.now(), configDir } = {}) {
   const wantedCode = String(code || '').trim().toUpperCase()
   return autonomy.withGrantsLock(mainRoot, () => {
     const records = readRecords(mainRoot).filter((r) => r.code === wantedCode)
@@ -197,7 +197,7 @@ function redeem(mainRoot, { code, quote, session, via }, action, { env = process
     if (!unchanged(record)) return refuse('the proposal file changed or is gone since it was recorded; run propose again and ask the owner for the new code')
     if (!autonomy.normalize(quote).includes(wantedCode.toLowerCase())) return refuse(`the quote must be the owner's approval with the code: apruebo ${wantedCode}`)
     if (Array.from(autonomy.normalize(quote)).length < autonomy.MIN_QUOTE) return refuse(`the quote must have at least ${autonomy.MIN_QUOTE} characters`)
-    const found = findApproval(record, quote, { env, host: host || currentHost() })
+    const found = findApproval(record, quote, { env, host: host || currentHost(), configDir })
     if (!found.ok) return refuse(found.reason)
     const approved = { code: wantedCode, route: record.route, file: record.file, content: record.content, quoteTime: found.time, ceilings: readProposal(record.content).ceilings }
     const result = action(approved)

@@ -1,7 +1,7 @@
 # El gasto de una sesión completa
 
 - **Date:** 2026-10-22
-- **Status:** Draft
+- **Status:** Implementada en 0.17.0. La [065](../065-organic-costs/spec.md) añade tendencias. La [074](../074-aether-2-monorepo/spec.md) distingue la cobertura de gasto de cada anfitrión.
 - **Intent:** [intent.md](intent.md), confirmada por el dueño el 2026-10-22. El Lead escribió de vuelta lo que entendía (dólares a precio de lista, no el porcentaje de cuota; un comando al estilo de `/harnesses` y la misma cifra en el informe final; las sesiones bifurcadas) y el dueño respondió las tres preguntas y dio el permiso para diseñar e implementar sin él. Las bifurcadas quedaron a elección del Lead: la suposición S1 de la tarjeta. Las decisiones D-a a D-f de la tarjeta, tomadas por el Lead como delegado del dueño, mandan en esta spec. Las mediciones de la sección 4 mandan sobre cualquier idea previa: el medidor ya guarda cada petición de una sesión de Aether y suma al reanudar, el registro de lanes ya trae el id de sesión, y nada suma todavía la sesión entera.
 
 ## Criteria

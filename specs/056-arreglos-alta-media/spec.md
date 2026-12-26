@@ -1,7 +1,7 @@
 # Spec 056: los issues abiertos de prioridad alta y media
 
 - **Date:** 2026-12-11
-- **Status:** Draft
+- **Status:** Implementada en 0.51.0. La versión 0.52.1 incorporó los ajustes de las revisiones finales.
 - **Intent:** `specs/056-arreglos-alta-media/intent.md` (tarjeta del dueño, 2026-12-11: «Como me recomiendas resolver los 12 issues de alta y media», «Una spec con todo»). Cada requisito sale del issue que su criterio cita; el texto de cada issue y sus comentarios se leyeron con `gh issue view <n> --comments` antes de escribirlo.
 
 ## Criteria

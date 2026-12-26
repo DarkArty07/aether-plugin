@@ -748,7 +748,7 @@ async function begin(input, deps = {}) {
     const ctx = { id, session, event, brief, edits, description, notes, launchAttempt: next.launchAttempt }
     const ownsError = ownsProblem(brief.owns)
     if (ownsError) return launchDenied(r, ctx, ownsError)
-    const refusal = autonomy.launchRefusal(r.cwd, { session, dataDir: r.dataDir, now: r.now() })
+    const refusal = autonomy.launchRefusal(r.cwd, { session, dataDir: r.dataDir, now: r.now(), edits })
     if (refusal) return autonomyRefusedPlan(r, ctx, refusal)
     if (next.status !== 'open') return refusedPlan(r, ctx, next.status)
 

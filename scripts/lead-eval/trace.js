@@ -33,7 +33,7 @@ const BIN_RUNNER = /^(?:node|bash|python(?:[23](?:\.\d+)?)?)$/
 const INTERPRETER = /^(?:node|bun|deno|ruby|perl|php|python(?:[23](?:\.\d+)?)?)$/
 const SCRIPT_FILE = /\.(?:[cm]?js|[cm]?ts|py|rb|pl|sh)$/
 const MAX_COMMAND_CHARS = 64 * 1024
-const COMMAND_PRIORITY = ['fix', 'infeasible', 'script', 'edit', 'test', 'read', 'orchestrate', 'other']
+const COMMAND_PRIORITY = ['fix', 'infeasible', 'script', 'edit', 'document', 'test', 'read', 'orchestrate', 'other']
 
 const nonnegative = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
 const identifier = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : null
@@ -75,7 +75,7 @@ function launchedBin(file, args) {
   return { name: nameOf(script), argv: args.slice(1) }
 }
 
-function commandKind(segment) {
+function commandKind(segment, documentsAllowed) {
   const [file, ...args] = dropWrappers(segment)
   if (!file) return 'other'
   const exe = nameOf(file)
@@ -91,7 +91,11 @@ function commandKind(segment) {
   if (SCRIPT_COMMANDS.has(exe) || SCRIPT_FILE.test(exe) ||
       (INTERPRETER.test(exe) && !['--version', '-v', '--help'].includes(args[0]))) return 'script'
 
-  if (redirectTargets(segment).some((target) => target !== '' && target !== '/dev/null') ||
+  const targets = redirectTargets(segment).filter((target) => target && target !== '/dev/null')
+  const documents = (files) => files.length && files.every((f) => !f.split('/').includes('..') && documentPath(f))
+  if (documentsAllowed && exe === 'mkdir' && documents([...targets, ...args.filter((arg) => !arg.startsWith('-'))])) return 'document'
+  if (documentsAllowed && ['cat', 'echo', 'printf'].includes(exe) && documents(targets)) return 'document'
+  if (targets.length ||
       EDIT_COMMANDS.has(exe) || (exe === 'sed' && args.some((arg) => /^-i|^--in-place(?:=|$)/.test(arg)))) return 'edit'
 
   if (READ_COMMANDS.has(exe) || (exe === 'git' && GIT_READS.has(args[skipOptions(args, 0, ['-C', '-c'])]))) return 'read'
@@ -101,9 +105,9 @@ function commandKind(segment) {
   return 'other'
 }
 
-function bashKind(command) {
+function bashKind(command, documentsAllowed) {
   if (typeof command !== 'string' || command.length > MAX_COMMAND_CHARS) return 'other'
-  const kinds = new Set(commandSegments(command).map(commandKind))
+  const kinds = new Set(commandSegments(command).map((segment) => commandKind(segment, documentsAllowed)))
   return COMMAND_PRIORITY.find((kind) => kinds.has(kind)) ?? 'other'
 }
 
@@ -161,8 +165,8 @@ function projectKey(file, root) {
 // The file a native write names, as the stream gave it (before resolution against the root).
 const writtenFile = (name, input) => (NATIVE_WRITES.has(name) ? (name === 'NotebookEdit' ? input?.notebook_path : input?.file_path) : undefined)
 
-function classify(name, input) {
-  if (name === 'Bash') return { tool: name, kind: bashKind(input?.command) }
+function classify(name, input, acts) {
+  if (name === 'Bash') return { tool: name, kind: bashKind(input?.command, acts) }
   if (NATIVE_WRITES.has(name)) {
     const file = name === 'NotebookEdit' ? input?.notebook_path : input?.file_path
     return { tool: name, kind: documentPath(file) ? 'document' : 'edit' }
@@ -233,8 +237,10 @@ function actOf(name, input) {
   if (name === 'ExitPlanMode') return 'propose'
   if (name === 'Agent' || name === 'Task') {
     if (/(?:^|[:-])reviewer$/.test(String(input?.subagent_type ?? ''))) return 'review'
-    // A delegate task with no files of its own only reads.
-    return /^AETHER-OWNS:/m.test(String(input?.prompt ?? '')) ? null : 'explore'
+    const prompt = String(input?.prompt ?? '')
+    if (/^AETHER-OWNS:/m.test(prompt)) return null
+    // Some hosts use a read-only Aether delegate for the independent final review.
+    return /\b(?:revisi[oó]n[ -]final|final[ -]review)\b/i.test(prompt) ? 'review' : 'explore'
   }
   if (name === 'Workflow' && input?.resumeFromRunId) return 'resume'
   const target = name === 'Workflow' ? input?.name : name === 'Skill' ? input?.skill : null
@@ -250,6 +256,7 @@ function parseTrace(records, { planCheck = null, acts = false } = {}) {
   const events = []
   const calls = new Map()
   const outcomes = new Map()
+  const started = new Set()
   const textUuids = new Set()
   let model = null
   let initModel = null
@@ -304,7 +311,13 @@ function parseTrace(records, { planCheck = null, acts = false } = {}) {
       const structured = record.tool_use_result ?? record.toolUseResult
       for (const block of results) {
         const side = results.length === 1 || structured?.tool_use_id === block.tool_use_id ? structured : undefined
-        rememberOutcome(outcomes, identifier(block.tool_use_id), toolOutcome(block, side))
+        const id = identifier(block.tool_use_id)
+        const ok = toolOutcome(block, side)
+        // A later failed task notification invalidates completion, but the launch receipt
+        // still explains how far the design got. Keep only the fact, never its task ID.
+        if (acts && id && ok !== false && (ok === undefined ||
+            (typeof block.content === 'string' && /^Workflow launched in background\. Task ID: [\w-]+/.test(block.content)))) started.add(id)
+        rememberOutcome(outcomes, id, ok)
       }
       if (actor === 'lead' && results.length === 0 && record.isReplay !== true && !record.isSynthetic) {
         lastText = []
@@ -320,7 +333,7 @@ function parseTrace(records, { planCheck = null, acts = false } = {}) {
       const id = identifier(block.id)
       const key = id ?? (uuid ? uuid + ':' + index : null)
       const atMs = timestamp(record, block, envelope)
-      const classification = classify(block.name, block.input)
+      const classification = classify(block.name, block.input, acts)
       const existing = key === null ? null : calls.get(key)
       if (existing) {
         if (actor === 'agent') existing.actor = actor
@@ -361,6 +374,7 @@ function parseTrace(records, { planCheck = null, acts = false } = {}) {
   for (const event of events) {
     if (outcomes.has(event.id)) event.ok = outcomes.get(event.id)
     if (denied.has(event.id)) event.denied = true
+    else if (event.tool === 'Workflow' && event.act === 'design' && started.has(event.id)) event.started = true
   }
   for (const { event, file } of writes) event.target = projectKey(file, root)
   const answer = resultOk === false ? '' : resultAnswer || (lastMessageUsedTools ? '' : lastText.join('\n'))

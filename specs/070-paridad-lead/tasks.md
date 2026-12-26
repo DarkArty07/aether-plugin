@@ -9,4 +9,4 @@
 - [x] Verificar los cambios propuestos en copias aisladas. Mantener la rama principal y los complementos instalados sin cambios.
 - [x] Documentar los resultados y las limitaciones en el [informe](informe.md) y la reproducción en la [guía](../../scripts/lead-parity/README.md).
 
-La evaluación termina aquí. La adopción de los candidatos, el diseño de escritura autorizada en Codex y la calibración con uso habitual quedan fuera de esta entrega.
+Estas marcas corresponden al estudio del 22 de diciembre. El [registro de Codex](../074-aether-2-monorepo/port-ledger-codex.md) y el [de agy](../074-aether-2-monorepo/port-ledger-agy.md) detallan qué se incorporó al monorepo. La [comprobación posterior de R1](spec.md#comprobación-del-núcleo-compartido) mide el acceso local. La escritura con el Lead real y la calibración con uso habitual requieren evidencia propia.

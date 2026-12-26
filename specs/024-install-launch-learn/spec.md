@@ -1,5 +1,7 @@
 # Especificación: instalar, lanzar y aprender Aether sin fricción (0.30.0)
 
+**Implementada en 0.30.0.** El [traspaso](../../docs/handoff/2026-11-01-install-launch-learn.md) dejó la prueba interactiva T21 a cargo del dueño.
+
 - **Intención:** [intent.md](intent.md)
 - **Plan:** [plan.md](plan.md); **tareas:** [tasks.md](tasks.md)
 

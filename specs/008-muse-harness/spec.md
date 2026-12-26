@@ -1,8 +1,8 @@
 # Muse Code como harness de Aether (0.13.0)
 
 - Date: 2026-10-19
-- Status: Draft
-- Intent: [intent.md](intent.md), la tarjeta que el dueño confirmó el 2026-10-19 con «necesito que lo planees y lo impeolmentes neceistamos usar muse code trbaja autonomamente». Lo medido en la sesión está en [evidence/README.md](evidence/README.md) y no es parte de los criterios.
+- Status: Implementada en 0.13.0. Véase el [adaptador de Muse](../../plugins/aether/lib/harness/muse.js).
+- Intent: [intent.md](intent.md), la tarjeta que el dueño confirmó el 2026-10-19 con «necesito que lo planees y lo impeolmentes neceistamos usar muse code trbaja autonomamente». Las mediciones de la sesión quedaron fuera de los criterios. El anexo histórico `evidence/README.md` se retiró del árbol.
 
 ## Criteria
 

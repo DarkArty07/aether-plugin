@@ -1,7 +1,7 @@
 # Plan 057: estándar universal de estado multi-harness
 
 - **Date:** 2026-12-13
-- **Status:** Draft
+- **Status:** Plan de la entrega 0.51.0. Véase el [estado de la especificación](spec.md).
 - **Spec:** `specs/057-harness-agnostic-state/spec.md` (C1 a C5, R1 a R11)
 
 ## Technical context

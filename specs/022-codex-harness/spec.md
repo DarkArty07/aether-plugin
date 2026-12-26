@@ -1,8 +1,8 @@
 # Codex como harness de trabajo (0.27.0)
 
 - **Date:** 2026-10-29
-- **Status:** Draft
-- **Intent:** [intent.md](intent.md), confirmada por el dueño con «Me agrada. … Comeinza a trabajar autonomamente». Lo medido el 2026-10-29 está en [evidence/README.md](evidence/README.md); no es parte de los criterios, pero fija las cifras de los requisitos.
+- **Status:** Implementada en 0.27.0. Esta entrega cubre a Codex como ejecutor externo. La [074](../074-aether-2-monorepo/spec.md) añade Codex CLI como anfitrión del Lead.
+- **Intent:** [intent.md](intent.md), confirmada por el dueño con «Me agrada. … Comeinza a trabajar autonomamente». Las mediciones del 2026-10-29 fijan las cifras de los requisitos y quedaron fuera de los criterios. El anexo histórico `evidence/README.md` se retiró del árbol.
 
 ## Criteria
 
